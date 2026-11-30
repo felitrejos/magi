@@ -64,12 +64,12 @@ func arm(hostName, sessionID, note string, yes bool, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	block, ask, err := describeSession(local, to, host, sessionID, true)
+	list, err := describeSession(local, to, host, sessionID, true)
 	if err != nil {
 		return fmt.Errorf("what goes to %s couldn't be read, so nothing was armed: %w", to, err)
 	}
 	switch {
-	case ask && !yes:
+	case list.Asks() && !yes:
 		fmt.Fprintf(out, "Not armed: this copy needs the user's yes first. Show the user what goes, naming the untracked and secret files, and end your turn without arming. After their yes, run magi arm %s %s --yes.\n", hostName, sessionID)
 	case back:
 		if err := writeWanted(sessionID, wanted{To: to, PID: pid, Note: note}); err != nil {
@@ -86,7 +86,7 @@ func arm(hostName, sessionID, note string, yes bool, out io.Writer) error {
 		}
 		fmt.Fprintf(out, "Armed: this session moves to %s as soon as this turn ends. End the turn now.\n", hostName)
 	}
-	fmt.Fprintln(out, block)
+	fmt.Fprintln(out, list)
 	return nil
 }
 

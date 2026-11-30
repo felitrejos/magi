@@ -838,7 +838,7 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 	taking.RLock()
 	defer taking.RUnlock()
 	logger.Printf("%s: taking session %s back", name, store.ShortID(id))
-	message, err := pullHere(name, id, logger.Writer(), true)
+	res, err := pullHere(name, id, logger.Writer(), true, nil)
 	if err != nil {
 		logger.Printf("%s: taking session %s back failed: %v", name, store.ShortID(id), err)
 		return
@@ -846,5 +846,5 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 	if _, err := sh.Run(remote, `rm -f "$HOME/.magi/wanted/$1.json"`, id); err != nil {
 		logger.Printf("%s: removing the request for session %s failed: %v", name, store.ShortID(id), err)
 	}
-	logger.Print(message)
+	logger.Print(res.Report())
 }

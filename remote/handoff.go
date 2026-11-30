@@ -194,10 +194,10 @@ func (r *moveRun) run() error {
 		return err
 	}
 	if r.Out != nil {
-		if block, _, err := describeCopy(r.from, r.res.To, r.Host, r.ws, r.Kind == "push"); err != nil {
+		if list, err := describeCopy(r.from, r.res.To, r.Host, r.ws, r.Kind == "push"); err != nil {
 			r.res.note(err)
 		} else {
-			fmt.Fprintln(r.Out, block)
+			fmt.Fprintln(r.Out, list)
 		}
 	}
 	if err := r.j.at("sync"); err != nil {

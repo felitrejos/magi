@@ -215,7 +215,7 @@ func TestAMoveWhoseUndoCantReachTheHostIsSettledOnceItAnswers(t *testing.T) {
 	if out := f.status(); !strings.Contains(out, "magi can't reach server") || !journaled(id) || !strings.Contains(tmuxWindows(), "claude") {
 		t.Fatalf("with the network down:\n%s", out)
 	}
-	if err := (mover{session: id, host: "other", out: io.Discard}).run(); err == nil || !strings.Contains(err.Error(), "magi can't reach server") || !journaled(id) {
+	if _, err := (mover{session: id, host: "other", out: io.Discard}).run(); err == nil || !strings.Contains(err.Error(), "magi can't reach server") || !journaled(id) {
 		t.Fatalf("a move to another host went ahead: %v", err)
 	}
 	if err := os.Remove(down); err != nil {

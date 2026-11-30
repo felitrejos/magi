@@ -60,7 +60,7 @@ func TestMoveRefusesUnknownSessions(t *testing.T) {
 		"0f0f0f0f-1111-2222-3333-777777777777": "no Claude Code session 0f0f0f0f-1111-2222-3333-777777777777",
 		"not-an-id":                            "is not a session id",
 	} {
-		if err := (mover{session: id, host: "server", out: io.Discard}).run(); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := (mover{session: id, host: "server", out: io.Discard}).run(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", id, err, want)
 		}
 	}
@@ -76,7 +76,7 @@ func TestASecondMoveOfTheSameSessionIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unlock()
-	if err := (mover{session: id, host: "server", out: io.Discard}).run(); err == nil || !strings.Contains(err.Error(), "already being moved") {
+	if _, err := (mover{session: id, host: "server", out: io.Discard}).run(); err == nil || !strings.Contains(err.Error(), "already being moved") {
 		t.Errorf("err = %v", err)
 	}
 }

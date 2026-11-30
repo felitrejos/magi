@@ -152,7 +152,7 @@ func TestPullingASessionTakesTheMoveLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unlock()
-	if _, err := pullHere("server", id, io.Discard, false); err == nil || !strings.Contains(err.Error(), "already being moved") {
+	if _, err := pullHere("server", id, io.Discard, false, nil); err == nil || !strings.Contains(err.Error(), "already being moved") {
 		t.Fatalf("err = %v, want the pull refused while the session is being moved", err)
 	}
 }
@@ -187,7 +187,7 @@ func TestATakenBackSessionGetsTheNoteItsLastTurnLeft(t *testing.T) {
 		request("dev server on :3000; still running when the turn ended: pnpm dev")
 		live("idle")
 	}()
-	if _, err := pullHere("server", id, io.Discard, true); err != nil {
+	if _, err := pullHere("server", id, io.Discard, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if args := f.read(f.home, "claude-args"); !strings.Contains(args, "still running when the turn ended: pnpm dev") {
@@ -210,7 +210,7 @@ func TestAPulledSessionOpensInAFolderTrustedLikeTheOneItLeft(t *testing.T) {
 	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
 	f.write(filepath.Join(f.home, "server"), ".claude.json", `{"projects":{"`+f.remote+`":{"hasTrustDialogAccepted":true}}}`)
 	f.write(f.home, ".claude.json", `{}`)
-	if _, err := pullHere("server", id, io.Discard, true); err != nil {
+	if _, err := pullHere("server", id, io.Discard, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if trusted, err := isTrusted(f.machine(), f.local); err != nil || !trusted {
@@ -224,8 +224,8 @@ func TestAPullSucceedsWhenRemoteControlIsSlowToComeUp(t *testing.T) {
 	launchBudget = time.Second
 	t.Cleanup(func() { launchBudget = budget })
 	id, there := f.sessionToTakeBack("#!/bin/sh\n" + fakeAgents + "exec sleep 60\n")
-	message, err := pullHere("server", id, io.Discard, true)
-	if err != nil || !strings.Contains(message, "Brought session 0f0f0f0f back from server") || !strings.Contains(message, "Remote Control") {
+	res, err := pullHere("server", id, io.Discard, true, nil)
+	if message := res.Report(); err != nil || !strings.Contains(message, "Brought session 0f0f0f0f back from server") || !strings.Contains(message, "Remote Control") {
 		t.Fatalf("message %q, err %v", message, err)
 	}
 	if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" {
@@ -238,7 +238,7 @@ func TestAPulledSessionRunsTheProjectsSetupInAPaneHere(t *testing.T) {
 	f.write(f.local, projectFile, "setup = \"echo ready > setup.txt\"\n")
 	f.allow(f.local)
 	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
-	if _, err := pullHere("server", id, io.Discard, true); err != nil {
+	if _, err := pullHere("server", id, io.Discard, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !waitForFile(t, filepath.Join(f.local, "setup.txt"), 10*time.Second) {

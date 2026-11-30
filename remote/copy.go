@@ -12,76 +12,115 @@ import (
 
 const askSize = 50_000_000
 
-func describeCopy(m sh.Machine, hostName string, host Host, ws Workspace, here bool) (string, bool, error) {
-	lines := []string{"What goes to " + hostName + ":"}
-	secrets := nested(ws, func(w Workspace) []string { return w.Secrets })
-	untracked := nested(ws, func(w Workspace) []string { return w.Untracked })
-	size := total(ws, func(w Workspace) int64 { return w.Size })
-	closing := "Nothing that's running goes."
+type Copy struct {
+	To        string
+	Git       bool
+	Branch    string
+	Changed   int
+	Files     int
+	Exclude   []string
+	Untracked []string
+	LeftOut   []string
+	Size      int64
+	Secrets   []string
+	LFS       int
+	Project   string
+}
+
+func describeCopy(m sh.Machine, hostName string, host Host, ws Workspace, here bool) (Copy, error) {
+	c := Copy{
+		To:        hostName,
+		Git:       ws.Git != nil,
+		Secrets:   nested(ws, func(w Workspace) []string { return w.Secrets }),
+		Untracked: nested(ws, func(w Workspace) []string { return w.Untracked }),
+		Size:      total(ws, func(w Workspace) int64 { return w.Size }),
+		LFS:       len(nested(ws, func(w Workspace) []string { return w.LFSObjects })),
+	}
 	if ws.Git == nil {
 		var err error
-		if secrets, err = findSecrets(m, ws.Root, host.Secrets, host.Exclude, nil); err != nil {
-			return "", false, err
+		if c.Secrets, err = findSecrets(m, ws.Root, host.Secrets, host.Exclude, nil); err != nil {
+			return Copy{}, err
 		}
 		out, err := folder(m, "size", ws.Root, pruneArgs(host.Exclude)...)
 		if err != nil {
-			return "", false, err
+			return Copy{}, err
 		}
-		var files int
-		if _, err := fmt.Sscan(string(out), &files, &size); err != nil {
-			return "", false, fmt.Errorf("unexpected folder size %q from %s", out, m.Name())
+		if _, err := fmt.Sscan(string(out), &c.Files, &c.Size); err != nil {
+			return Copy{}, fmt.Errorf("unexpected folder size %q from %s", out, m.Name())
 		}
-		lines = append(lines, fmt.Sprintf("  the folder, %d %s (%s), without %s", files, plural(files, "file"), humanSize(size), names(host.Exclude)))
+		c.Exclude = host.Exclude
 	} else {
-		branch := "branch " + ws.Git.Branch
-		if ws.Git.Branch == "" {
-			branch = "the detached HEAD"
-		}
-		n := total(ws, func(w Workspace) int { return w.Changed })
-		lines = append(lines, fmt.Sprintf("  %s, its commits, and %d %s", branch, n, plural(n, "changed file")))
-		if len(untracked) > 0 {
-			lines = append(lines, "  files git doesn't track yet: "+names(untracked))
-		}
-		if size > 0 {
-			lines = append(lines, "  changed and new files, up to "+humanSize(size))
-		}
-		if left := nested(ws, func(w Workspace) []string { return w.LeftOut }); len(left) > 0 {
-			lines = append(lines, "  left out by exclude in magi's config: "+names(left))
-		}
-		closing = "Nothing git ignores goes, and nothing that's running."
-		if len(secrets) > 0 {
-			closing = "Nothing git ignores goes, apart from those secret files, and nothing that's running."
-		}
-	}
-	if len(secrets) > 0 {
-		lines = append(lines, "  secret files, by name only: "+names(secrets))
-	}
-	if n := len(nested(ws, func(w Workspace) []string { return w.LFSObjects })); n > 0 {
-		lines = append(lines, fmt.Sprintf("  %d %s through Git LFS", n, plural(n, "file")))
+		c.Branch = ws.Git.Branch
+		c.Changed = total(ws, func(w Workspace) int { return w.Changed })
+		c.LeftOut = nested(ws, func(w Workspace) []string { return w.LeftOut })
 	}
 	if here {
 		switch project, approved, err := readApproved(ws.Root); {
 		case err != nil:
-			lines = append(lines, "  "+err.Error())
+			c.Project = err.Error()
 		case project != nil && !approved:
-			lines = append(lines, fmt.Sprintf("  from %s, nothing on this move: it isn't allowed here. It has %s. A Claude session here can let it run on later moves by calling allow_project with dir %s and sha256 %s.", projectFile, project.runs(), filepath.Dir(project.Path), project.Hash))
+			c.Project = fmt.Sprintf("from %s, nothing on this move: it isn't allowed here. It has %s. A Claude session here can let it run on later moves by calling allow_project with dir %s and sha256 %s.", projectFile, project.runs(), filepath.Dir(project.Path), project.Hash)
 		case project != nil:
-			lines = append(lines, "  from "+projectFile+": "+project.runs())
+			c.Project = "from " + projectFile + ": " + project.runs()
 		}
 	}
-	lines = append(lines, "  the conversation and its project memory")
-	ask := len(secrets) > 0 || len(untracked) > 0 || size >= askSize
-	return strings.Join(append(lines, closing), "\n"), ask, nil
+	return c, nil
 }
 
-func describeSession(m sh.Machine, hostName string, host Host, sessionID string, here bool) (string, bool, error) {
+func (c Copy) Large() bool {
+	return c.Size >= askSize
+}
+
+func (c Copy) Asks() bool {
+	return len(c.Secrets) > 0 || len(c.Untracked) > 0 || c.Large()
+}
+
+func (c Copy) String() string {
+	lines := []string{"What goes to " + c.To + ":"}
+	closing := "Nothing that's running goes."
+	if !c.Git {
+		lines = append(lines, fmt.Sprintf("  the folder, %d %s (%s), without %s", c.Files, plural(c.Files, "file"), humanSize(c.Size), names(c.Exclude)))
+	} else {
+		branch := "branch " + c.Branch
+		if c.Branch == "" {
+			branch = "the detached HEAD"
+		}
+		lines = append(lines, fmt.Sprintf("  %s, its commits, and %d %s", branch, c.Changed, plural(c.Changed, "changed file")))
+		if len(c.Untracked) > 0 {
+			lines = append(lines, "  files git doesn't track yet: "+names(c.Untracked))
+		}
+		if c.Size > 0 {
+			lines = append(lines, "  changed and new files, up to "+humanSize(c.Size))
+		}
+		if len(c.LeftOut) > 0 {
+			lines = append(lines, "  left out by exclude in magi's config: "+names(c.LeftOut))
+		}
+		closing = "Nothing git ignores goes, and nothing that's running."
+		if len(c.Secrets) > 0 {
+			closing = "Nothing git ignores goes, apart from those secret files, and nothing that's running."
+		}
+	}
+	if len(c.Secrets) > 0 {
+		lines = append(lines, "  secret files, by name only: "+names(c.Secrets))
+	}
+	if c.LFS > 0 {
+		lines = append(lines, fmt.Sprintf("  %d %s through Git LFS", c.LFS, plural(c.LFS, "file")))
+	}
+	if c.Project != "" {
+		lines = append(lines, "  "+c.Project)
+	}
+	lines = append(lines, "  the conversation and its project memory")
+	return strings.Join(append(lines, closing), "\n")
+}
+
+func describeSession(m sh.Machine, hostName string, host Host, sessionID string, here bool) (Copy, error) {
 	s, err := findSession(m, sessionID)
 	if err != nil {
-		return "", false, err
+		return Copy{}, err
 	}
 	ws, err := sourceWorkspace(m, m.Name(), s.Cwd, host.Secrets, host.Exclude)
 	if err != nil {
-		return "", false, err
+		return Copy{}, err
 	}
 	return describeCopy(m, hostName, host, ws, here)
 }

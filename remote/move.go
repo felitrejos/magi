@@ -14,9 +14,10 @@ import (
 )
 
 type mover struct {
-	session string
-	host    string
-	out     io.Writer
+	session  string
+	host     string
+	out      io.Writer
+	progress func(step string)
 }
 
 func busyError(session string) error {
@@ -24,41 +25,41 @@ func busyError(session string) error {
 	return fmt.Errorf("session %s is in the middle of a turn or waiting on the user, so it wasn't moved; run magi wait %s as a background shell command, then move it if that says it's idle, or ask the user to answer it first if that says it's waiting on them", id, id)
 }
 
-func (m mover) run() error {
+func (m mover) run() (Result, error) {
 	if !store.SessionIDPattern.MatchString(m.session) {
-		return fmt.Errorf("%q is not a session id", m.session)
+		return Result{}, fmt.Errorf("%q is not a session id", m.session)
 	}
 	host, err := loadHost(m.host)
 	if err != nil {
-		return err
+		return Result{}, err
 	}
 	unlock, err := lockMove(m.session)
 	if err != nil {
-		return err
+		return Result{}, err
 	}
 	defer unlock()
 	if err := recoverBefore(m.session, true); err != nil {
-		return err
+		return Result{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	local, err := sh.NewLocal(ctx)
 	if err != nil {
-		return err
+		return Result{}, err
 	}
 	s, err := findLocalSession(local, m.session)
 	if err != nil {
-		return err
+		return Result{}, err
 	}
 	if s.Live == nil {
 		return m.now(local, host, s, false)
 	}
 	_, err = sh.Run(local, sessionScript, "stop", strconv.Itoa(s.Live.PID), s.ID, s.Live.since(), local.Claude())
 	if sh.ExitCode(err) == sh.ExitBusy {
-		return busyError(s.ID)
+		return Result{}, busyError(s.ID)
 	}
 	if err != nil {
-		return err
+		return Result{}, err
 	}
 	return m.now(local, host, s, true)
 }
@@ -82,19 +83,11 @@ func findLocalSession(local *sh.Local, id string) (remoteSession, error) {
 	return s, fmt.Errorf("no Claude Code session %s on %s", id, local.Name())
 }
 
-func (m mover) now(local *sh.Local, host Host, s remoteSession, stopped bool) error {
-	progress := func(step string) {
-		fmt.Fprintf(m.out, "Moving session %s to %s: %s\n", store.ShortID(s.ID), m.host, step)
-	}
+func (m mover) now(local *sh.Local, host Host, s remoteSession, stopped bool) (Result, error) {
 	closeHere := func() (int, error) {
 		finish, cancel := context.WithTimeout(context.Background(), finishBudget)
 		defer cancel()
 		return retire(local.With(finish), m.host, s.ID, s.Transcript, 0)
 	}
-	res, err := Move{Kind: "push", HostName: m.host, Host: host, Session: s, Stopped: stopped, Out: m.out, Progress: progress, Retire: closeHere}.Run(context.Background())
-	if err != nil {
-		return err
-	}
-	fmt.Fprintln(m.out, res.Report())
-	return nil
+	return Move{Kind: "push", HostName: m.host, Host: host, Session: s, Stopped: stopped, Out: m.out, Progress: m.progress, Retire: closeHere}.Run(context.Background())
 }

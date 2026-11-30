@@ -403,15 +403,8 @@ func moveSession(ctx context.Context, in moveInput) (string, error) {
 		return "", err
 	}
 	here := all[0].Name
-	switch {
-	case m.Name == in.To:
-		return "", fmt.Errorf("%s already runs there", sessionLabel(m.Name, s))
-	case m.Name == here && s.PID == callerPID:
-		return "", fmt.Errorf("%s is this session; to move it, use the handoff skill", sessionLabel(m.Name, s))
-	case m.Name != here && in.To != here:
-		return "", fmt.Errorf("%s runs on %s, and magi moves a session between this machine and another; move it here first, then on to %s", sessionLabel(m.Name, s), m.Name, in.To)
-	case s.Status == "busy" || s.Status == "waiting" || m.Name != here && s.Status != "idle":
-		return "", busyError(s.SessionID)
+	if err := movable(m.Name, here, in.To, s); err != nil {
+		return "", err
 	}
 	if !in.Confirmed {
 		if block, err := askFirst(m, here, in.To, s.SessionID); err != nil || block != "" {
@@ -419,18 +412,35 @@ func moveSession(ctx context.Context, in moveInput) (string, error) {
 		}
 	}
 	var out strings.Builder
+	var res Result
 	if m.Name == here {
-		err = mover{session: s.SessionID, host: in.To, out: &out}.run()
-	} else {
-		var message string
-		if message, err = pullHere(m.Name, s.SessionID, &out, true); err == nil {
-			fmt.Fprintln(&out, message+".")
+		progress := func(step string) {
+			fmt.Fprintf(&out, "Moving session %s to %s: %s\n", store.ShortID(s.SessionID), in.To, step)
 		}
+		if res, err = (mover{session: s.SessionID, host: in.To, out: &out, progress: progress}).run(); err == nil {
+			fmt.Fprintln(&out, res.Report())
+		}
+	} else if res, err = pullHere(m.Name, s.SessionID, &out, true, nil); err == nil {
+		fmt.Fprintln(&out, res.Report()+".")
 	}
 	if err != nil {
 		return "", fmt.Errorf("%s%w", out.String(), err)
 	}
 	return out.String(), nil
+}
+
+func movable(from, here, to string, s liveSession) error {
+	switch {
+	case from == to:
+		return fmt.Errorf("%s already runs there", sessionLabel(from, s))
+	case from == here && s.PID == callerPID:
+		return fmt.Errorf("%s is this session; to move it, use the handoff skill", sessionLabel(from, s))
+	case from != here && to != here:
+		return fmt.Errorf("%s runs on %s, and magi moves a session between this machine and another; move it here first, then on to %s", sessionLabel(from, s), from, to)
+	case s.Status == "busy" || s.Status == "waiting" || from != here && s.Status != "idle":
+		return busyError(s.SessionID)
+	}
+	return nil
 }
 
 func askFirst(m machineSessions, here, to, sessionID string) (string, error) {
@@ -442,11 +452,11 @@ func askFirst(m machineSessions, here, to, sessionID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	block, ask, err := describeSession(m.Machine, toName, host, sessionID, m.Name == here)
-	if err != nil || !ask {
+	list, err := describeSession(m.Machine, toName, host, sessionID, m.Name == here)
+	if err != nil || !list.Asks() {
 		return "", err
 	}
-	return block + "\nNothing moved: this copy needs the user's yes first. Show the user what goes, naming the untracked and secret files, and after their yes call move_session again with confirmed set to true.", nil
+	return list.String() + "\nNothing moved: this copy needs the user's yes first. Show the user what goes, naming the untracked and secret files, and after their yes call move_session again with confirmed set to true.", nil
 }
 
 func findQuit(all []machineSessions, id string, notRunning error) (machineSessions, liveSession, error) {
