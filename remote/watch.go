@@ -838,7 +838,10 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 	taking.RLock()
 	defer taking.RUnlock()
 	logger.Printf("%s: taking session %s back", name, store.ShortID(id))
-	res, err := pullHere(name, id, logger.Writer(), true, nil)
+	progress := func(step string) {
+		logger.Printf("%s: taking session %s back: %s", name, store.ShortID(id), step)
+	}
+	res, err := pullHere(name, id, io.Discard, true, progress)
 	if err != nil {
 		logger.Printf("%s: taking session %s back failed: %v", name, store.ShortID(id), err)
 		return

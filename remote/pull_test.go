@@ -205,6 +205,16 @@ func (f *fixture) sessionToTakeBack(fake string) (string, string) {
 	return id, f.sessionLeftOnServer(server, id)
 }
 
+func TestATakeLogsItsStepsButNoFileNames(t *testing.T) {
+	f := newFixture(t)
+	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
+	var logged strings.Builder
+	take("server", f.remoteHost(), id, log.New(&logged, "", 0))
+	if got := logged.String(); !strings.Contains(got, "server: taking session 0f0f0f0f back: sync\n") || !strings.Contains(got, "Brought session 0f0f0f0f back") || strings.Contains(got, ".env") || strings.Contains(got, "untracked.bin") {
+		t.Errorf("logged:\n%s", got)
+	}
+}
+
 func TestAPulledSessionOpensInAFolderTrustedLikeTheOneItLeft(t *testing.T) {
 	f := newFixture(t)
 	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
