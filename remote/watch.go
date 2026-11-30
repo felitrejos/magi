@@ -837,7 +837,6 @@ func stopWatching(names []string, logger *log.Logger) {
 func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 	taking.RLock()
 	defer taking.RUnlock()
-	logger.Printf("%s: taking session %s back", name, store.ShortID(id))
 	progress := func(step string) {
 		logger.Printf("%s: taking session %s back: %s", name, store.ShortID(id), step)
 	}

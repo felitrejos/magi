@@ -162,7 +162,7 @@ func (r *moveRun) use(ctx context.Context) {
 func (m Move) Check(parent context.Context) error {
 	ctx, cancel := context.WithTimeout(parent, m.budget())
 	defer cancel()
-	r := &moveRun{Move: m, parent: parent}
+	r := &moveRun{Move: m}
 	return r.st.run("inspect", func() error { return r.inspect(ctx) })
 }
 

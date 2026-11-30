@@ -279,13 +279,17 @@ func TestAMoveThatCantGoLeavesTheSessionRunningWhereItIs(t *testing.T) {
 			f.git(f.home, "clone", "-q", f.local, f.remote)
 			f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
 			proc, _ := f.localSession(id, "idle")
+			exited := make(chan error, 1)
+			go func() { exited <- proc.Wait() }()
 			refuse(t, f)
 			text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "server", "confirmed": true})
 			if !failed || !strings.Contains(text, want) || strings.Contains(text, "reopened") {
 				t.Errorf("move_session:\n%s", text)
 			}
-			if proc.Process.Signal(syscall.Signal(0)) != nil {
+			select {
+			case <-exited:
 				t.Error("the session was stopped")
+			case <-time.After(300 * time.Millisecond):
 			}
 			if windows := tmuxWindows(); strings.Contains(windows, "claude") {
 				t.Errorf("a refused move opened a tab: %q", windows)
