@@ -18,15 +18,29 @@ shows every machine and session, says what is waiting on you and opens a
 session where it runs. [docs/support.md](docs/support.md) lists what a
 1.x release keeps the same.
 
+## Next
+
+Move a session from the menu bar app: drag its row onto another
+machine's tile, or use the right-click "Move to" menu or the VoiceOver
+action. A confirm card lists what goes across before anything moves, and
+a busy session moves when its turn ends. The app asks the local watcher
+to do the move, so the app still never runs ssh or magi. The first
+version moves plain Claude Code sessions between this Mac and one other
+machine.
+
+Later: sessions in the Claude desktop app or under `claude rc`, and
+moves between two other machines through this Mac.
+
 ## Still open
 
-Nothing new is planned. These are checks 1.0 shipped without, and
-[Known limits](docs/support.md#known-limits) has the rest.
+[Next](#next) is the only new work planned. These are checks 1.0
+shipped without, and [Known limits](docs/support.md#known-limits) has
+the rest.
 
 - The menu bar app was built and used on macOS 27 only. It hasn't run
   on macOS 26.
-- Its install hasn't run on a new Mac account or a standard account, and
-  no update has come through a published release yet.
+- Its install hasn't run on a new Mac account or a standard account. It
+  has updated itself through the 1.1.0 and 1.1.1 releases.
 - No CI job moves a session between two real machines.
 - The app isn't notarized, so a copy downloaded with a browser is
   blocked. Notarizing stays possible without changing the app.
@@ -39,7 +53,8 @@ delegate work.
 
 ## Decided against
 
-- **Actions in the menu bar.** Opening the session is enough.
+- **Other actions in the menu bar.** Opening a session and moving it
+  are enough.
 - **Typing into other sessions.** Remote Control already does that.
 - **Polling SSH from the app.** The watcher already holds a connection.
 - **Private APIs.** The app uses public APIs only.
