@@ -159,11 +159,22 @@ func (r *moveRun) use(ctx context.Context) {
 	}
 }
 
-func (r *moveRun) run() error {
-	budget := prepareBudget
-	if r.Kind == "pull" {
-		budget = pullBudget
+func (m Move) Check(parent context.Context) error {
+	ctx, cancel := context.WithTimeout(parent, m.budget())
+	defer cancel()
+	r := &moveRun{Move: m, parent: parent}
+	return r.st.run("inspect", func() error { return r.inspect(ctx) })
+}
+
+func (m Move) budget() time.Duration {
+	if m.Kind == "pull" {
+		return pullBudget
 	}
+	return prepareBudget
+}
+
+func (r *moveRun) run() error {
+	budget := r.budget()
 	ctx, cancel := context.WithTimeout(r.parent, budget)
 	defer cancel()
 	if err := r.st.run("inspect", func() error { return r.inspect(ctx) }); err != nil {
@@ -272,11 +283,13 @@ func (r *moveRun) inspect(ctx context.Context) error {
 	if r.where, err = place(r.to, r.ws, r.toRoots, groupOf(r.ws.MainRoot, r.fromRoots, r.from.Home()), r.Host.Exclude); err != nil {
 		return err
 	}
-	if r.Kind == "pull" {
-		if r.where.NewFolder != "" || r.ws.Git == nil {
-			return nil
+	if r.where.NewFolder == "" && r.ws.Git != nil {
+		if err := checkoutAccepts(r.to, r.where.Root, r.ws); err != nil {
+			return err
 		}
-		return checkoutAccepts(r.to, r.where.Root, r.ws)
+	}
+	if r.Kind == "pull" {
+		return nil
 	}
 	running, err := runningThere(r.to, r.Session.ID)
 	if err != nil {

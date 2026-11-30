@@ -247,17 +247,50 @@ func TestMoveSessionBringsBackASessionThatWasQuitOnAHost(t *testing.T) {
 
 func TestAMoveThatFailsAfterStoppingTheSessionReopensItHere(t *testing.T) {
 	f := newFixture(t)
+	f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
 	id := "6f6f6f6f-1111-2222-3333-444444444444"
 	proc, _ := f.localSession(id, "idle")
 	go proc.Wait()
-	f.write(f.home, "ssh-down", "")
-	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "server"})
-	if !failed || !strings.Contains(text, "magi reopened it here in a tmux window") {
-		t.Fatalf("move_session:\n%s", text)
+	cutOff := func(step string) {
+		if step == "inspect" {
+			f.write(f.home, "ssh-down", "")
+		}
+	}
+	if _, err := (mover{session: id, host: "server", out: io.Discard, progress: cutOff}).run(); err == nil || !strings.Contains(err.Error(), "magi reopened it here in a tmux window") {
+		t.Fatalf("err = %v", err)
 	}
 	if !strings.Contains(tmuxWindows(), "claude") {
 		t.Errorf("no tab opened here: %q", tmuxWindows())
+	}
+}
+
+func TestAMoveThatCantGoLeavesTheSessionRunningWhereItIs(t *testing.T) {
+	id := "6f6f6f6f-1111-2222-3333-555555555555"
+	for want, refuse := range map[string]func(*testing.T, *fixture){
+		"hasn't passed magi's nightly tests": func(t *testing.T, _ *fixture) { t.Setenv("MAGI_FAKE_CLAUDE_VERSION", "9.9.9") },
+		"has uncommitted changes":            func(_ *testing.T, f *fixture) { f.write(f.remote, "kept.txt", "edited there") },
+		"Network is unreachable":             func(_ *testing.T, f *fixture) { f.write(f.home, "ssh-down", "") },
+	} {
+		t.Run(want, func(t *testing.T) {
+			f := newFixture(t)
+			f.serverHome()
+			f.moveHost(fakeClaudeThatStarts)
+			f.git(f.home, "clone", "-q", f.local, f.remote)
+			f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
+			proc, _ := f.localSession(id, "idle")
+			refuse(t, f)
+			text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "server", "confirmed": true})
+			if !failed || !strings.Contains(text, want) || strings.Contains(text, "reopened") {
+				t.Errorf("move_session:\n%s", text)
+			}
+			if proc.Process.Signal(syscall.Signal(0)) != nil {
+				t.Error("the session was stopped")
+			}
+			if windows := tmuxWindows(); strings.Contains(windows, "claude") {
+				t.Errorf("a refused move opened a tab: %q", windows)
+			}
+		})
 	}
 }
 

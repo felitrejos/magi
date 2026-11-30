@@ -51,17 +51,24 @@ func (m mover) run() (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	move := m.move(local, host, s)
 	if s.Live == nil {
-		return m.now(local, host, s, false)
+		return move.Run(context.Background())
 	}
-	_, err = sh.Run(local, sessionScript, "stop", strconv.Itoa(s.Live.PID), s.ID, s.Live.since(), local.Claude())
+	if err := move.Check(context.Background()); err != nil {
+		return Result{}, err
+	}
+	stop, cancelStop := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelStop()
+	_, err = sh.Run(local.With(stop), sessionScript, "stop", strconv.Itoa(s.Live.PID), s.ID, s.Live.since(), local.Claude())
 	if sh.ExitCode(err) == sh.ExitBusy {
 		return Result{}, busyError(s.ID)
 	}
 	if err != nil {
 		return Result{}, err
 	}
-	return m.now(local, host, s, true)
+	move.Stopped = true
+	return move.Run(context.Background())
 }
 
 func lockMove(sessionID string) (func(), error) {
@@ -83,11 +90,11 @@ func findLocalSession(local *sh.Local, id string) (remoteSession, error) {
 	return s, fmt.Errorf("no Claude Code session %s on %s", id, local.Name())
 }
 
-func (m mover) now(local *sh.Local, host Host, s remoteSession, stopped bool) (Result, error) {
+func (m mover) move(local *sh.Local, host Host, s remoteSession) Move {
 	closeHere := func() (int, error) {
 		finish, cancel := context.WithTimeout(context.Background(), finishBudget)
 		defer cancel()
 		return retire(local.With(finish), m.host, s.ID, s.Transcript, 0)
 	}
-	return Move{Kind: "push", HostName: m.host, Host: host, Session: s, Stopped: stopped, Out: m.out, Progress: m.progress, Retire: closeHere}.Run(context.Background())
+	return Move{Kind: "push", HostName: m.host, Host: host, Session: s, Out: m.out, Progress: m.progress, Retire: closeHere}
 }
