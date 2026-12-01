@@ -246,6 +246,31 @@ func TestTheAppsMoveQueuesBehindAnotherAndWaitsForABusyTurnToEnd(t *testing.T) {
 	}
 }
 
+func TestTheAppCancelsAMoveQueuedBehindAnother(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	every := requestEvery
+	requestEvery = 20 * time.Millisecond
+	t.Cleanup(func() { requestEvery = every })
+	id := "1a1a1a1a-1111-2222-3333-999999999998"
+	a := f.app()
+	proc := a.idleSession(id)
+	yes := a.ask(appRequest("preview", id, a.q.here, "server", "")).Digest
+	a.q.moving.Lock()
+	defer a.q.moving.Unlock()
+	req := appRequest("move", id, a.q.here, "server", yes)
+	a.write(req)
+	a.q.poll()
+	a.until(req.ID, func(e moveEntry) bool { return e.State == "queued" })
+	if err := os.Remove(filepath.Join(a.dir, "taken", req.ID+".json")); err != nil {
+		t.Fatal(err)
+	}
+	if e := a.until(req.ID, finished); e.State != "cancelled" || !stillOpen(proc.exited) {
+		t.Errorf("a queued move the app cancelled: %+v", e)
+	}
+}
+
 func TestTheAppsWaitEndsWhenTheSessionWaitsOnTheUserOrEndsOrTheRequestIsDeletedOrTimeRunsOut(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()

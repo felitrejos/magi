@@ -385,7 +385,12 @@ func (q *requests) takeTurn(req request, e *moveEntry) error {
 		}
 		e.State = "queued"
 		q.report(*e)
-		q.moving.Lock()
+		for !q.moving.TryLock() {
+			time.Sleep(requestEvery)
+			if err := q.stillWanted(req.ID); err != nil {
+				return err
+			}
+		}
 		s, err := q.check(req, e)
 		if err == nil && s.Status != "busy" {
 			return nil
