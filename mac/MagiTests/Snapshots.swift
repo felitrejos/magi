@@ -118,7 +118,7 @@ struct Snapshots {
                                 .foregroundStyle(.secondary)
                             HStack(spacing: 6) {
                                 ForEach(names.prefix(count), id: \.self) { name in
-                                    Tile(name: name, machine: store.machines[name]!, answers: true, selected: state == "selected" && name == names[0], now: now)
+                                    Tile(name: name, machine: store.machines[name]!, answers: true, selected: state == "selected" && name == names[0], refusal: nil, targeted: false, now: now)
                                 }
                             }
                             .frame(width: count == 1 ? 150 : 344)
@@ -131,6 +131,79 @@ struct Snapshots {
                 try await render("tiles-\(kind)-\(scheme == .light ? "light" : "dark")", grid, scheme)
             }
         }
+    }
+
+    @Test func moves() async throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let list: [String: Any] = ["git": true, "branch": "drafts", "changed": 3, "untracked": ["notes/idea.md"], "leftOut": ["build/out.o"], "size": 48211, "secrets": [".env"], "lfs": 2]
+        let states: [(String, [String: Any]?)] = [
+            ("checking", nil),
+            ("confirm", ["state": "confirm", "list": list, "digest": String(repeating: "a", count: 64)]),
+            ("confirm-changed", ["state": "confirm", "list": list, "digest": String(repeating: "b", count: 64), "error": "what goes changed since the user's yes"]),
+            ("waiting", ["state": "waiting"]),
+            ("queued", ["state": "queued"]),
+            ("moving", ["state": "moving", "step": "sync"]),
+            ("failed", ["state": "failed", "error": "the session started a turn just as it was about to move, so it stays where it is"]),
+            ("interrupted", ["state": "interrupted", "error": "magi's watcher restarted during the move; magi settles it on its own"]),
+        ]
+        for scheme in [ColorScheme.light, .dark] {
+            let suffix = scheme == .light ? "light" : "dark"
+            for (name, entry) in states {
+                let folder = home.appending(path: UUID().uuidString)
+                let store = try await store(machines(sessions: true), in: folder)
+                let row = try #require(store.rows.first { $0.session.title == "Blog drafts" })
+                store.move(row, to: "homelab")
+                let request = try #require(FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "requests").path).first).replacing(".json", with: "")
+                try await shot("move-\(name)-\(suffix)", store, scheme, act: { _ in
+                    guard let entry else { return }
+                    try await Task.sleep(for: .milliseconds(300))
+                    try JSONSerialization.data(withJSONObject: ["moves": [entry.merging(["request": request, "session": row.session.id, "from": "laptop", "to": "homelab"]) { $1 }]]).write(to: folder.appending(path: "moves.json"), options: .atomic)
+                    await until { store.transfer(row.id)?.stage != .checking }
+                })
+            }
+            try await render("move-drag-\(suffix)", dragging(store(machines(sessions: true)), scheme), scheme)
+        }
+        try await shot("move-confirm-reduce-transparency", movingStore(list), .light, opaque: true, environment: { AnyView($0.environment(\._accessibilityReduceTransparency, true)) })
+        try await shot("move-confirm-increase-contrast-dark", movingStore(list), .dark, environment: { AnyView($0.environment(\._colorSchemeContrast, .increased)) })
+    }
+
+    private func movingStore(_ list: [String: Any]) async throws -> Store {
+        let folder = home.appending(path: UUID().uuidString)
+        let store = try await store(machines(sessions: true), in: folder)
+        let row = try #require(store.rows.first { $0.session.title == "Blog drafts" })
+        store.move(row, to: "homelab")
+        let request = try #require(FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "requests").path).first).replacing(".json", with: "")
+        try JSONSerialization.data(withJSONObject: ["moves": [["request": request, "session": row.session.id, "from": "laptop", "to": "homelab", "state": "confirm", "list": list, "digest": String(repeating: "a", count: 64)]]]).write(to: folder.appending(path: "moves.json"), options: .atomic)
+        await until { store.transfer(row.id)?.stage != .checking }
+        return store
+    }
+
+    private func dragging(_ store: Store, _ scheme: ColorScheme) throws -> some View {
+        let row = try #require(store.rows.first { $0.session.title == "Blog drafts" })
+        let refusals: [[(String, Refusal?)]] = [
+            [("homelab", nil), ("laptop", .alreadyHere), ("box", .notAnswering)],
+            [("homelab", .waiting), ("box", .claudeApp), ("laptop", .remoteControl)],
+            [("box", .notThisMac), ("homelab", .olderMagi), ("laptop", nil)],
+        ]
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Dragged row, tiles with the pointer over homelab, every refusal, and the drag image")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            SessionRow(row: row, showsMachine: true, highlighted: false, usage: false, now: now, targets: store.targets(row), dragging: .constant(row.id), open: { _ in }, move: { _ in })
+                .opacity(0.4)
+            ForEach(refusals.indices, id: \.self) { line in
+                HStack(spacing: 6) {
+                    ForEach(refusals[line], id: \.0) { name, refusal in
+                        Tile(name: name, machine: store.machines[name]!, answers: store.answering.contains(name), selected: false, refusal: refusal, targeted: line == 0 && name == "homelab", now: now)
+                    }
+                }
+            }
+            SessionRow(row: row, showsMachine: true, highlighted: false, usage: false, now: now, targets: [], dragging: .constant(nil), open: { _ in }, move: { _ in }).preview
+                .padding(.vertical, 8)
+        }
+        .frame(width: 344)
+        .padding(12)
+        .background(scheme == .light ? Color(white: 0.97) : Color(white: 0.14))
     }
 
     @Test func settings() async throws {
@@ -288,8 +361,8 @@ struct Snapshots {
         }
     }
 
-    private func store(_ machines: [String: [String: Any]]) async throws -> Store {
-        let home = home.appending(path: UUID().uuidString)
+    private func store(_ machines: [String: [String: Any]], in folder: URL? = nil) async throws -> Store {
+        let home = folder ?? home.appending(path: UUID().uuidString)
         let store = Store(home: home)
         for (index, (name, machine)) in machines.sorted(by: { $0.key < $1.key }).enumerated() {
             var machine = machine
