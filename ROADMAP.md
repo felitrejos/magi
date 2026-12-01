@@ -18,25 +18,26 @@ shows every machine and session, says what is waiting on you and opens a
 session where it runs. [docs/support.md](docs/support.md) lists what a
 1.x release keeps the same.
 
+## Moving from the menu bar
+
+Built, and tested in CI: drag a session's row onto another machine's
+tile in the menu bar app. The [CHANGELOG](CHANGELOG.md) has the
+details.
+
 ## Next
 
-Move a session from the menu bar app: drag its row onto another
-machine's tile, or use the right-click "Move to" menu or the VoiceOver
-action. A confirm card lists what goes across before anything moves, and
-a busy session moves when its turn ends. The app asks the local watcher
-to do the move, so the app still never runs ssh or magi. The first
-version moves plain Claude Code sessions between this Mac and one other
-machine.
-
-Later: sessions in the Claude desktop app or under `claude rc`, and
-moves between two other machines through this Mac.
+Moving the sessions the app refuses today: sessions in the Claude
+desktop app or under `claude rc`, and moves between two other machines
+through this Mac.
 
 ## Still open
 
-[Next](#next) is the only new work planned. These are checks 1.0
-shipped without, and [Known limits](docs/support.md#known-limits) has
-the rest.
+[Next](#next) is the only new work planned. These are checks magi
+still owes, and [Known limits](docs/support.md#known-limits) has the
+rest.
 
+- Moving from the menu bar has run in CI only. The hand test on a real
+  Mac and real moves in both directions haven't happened yet.
 - The menu bar app was built and used on macOS 27 only. It hasn't run
   on macOS 26.
 - Its install hasn't run on a new Mac account or a standard account. It

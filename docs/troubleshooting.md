@@ -9,7 +9,8 @@ session running where it was. When you aren't sure what happened, ask
 
 magi only moves a session between Claude Code versions its tests passed
 with, and a nightly job tests the newest one. Try again the next day. If
-the nightly failed, an issue on the repository names the version.
+the nightly failed, an issue on the repository names the version. A move
+from the menu bar app shows this message on its card.
 
 **`older than magi supports`** or **`which fails magi's tests`**
 
@@ -180,6 +181,75 @@ The app shows what the watcher last heard. Check that the machine is on
 and reachable, then ask "check magi on my homelab". If every machine
 says it, the watcher on this Mac isn't running: ask Claude to set up
 magi again, and read `~/Library/Logs/magi-watch.log`.
+
+**A machine's tile is dimmed while you drag a session**
+
+That machine can't take the session. The tile shows a short reason, such
+as "this Mac first" or "waiting on you". For the full reason,
+right-click the session and choose Move to: it is under the machine's
+name.
+
+- `Already here`: the session runs on that machine.
+- `Runs in the Claude app`: the app doesn't move Claude desktop app
+  sessions.
+- `Waiting on your answer`: answer the session, then move it.
+- `Move it to this Mac first`: one end of a move must be this Mac. Drag
+  the session to this Mac, then to the other machine.
+- `Only sessions started with the claude command move for now`: the
+  session was started another way, such as by `claude rc`.
+- `homelab runs an older magi; update it first`: this names the machine
+  the session runs on, and every tile is dimmed. The magi there doesn't
+  say how its sessions were started. Update magi there.
+- `homelab isn't answering`: this names the machine that isn't
+  answering, the session's own or the tile's. See the entry above.
+
+**`This list changed since you said yes.`**
+
+What goes changed after the card listed it, for example a new secret
+file appeared. Nothing moved. The card shows the new list. Read it and
+click Move again, or Cancel.
+
+**`was still in its turn after 30m0s.`**
+
+The card shows the session's name before this. The watcher waits up to
+30 minutes for a session's turn to end. This turn took longer, so the
+session stays where it is. Click OK and move it again when the turn
+ends. A session that starts a new turn just as it is about to move stays
+too, and the card says so.
+
+**`is waiting on you`**
+
+The card shows the session's name before this. The watcher doesn't move
+a session that waits on your answer. Answer it, then move it again.
+
+**`wasn't started with the claude command, and magi only moves those`**
+
+The watcher refused the session. It was started another way, such as by
+`claude rc` or in the Claude app.
+
+**`magi on homelab is older and doesn't say how ... was started; update it`**
+
+The magi on the machine the session runs on is too old for a move from
+the app. Update magi there, then move the session again.
+
+**`magi didn't answer, so nothing moved`**
+
+The watcher on this Mac didn't answer the app within about 2 minutes.
+Check that it runs: see the entry for a machine that says
+`not answering`.
+
+**`magi's watcher restarted`**
+
+The watcher on this Mac restarted before the move began. Nothing moved.
+Move the session again.
+
+**A move shows as interrupted**
+
+The watcher on this Mac restarted during the move. The card shows the
+message with an OK button, and OK dismisses it. magi settles the move on
+its own. If the session moved, its row moves to the new machine. If the
+card says `status says where the session carries on`, ask Claude "what
+did magi do?".
 
 ## Still stuck
 

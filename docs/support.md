@@ -95,6 +95,19 @@ network, and before the lists. It hasn't been measured since.
   through a published release yet.
 - The app has no Time Sensitive notifications, so a Focus holds them
   back.
+- The app moves a session only between this Mac and one other machine,
+  and only a session started with the `claude` command. It refuses a
+  session in the Claude desktop app, a child of `claude rc`, which
+  reports `sdk-cli`, and a move between two other machines.
+- For a busy session moved from the app, the watcher waits up to 30
+  minutes for its turn to end.
+- If the session on the other machine starts a turn just before a move
+  to this Mac stops it, the stop waits for that turn to end, up to
+  another 30 minutes, and ignores a cancel.
+- A queued move can be overtaken by a newer one.
+- Moving from the app has run in the CI suite only. Nobody has dragged a
+  session on a real Mac yet, and no move from the app has run between
+  two real machines.
 - iTerm2 and other terminal apps come to the front as an app, not at
   the session's window, and only for a session in tmux.
 - The nightly depends on one Claude account, and only raises the newest
@@ -135,7 +148,8 @@ breaking one of these needs 2.0.
   uses is ignored.
 - The fields of `~/.magi/live/<machine>.json`, which can gain new ones.
   A session's `tmux` field is a tmux pane id such as `%3`, not a window
-  id.
+  id. Its `entrypoint` field is how Claude Code says the session was
+  started, such as `cli` for the `claude` command.
 - The lines of `~/.magi/handoffs.jsonl`, which can gain new fields.
 
 Anything else can change in any release. That includes message wording,

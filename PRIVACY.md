@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated 20 November 2026.
+Last updated 1 December 2026.
 
 magi is software you run on your own machines. It has no servers, no
 telemetry, no analytics, no accounts and no crash reports. Nobody
@@ -17,7 +17,8 @@ chose, and nowhere else.
 - The gitignored files that match your `secrets` patterns.
 
 Before a move magi lists what goes, and Claude asks you first when secret
-files, untracked files, or 50 MB or more would go.
+files, untracked files, or 50 MB or more would go. A move from the menu
+bar app shows that list on a card every time and waits for your click.
 [SECURITY.md](SECURITY.md) has the exact rules, the defaults and what
 stays behind.
 
@@ -33,6 +34,17 @@ magi keeps its settings in `~/.config/magi/config.toml` and its state in
 ids, machine names and folder paths, and the output of tasks you sent.
 None of it leaves your machines. [SECURITY.md](SECURITY.md) lists every
 file.
+
+A move from the menu bar app adds two things on the Mac. A request file
+in `~/.magi/requests` holds its id, its kind, the session id, the two
+machine names, the app's process id and a time, and a move request
+holds a fingerprint of the list. It holds no file names or text, and is
+removed after its move ends. `~/.magi/moves.json` holds the session's
+title, the list, which names untracked, left-out and secret files, and
+any error, which can quote paths and file names. It stays on this Mac.
+An old entry is removed when the file is next written, at least a
+minute after its move finished.
+[SECURITY.md](SECURITY.md#moving-from-the-menu-bar-app) has the detail.
 
 ## Requests to GitHub
 

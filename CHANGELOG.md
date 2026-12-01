@@ -4,6 +4,42 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
+## Unreleased
+
+- The menu bar app moves a session. Drag its row onto another machine's
+  tile, or right-click the row and pick "Move to", or press ⌘M on the
+  highlighted row. VoiceOver has a "Move to" action per machine. A tile
+  that can't take the session is dimmed while you drag, and the menu
+  gives the reason.
+  It moves sessions started with the `claude` command, between this Mac
+  and one other machine.
+- After a drop the row becomes a card that lists what goes, with Cancel
+  and Move. It shows on every move. A busy session moves when its turn
+  ends, and Cancel is offered until the card says it's moving.
+- Your yes is now bound to a fingerprint of the list. It covers the
+  target, the session, the branch, the names of secret and untracked
+  files, and whether the copy is 50 MB or more. If one of those changed
+  between the list and the yes, such as a new secret file, nothing
+  moves and you get the new list. Claude's yes is bound the same
+  way: `move_session` returns a `digest` with the list and takes it back
+  to move, and the handoff skill passes it as `magi arm --digest`.
+- To move a session the app runs no ssh and no magi. It writes a
+  request file to `~/.magi/requests`, and the watcher on this Mac reads it and does the
+  move with the same code as `move_session`. A request holds no file
+  names or text. If the app quits mid-move, the move goes on.
+- The app picks up moves in progress after it relaunches.
+- A move cut off by a watcher restart shows as interrupted until magi
+  settles it.
+- Live files gain `entrypoint`, how Claude Code says a session was
+  started.
+- The watcher log no longer names files when it takes a session back.
+- Secret file names in the list are sorted, so the list reads the same
+  on every machine.
+- A move to another machine is checked before the session is stopped:
+  tested Claude Code versions on both machines, where it goes, and that
+  a checkout already there accepts the changes. Before, the session was
+  stopped first, so a failure magi could have predicted cost it a turn.
+
 ## 1.1.1, 2026-11-23
 
 - A card's list now has a breadcrumb for a header, such as

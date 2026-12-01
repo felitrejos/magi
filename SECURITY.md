@@ -93,13 +93,32 @@ input in the copy a session left, and contacts nothing.
 Before a move copies anything, magi lists what goes. That is the branch
 and its changed files, untracked and secret files by name, the size, what
 `exclude` leaves out, and whether the project's `.magi.toml` would run.
+The menu bar app's card leaves out that last one. `.magi.toml` runs
+nothing until you approve it, on any move.
 When the list holds a secret file, an untracked file, or 50 MB or more,
-`magi arm` arms nothing and `move_session` moves nothing until Claude
-calls it again with your yes.
+`magi arm` arms nothing and `move_session` moves nothing. They return
+the list and its fingerprint, and Claude calls again with your yes.
+
+- The fingerprint is a SHA-256 over the target machine, the session id,
+  the branch, the sorted secret file names, the sorted untracked file
+  names, and whether the copy is 50 MB or more. It doesn't cover the
+  names of changed files, the files `exclude` leaves out, the Git LFS
+  count, the file count, the exact size, or whether `.magi.toml` would
+  run.
+- The yes carries the fingerprint: the `digest` input of `move_session`,
+  or `magi arm <host> <session> --digest <digest>` from the handoff
+  skill.
+- magi works out the list again and moves only when the fingerprint
+  matches. Otherwise nothing moves, and it returns the new list and its
+  fingerprint.
 
 The rule lives in magi, so Claude can't skip the first answer. The yes
-itself passes through Claude, and nothing checks that you gave it, as
-with every tool Claude calls for you.
+itself still passes through Claude, and magi can't check that you gave
+it, as with every tool Claude calls for you. What magi checks is that
+the yes is for the list it returned, as far as the fingerprint covers
+it. In the menu bar app the yes is your click, and magi can't check
+that one either:
+[Moving from the menu bar app](#moving-from-the-menu-bar-app) says why.
 
 ## A move that was cut off
 
@@ -122,6 +141,7 @@ with every tool Claude calls for you.
 ## The watcher
 
 `magi watch` lets a laptop that takes no incoming SSH take sessions back.
+It also does the moves the menu bar app asks for.
 `setup_machine` installs it as a launchd agent on macOS or a systemd user
 unit on Linux. It runs as you, never as root, and starts at login.
 
@@ -182,7 +202,9 @@ unit on Linux. It runs as you, never as root, and starts at login.
   SSH destination, load, memory, memory pressure, swap, disk, boot time,
   battery, whether it's reached through a relay, the last hour of CPU,
   temperature, thermal level and network traffic, and each session's id,
-  title, folder, state, what it waits on, CPU and its last hour, memory,
+  title, folder, state, how Claude Code says it was started
+  (`entrypoint`, `cli` for the `claude` command), what it waits on,
+  CPU and its last hour, memory,
   Remote Control link, Claude desktop session id (`hostSession`), tmux
   pane, Rex session and block ids, and on macOS the bundle id of the app
   it runs in (`app`) and its terminal device (`tty`). For the monitor's
@@ -204,7 +226,19 @@ unit on Linux. It runs as you, never as root, and starts at login.
   no other file contents and no conversation text. In the lines about
   taking a session back, line breaks inside an error or report are
   replaced, so each of those entries stays on one line. Other lines
-  print errors as they are. When it can't read a stats line it logs
+  print errors as they are. Taking a session back logs its steps and
+  its report, not the list of what it copied. Lines about moves from
+  the menu bar app start with `app:`. They hold each step, and then
+  the move's report on one line: the short session id, the target, the
+  time each step took, where the session runs, its Remote Control
+  link, the folder if it is new, forwarded ports and notes. A move
+  that fails logs its full error on one line. The log also says when a
+  request is refused, with the reason, when a request was taken before
+  and removed, when a request can't be taken, when the requests folder
+  can't be read, once per new reason, and when `moves.json` can't be
+  written. For app moves it never holds the list of what goes, secret
+  file names, replies or prompts, except where an error quotes them.
+  When it can't read a stats line it logs
   the whole line, which can hold process names, volume names and mount
   points, interface names and sensor names.
 
@@ -240,9 +274,10 @@ magi's version when magi updates.
   pinned requirement, `setup_machine` leaves it as it is and only opens
   it if it isn't running.
 
-The macOS menu bar app reads `~/.magi/live` and shows what is in it. To
-open a session where it runs, it opens apps and links through macOS and
-runs `osascript`, `rex` and `tmux` itself, never `ssh` or `magi`.
+The macOS menu bar app reads `~/.magi/live` and `~/.magi/moves.json` and
+shows what is in them. To open a session where it runs, it opens apps
+and links through macOS and runs `osascript`, `rex` and `tmux` itself,
+never `ssh` or `magi`.
 
 - It runs your login shell with `command -v rex` or `command -v tmux` to
   find those tools on your `PATH`, once per launch for each, and again
@@ -260,9 +295,120 @@ runs `osascript`, `rex` and `tmux` itself, never `ssh` or `magi`.
 - A session in tmux with no terminal attached opens in a new window
   running `tmux attach`, through `ssh -t` for another machine. In
   Terminal that window runs a temporary `.command` file that deletes
-  itself first. Apart from its own settings, and creating the
-  `~/.magi/live` folder when it is missing, that is the only file the
-  app writes.
+  itself first.
+- To move a session it writes a request file in `~/.magi/requests/`,
+  and deletes that file to cancel. The next section says what the
+  watcher does with it.
+- Apart from its own settings, and creating the `~/.magi/live` and
+  `~/.magi/requests` folders when they are missing, the `.command` file
+  and the request files are the only files the app writes.
+
+## Moving from the menu bar app
+
+Dragging a session onto a machine in the app moves it. The app writes a
+request file, and the watcher on this Mac does the move with the same
+code as `move_session`. If the app quits mid-move, the move goes on.
+
+- The app creates `~/.magi/requests` with mode 0700. It writes
+  `<uuid>.tmp` there with mode 0600, refusing a name that exists, then
+  renames it to `<uuid>.json`.
+- A request holds only its version `v`, its `id`, its `kind` (`preview`
+  or `move`), the `session` id, the `from` and `to` machine names, the
+  app's `pid`, the `created` time and, for a move, the `digest`. It
+  holds no file names and no text.
+- The watcher reads the folder every second. It opens `~/.magi` with
+  Go's `os.Root`, so no path can leave it. `requests` and
+  `requests/taken` must be real folders, not links, owned by you, with
+  no group or other permission bits, and unchanged while opened.
+- It renames a request into `requests/taken/` before it reads it, so
+  each request runs at most once. It remembers the ids it took for 2
+  minutes, and on start it reads them from `taken/`. A request whose id
+  it took before is deleted and logged, not run. A taken request stays
+  in `taken/` until its move ends, because the cancel check needs it.
+  It is removed then, and no sooner than about 2 minutes after it was
+  taken.
+- It refuses a request unless all of this holds, checked in this order:
+  - The file is a regular file, not a link, owned by you, with no group
+    or other permission bits, and is the same file after opening.
+  - It is at most 4096 bytes of JSON, with only the known fields and
+    nothing after it.
+  - `v` is 1, `id` is the file's name, and `kind` is `preview` or
+    `move`.
+  - `session` has the form of a session id.
+  - `from` and `to` are machines in your config or this machine, and
+    exactly one of them is this machine.
+  - `created` is at most 2 minutes old and not in the future.
+  - `pid` is a running process.
+  - A move carries a `digest` of 64 hex characters, and a preview
+    carries none.
+- A refused request is deleted, logged with the reason, and shown in
+  the app as failed.
+- A preview returns the list of what goes and its fingerprint, and the
+  app shows the list on every drop. Your click on Move is the yes: it
+  sends a move request with that fingerprint as its `digest`.
+- The watcher works out the list again and moves only when the
+  fingerprint matches. Otherwise nothing moves, and the app shows the
+  new list to say yes to again. The watcher enforces this, not the
+  app.
+- It checks again after the session has stopped, and a change found
+  then fails the move. The session is already stopped, so magi reopens
+  it in a tmux window on the machine it was leaving. If that fails, the
+  error says where to resume it. The app then shows the new list, as
+  for any changed list.
+- When the list holds no secret file, no untracked file and less than
+  50 MB, magi doesn't require the fingerprint. The app sends one
+  anyway.
+- Before it stops the session, the watcher refuses three kinds of
+  session itself: one that wasn't started with the `claude` command,
+  one waiting on you, and one whose machine runs a magi too old to
+  report `entrypoint`. A session started with the `claude` command has
+  the `entrypoint` `cli`. Any other value is refused, which covers the
+  Claude desktop app and the children of `claude rc`.
+- Then, still before it stops the session, it runs every check of any
+  move: tested Claude Code versions on both machines, where the session
+  goes, and that a checkout already there accepts the changes.
+- The app checks the same things and dims the tile, but only the
+  watcher's check counts.
+- App moves run one at a time. A later one waits, and a newer request
+  can take the turn before an older one that waits.
+- To cancel, the app deletes its request file, in `requests/` or
+  `requests/taken/`. The watcher checks that the file is still there
+  before it stops the session, and every second while it waits for a
+  busy session's turn to end. The app offers Cancel while the watcher
+  checks, on the list, while the move waits for the turn and while it
+  is queued. It doesn't once the card says the session is moving.
+- One wait ignores a cancel. If the session on the other machine starts
+  a turn just before a move to this Mac stops it, the stop waits for
+  that turn to end, up to another 30 minutes.
+
+The watcher trusts any process running as you, as it trusts the other
+files in `~/.magi`.
+
+- `pid` only has to be some running process, checked when the request
+  is read. It doesn't have to be the app.
+- The fingerprint is a plain SHA-256 that anyone can compute. It isn't
+  a secret.
+- So anything running as your user could write a preview and then a
+  move. That includes Claude, through a shell command.
+- In the app your click is the yes, but a request doesn't prove that a
+  click happened.
+
+The watcher writes `~/.magi/moves.json` for the app to read, in one
+rename, readable only by you.
+
+- Each entry holds the request id, the session id and title, the two
+  machines, the move's state and step, the time each step took, the
+  list of what goes, its fingerprint, where the session now runs, the
+  error if it failed, and when it finished.
+- The list holds file names, secret file names included, for the app to
+  show. The error text can quote folder paths and file names. Both stay
+  on this Mac.
+- A finished entry is removed when the file is next written, at least a
+  minute after it finished. So the list from a cancelled preview can
+  stay until the next move.
+- If the watcher restarts mid-move, a move with a journal is marked
+  `interrupted` until magi settles it, then `moved` or `failed`. A move
+  without one is marked `failed`.
 
 ## Sending work
 
@@ -326,6 +472,8 @@ State is in `~/.magi`.
 | `live/` | One file per machine, written by `magi watch` |
 | `moved/`, `handoffs.jsonl` | Where each session went, and a log of handoffs and settled moves |
 | `moves/` | One journal per move in progress or cut off |
+| `requests/` | Move requests from the menu bar app, and in `taken/` the ones the watcher took |
+| `moves.json` | The state of the menu bar app's moves, written by `magi watch` |
 | `forwards/`, `tabs/`, `setup/` | Forwarded ports, and a moved session's tmux window and setup state |
 | `tasks/` | Task records and logs here, working tree copies on the other machine |
 | `allowed`, `folders` | Approved `.magi.toml` hashes, and folders copied here that aren't git repositories |

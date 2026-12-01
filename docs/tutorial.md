@@ -53,7 +53,8 @@ Ask "does anything need me?" and Claude lists the sessions on all your
 machines. Then say "move the billing session to the homelab" or "bring
 the billing session here". Claude says which session goes where and
 waits for your yes. A session in the middle of a turn, or waiting on you,
-isn't moved. A session you quit moves too, by its full id.
+isn't moved. A session you quit moves too, by its full id. On a Mac, the
+menu bar app in step 6 moves a session too, without Claude.
 
 ## 5. Approve a project's setup
 
@@ -94,6 +95,18 @@ the menu bar gets a badge when a session is waiting on you.
   shows the session's title, and a click opens it. The header reads
   machine › card: click the machine's name or press Escape to step back
   one level.
+- **Move a session.** Drag its row onto another machine's tile. Or
+  right-click the row and choose Move to, or press ⌘M on the highlighted
+  row. The row becomes a card that lists what goes: the branch, its
+  commits and changed files, new files and secret files by name, and the
+  conversation. Click Move, or Cancel to leave the session where it is.
+  Return and Escape do the same when the card is highlighted: the
+  pointer is on it, or you reached it with the arrow keys. A busy
+  session waits for its turn to end, then moves. Cancel is offered
+  while magi checks, on the list, and while the move waits. Once the
+  card says it's moving, it goes on. The row then reappears under its
+  new machine. A tile that can't take the session is dimmed, and
+  [Troubleshooting](troubleshooting.md) lists the reasons.
 - **Notifications.** The first time a session starts waiting, macOS asks
   whether magi may send notifications. After that you get one per wait,
   and a click on it opens the session.
