@@ -46,23 +46,29 @@ struct PanelView: View {
             return rows.flatMap { row in
                 guard let transfer = store.transfer(row.id) else { return [(row.id, row.route.map { route in { open(route) } })] }
                 let moves: (() -> Void)? = transfer.stage.isConfirm ? { store.confirm(row.id) } : nil
-                return [(row.id, moves)] + transfer.buttons.map { button in (button.id(on: row.id), { store.press(button, on: row.id) }) }
+                return [(row.id, moves)] + transfer.buttons.map { button in
+                    (button.id(on: row.id), {
+                        store.press(button, on: row.id)
+                        highlight = row.id
+                    })
+                }
             }
         }
         return entries.compactMap { entry in entry.row?.route.map { route in (entry.id, { open(route) }) } }
     }
 
     private var carded: Row? {
-        highlight.flatMap { id in rows.first { id == $0.id || id.hasPrefix("\($0.id) ") } }
+        rows.first { CardButton.focused(highlight, on: $0.id) }
     }
 
     private func escape() {
-        guard let row = carded, store.transfer(row.id)?.buttons.contains(where: { $0 != .move }) == true else { return back() }
+        guard let row = carded, store.transfer(row.id)?.buttons.isEmpty == false else { return back() }
         store.cancel(row.id)
+        highlight = row.id
     }
 
     private func showMoves() -> Bool {
-        guard let row = rows.first(where: { $0.id == highlight }), store.transfer(row.id) == nil, store.machines.count > 1, let frame = frames.byID[row.id] else { return false }
+        guard let row = rows.first(where: { $0.id == highlight }), store.movable(row), let frame = frames.byID[row.id] else { return false }
         MoveMenu.show(store.targets(row), below: frame) { store.move(row, to: $0) }
         return true
     }
@@ -134,6 +140,7 @@ struct PanelView: View {
             .focusable()
             .focusEffectDisabled()
             .focused($focused)
+            .onDisappear { moveKey.show = { false } }
             .onAppear {
                 moveKey.show = showMoves
                 focused = true
@@ -316,9 +323,9 @@ struct SessionList: View {
             }
             ForEach(rows) { row in
                 let transfer = store.transfer(row.id)
-                let focused = highlight.map { $0 == row.id || $0.hasPrefix("\(row.id) ") } ?? false
+                let focused = CardButton.focused(highlight, on: row.id)
                 VStack(spacing: 0) {
-                    SessionRow(row: row, showsMachine: showsMachine, highlighted: transfer == nil && focused, usage: scope != nil, now: now, movable: transfer == nil && store.machines.count > 1, targets: { store.targets(row) }, dragging: $dragging, open: open) { store.move(row, to: $0) }
+                    SessionRow(row: row, showsMachine: showsMachine, highlighted: transfer == nil && focused, usage: scope != nil, now: now, movable: store.movable(row), targets: { store.targets(row) }, dragging: $dragging, open: open) { store.move(row, to: $0) }
                         .opacity(dragging == row.id ? 0.4 : 1)
                     if let transfer {
                         MoveCard(transfer: transfer, highlight: highlight) { store.press($0, on: row.id) }
@@ -813,7 +820,7 @@ struct Tile: View {
         .padding(.horizontal, 8)
         .frame(height: 44)
         .background { plate }
-        .opacity(answers ? 1 : 0.6)
+        .opacity(answers || refusal != nil ? 1 : 0.6)
         .animation(.easeOut(duration: 0.15), value: hovered)
         .animation(.easeOut(duration: 0.15), value: targeted)
         .animation(.easeOut(duration: 0.15), value: refusal)

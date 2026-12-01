@@ -56,6 +56,10 @@ final class Store {
         machines.keys.sorted().filter { $0 != row.machine }.map { Target(name: $0, refusal: row.refusal(to: $0, here: here, answering: answering)) }
     }
 
+    func movable(_ row: Row) -> Bool {
+        transfer(row.id) == nil && machines.count > 1
+    }
+
     func transfer(_ session: String) -> Transfer? {
         transfers[session].flatMap { $0.stage == .moved ? nil : $0 }
     }
@@ -81,7 +85,7 @@ final class Store {
         guard let transfer = transfers[session] else { return }
         withdraw(transfer.request)
         dismissed.insert(transfer.request.id)
-        if transfer.heard, transfer.request.kind == .move, [.checking, .waiting, .queued].contains(transfer.stage) {
+        if transfer.heard, transfer.request.kind == .move, transfer.stage.beforeStop {
             transfers[session]?.cancelling = true
             expire(transfer.request, when: \.withdrawing)
         } else {
@@ -187,8 +191,8 @@ final class Store {
             }
         }
         for entry in entries where !entry.finished && transfers[entry.session] == nil && !dismissed.contains(entry.request) {
-            guard let row = rows.first(where: { $0.id == entry.session }) else { continue }
-            transfers[entry.session] = Transfer(row: row, request: Request(id: entry.request, kind: .move, session: entry.session, from: entry.from, to: entry.to, digest: nil), stage: entry.stage, heard: true)
+            guard let session = rows.first(where: { $0.id == entry.session })?.session else { continue }
+            transfers[entry.session] = Transfer(row: Row(machine: entry.from, remote: machines[entry.from]?.remote, session: session), request: Request(id: entry.request, kind: .move, session: entry.session, from: entry.from, to: entry.to, digest: nil), stage: entry.stage, heard: true)
         }
         arrange()
     }
@@ -209,7 +213,7 @@ final class Store {
         let heard = machines.filter { $0.value.answers(at: now) }
         answering = Set(heard.keys)
         if let here, !answering.contains(here) {
-            for (session, transfer) in transfers where transfer.heard && transfer.stage.watched {
+            for (session, transfer) in transfers where transfer.heard && transfer.stage.beforeStop {
                 fail(session)
             }
         }

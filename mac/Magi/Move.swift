@@ -91,8 +91,8 @@ enum Stage: Equatable {
         }
     }
 
-    var watched: Bool {
-        inFlight && !isConfirm
+    var beforeStop: Bool {
+        [.checking, .waiting, .queued].contains(self)
     }
 
     var isConfirm: Bool {
@@ -120,7 +120,7 @@ struct Transfer {
     var cancelling = false
 
     var withdrawing: Bool {
-        cancelling && [.checking, .waiting, .queued].contains(stage)
+        cancelling && stage.beforeStop
     }
 
     var to: String {
@@ -128,12 +128,12 @@ struct Transfer {
     }
 
     var buttons: [CardButton] {
-        if withdrawing { return [] }
-        return switch stage {
-        case .checking, .waiting, .queued: [.cancel]
+        switch stage {
+        case _ where withdrawing: []
+        case _ where stage.beforeStop: [.cancel]
         case .confirm: [.cancel, .move]
         case .failed, .interrupted: [.ok]
-        case .moving, .moved, .cancelled: []
+        default: []
         }
     }
 
@@ -162,6 +162,10 @@ enum CardButton: String {
 
     func id(on session: String) -> String {
         "\(session) \(rawValue)"
+    }
+
+    static func focused(_ highlight: String?, on session: String) -> Bool {
+        highlight.map { $0 == session || $0.hasPrefix("\(session) ") } ?? false
     }
 }
 

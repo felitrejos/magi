@@ -206,7 +206,6 @@ struct MoveTests {
         #expect(store.transfer(blog)?.cancelling == true)
         try report([entry(move, "cancelled")])
         await until { store.transfer(blog) == nil }
-        try report([entry(move, "waiting")])
         try report([entry(move, "waiting"), entry(UUID().uuidString.lowercased(), "queued", session: notes)])
         await until { store.transfer(notes)?.stage == .queued }
         #expect(store.transfer(blog) == nil)
@@ -257,6 +256,31 @@ struct MoveTests {
         try publish(live(answering: false, sessions: [blogSession]), as: "laptop", in: home)
         await until { store.transfer(blog)?.stage == .failed(silence) }
         #expect(try FileManager.default.contentsOfDirectory(atPath: requests.path).isEmpty)
+    }
+
+    @Test func keepsAMoveThatAlreadyStoppedTheSessionWhenThisMacGoesQuiet() async throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = try await twoMachines()
+        let move = try await waiting(store)
+        try report([entry(move, "moving", step: "sync")])
+        await until { store.transfer(blog)?.stage == .moving("sync") }
+        try publish(live(answering: false, sessions: []), as: "laptop", in: home)
+        await until { store.answering == ["homelab"] }
+        #expect(store.transfer(blog)?.stage == .moving("sync"))
+    }
+
+    @Test func pinsAnAdoptedMoveToTheMachineItLeaves() async throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let move = UUID().uuidString.lowercased()
+        try report([entry(move, "moving", step: "start")])
+        let store = try await twoMachines(homelab: [blogSession.merging(["since": Date.now.formatted(.iso8601)]) { $1 }])
+        await until { store.transfer(blog)?.stage == .moving("start") }
+        #expect(store.transfer(blog)?.row.machine == "laptop")
+        try report([entry(move, "moved")])
+        try publish(live(sessions: []), as: "laptop", in: home)
+        await until { store.announcements.isEmpty && store.machines["laptop"]?.sessions.isEmpty == true }
+        #expect(store.rows.filter { $0.id == blog }.map(\.machine) == ["homelab"])
     }
 
     @Test func dropsAMoveTheWatcherHasNotTakenAtOnce() async throws {
@@ -332,10 +356,10 @@ struct MoveTests {
         try JSONSerialization.data(withJSONObject: ["answering": answering, "heard": Date.now.formatted(.iso8601), "ssh": ssh, "cores": 8, "load": 1, "memory": ["usedMB": 1, "totalMB": 2], "disk": ["usedMB": 1, "totalMB": 2], "sessions": sessions])
     }
 
-    private func twoMachines(sessions: [[String: Any]]? = nil, patience: Duration = .seconds(130)) async throws -> Store {
+    private func twoMachines(sessions: [[String: Any]]? = nil, homelab: [[String: Any]] = [], patience: Duration = .seconds(130)) async throws -> Store {
         try FileManager.default.createDirectory(at: home.appending(path: "live"), withIntermediateDirectories: true)
         try publish(live(sessions: sessions ?? [blogSession]), as: "laptop", in: home)
-        try publish(live(ssh: "homelab", sessions: []), as: "homelab", in: home)
+        try publish(live(ssh: "homelab", sessions: homelab), as: "homelab", in: home)
         let store = Store(home: home, patience: patience)
         await until { store.machines.count == 2 }
         return store
