@@ -210,7 +210,7 @@ func TestAMoveWhoseUndoCantReachTheHostIsSettledOnceItAnswers(t *testing.T) {
 	if _, err := h.Run(context.Background()); err == nil {
 		t.Fatal("the move succeeded with the network down")
 	}
-	if out := f.status(); !strings.Contains(out, "magi can't reach server") || !journaled(id) || !strings.Contains(tmuxWindows(), "claude") {
+	if out := f.status(); !strings.Contains(out, "magi can't reach server") || !journaled(id) || !strings.Contains(f.rexWindows(), "claude") {
 		t.Fatalf("with the network down:\n%s", out)
 	}
 	if _, err := pushHere(Move{HostName: "other", Session: remoteSession{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), "magi can't reach server") || !journaled(id) {
@@ -220,8 +220,8 @@ func TestAMoveWhoseUndoCantReachTheHostIsSettledOnceItAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := f.status()
-	if journaled(id) || strings.Contains(tmuxWindows(), "claude") || !strings.Contains(out, "the user can resume it in "+f.local) {
-		t.Errorf("once the network is back, tmux has %q:\n%s", tmuxWindows(), out)
+	if journaled(id) || strings.Contains(f.rexWindows(), "claude") || !strings.Contains(out, "the user can resume it in "+f.local) {
+		t.Errorf("once the network is back, Rex has %q:\n%s", f.rexWindows(), out)
 	}
 }
 

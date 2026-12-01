@@ -31,40 +31,57 @@ func TestAHandoffWorksWhenTheServersLoginShellIsTcsh(t *testing.T) {
 	}
 }
 
-func TestTmuxLauncherOpensItsOwnWindowAndCleansUp(t *testing.T) {
+func TestRexLauncherOpensItsOwnWindowAndCleansUp(t *testing.T) {
 	f := newFixture(t)
-	f.isolatedTmux()
-	tm := sh.Tmux{Machine: f.remoteHost()}
+	rex := sh.Rex{Machine: f.remoteHost()}
 
-	first, err := tm.Start("my.group", "api · claude", f.remote, []string{"sleep", "60"}, true)
+	first, err := rex.Start(`my.group "x"`, "api · claude", f.remote, []string{"sleep", "60"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !first.SessionCreated || !strings.HasPrefix(first.Session, "$") || !strings.HasPrefix(first.Window, "@") || !strings.HasPrefix(first.Pane, "%") {
+	if !first.SessionCreated || !strings.HasPrefix(first.Session, "session:") || !strings.HasPrefix(first.Window, "window:") || !strings.HasPrefix(first.Block, "block:") {
 		t.Fatalf("first tab = %+v", first)
 	}
-	if env, _ := exec.Command("tmux", "show-environment", "-g", "LC_ALL").CombinedOutput(); strings.Contains(string(env), "LC_ALL=C") {
-		t.Errorf("the tmux server started with magi's LC_ALL=C: %s", env)
-	}
-	second, err := tm.Start("my.group", "web · claude", f.remote, []string{"sleep", "60"}, true)
+	second, err := rex.Start(`my.group "x"`, "web · claude", f.remote, []string{"sleep", "60"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if second.SessionCreated || second.Session != first.Session {
 		t.Fatalf("second tab = %+v, want a window in the same session", second)
 	}
-	windows, _ := exec.Command("tmux", "list-windows", "-t", first.Session, "-F", "#{window_name}").Output()
-	if got := strings.Fields(strings.ReplaceAll(string(windows), " · ", "·")); strings.Join(got, ",") != "api·claude,web·claude" {
-		t.Errorf("windows = %q", windows)
+	if got := f.rexWindows(); got != "my.group \"x\" api · claude\nmy.group \"x\" web · claude" {
+		t.Errorf("windows = %q", got)
 	}
-	if err := tm.Discard(second); err != nil {
+	if active := strings.TrimSpace(f.read(f.rexState("sessions", first.Session), "active")); active != first.Window {
+		t.Errorf("the active window is %s, want the first one, since the second didn't take focus", active)
+	}
+	if err := rex.Discard(second); err != nil {
 		t.Fatal(err)
 	}
-	if err := tm.Discard(first); err != nil {
+	if err := rex.Discard(first); err != nil {
 		t.Fatal(err)
 	}
-	if out, _ := exec.Command("tmux", "list-sessions").CombinedOutput(); strings.Contains(string(out), "my.group") {
-		t.Errorf("session left behind: %s", out)
+	if sessions := f.rex("ls", "--json"); strings.Contains(sessions, "my.group") {
+		t.Errorf("session left behind: %s", sessions)
+	}
+	if err := rex.Discard(first); err != nil {
+		t.Errorf("discarding a tab that's already gone: %v", err)
+	}
+}
+
+func TestDiscardingTheTabThatStartedASessionLeavesTheUsersOtherTabs(t *testing.T) {
+	f := newFixture(t)
+	rex := sh.Rex{Machine: f.remoteHost()}
+	tab, err := rex.Start("acme", "api · claude", f.remote, []string{"sleep", "60"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.rex("window", "new", "-s", "acme", "notes", "--json", "--", "sleep", "60")
+	if err := rex.Discard(tab); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.rexWindows(); got != "acme notes" {
+		t.Errorf("windows = %q, want only the user's own tab left in the acme session", got)
 	}
 }
 
@@ -93,9 +110,52 @@ func TestAHandoffMovesTheSessionAndOpensItInItsOwnTab(t *testing.T) {
 	if ref := f.git(f.local, "rev-parse", "-q", "--verify", parkedRef); ref == "" {
 		t.Error("the laptop checkout wasn't marked as handed off")
 	}
-	windows, _ := exec.Command("tmux", "list-windows", "-a", "-F", "#{session_name} #{window_name}").Output()
-	if !strings.Contains(string(windows), "acme api · claude") {
-		t.Errorf("tmux windows = %q, want the session's own tab in the acme session", windows)
+	if windows := f.rexWindows(); windows != "acme api · claude" {
+		t.Errorf("Rex windows = %q, want the session's own tab in the acme session", windows)
+	}
+}
+
+const rexClients = `{
+  "clients": [
+    {"client_id": "client:app", "info": {"kind": "app", "platform": "macos"}, "connection_state": "connected"},
+    {"client_id": "client:away", "info": {"kind": "app", "platform": "ios"}, "connection_state": "away"},
+    {"client_id": "client:cli", "info": {"kind": "cli"}, "connection_state": "connected"},
+    {"client_id": "client:bare", "connection_state": "connected"}
+  ]
+}
+`
+
+func TestAHandoffShowsTheNewTabInTheConnectedRexApps(t *testing.T) {
+	f := newFixture(t)
+	f.write(f.rexState(), "clients.json", rexClients)
+	res, err := f.handoffToServer("0f0f0f0f-1111-2222-3333-444444444445").Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Where != "open in Rex on fakehost (1 connected)" || len(res.Notes) > 0 {
+		t.Errorf("where = %q, notes %q", res.Where, res.Noted())
+	}
+	var asked []string
+	for _, call := range strings.Split(f.read(f.rexState(), "calls"), "\n") {
+		if strings.Contains(call, " do ") {
+			asked = append(asked, call)
+		}
+	}
+	if len(asked) != 1 || !strings.HasPrefix(asked[0], "-C client:app do session.select session_id=session:") || !strings.Contains(asked[0], " window_id=window:") {
+		t.Errorf("rex was asked %q, want the connected app alone to show the new tab", asked)
+	}
+}
+
+func TestAHandoffSaysWhenTheRexAppCantShowTheNewTab(t *testing.T) {
+	f := newFixture(t)
+	f.write(f.rexState(), "clients.json", rexClients)
+	f.write(f.rexState(), "remote-control-off", "")
+	res, err := f.handoffToServer("0f0f0f0f-1111-2222-3333-444444444446").Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Where != "running in Rex session acme on fakehost" || !strings.Contains(res.Noted(), "showing the new tab failed: the Rex app connected to fakehost didn't show it, so turn on Remote Control in its settings") {
+		t.Errorf("where = %q, notes %q", res.Where, res.Noted())
 	}
 }
 
@@ -112,8 +172,8 @@ func TestAFailedHandoffLeavesNoTabAndARetryPicksUpFromIt(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "transcript") || !strings.Contains(err.Error(), "trying again updates it") {
 		t.Fatalf("err = %v, want a transcript failure that says a retry updates the copy", err)
 	}
-	if windows, _ := exec.Command("tmux", "list-windows", "-a").Output(); len(windows) > 0 {
-		t.Errorf("a failed handoff left tmux windows: %s", windows)
+	if windows := f.rexWindows(); windows != "" {
+		t.Errorf("a failed handoff left Rex windows: %s", windows)
 	}
 	if err := os.Rename(aside, h.Session.Transcript); err != nil {
 		t.Fatal(err)

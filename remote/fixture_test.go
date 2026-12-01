@@ -46,6 +46,199 @@ if [ -n "$MAGI_TEST_REMOTE_HOME" ]; then export HOME="$MAGI_TEST_REMOTE_HOME"; f
 exec "${MAGI_TEST_LOGIN_SHELL:-sh}" -c "$*"
 `
 
+const fakeRex = `#!/bin/sh
+state=$MAGI_TEST_REX
+mkdir -p "$state/sessions" "$state/windows" "$state/blocks"
+printf '%s\n' "$*" >> "$state/calls"
+if [ -e "$state/down" ]; then
+  echo "Error: the Rex server could not be reached" >&2
+  exit 4
+fi
+client=
+while :; do
+  case $1 in
+    --autostart=*) shift ;;
+    --timeout) shift 2 ;;
+    -C) client=$2; shift 2 ;;
+    *) break ;;
+  esac
+done
+command=$1
+case $command in window | block | client | server) command="$1 $2"; shift ;; esac
+shift
+session= window= block= cwd=$PWD split= focus=true pos=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --) shift; break ;;
+    -s | --session) session=$2; shift 2 ;;
+    -w | --window) window=$2; shift 2 ;;
+    -b | --block) block=$2; shift 2 ;;
+    -c | --cwd) cwd=$2; shift 2 ;;
+    --split) split=$2; shift 2 ;;
+    --ratio | --label) shift 2 ;;
+    --focus=*) focus=${1#--focus=}; shift ;;
+    --json | -q | --short=false | -A) shift ;;
+    *) pos="$pos$1
+"; shift ;;
+  esac
+done
+str() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
+next() {
+  n=$(($(cat "$state/n" 2>/dev/null || echo 0) + 1))
+  echo "$n" > "$state/n"
+  printf '%s:fake-%06d-%s' "$1" "$n" "$$"
+}
+missing() {
+  echo "Error: $1 target \"$2\" not found" >&2
+  exit 3
+}
+prune() {
+  for b in "$state"/blocks/*; do
+    if [ -f "$b/pid" ] && ! kill -0 "$(cat "$b/pid")" 2>/dev/null; then rm -rf "$b"; fi
+  done
+  for w in "$state"/windows/*; do
+    if [ -d "$w" ] && ! cat "$state"/blocks/*/window 2>/dev/null | grep -qxF "${w##*/}"; then rm -rf "$w"; fi
+  done
+}
+end() {
+  pid=$(cat "$1/pid")
+  rm -rf "$1"
+  kill -HUP $(ps -A -o pid= -o ppid= | awk -v root="$pid" '{ parent[$1] = $2 } END { for (p in parent) { for (q = p + 0; q > 1 && q != root + 0; q = parent[q] + 0) continue; if (q == root + 0) print p } }') 2>/dev/null
+}
+start() {
+  b=$1 s=$2 w=$3
+  shift 3
+  mkdir -p "$state/blocks/.$b"
+  printf '%s\n' "$s" > "$state/blocks/.$b/session"
+  printf '%s\n' "$w" > "$state/blocks/.$b/window"
+  mkfifo "$state/blocks/.$b/input"
+  exec 3<>"$state/blocks/.$b/input"
+  (cd "$cwd" && REX_BLOCK=$b && export REX_BLOCK && exec "$@") <&3 3<&- > "$state/blocks/.$b/log" 2>&1 &
+  echo $! > "$state/blocks/.$b/pid"
+  exec 3<&-
+  mv "$state/blocks/.$b" "$state/blocks/$b"
+}
+open_window() {
+  mkdir -p "$state/windows/$2"
+  printf '%s\n' "$1" > "$state/windows/$2/session"
+  printf '%s\n' "$3" > "$state/windows/$2/label"
+  if [ "$focus" = true ] || [ ! -s "$state/sessions/$1/active" ]; then printf '%s\n' "$2" > "$state/sessions/$1/active"; fi
+}
+find_session() {
+  for s in "$state"/sessions/*; do
+    if [ "${s##*/}" = "$1" ] || [ "$(cat "$s/label" 2>/dev/null)" = "$1" ]; then
+      echo "${s##*/}"
+      return
+    fi
+  done
+  missing session "$1"
+}
+first=${pos%%
+*}
+prune
+case $command in
+  ls)
+    printf '{\n  "sessions": ['
+    sep=
+    for s in "$state"/sessions/*; do
+      [ -d "$s" ] || continue
+      printf '%s\n    {\n      "session_id": "%s",\n      "label": %s\n    }' "$sep" "${s##*/}" "$(str "$(cat "$s/label")")"
+      sep=,
+    done
+    printf '\n  ]\n}\n'
+    ;;
+  new)
+    s=$(next session) w=$(next window) b=$(next block)
+    mkdir -p "$state/sessions/$s"
+    printf '%s\n' "$first" > "$state/sessions/$s/label"
+    start "$b" "$s" "$w" "$@"
+    open_window "$s" "$w" "$window"
+    printf '{\n  "session_id": "%s",\n  "initial_windows": [\n    {\n      "window_id": "%s",\n      "block_ids": [\n        "%s"\n      ],\n      "revision": 1\n    }\n  ]\n}\n' "$s" "$w" "$b"
+    ;;
+  "window new")
+    s=$(find_session "$session") || exit
+    w=$(next window) b=$(next block)
+    start "$b" "$s" "$w" "$@"
+    open_window "$s" "$w" "$first"
+    printf '{\n  "window_id": "%s",\n  "block_ids": [\n    "%s"\n  ],\n  "revision": 2\n}\n' "$w" "$b"
+    ;;
+  split)
+    [ -d "$state/blocks/$block" ] || missing block "$block"
+    w=$(cat "$state/blocks/$block/window")
+    b=$(next block)
+    start "$b" "$(cat "$state/blocks/$block/session")" "$w" "$@"
+    printf '%s\n' "$split" > "$state/blocks/$b/split"
+    printf '{\n  "anchor_id": "%s",\n  "block_ids": [\n    "%s"\n  ],\n  "split_ids": [\n    "%s"\n  ],\n  "revision": 3\n}\n' "$block" "$b" "$(next split)"
+    ;;
+  "window ls")
+    s=$(find_session "$session") || exit
+    for w in "$state"/windows/*; do
+      if [ -d "$w" ] && [ "$(cat "$w/session")" = "$s" ]; then echo "${w##*/}"; fi
+    done
+    ;;
+  "block ls")
+    s=$(find_session "$session") || exit
+    printf '{\n  "blocks": ['
+    sep=
+    for b in "$state"/blocks/*; do
+      if [ -d "$b" ] && [ "$(cat "$b/session")" = "$s" ]; then
+        printf '%s\n    {\n      "block_id": "%s",\n      "label": "shell",\n      "window_id": "%s"\n    }' "$sep" "${b##*/}" "$(cat "$b/window")"
+        sep=,
+      fi
+    done
+    printf '\n  ]\n}\n'
+    ;;
+  "block call")
+    [ -d "$state/blocks/$block" ] || missing block "$block"
+    printf '{"last_exit":null,"child":{"pid":%s,"name":"sh"}}\n' "$(cat "$state/blocks/$block/pid")"
+    ;;
+  "block close")
+    printf '%s' "$pos" | while read -r b; do
+      [ -d "$state/blocks/$b" ] || missing block "$b"
+      end "$state/blocks/$b"
+    done || exit
+    prune
+    ;;
+  "window close")
+    printf '%s' "$pos" | while read -r w; do
+      [ -d "$state/windows/$w" ] || missing window "$w"
+      for b in "$state"/blocks/*; do
+        if [ -d "$b" ] && [ "$(cat "$b/window")" = "$w" ]; then end "$b"; fi
+      done
+      rm -rf "$state/windows/$w"
+    done
+    ;;
+  kill)
+    printf '%s' "$pos" | while read -r s; do
+      [ -d "$state/sessions/$s" ] || missing session "$s"
+      for b in "$state"/blocks/*; do
+        if [ -d "$b" ] && [ "$(cat "$b/session")" = "$s" ]; then end "$b"; fi
+      done
+      for w in "$state"/windows/*; do
+        if [ -d "$w" ] && [ "$(cat "$w/session")" = "$s" ]; then rm -rf "$w"; fi
+      done
+      rm -rf "$state/sessions/$s"
+    done
+    ;;
+  "client ls")
+    cat "$state/clients.json" 2>/dev/null || printf '{\n  "clients": []\n}\n'
+    ;;
+  do)
+    if [ -e "$state/remote-control-off" ]; then
+      echo "Error: client $client doesn't allow actions: Remote Control is off" >&2
+      exit 1
+    fi
+    ;;
+  "server status")
+    printf '{\n  "rex_version": "0.1.0-preview.25",\n  "api_revision": 24\n}\n'
+    ;;
+  *)
+    echo "Error: unknown command $command" >&2
+    exit 2
+    ;;
+esac
+`
+
 type fixture struct {
 	t      *testing.T
 	home   string
@@ -69,8 +262,10 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	t.Setenv("TMUX", "")
-	t.Setenv("TMUX_PANE", "")
+	t.Setenv("MAGI_TEST_REX", filepath.Join(home, "rex"))
+	t.Setenv("REX_BLOCK", "")
+	t.Setenv("REX_SERVER", "")
+	t.Setenv("REX_CLIENT", "")
 	t.Setenv("MAGI_RELEASE_URL", "file://"+t.TempDir())
 	builtin, err := parseTested(builtinTested)
 	if err != nil {
@@ -82,6 +277,8 @@ func newFixture(t *testing.T) *fixture {
 	f.tool("docker", "#!/bin/sh\nexit 1\n")
 	f.tool("podman", "#!/bin/sh\nexit 1\n")
 	f.tool("tailscale", "#!/bin/sh\nexit 1\n")
+	f.tool("rex", fakeRex)
+	t.Cleanup(f.endRex)
 	f.tool("launchctl", "#!/bin/sh\necho \"$*\" >> \"$HOME/service-calls\"\n")
 	f.tool("systemctl", "#!/bin/sh\necho \"$*\" >> \"$HOME/service-calls\"\n")
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -264,28 +461,49 @@ func (f *fixture) config(body string) {
 	f.write(filepath.Join(f.home, ".config", "magi"), "config.toml", body)
 }
 
-func (f *fixture) isolatedTmux() {
+func (f *fixture) rex(args ...string) string {
 	f.t.Helper()
-	if _, err := exec.LookPath("tmux"); err != nil {
-		f.t.Skip("tmux isn't installed")
-	}
-	sockets, err := os.MkdirTemp("", "tm")
+	out, err := exec.Command(filepath.Join(f.home, "bin", "rex"), args...).CombinedOutput()
 	if err != nil {
-		f.t.Fatal(err)
+		f.t.Fatalf("rex %v: %v\n%s", args, err, out)
 	}
-	f.t.Cleanup(func() { os.RemoveAll(sockets) })
-	f.t.Setenv("TMUX_TMPDIR", sockets)
-	f.t.Cleanup(func() {
-		out, _ := exec.Command("tmux", "list-panes", "-a", "-F", "#{pane_pid}").Output()
-		exec.Command("tmux", "kill-server").Run()
-		deadline := time.Now().Add(5 * time.Second)
-		for _, field := range strings.Fields(string(out)) {
-			pid, _ := strconv.Atoi(field)
-			for pid > 0 && syscall.Kill(pid, 0) == nil && time.Now().Before(deadline) {
-				time.Sleep(50 * time.Millisecond)
-			}
+	return string(out)
+}
+
+func (f *fixture) rexState(parts ...string) string {
+	return filepath.Join(append([]string{f.home, "rex"}, parts...)...)
+}
+
+func (f *fixture) rexWindows() string {
+	f.t.Helper()
+	f.rex("ls")
+	windows, _ := filepath.Glob(f.rexState("windows", "*"))
+	var lines []string
+	for _, w := range windows {
+		session := strings.TrimSpace(f.read(f.rexState("sessions", strings.TrimSpace(f.read(w, "session"))), "label"))
+		lines = append(lines, session+" "+strings.TrimSpace(f.read(w, "label")))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (f *fixture) endRex() {
+	sessions, _ := filepath.Glob(f.rexState("sessions", "*"))
+	pids, _ := filepath.Glob(f.rexState("blocks", "*", "pid"))
+	if len(sessions) == 0 {
+		return
+	}
+	for i, s := range sessions {
+		sessions[i] = filepath.Base(s)
+	}
+	f.rex(append([]string{"kill"}, sessions...)...)
+	deadline := time.Now().Add(5 * time.Second)
+	for _, path := range pids {
+		data, _ := os.ReadFile(path)
+		pid, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+		for pid > 0 && syscall.Kill(pid, 0) == nil && time.Now().Before(deadline) {
+			time.Sleep(50 * time.Millisecond)
 		}
-	})
+	}
 }
 
 func (f *fixture) allow(dir string) {
@@ -332,7 +550,6 @@ func (f *fixture) serverHome() string {
 
 func (f *fixture) handoffToServer(id string) Move {
 	f.t.Helper()
-	f.isolatedTmux()
 	claude := f.tool("claude", fakeClaudeThatStarts)
 	slug, err := projectSlug(f.local)
 	if err != nil {

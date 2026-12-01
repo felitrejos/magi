@@ -70,13 +70,13 @@ func TestPullingASessionBackClosesItsTabOnTheServer(t *testing.T) {
 	if _, err := f.handoffToServer(id).Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if windows, _ := exec.Command("tmux", "list-windows", "-a").Output(); len(windows) == 0 {
+	if windows := f.rexWindows(); windows == "" {
 		t.Fatal("the handoff opened no tab")
 	}
 	if err := closeRecordedTab(f.remoteHost(), id); err != nil {
 		t.Fatal(err)
 	}
-	if windows, _ := exec.Command("tmux", "list-windows", "-a").Output(); len(windows) > 0 {
+	if windows := f.rexWindows(); windows != "" {
 		t.Errorf("the session's tab outlived it: %s", windows)
 	}
 	if err := closeRecordedTab(f.remoteHost(), id); err != nil {
@@ -86,7 +86,6 @@ func TestPullingASessionBackClosesItsTabOnTheServer(t *testing.T) {
 
 func TestWatchTakesBackASessionTheServerAsksItTo(t *testing.T) {
 	f := newFixture(t)
-	f.isolatedTmux()
 	f.tool("claude", fakeClaudeThatStarts)
 	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nssh = \"fakehost\"\nclaude = \"claude\"\nroots = [\"~/developer\"]\nsecrets = [\".env\"]\n")
 	out := f.workspace(f.local)

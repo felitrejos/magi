@@ -237,7 +237,7 @@ func projectPrompt(p *Project, status string) string {
 	return b.String()
 }
 
-func startProject(l sh.Tmux, tab sh.Tab, dir, status string, p *Project) error {
+func startProject(l sh.Rex, tab sh.Tab, dir, status string, p *Project) error {
 	ctx, cancel := context.WithTimeout(context.Background(), projectPanesLimit)
 	defer cancel()
 	l.Machine = l.Machine.With(ctx)
@@ -253,7 +253,7 @@ func startProject(l sh.Tmux, tab sh.Tab, dir, status string, p *Project) error {
 	if p.Setup != "" {
 		marker = status
 	}
-	anchor, below := tab.Pane, true
+	anchor, below := tab.Block, true
 	for _, pn := range panes {
 		id, err := l.Split(anchor, below, dir, sh.InDir(dir, "sh", "-c", projectScript, "magi", pn.role, marker, pn.command))
 		if err != nil {

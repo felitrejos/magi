@@ -39,7 +39,6 @@ fi
 
 func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
 	f := newFixture(t)
-	f.isolatedTmux()
 	server := f.serverHome()
 	f.tool("claude", fakeClaudeToSetUp)
 	if err := os.MkdirAll(filepath.Join(server, "code"), 0o755); err != nil {
@@ -57,7 +56,7 @@ func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, failed := f.call("setup_machine", setup)
-	for _, want := range []string{"Installed the magi plugin on fakehost", "✓ the magi plugin on server runs magi 9.9.9", "✓ logged in to claude.ai on server", "✓ tmux on server", "magi works with server"} {
+	for _, want := range []string{"Installed the magi plugin on fakehost", "✓ the magi plugin on server runs magi 9.9.9", "✓ logged in to claude.ai on server", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24", "magi works with server"} {
 		if failed || !strings.Contains(text, want) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
@@ -90,7 +89,7 @@ func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
 	}
 	f.tool("launchctl", "#!/bin/sh\necho no >&2\nexit 1\n")
 	f.tool("systemctl", "#!/bin/sh\necho no >&2\nexit 1\n")
-	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "✗ magi watch couldn't start here") || !strings.Contains(text, "✓ tmux on server") {
+	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "✗ magi watch couldn't start here") || !strings.Contains(text, "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24") {
 		t.Errorf("with the watcher failing to start:\n%s", text)
 	}
 	if saved := f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"); strings.Contains(saved, "secrets") || strings.Contains(saved, "exclude") {

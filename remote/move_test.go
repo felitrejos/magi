@@ -20,7 +20,6 @@ import (
 
 func (f *fixture) moveHost(fake string) {
 	f.t.Helper()
-	f.isolatedTmux()
 	claude := f.tool("claude", fake)
 	f.config(`local_roots = ["~/laptop"]
 
@@ -171,7 +170,7 @@ func TestMoveSessionMovesAnIdleSessionButNotABusyOneOrItsCaller(t *testing.T) {
 	if !stillOpen(idleProc.exited) {
 		t.Fatal("the idle session was stopped before the user's yes")
 	}
-	if text, failed := confirmed(idle, digestIn(t, asked)); failed || !strings.Contains(text, "What goes to server:") || !strings.Contains(text, "Moved session 1a1a1a1a to server") || !strings.Contains(text, "in the Claude apps at https://claude.ai/code/bridge") || strings.Contains(text, "tmux attach") {
+	if text, failed := confirmed(idle, digestIn(t, asked)); failed || !strings.Contains(text, "What goes to server:") || !strings.Contains(text, "Moved session 1a1a1a1a to server") || !strings.Contains(text, "in the Claude apps at https://claude.ai/code/bridge") {
 		t.Errorf("an idle session:\n%s", text)
 	}
 	select {
@@ -237,8 +236,8 @@ func TestMoveSessionBringsASessionHereFromAHost(t *testing.T) {
 	if got := f.read(f.local, "edited.txt"); got != "finished on the server" {
 		t.Errorf("edited.txt here = %q", got)
 	}
-	if !strings.Contains(tmuxWindows(), "claude") {
-		t.Errorf("no tab opened here: %q", tmuxWindows())
+	if !strings.Contains(f.rexWindows(), "claude") {
+		t.Errorf("no tab opened here: %q", f.rexWindows())
 	}
 }
 
@@ -274,11 +273,11 @@ func TestAMoveThatFailsAfterStoppingTheSessionReopensItHere(t *testing.T) {
 			f.git(f.remote, "commit", "-qm", "there")
 		}
 	}
-	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: cutOff}); err == nil || !strings.HasPrefix(err.Error(), "sync: ") || !strings.Contains(err.Error(), "magi reopened it here in a tmux window") {
+	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: cutOff}); err == nil || !strings.HasPrefix(err.Error(), "sync: ") || !strings.Contains(err.Error(), "magi reopened it here in a Rex tab") {
 		t.Fatalf("err = %v", err)
 	}
-	if !strings.Contains(tmuxWindows(), "claude") {
-		t.Errorf("no tab opened here: %q", tmuxWindows())
+	if !strings.Contains(f.rexWindows(), "claude") {
+		t.Errorf("no tab opened here: %q", f.rexWindows())
 	}
 }
 
@@ -322,11 +321,11 @@ func TestAMoveWhoseListChangesWhileTheSessionStopsIsRefusedBeforeCopyingAndReope
 	}
 	m := agreed(t, pushHere, Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: addFile})
 	_, err := pushHere(m)
-	if yes, ok := errors.AsType[needsYes](err); !ok || !strings.Contains(err.Error(), "what goes changed since the user's yes") || !strings.Contains(err.Error(), "magi reopened it here in a tmux window") || !slices.Contains(yes.Copy.Untracked, "new-notes.txt") {
+	if yes, ok := errors.AsType[needsYes](err); !ok || !strings.Contains(err.Error(), "what goes changed since the user's yes") || !strings.Contains(err.Error(), "magi reopened it here in a Rex tab") || !slices.Contains(yes.Copy.Untracked, "new-notes.txt") {
 		t.Fatalf("err = %v", err)
 	}
-	if !strings.Contains(tmuxWindows(), "claude") {
-		t.Errorf("no tab opened here: %q", tmuxWindows())
+	if !strings.Contains(f.rexWindows(), "claude") {
+		t.Errorf("no tab opened here: %q", f.rexWindows())
 	}
 	if f.read(f.remote, ".env") != "<missing>" || journaled(id) {
 		t.Error("the copy went across or the move stayed journaled")
@@ -353,7 +352,7 @@ func TestAMoveNoLongerWantedStopsNothing(t *testing.T) {
 		t.Error("the session was stopped")
 	case <-time.After(300 * time.Millisecond):
 	}
-	if windows := tmuxWindows(); strings.Contains(windows, "claude") {
+	if windows := f.rexWindows(); strings.Contains(windows, "claude") {
 		t.Errorf("a cancelled move opened a tab: %q", windows)
 	}
 }
@@ -428,7 +427,7 @@ func TestAMoveThatCantGoLeavesTheSessionRunningWhereItIs(t *testing.T) {
 				t.Error("the session was stopped")
 			case <-time.After(300 * time.Millisecond):
 			}
-			if windows := tmuxWindows(); strings.Contains(windows, "claude") {
+			if windows := f.rexWindows(); strings.Contains(windows, "claude") {
 				t.Errorf("a refused move opened a tab: %q", windows)
 			}
 		})
@@ -436,8 +435,8 @@ func TestAMoveThatCantGoLeavesTheSessionRunningWhereItIs(t *testing.T) {
 }
 
 func TestAMoveReportKeepsTheRemoteControlLinkWhenTheTabIsShown(t *testing.T) {
-	res := Result{Session: "0f0f0f0f-1111-2222-3333-444444444444", To: "server", Where: "open in tmux on server (1 attached)", Link: "https://claude.ai/code/cse_1"}
-	if report := res.Report(); !strings.Contains(report, "open in tmux on server (1 attached)") || !strings.Contains(report, "https://claude.ai/code/cse_1") {
+	res := Result{Session: "0f0f0f0f-1111-2222-3333-444444444444", To: "server", Where: "open in Rex on server (1 connected)", Link: "https://claude.ai/code/cse_1"}
+	if report := res.Report(); !strings.Contains(report, "open in Rex on server (1 connected)") || !strings.Contains(report, "https://claude.ai/code/cse_1") {
 		t.Errorf("report = %q", report)
 	}
 }

@@ -320,7 +320,7 @@ func (r *recovery) undo() (string, error) {
 		}
 	}
 	if j.Tab != nil {
-		if err := (sh.Tmux{Machine: r.remote}).Discard(*j.Tab); err != nil && !sh.TabGone(err) {
+		if err := (sh.Rex{Machine: r.remote}).Discard(*j.Tab); err != nil {
 			return "", err
 		}
 	}
@@ -358,7 +358,7 @@ func (r *recovery) next(c *sessionCopy) string {
 	case c.here || r.j.Tab == nil:
 		return "it's still open, in " + c.dir
 	}
-	return "it's open " + sh.Tmux{Machine: r.remote}.Where(r.j.Where.Group) + ", and in the Claude apps through Remote Control"
+	return "it's open " + sh.Rex{Machine: r.remote}.Where(r.j.Where.Group) + ", and in the Claude apps through Remote Control"
 }
 
 func recoverBefore(id string, here bool) error {

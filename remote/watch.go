@@ -435,10 +435,9 @@ type liveEntry struct {
 }
 
 type location struct {
-	Tmux string `json:"tmux,omitempty"`
-	Rex  *rex   `json:"rex,omitempty"`
-	App  string `json:"app,omitempty"`
-	TTY  string `json:"tty,omitempty"`
+	Rex *rex   `json:"rex,omitempty"`
+	App string `json:"app,omitempty"`
+	TTY string `json:"tty,omitempty"`
 }
 
 type rex struct {
@@ -552,8 +551,6 @@ func (w *watcher) sessions() {
 			n, _ := strconv.Atoi(pid)
 			p := places[n]
 			switch key {
-			case "tmux":
-				p.Tmux = value
 			case "rex":
 				session, block, _ := strings.Cut(value, " ")
 				p.Rex = &rex{Session: session, Block: block}

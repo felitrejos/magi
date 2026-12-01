@@ -134,7 +134,7 @@ func TestTheAppPreviewsThenMovesASessionToTheListItsYesWasFor(t *testing.T) {
 		t.Fatal("the preview stopped the session or copied something")
 	}
 	e := a.ask(appRequest("move", id, a.q.here, "server", preview.Digest))
-	if e.State != "moved" || !strings.Contains(e.Where, "tmux") || e.Error != "" || !slices.ContainsFunc(e.Steps, func(s stepTime) bool { return s.Name == "sync" }) {
+	if e.State != "moved" || !strings.Contains(e.Where, "Rex session acme on fakehost") || e.Error != "" || !slices.ContainsFunc(e.Steps, func(s stepTime) bool { return s.Name == "sync" }) {
 		t.Fatalf("move = %+v", e)
 	}
 	if f.read(f.remote, ".env") != "SECRET=1" {

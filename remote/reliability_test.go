@@ -13,23 +13,16 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/sh"
-	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-func (f *fixture) claudeTabHere() (sh.Tmux, sh.Tab) {
+func (f *fixture) claudeTabHere() (sh.Rex, sh.Tab) {
 	f.t.Helper()
-	f.isolatedTmux()
-	tm := sh.Tmux{Machine: f.machine()}
-	tab, err := tm.Start("acme", "api · claude", f.local, []string{"sleep", "60"}, false)
+	rex := sh.Rex{Machine: f.machine()}
+	tab, err := rex.Start("acme", "api · claude", f.local, []string{"sleep", "60"}, false)
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return tm, tab
-}
-
-func tmuxWindows() string {
-	out, _ := exec.Command("tmux", "list-windows", "-a", "-F", "#{window_name}").Output()
-	return string(out)
+	return rex, tab
 }
 
 func TestWhenTheOriginalCantBeClosedTheNewCopyIsStoppedAndNothingIsParked(t *testing.T) {
@@ -40,7 +33,7 @@ func TestWhenTheOriginalCantBeClosedTheNewCopyIsStoppedAndNothingIsParked(t *tes
 	if err == nil || !strings.Contains(err.Error(), "the copy on server was stopped") {
 		t.Fatalf("err = %v", err)
 	}
-	if windows := tmuxWindows(); strings.Contains(windows, "claude") {
+	if windows := f.rexWindows(); strings.Contains(windows, "claude") {
 		t.Errorf("the new copy's tab is still open: %q", windows)
 	}
 	if ref := f.git(f.local, "for-each-ref", parkedRef); ref != "" {
@@ -61,7 +54,7 @@ func TestAnInterruptedHandoffStopsTheNewCopy(t *testing.T) {
 	if err == nil {
 		t.Fatal("an interrupted handoff reported success")
 	}
-	if windows := tmuxWindows(); strings.Contains(windows, "claude") {
+	if windows := f.rexWindows(); strings.Contains(windows, "claude") {
 		t.Errorf("the new copy's tab is still open: %q", windows)
 	}
 }
@@ -75,7 +68,7 @@ func TestAHandoffIsRefusedWhenTheSessionAlreadyRunsThere(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "already running on server") {
 		t.Fatalf("err = %v", err)
 	}
-	if windows := tmuxWindows(); strings.Contains(windows, "claude") {
+	if windows := f.rexWindows(); strings.Contains(windows, "claude") {
 		t.Errorf("a refused handoff opened a tab: %q", windows)
 	}
 }
@@ -141,68 +134,67 @@ func TestEveryHandoffStepFitsInsideTheHooksTimeLimit(t *testing.T) {
 	}
 }
 
-func TestARecordedTmuxWindowIsOnlyClosedWhileItIsStillTheSameWindow(t *testing.T) {
+func TestARecordedTabThatIsGoneClosesNothingElse(t *testing.T) {
 	f := newFixture(t)
-	tm, tab := f.claudeTabHere()
-	if tab.Tag == "" {
-		t.Fatalf("tab = %+v, want its tag", tab)
-	}
-	stale := tab
-	stale.SessionCreated, stale.Tag = false, store.NewSessionID()
-	if err := tm.Discard(stale); err != nil {
+	rex, tab := f.claudeTabHere()
+	gone, err := rex.Start("acme", "web · claude", f.local, []string{"sleep", "60"}, false)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(tmuxWindows(), "api · claude") {
-		t.Fatal("a record for another window closed this one")
+	f.rex("block", "close", gone.Block)
+	if err := rex.Discard(gone); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.rexWindows(), "api · claude") {
+		t.Fatal("a record for a window that's gone closed another one")
 	}
 	tab.SessionCreated = false
-	if err := tm.Discard(tab); err != nil {
+	if err := rex.Discard(tab); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(tmuxWindows(), "api · claude") {
+	if strings.Contains(f.rexWindows(), "api · claude") {
 		t.Error("the recorded window wasn't closed")
 	}
 }
 
-func TestARecordedTmuxWindowClosesAfterItsFirstPaneHasExited(t *testing.T) {
+func TestARecordedRexWindowClosesAfterItsFirstBlockHasExited(t *testing.T) {
 	f := newFixture(t)
-	tm, tab := f.claudeTabHere()
-	if _, err := tm.Split(tab.Pane, true, f.local, []string{"sleep", "60"}); err != nil {
+	rex, tab := f.claudeTabHere()
+	if _, err := rex.Split(tab.Block, true, f.local, []string{"sleep", "60"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := exec.Command("tmux", "kill-pane", "-t", tab.Pane).Run(); err != nil {
-		t.Fatal(err)
-	}
+	f.rex("block", "close", tab.Block)
 	tab.SessionCreated = false
-	if err := tm.Discard(tab); err != nil {
+	if err := rex.Discard(tab); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(tmuxWindows(), "api · claude") {
-		t.Error("the window outlived its first pane's process and stayed open with the project's panes")
+	if strings.Contains(f.rexWindows(), "api · claude") {
+		t.Error("the window outlived its first block's process and stayed open with the project's blocks")
 	}
 }
 
-func TestRetireClosesTheRecordedTabWhenItsSessionPaneClosesFirst(t *testing.T) {
+func (f *fixture) blockPID(block string) int {
+	f.t.Helper()
+	pid, err := strconv.Atoi(strings.TrimSpace(f.read(f.rexState("blocks", block), "pid")))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return pid
+}
+
+func TestRetireClosesTheRecordedTabWhenItsSessionBlockClosesFirst(t *testing.T) {
 	f := newFixture(t)
-	tm, tab := f.claudeTabHere()
-	if _, err := tm.Split(tab.Pane, true, f.local, []string{"sleep", "60"}); err != nil {
+	rex, tab := f.claudeTabHere()
+	if _, err := rex.Split(tab.Block, true, f.local, []string{"sleep", "60"}); err != nil {
 		t.Fatal(err)
 	}
 	id := "0f0f0f0f-1111-2222-3333-999999999993"
-	if err := recordTab(tm.Machine, id, tab); err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.Command("tmux", "display-message", "-p", "-t", tab.Pane, "#{pane_pid}").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil {
+	if err := recordTab(rex.Machine, id, tab); err != nil {
 		t.Fatal(err)
 	}
 	transcript := filepath.Join(f.home, "s.jsonl")
 	f.write(f.home, "s.jsonl", "{}")
-	if _, err := retire(f.machine(), "laptop", id, transcript, pid); err != nil {
+	if _, err := retire(f.machine(), "laptop", id, transcript, f.blockPID(tab.Block)); err != nil {
 		t.Fatal(err)
 	}
 	if !waitForFile(t, transcript+".handed-off-to-laptop", 10*time.Second) {
@@ -210,41 +202,45 @@ func TestRetireClosesTheRecordedTabWhenItsSessionPaneClosesFirst(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if !strings.Contains(tmuxWindows(), "api · claude") {
+		if !strings.Contains(f.rexWindows(), "api · claude") {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Error("retiring the session left its window open with the project's panes")
+	t.Error("retiring the session left its window open with the project's blocks")
 }
 
-func TestAfterAHandoffTheTmuxPaneTheSessionRanInCloses(t *testing.T) {
+func TestAfterAHandoffTheRexBlockTheSessionRanInCloses(t *testing.T) {
 	f := newFixture(t)
-	f.isolatedTmux()
-	out, err := exec.Command("tmux", "new-session", "-d", "-P", "-F", "#{pane_id}", "-s", "work", "sleep 60").Output()
-	if err != nil {
+	var started struct {
+		Windows []struct {
+			Blocks []string `json:"block_ids"`
+		} `json:"initial_windows"`
+	}
+	if err := json.Unmarshal([]byte(f.rex("new", "work", "--json", "--", "sleep", "60")), &started); err != nil {
 		t.Fatal(err)
 	}
+	block := started.Windows[0].Blocks[0]
 	original := exec.Command("sleep", "60")
 	if err := original.Start(); err != nil {
 		t.Fatal(err)
 	}
 	go original.Wait()
-	fields := []string{strings.TrimSpace(string(out)), strconv.Itoa(original.Process.Pid)}
 	transcript := filepath.Join(f.home, "session.jsonl")
 	f.write(f.home, "session.jsonl", "{}\n")
-	local, err := sh.NewLocal(context.Background())
-	if err != nil {
+	t.Setenv("REX_BLOCK", block)
+	if _, err := retire(f.machine(), "server", "0f0f0f0f-1111-2222-3333-555555555556", transcript, original.Process.Pid); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sh.Run(local, retireScript, fields[1], transcript, "server", "0f0f0f0f-1111-2222-3333-555555555556", fields[0], filepath.Join(f.home, "journal"), "0"); err != nil {
-		t.Fatal(err)
+	if !waitForFile(t, transcript+".handed-off-to-server", 10*time.Second) {
+		t.Fatal("the transcript wasn't marked as handed off")
 	}
-	if panes, _ := exec.Command("tmux", "list-panes", "-a", "-F", "#{pane_id}").Output(); strings.Contains(string(panes), fields[0]) {
-		t.Errorf("the original's pane %s is still open", fields[0])
-	}
-	if _, err := os.Stat(transcript + ".handed-off-to-server"); err != nil {
-		t.Errorf("the transcript wasn't marked as handed off: %v", err)
+	deadline := time.Now().Add(5 * time.Second)
+	for strings.Contains(f.rex("block", "ls", "-s", "work", "--json"), block) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the original's block %s is still open", block)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 
@@ -302,22 +298,5 @@ func TestHandingBackFindsTheMachineTheUserMeant(t *testing.T) {
 		if got := matchMachine(machines, wanted); got != want {
 			t.Errorf("matchMachine(%q) = %q, want %q", wanted, got, want)
 		}
-	}
-}
-
-func TestATmuxGroupNamedOutsideASCIIKeepsItsTabsInOneSession(t *testing.T) {
-	f := newFixture(t)
-	f.isolatedTmux()
-	tm := sh.Tmux{Machine: f.remoteHost()}
-	first, err := tm.Start("grp·é", "api · claude", f.remote, []string{"sleep", "60"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := tm.Start("grp·é", "web · claude", f.remote, []string{"sleep", "60"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !first.SessionCreated || second.SessionCreated || second.Session != first.Session {
-		t.Errorf("first = %+v, second = %+v, want the second tab in the first one's session", first, second)
 	}
 }

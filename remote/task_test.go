@@ -19,7 +19,6 @@ import (
 
 func (f *fixture) taskHost() {
 	f.t.Helper()
-	f.isolatedTmux()
 	f.config(`local_roots = ["~/laptop"]
 exclude = ["node_modules"]
 [hosts.server]
@@ -74,9 +73,7 @@ func TestARunElsewhereTaskRunsOnACopyOfTheWorkingTreeAndReturnsItsOutput(t *test
 	f.taskHost()
 	f.messUp(f.local)
 	before := f.git(f.local, "status", "--porcelain")
-	if out, err := exec.Command("tmux", "new-session", "-d", "-s", "acme").CombinedOutput(); err != nil {
-		t.Fatalf("tmux: %v %s", err, out)
-	}
+	f.rex("new", "acme", "--json", "--", "sleep", "60")
 
 	s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: `cat edited.txt; echo; cat .env; echo; git status --porcelain; ls node_modules 2>&1; exit 3`})
 	if err != nil {
@@ -86,9 +83,8 @@ func TestARunElsewhereTaskRunsOnACopyOfTheWorkingTreeAndReturnsItsOutput(t *test
 	if !strings.HasPrefix(task.Checkout, f.home+"/.magi/tasks/"+task.ID+"/") {
 		t.Errorf("checkout at %s", task.Checkout)
 	}
-	windows, _ := exec.Command("tmux", "list-windows", "-a", "-F", "#{session_name} #{window_name} #{window_active}").Output()
-	if !strings.Contains(string(windows), "acme api · run "+task.ID+" 0") {
-		t.Errorf("tmux windows = %q, want an inactive task tab in the project's session", windows)
+	if windows, active := f.rexWindows(), strings.TrimSpace(f.read(f.rexState("sessions", task.Tab.Session), "active")); !strings.Contains(windows, "acme api · run "+task.ID) || active == task.Tab.Window {
+		t.Errorf("Rex windows = %q with %s active, want an inactive task tab in the project's session", windows, active)
 	}
 
 	if r := f.waitForTask(task.ID); r.State.State != "done" || r.State.Exit != "exit 3" {
@@ -113,8 +109,8 @@ func TestARunElsewhereTaskRunsOnACopyOfTheWorkingTreeAndReturnsItsOutput(t *test
 	if _, err := os.Stat(task.Dir); !os.IsNotExist(err) {
 		t.Errorf("the task's copy is still there: %v", err)
 	}
-	if out, _ := exec.Command("tmux", "list-windows", "-a", "-F", "#{window_name}").Output(); strings.Contains(string(out), task.ID) {
-		t.Errorf("the task's tab is still open: %s", out)
+	if windows := f.rexWindows(); strings.Contains(windows, task.ID) {
+		t.Errorf("the task's tab is still open: %s", windows)
 	}
 	f.untouched(before)
 	if again, err := collectTask(task.ID, false); err != nil || again.Task.Outcome.Exit != "exit 3" {
@@ -831,11 +827,26 @@ func TestADelegatedTaskKeepsItsSendersTabNameAcrossFollowUps(t *testing.T) {
 	if r.Task.Label != label {
 		t.Errorf("the follow-up's tab is %q", r.Task.Label)
 	}
-	windows, _ := exec.Command("tmux", "list-windows", "-a", "-F", "#{window_name}").Output()
-	if strings.Contains(string(windows), " · delegate ") {
-		t.Errorf("tmux windows = %q", windows)
+	if windows := f.rexWindows(); strings.Contains(windows, " · delegate ") {
+		t.Errorf("Rex windows = %q", windows)
 	}
 	f.waitForTask(id)
+}
+
+func TestCollectingTheTaskThatStartedARexSessionEndsIt(t *testing.T) {
+	f := newFixture(t)
+	f.taskHost()
+	s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.waitForTask(s.Task.ID)
+	if _, err := collectTask(s.Task.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if sessions := f.rex("ls", "--json"); strings.Contains(sessions, "acme") {
+		t.Errorf("collecting the task left its empty session: %s", sessions)
+	}
 }
 
 func TestWaitingOnATaskReturnsOnceItFinishes(t *testing.T) {

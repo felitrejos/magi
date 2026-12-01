@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -120,9 +119,8 @@ func TestServicesStartOnlyAfterSetupSucceeds(t *testing.T) {
 	if got := strings.TrimSpace(f.read(filepath.Join(f.home, ".magi", "setup"), id)); got != "ok" {
 		t.Errorf("setup status = %q", got)
 	}
-	panes, _ := exec.Command("tmux", "list-panes", "-a", "-F", "#{window_name}").Output()
-	if got := strings.Count(string(panes), "api · claude"); got != 3 {
-		t.Errorf("the Claude tab has %d panes, want Claude, setup and the service:\n%s", got, panes)
+	if windows, blocks := f.rexWindows(), f.rex("block", "ls", "-s", "acme", "--json"); windows != "acme api · claude" || strings.Count(blocks, "block_id") != 3 {
+		t.Errorf("Rex has the windows %q with the blocks %s, want Claude, setup and the service in one tab", windows, blocks)
 	}
 }
 

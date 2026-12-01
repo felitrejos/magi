@@ -38,52 +38,26 @@ rexpanes() {
 }
 places() {
   if [ "$os" = Darwin ]; then
-    seen=$(tmux list-panes -a -F 'pane #{pane_pid} #{pane_id} #{session_id}' \; list-clients -F 'client #{client_activity} #{client_pid} #{client_tty} #{session_id}' 2>/dev/null; ps -A -o pid= -o ppid= -o tty=)
+    seen=$(ps -A -o pid= -o ppid= -o tty=)
   else
-    seen=$(tmux list-panes -a -F 'pane #{pane_pid} #{pane_id} #{session_id}' 2>/dev/null; ps -A -o pid= -o ppid=)
+    seen=$(ps -A -o pid= -o ppid=)
   fi
   panes=
-  if command -v rex >/dev/null && ! printf '%s\n' "$seen" | awk -v pids="$1" '
-    $1 == "pane" { pane[$2] = 1 }
-    $1 ~ /^[0-9]+$/ { parent[$1] = $2 }
-    END {
-      n = split(pids, p, " ")
-      for (i = 1; i <= n; i++) {
-        for (q = p[i]; q > 1 && !(q in pane); q = parent[q] + 0) continue
-        if (!(q in pane)) exit 1
-      }
-    }'; then
-    panes=$(rexpanes)
-  fi
+  if [ -n "$1" ] && command -v rex >/dev/null; then panes=$(rexpanes); fi
   printf '%s\n%s\n' "$seen" "$panes" | awk -v pids="$1" -v os="$os" "$quote"'
     function place(pid, key, value) {
       if (value != "") print "place", pid, key, value
     }
-    $1 == "pane" { pane[$2] = $3; sessions[$2] = sessions[$2] " " $4 }
-    $1 == "client" && (!($5 in active) || $2 >= active[$5]) { active[$5] = $2 + 0; client[$5] = $3; seat[$5] = $4 }
     $1 == "rex" { rex[$2] = $3 " " $4 }
     $1 ~ /^[0-9]+$/ { parent[$1] = $2; tty[$1] = $3 }
     END {
       n = split(pids, p, " ")
       for (i = 1; i <= n; i++) {
         s = p[i]
-        for (q = s; q > 1 && !(q in pane); q = parent[q] + 0) continue
-        if (q in pane) {
-          place(s, "tmux", pane[q])
-          k = split(sessions[q], linked, " ")
-          held = ""
-          for (j = 1; j <= k; j++) if (linked[j] in active && (held == "" || active[linked[j]] > active[held])) held = linked[j]
-          if (held != "") {
-            place(s, "tty", seat[held])
-            top[s] = client[held]
-          }
-        } else {
-          if (tty[s] ~ /^tty/) place(s, "tty", "/dev/" tty[s])
-          for (q = s; q > 1 && !(q in rex); q = parent[q] + 0) continue
-          if (q in rex) place(s, "rex", rex[q])
-          top[s] = s
-        }
-        for (q = top[s]; q > 1; q = parent[q] + 0) chain[q] = 1
+        if (tty[s] ~ /^tty/) place(s, "tty", "/dev/" tty[s])
+        for (q = s; q > 1 && !(q in rex); q = parent[q] + 0) continue
+        if (q in rex) place(s, "rex", rex[q])
+        for (q = s; q > 1; q = parent[q] + 0) chain[q] = 1
       }
       if (os != "Darwin") exit
       list = ""
@@ -98,7 +72,7 @@ places() {
       close(read)
       for (i = 1; i <= n; i++) {
         b = ""
-        for (q = top[p[i]]; q > 1; q = parent[q] + 0) if (q in bundle) b = bundle[q]
+        for (q = p[i]; q > 1; q = parent[q] + 0) if (q in bundle) b = bundle[q]
         if (b == "") continue
         if (!(b in id)) {
           read = "plutil -extract CFBundleIdentifier raw -o - " quote(b "/Contents/Info.plist")

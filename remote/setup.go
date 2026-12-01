@@ -329,10 +329,10 @@ func doctor(cfg Config, name string, h Host, plugin magiPlugin, pluginErr error,
 	c.check(err, "ssh is installed", "install ssh")
 	doctorMachine(c, versions, local, "this machine", cfg.LocalRoots)
 	running := watchRunning()
-	_, tmuxErr := exec.LookPath("tmux")
+	_, rexErr := rexStatus(local)
 	switch {
-	case running && tmuxErr != nil:
-		c.warn("magi watch runs here but tmux isn't installed", "install tmux here: a session handed back here opens in a tmux window")
+	case running && rexErr != nil:
+		c.warn("magi watch runs here but Rex isn't answering here", "install Rex here and start it: a session handed back here opens in Rex")
 	case running:
 		c.pass("magi watch runs here, so sessions on other machines can be handed back")
 	default:
@@ -347,13 +347,27 @@ func doctor(cfg Config, name string, h Host, plugin magiPlugin, pluginErr error,
 	if remote, err := newRemote(context.Background(), h); c.check(err, "ssh "+h.SSH+" works without a password prompt", "only the user can do this: set up key-based SSH to "+h.SSH) {
 		doctorMachine(c, versions, remote, name, h.Roots)
 		c.plugin(remote, name, plugin, pluginErr)
-		_, err = c.run(remote, "command -v tmux >/dev/null")
-		c.check(err, "tmux on "+name, "install tmux there; when that needs sudo, only the user can do it")
+		c.rex(remote, name)
 	}
 	if c.failed > 0 {
 		return fmt.Errorf("%d check(s) failed", c.failed)
 	}
 	return nil
+}
+
+func rexStatus(m sh.Machine) (sh.RexStatus, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	defer cancel()
+	return sh.Rex{Machine: m.With(ctx)}.Status()
+}
+
+func (c *checks) rex(m sh.Machine, where string) {
+	status, err := rexStatus(m)
+	if err != nil {
+		c.fail("Rex isn't answering on "+where, fmt.Sprintf("install Rex there and start its server (%v)", err))
+		return
+	}
+	c.pass(fmt.Sprintf("Rex %s on %s answers, with API revision %d", status.Version, where, status.API))
 }
 
 func doctorMachine(c *checks, versions testedRange, m sh.Machine, name string, roots []string) {

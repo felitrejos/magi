@@ -128,12 +128,11 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		command = append([]string{"sh", "-c", taskScript, "magi", "session", t.Dir}, claude...)
 	}
 
-	launcher := sh.Tmux{Machine: remote}
+	launcher := sh.Rex{Machine: remote}
 	tab, err := launcher.Start(group, t.Label, t.RunDir, command, spec.Kind == kindSession)
 	if err != nil {
 		return nil, removeCopy(err)
 	}
-	tab.SessionCreated = false
 	if err := waitForTask(remote, t.Dir); err != nil {
 		return nil, removeCopy(errors.Join(err, launcher.Discard(tab)))
 	}

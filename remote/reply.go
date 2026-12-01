@@ -70,12 +70,11 @@ func replyTask(ctx context.Context, id, message string) (*started, error) {
 	if _, err := sh.RunInput(r, `cd -- "$1" && rm -f exit status pid log view && cat > prompt`, []byte(message), t.Dir); err != nil {
 		return nil, err
 	}
-	launcher := sh.Tmux{Machine: r}
+	launcher := sh.Rex{Machine: r}
 	tab, err := launcher.Start(t.Group, t.Label, t.RunDir, t.delegateCommand(r.Claude(), "", true), false)
 	if err != nil {
 		return nil, err
 	}
-	tab.SessionCreated = false
 	if err := waitForTask(r, t.Dir); err != nil {
 		return nil, errors.Join(err, launcher.Discard(tab))
 	}

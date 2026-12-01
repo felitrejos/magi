@@ -486,7 +486,7 @@ func (r *moveRun) logEntry() logEntry {
 func (r *moveRun) open(sidecar string) error {
 	ctx, cancel := context.WithTimeout(r.parent, launchBudget)
 	defer cancel()
-	launcher := sh.Tmux{Machine: r.to.With(ctx)}
+	launcher := sh.Rex{Machine: r.to.With(ctx)}
 	if err := r.st.run("launch", func() error { return r.launch(launcher, sidecar) }); err != nil {
 		return err
 	}
@@ -515,7 +515,7 @@ func (r *moveRun) open(sidecar string) error {
 	})
 }
 
-func (r *moveRun) launch(launcher sh.Tmux, sidecar string) error {
+func (r *moveRun) launch(launcher sh.Rex, sidecar string) error {
 	m := launcher.Machine
 	var err error
 	if r.launchedAt, err = clock(m); err != nil {
@@ -594,14 +594,14 @@ func (r *moveRun) reopen(err error) error {
 	name := baseName(r.Session.Cwd)
 	command := resumeCommand(r.from.Claude(), r.Session.ID, name, fmt.Sprintf("[magi] %s this session to %s failed (%v), so this session carries on here.", r.verb, r.res.To, err))
 	group := groupOf(r.Session.Cwd, r.fromRoots, r.from.Home())
-	if _, openErr := (sh.Tmux{Machine: r.from.With(ctx)}).Start(group, tabLabel(name), r.Session.Cwd, command, false); openErr != nil {
+	if _, openErr := (sh.Rex{Machine: r.from.With(ctx)}).Start(group, tabLabel(name), r.Session.Cwd, command, false); openErr != nil {
 		return fmt.Errorf("%w. The session is stopped %s, and reopening it failed (%v); the user can resume it in %s", err, where, openErr, r.Session.Cwd)
 	}
-	return fmt.Errorf("%w. The session was stopped for the move, so magi reopened it %s in a tmux window", err, where)
+	return fmt.Errorf("%w. The session was stopped for the move, so magi reopened it %s in a Rex tab", err, where)
 }
 
 func recordTab(m sh.Machine, sessionID string, tab sh.Tab) error {
-	_, err := sh.Run(m, `mkdir -p "$HOME/.magi/tabs" && printf '%s\n%s\n%s\n' "$2" "$3" "$4" > "$HOME/.magi/tabs/$1"`, sessionID, tab.Session, tab.Window, tab.Tag)
+	_, err := sh.Run(m, `mkdir -p "$HOME/.magi/tabs" && printf '%s\n%s\n' "$2" "$3" > "$HOME/.magi/tabs/$1"`, sessionID, tab.Session, tab.Window)
 	return err
 }
 
@@ -610,12 +610,9 @@ func closeRecordedTab(r sh.Machine, sessionID string) error {
 	if err != nil || len(out) == 0 {
 		return err
 	}
-	lines := strings.Split(string(out), "\n")
-	if len(lines) < 3 {
+	ids := strings.Fields(string(out))
+	if len(ids) < 2 {
 		return fmt.Errorf("unexpected tab record for session %s on %s", sessionID, r.Name())
 	}
-	if err := (sh.Tmux{Machine: r}).Discard(sh.Tab{Session: lines[0], Window: lines[1], Tag: lines[2]}); err != nil && !sh.TabGone(err) {
-		return err
-	}
-	return nil
+	return sh.Rex{Machine: r}.Discard(sh.Tab{Session: ids[0], Window: ids[1]})
 }

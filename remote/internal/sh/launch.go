@@ -1,18 +1,18 @@
 package sh
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
-
-	"github.com/felitrejos/magi/remote/internal/store"
 )
 
 type Tab struct {
 	Session        string
 	Window         string
-	Pane           string
-	Tag            string
+	Block          string
 	SessionCreated bool
 }
 
@@ -20,85 +20,176 @@ func InDir(dir string, command ...string) []string {
 	return append([]string{"sh", "-c", `cd -- "$1" && shift && PATH="$HOME/.local/bin:$PATH" exec "$@"`, "magi", dir}, command...)
 }
 
-type Tmux struct {
+type Rex struct {
 	Machine Machine
 }
 
-var tmuxName = strings.NewReplacer(".", "_", ":", "_").Replace
+const rexScript = `PATH="$HOME/.local/bin:$PATH" exec rex "$@"`
 
-func (t Tmux) Start(group, label, dir string, command []string, focus bool) (Tab, error) {
-	detached := "0"
-	if !focus {
-		detached = "1"
+const (
+	rexNotFound    = 3
+	rexUnreachable = 4
+)
+
+func (x Rex) run(args ...string) ([]byte, error) {
+	return Run(x.Machine, rexScript, args...)
+}
+
+func (x Rex) json(v any, args ...string) error {
+	out, err := x.run(args...)
+	if err != nil {
+		return err
 	}
-	name, tag, shell := tmuxName(group), store.NewSessionID(), InDir(dir, command...)
-	created := false
-	out, err := Run(t.Machine, tmuxScript, append([]string{"new-window", "=" + name, label, dir, tag, detached}, shell...)...)
-	if err != nil && noTmuxSession(err) {
-		created = true
-		out, err = Run(t.Machine, tmuxScript, append([]string{"new-session", name, label, dir, tag}, shell...)...)
+	if err := json.Unmarshal(out, v); err != nil {
+		return fmt.Errorf("unexpected rex output %q: %w", out, err)
 	}
+	return nil
+}
+
+type created struct {
+	Session string   `json:"session_id"`
+	Window  string   `json:"window_id"`
+	Blocks  []string `json:"block_ids"`
+	Windows []struct {
+		Window string   `json:"window_id"`
+		Blocks []string `json:"block_ids"`
+	} `json:"initial_windows"`
+}
+
+func (x Rex) Start(group, label, dir string, command []string, focus bool) (Tab, error) {
+	session, err := x.session(group)
 	if err != nil {
 		return Tab{}, err
 	}
-	fields := strings.Fields(string(out))
-	if len(fields) != 3 {
-		if created {
-			_, killErr := Run(t.Machine, tmuxScript, "kill-session", "="+name)
-			return Tab{}, errors.Join(fmt.Errorf("unexpected tmux output %q", out), killErr)
+	shell := append([]string{"--cwd", dir, "--json", "--"}, InDir(dir, command...)...)
+	var c created
+	if session == "" {
+		if err := x.json(&c, append([]string{"new", group, "--window", label}, shell...)...); err != nil {
+			return Tab{}, err
 		}
-		return Tab{}, fmt.Errorf("unexpected tmux output %q", out)
+		if len(c.Windows) != 1 || len(c.Windows[0].Blocks) != 1 {
+			return Tab{}, fmt.Errorf("rex created session %s without one window and block", c.Session)
+		}
+		return Tab{Session: c.Session, Window: c.Windows[0].Window, Block: c.Windows[0].Blocks[0], SessionCreated: true}, nil
 	}
-	return Tab{SessionCreated: created, Session: fields[0], Window: fields[1], Pane: fields[2], Tag: tag}, nil
-}
-
-func noTmuxSession(err error) bool {
-	msg := err.Error()
-	return strings.Contains(msg, "can't find session") || strings.Contains(msg, "no server running") || strings.Contains(msg, "error connecting to")
-}
-
-func TabGone(err error) bool {
-	return noTmuxSession(err) || strings.Contains(err.Error(), "can't find window")
-}
-
-func (t Tmux) Split(anchor string, below bool, dir string, command []string) (string, error) {
-	direction := "right"
-	if below {
-		direction = "below"
+	if err := x.json(&c, append([]string{"window", "new", "-s", session, label, "--focus=" + strconv.FormatBool(focus)}, shell...)...); err != nil {
+		return Tab{}, err
 	}
-	out, err := Run(t.Machine, tmuxScript, append([]string{"split", anchor, direction, dir}, command...)...)
-	if err != nil {
+	if len(c.Blocks) != 1 {
+		return Tab{}, fmt.Errorf("rex created window %s without one block", c.Window)
+	}
+	return Tab{Session: session, Window: c.Window, Block: c.Blocks[0]}, nil
+}
+
+func (x Rex) session(label string) (string, error) {
+	var listed struct {
+		Sessions []struct {
+			ID    string `json:"session_id"`
+			Label string `json:"label"`
+		} `json:"sessions"`
+	}
+	if err := x.json(&listed, "ls", "--json"); err != nil {
 		return "", err
 	}
-	id := strings.TrimSpace(string(out))
-	if !strings.HasPrefix(id, "%") {
-		return "", fmt.Errorf("unexpected tmux output %q", out)
+	for _, s := range listed.Sessions {
+		if s.Label == label {
+			return s.ID, nil
+		}
 	}
-	return id, nil
+	return "", nil
 }
 
-func (t Tmux) Show(tab Tab) ([]string, error) {
-	out, err := Run(t.Machine, tmuxScript, "select", tab.Window)
-	if err != nil {
+func (x Rex) Split(anchor string, below bool, dir string, command []string) (string, error) {
+	placement := []string{"--split", "right"}
+	if below {
+		placement = []string{"--split", "below", "--ratio", "35"}
+	}
+	var c created
+	args := append(append([]string{"split", "-b", anchor}, placement...), "--focus=false", "--cwd", dir, "--json", "--")
+	if err := x.json(&c, append(args, command...)...); err != nil {
+		return "", err
+	}
+	if len(c.Blocks) != 1 {
+		return "", fmt.Errorf("rex split %s without one new block", anchor)
+	}
+	return c.Blocks[0], nil
+}
+
+func (x Rex) Show(tab Tab) ([]string, error) {
+	var listed struct {
+		Clients []struct {
+			ID   string `json:"client_id"`
+			Info struct {
+				Kind string `json:"kind"`
+			} `json:"info"`
+			State string `json:"connection_state"`
+		} `json:"clients"`
+	}
+	if err := x.json(&listed, "client", "ls", "--json"); err != nil {
 		return nil, err
 	}
-	if clients := strings.Fields(string(out)); len(clients) > 0 {
-		return []string{fmt.Sprintf("tmux on %s (%d attached)", t.Machine.Name(), len(clients))}, nil
+	shown := 0
+	var errs []error
+	for _, c := range listed.Clients {
+		if c.Info.Kind != "app" || c.State != "connected" {
+			continue
+		}
+		if _, err := x.run("-C", c.ID, "do", "session.select", "session_id="+tab.Session, "window_id="+tab.Window); err != nil {
+			errs = append(errs, fmt.Errorf("the Rex app connected to %s didn't show it, so turn on Remote Control in its settings: %w", x.Machine.Name(), err))
+			continue
+		}
+		shown++
 	}
-	return nil, nil
+	if shown == 0 {
+		return nil, errors.Join(errs...)
+	}
+	return []string{fmt.Sprintf("Rex on %s (%d connected)", x.Machine.Name(), shown)}, errors.Join(errs...)
 }
 
-func (t Tmux) Discard(tab Tab) error {
-	var err error
+func (x Rex) Discard(tab Tab) error {
 	switch {
 	case tab.SessionCreated:
-		_, err = Run(t.Machine, tmuxScript, "kill-session", tab.Session)
+		out, err := x.run("--autostart=false", "window", "ls", "-s", tab.Session, "-q", "--short=false")
+		if err != nil {
+			return gone(err)
+		}
+		if !slices.ContainsFunc(strings.Fields(string(out)), func(w string) bool { return w != tab.Window }) {
+			return x.kill(tab.Session)
+		}
+		return x.closeWindow(tab.Window)
 	case tab.Window != "":
-		_, err = Run(t.Machine, tmuxScript, "kill-window", tab.Window, tab.Tag)
+		return x.closeWindow(tab.Window)
+	}
+	return nil
+}
+
+func (x Rex) kill(session string) error {
+	_, err := x.run("--autostart=false", "kill", session)
+	return gone(err)
+}
+
+func (x Rex) closeWindow(window string) error {
+	_, err := x.run("--autostart=false", "window", "close", window)
+	return gone(err)
+}
+
+func gone(err error) error {
+	if slices.Contains([]int{rexNotFound, rexUnreachable}, ExitCode(err)) {
+		return nil
 	}
 	return err
 }
 
-func (t Tmux) Where(group string) string {
-	return fmt.Sprintf("in tmux session %s on %s", tmuxName(group), t.Machine.Name())
+func (x Rex) Where(group string) string {
+	return fmt.Sprintf("in Rex session %s on %s", group, x.Machine.Name())
+}
+
+type RexStatus struct {
+	Version string `json:"rex_version"`
+	API     int    `json:"api_revision"`
+}
+
+func (x Rex) Status() (RexStatus, error) {
+	var s RexStatus
+	return s, x.json(&s, "--autostart=false", "server", "status", "--json")
 }

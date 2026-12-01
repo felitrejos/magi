@@ -6,7 +6,7 @@ allowed-tools: Bash(magi arm:*)
 
 # Hand this session off
 
-magi moves this session to another machine once your turn ends. It copies the project (for a git repository the branch, commits, staged, unstaged and untracked changes and secret files, for any other folder its files; untracked files and folders whose names magi's config excludes, such as node_modules, stay behind), the transcript and project memory, starts the session there in a tmux window with Remote Control, then closes this copy.
+magi moves this session to another machine once your turn ends. It copies the project (for a git repository the branch, commits, staged, unstaged and untracked changes and secret files, for any other folder its files; untracked files and folders whose names magi's config excludes, such as node_modules, stay behind), the transcript and project memory, starts the session there in a Rex tab with Remote Control, then closes this copy.
 
 Handing back works the same way. If this session was handed off to this machine and the user says "hand this back to my Mac", follow the same steps with the Mac as the machine. The Mac doesn't have to be a configured host here. When it isn't, hand back works if the Mac was set up with this machine, because then it watches this one for sessions to take back. magi leaves a request here, the Mac pulls the session over its own SSH connection once your turn ends, and this session keeps running here until it does.
 

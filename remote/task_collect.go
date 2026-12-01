@@ -157,7 +157,7 @@ func collectTask(id string, cancelIt bool) (*taskReport, error) {
 		}
 	}
 	var notes []error
-	if err := (sh.Tmux{Machine: r}).Discard(t.Tab); err != nil && !sh.TabGone(err) {
+	if err := (sh.Rex{Machine: r}).Discard(t.Tab); err != nil {
 		notes = append(notes, fmt.Errorf("closing its tab on %s failed: %w", t.Host, err))
 	}
 	if !o.Kept {

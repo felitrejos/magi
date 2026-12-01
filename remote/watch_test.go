@@ -551,14 +551,18 @@ func TestStoppingTheWatcherMarksEveryMachineAsNotAnswering(t *testing.T) {
 
 func TestTheLiveFileSaysHowToOpenASession(t *testing.T) {
 	f := newFixture(t)
-	f.isolatedTmux()
 	server := f.serverHome()
 	started := filepath.Join(t.TempDir(), "pid")
-	out, err := exec.Command("tmux", "new-session", "-d", "-P", "-F", "#{pane_id}", `sh -c 'sleep 60 & echo $! > "$0"; wait' `+started+`; :`).Output()
-	if err != nil {
+	var block struct {
+		Session string `json:"session_id"`
+		Windows []struct {
+			Blocks []string `json:"block_ids"`
+		} `json:"initial_windows"`
+	}
+	if err := json.Unmarshal([]byte(f.rex("new", "work", "--json", "--", "sh", "-c", `sh -c 'sleep 60 & echo $! > "$0"; wait' "$0"; :`, started)), &block); err != nil {
 		t.Fatal(err)
 	}
-	pane := strings.TrimSpace(string(out))
+	want := rex{Session: block.Session, Block: block.Windows[0].Blocks[0]}
 	if !waitForFile(t, started, 10*time.Second) {
 		t.Fatal("the session process never started")
 	}
@@ -568,8 +572,8 @@ func TestTheLiveFileSaysHowToOpenASession(t *testing.T) {
 	go newWatcher("server", "me@server", f.remoteHost(), log.New(io.Discard, "", 0), "").follow("")
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		if live := readLive(t, "server"); len(live.Sessions) == 1 {
-			if s := live.Sessions[0]; s.RemoteControl != "https://claude.ai/code/session_42" || s.Tmux != pane || live.SSH != "me@server" {
-				t.Errorf("a session two processes below its pane opens through %q and tmux pane %q (want %s), the machine over ssh %q", s.RemoteControl, s.Tmux, pane, live.SSH)
+			if s := live.Sessions[0]; s.RemoteControl != "https://claude.ai/code/session_42" || s.Rex == nil || *s.Rex != want || live.SSH != "me@server" {
+				t.Errorf("a session two processes below its block opens through %q and Rex %+v (want %+v), the machine over ssh %q", s.RemoteControl, s.Rex, want, live.SSH)
 			}
 			return
 		}
@@ -612,19 +616,17 @@ func (f *fixture) sleeper() int {
 
 func TestAMacSessionSaysWhichAppAndTerminalItRunsIn(t *testing.T) {
 	f := newFixture(t)
-	desktop, ghostty, tmux, alone, linked := f.sleeper(), f.sleeper(), f.sleeper(), f.sleeper(), f.sleeper()
+	desktop, ghostty, alone := f.sleeper(), f.sleeper(), f.sleeper()
 	sessions := filepath.Join(f.home, ".claude", "sessions")
 	for pid, fields := range map[int]string{
 		desktop: `"entrypoint":"claude-desktop","hostSessionId":"local_7cbf"`,
 		ghostty: `"entrypoint":"cli","hostSessionId":"local_none"`,
-		tmux:    `"entrypoint":"cli"`,
 		alone:   `"entrypoint":"cli"`,
-		linked:  `"entrypoint":"cli"`,
 	} {
 		f.write(sessions, fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"0f0f0f0f-1111-2222-3333-%012d","cwd":"/srv","status":"idle",%s}`, pid, pid, fields))
 	}
-	f.write(f.home, "ps-table", fmt.Sprintf("%d 900 ??\n900 901 ??\n901 1 ??\n%d 910 ttys004\n910 911 ttys004\n911 912 ttys004\n912 1 ??\n%d 950 ttys009\n950 951 ttys009\n951 1 ??\n%d 955 ttys010\n955 1 ??\n%d 957 ttys011\n957 1 ??\n960 961 ttys007\n961 912 ttys007\n970 971 ttys008\n971 1 ??\n", desktop, ghostty, tmux, alone, linked))
-	f.write(f.home, "ps-comm", "900 /Applications/Claude.app/Contents/Helpers/disclaimer\n901 /Applications/Claude.app/Contents/MacOS/Claude\n910 -zsh\n911 login\n912 /Users/sam/Sam's Apps/Ghostty.app/Contents/MacOS/ghostty\n960 tmux\n961 login\n970 tmux\n971 /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\n")
+	f.write(f.home, "ps-table", fmt.Sprintf("%d 900 ??\n900 901 ??\n901 1 ??\n%d 910 ttys004\n910 911 ttys004\n911 912 ttys004\n912 1 ??\n%d 955 ttys010\n955 1 ??\n", desktop, ghostty, alone))
+	f.write(f.home, "ps-comm", "900 /Applications/Claude.app/Contents/Helpers/disclaimer\n901 /Applications/Claude.app/Contents/MacOS/Claude\n910 -zsh\n911 login\n912 /Users/sam/Sam's Apps/Ghostty.app/Contents/MacOS/ghostty\n955 -zsh\n")
 	f.tool("uname", "#!/bin/sh\necho Darwin\n")
 	f.tool("ps", `#!/bin/sh
 case "$*" in
@@ -632,12 +634,10 @@ case "$*" in
 "-o pid= -o comm= -p "*) awk -v want=",$6," 'index(want, "," $1 ",")' "$HOME/ps-comm" ;;
 esac
 `)
-	f.tool("tmux", "#!/bin/sh\nprintf '%s\\n' 'pane 950 %4 $1' 'pane 955 %5 $3' 'pane 957 %6 $1' 'pane 957 %6 $2' 'client 1700000100 960 /dev/ttys007 $2' 'client 1700000000 970 /dev/ttys008 $1'\n")
 	f.tool("plutil", `#!/bin/sh
 case "$*" in
 "-extract CFBundleIdentifier raw -o - /Applications/Claude.app/Contents/Info.plist") echo com.anthropic.claudefordesktop ;;
 "-extract CFBundleIdentifier raw -o - /Users/sam/Sam's Apps/Ghostty.app/Contents/Info.plist") echo com.mitchellh.ghostty ;;
-"-extract CFBundleIdentifier raw -o - /System/Applications/Utilities/Terminal.app/Contents/Info.plist") echo com.apple.Terminal ;;
 esac
 `)
 	w := newWatcher("mac", "", nil, log.New(io.Discard, "", 0), "")
@@ -646,14 +646,12 @@ esac
 	for _, s := range readLive(t, "mac").Sessions {
 		var pid int
 		fmt.Sscanf(s.ID[len(s.ID)-12:], "%d", &pid)
-		got[pid] = fmt.Sprintf("%s|%s|%s|%s|%s|%v", s.Entrypoint, s.HostSession, s.Tmux, s.TTY, s.App, s.Rex)
+		got[pid] = fmt.Sprintf("%s|%s|%s|%s|%v", s.Entrypoint, s.HostSession, s.TTY, s.App, s.Rex)
 	}
 	want := map[int]string{
-		desktop: "claude-desktop|local_7cbf|||com.anthropic.claudefordesktop|<nil>",
-		ghostty: "cli|||/dev/ttys004|com.mitchellh.ghostty|<nil>",
-		tmux:    "cli||%4|/dev/ttys008|com.apple.Terminal|<nil>",
-		alone:   "cli||%5|||<nil>",
-		linked:  "cli||%6|/dev/ttys007|com.mitchellh.ghostty|<nil>",
+		desktop: "claude-desktop|local_7cbf||com.anthropic.claudefordesktop|<nil>",
+		ghostty: "cli||/dev/ttys004|com.mitchellh.ghostty|<nil>",
+		alone:   "cli||/dev/ttys010||<nil>",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("sessions run in %v, want %v", got, want)
@@ -664,7 +662,6 @@ func TestASessionInRexSaysItsSessionAndBlock(t *testing.T) {
 	for _, remote := range []bool{false, true} {
 		t.Run(fmt.Sprint("remote=", remote), func(t *testing.T) {
 			f := newFixture(t)
-			f.tool("tmux", "#!/bin/sh\n")
 			home, m := f.home, sh.Machine(f.machine())
 			if remote {
 				home, m = f.serverHome(), f.remoteHost()
@@ -702,20 +699,11 @@ esac
 	}
 }
 
-func TestRexIsAskedOnlyForSessionsThatRunOutsideTmux(t *testing.T) {
+func TestRexIsNotAskedWhenNoSessionRuns(t *testing.T) {
 	f := newFixture(t)
-	pid := f.sleeper()
-	f.write(filepath.Join(f.home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"0f0f0f0f-1111-2222-3333-555555555563","cwd":"/srv","status":"idle"}`, pid))
-	f.tool("tmux", fmt.Sprintf("#!/bin/sh\necho 'pane %d %%1 $1'\n", pid))
-	asked := filepath.Join(f.home, "rex-asked")
-	f.tool("rex", "#!/bin/sh\ntouch "+strconv.Quote(asked)+"\n")
-	w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
-	sessionsOnce(t, f.machine(), w)
-	if s := readLive(t, "box").Sessions; len(s) != 1 || s[0].Tmux != "%1" {
-		t.Fatalf("live sessions = %+v, want the session in tmux pane %%1", s)
-	}
-	if _, err := os.Stat(asked); err == nil {
-		t.Error("rex was asked about a session already placed in tmux")
+	sessionsOnce(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), ""))
+	if calls := f.read(f.rexState(), "calls"); calls != "<missing>" {
+		t.Errorf("rex was asked %q with no session running", calls)
 	}
 }
 
@@ -860,7 +848,6 @@ esac
 `)
 	f.tool("uname", "#!/bin/sh\necho Darwin\n")
 	f.tool("sleep", "#!/bin/sh\n")
-	f.tool("tmux", "#!/bin/sh\n")
 	f.tool("sysctl", macSysctl)
 	f.tool("iostat", "#!/bin/sh\nprintf '      cpu    load average\\n us sy id   1m   5m   15m\\n 18  5 77  2.36 1.85 1.87\\n  6  5 89  2.36 1.85 1.87\\n'\n")
 	f.tool("route", "#!/bin/sh\n")
@@ -952,7 +939,6 @@ esac
 	f.tool("getconf", "#!/bin/sh\ncase $1 in CLK_TCK) echo 100 ;; PAGESIZE) echo 4096 ;; *) echo 8 ;; esac\n")
 	f.tool("cut", "#!/bin/sh\necho '0.52 0.58 0.59'\n")
 	f.tool("sleep", "#!/bin/sh\n")
-	f.tool("tmux", "#!/bin/sh\n")
 	f.tool("ps", "#!/bin/sh\n")
 	f.df(filepath.Join(data, "df"))
 	s.stats = heardStats(t, f.machine(), newWatcher("linux", "", nil, log.New(io.Discard, "", 0), ""), 2, 30*time.Second)
