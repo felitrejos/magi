@@ -30,7 +30,7 @@ struct Glance: Equatable {
         shown?.waiting.keys.filter { waiting[$0] == nil } ?? []
     }
 
-    func settled(after shown: Glance?) -> [String] {
+    func moveAnnouncements(after shown: Glance?) -> [String] {
         guard let shown else { return [] }
         return moves.filter { shown.moves[$0.key] != $0.value }.values.sorted()
     }

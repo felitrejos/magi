@@ -3,12 +3,8 @@ import SwiftUI
 
 struct MoveCard: View {
     let transfer: Transfer
-    let confirm: () -> Void
-    let cancel: () -> Void
-
-    private var to: String {
-        transfer.to
-    }
+    let highlight: String?
+    let press: (CardButton) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -16,19 +12,13 @@ struct MoveCard: View {
             case _ where transfer.withdrawing:
                 status("Cancelling\u{2026}", turning: true)
             case .checking:
-                status("Checking what goes across\u{2026}", turning: true)
+                status("Checking what will be copied\u{2026}", turning: true)
             case let .confirm(list, _, changed):
                 if changed {
-                    Label {
-                        Text("What goes changed since you said yes.")
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                    }
-                    .font(.subheadline)
+                    warning("This list changed since you said yes.")
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("What goes to \(to)")
+                    Text("What goes to \(transfer.to)")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .accessibilityAddTraits(.isHeader)
@@ -40,16 +30,22 @@ struct MoveCard: View {
             case .waiting:
                 status("Moves when this turn ends")
             case .queued:
-                status("Moves once the move before it is done")
+                status("Moves when the earlier move finishes")
             case let .moving(step):
-                status("Moving to \(to)\u{2026}", step: step, turning: true)
+                status("Moving to \(transfer.to)\u{2026}", step: step.flatMap(Stage.words(for:)), turning: true)
             case let .failed(error), let .interrupted(error):
-                Text(sentence(error))
-                    .font(.subheadline)
+                warning(sentence(error))
             case .moved, .cancelled:
                 EmptyView()
             }
-            buttons
+            if !transfer.buttons.isEmpty {
+                HStack(spacing: 8) {
+                    Spacer()
+                    ForEach(transfer.buttons, id: \.self, content: button)
+                }
+                .controlSize(.small)
+                .buttonBorderShape(.capsule)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -77,30 +73,35 @@ struct MoveCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private var buttons: some View {
-        switch transfer.stage {
-        case _ where transfer.withdrawing:
-            EmptyView()
-        case .checking, .waiting, .queued:
-            HStack {
-                Spacer()
-                Button("Cancel", action: cancel)
-            }
-        case .confirm:
-            HStack {
-                Spacer()
-                Button("Cancel", action: cancel)
-                Button("Move", action: confirm)
-                    .buttonStyle(.borderedProminent)
-            }
-        case .failed, .interrupted:
-            HStack {
-                Spacer()
-                Button("OK", action: cancel)
-            }
-        case .moving, .moved, .cancelled:
-            EmptyView()
+    private func warning(_ text: String) -> some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
         }
+        .font(.subheadline)
+    }
+
+    @ViewBuilder private func button(_ button: CardButton) -> some View {
+        let id = button.id(on: transfer.request.session)
+        Group {
+            if button == .move {
+                Button(button.title) { press(button) }
+                    .buttonStyle(.glassProminent)
+            } else {
+                Button(button.title) { press(button) }
+                    .buttonStyle(.glass)
+            }
+        }
+        .background {
+            if highlight == id {
+                Capsule()
+                    .stroke(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3)
+                    .padding(-3)
+            }
+        }
+        .id(id)
     }
 
     private func sentence(_ error: String) -> String {
@@ -138,4 +139,8 @@ final class MenuAction: NSObject {
     @objc func run() {
         action()
     }
+}
+
+@MainActor final class MoveKey {
+    var show: () -> Bool = { false }
 }

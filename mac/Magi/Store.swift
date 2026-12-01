@@ -4,6 +4,8 @@ import Observation
 @MainActor
 @Observable
 final class Store {
+    static let silence = "magi didn't answer, so nothing moved"
+
     private(set) var machines: [String: Machine] = [:]
     private(set) var rows: [Row] = []
     private(set) var answering: Set<String> = []
@@ -17,6 +19,7 @@ final class Store {
     @ObservationIgnored private let deadline = DispatchSource.makeTimerSource(queue: .main)
     @ObservationIgnored private var modified: [String: Date] = [:]
     @ObservationIgnored private var reported: Date?
+    @ObservationIgnored private var dismissed: Set<String> = []
     @ObservationIgnored private let patience: Duration
 
     init(home: URL, patience: Duration = .seconds(130)) {
@@ -66,11 +69,21 @@ final class Store {
         send(Request(kind: .move, session: session, from: transfer.row.machine, to: transfer.to, digest: digest), moving: transfer.row)
     }
 
+    func press(_ button: CardButton, on session: String) {
+        if button == .move {
+            confirm(session)
+        } else {
+            cancel(session)
+        }
+    }
+
     func cancel(_ session: String) {
         guard let transfer = transfers[session] else { return }
         withdraw(transfer.request)
+        dismissed.insert(transfer.request.id)
         if transfer.heard, transfer.request.kind == .move, [.checking, .waiting, .queued].contains(transfer.stage) {
             transfers[session]?.cancelling = true
+            expire(transfer.request, when: \.withdrawing)
         } else {
             transfers[session] = nil
             arrange()
@@ -81,10 +94,7 @@ final class Store {
         var transfer = Transfer(row: row, request: request)
         do {
             try write(request)
-            Task { [weak self, patience] in
-                try? await Task.sleep(for: patience)
-                self?.expire(request)
-            }
+            expire(request) { !$0.heard }
         } catch {
             transfer.stage = .failed(error.localizedDescription)
         }
@@ -92,14 +102,19 @@ final class Store {
         arrange()
     }
 
-    private func expire(_ request: Request) {
-        guard let transfer = transfers[request.session], transfer.request.id == request.id, !transfer.heard else { return }
-        withdraw(request)
-        if transfer.cancelling {
-            transfers[request.session] = nil
-        } else {
-            transfers[request.session]?.stage = .failed("magi's watcher didn't answer, so nothing moved")
+    private func expire(_ request: Request, when stuck: @escaping (Transfer) -> Bool) {
+        Task { [weak self, patience] in
+            try? await Task.sleep(for: patience)
+            guard let self, let transfer = transfers[request.session], transfer.request.id == request.id, stuck(transfer) else { return }
+            fail(request.session)
         }
+    }
+
+    private func fail(_ session: String) {
+        guard let transfer = transfers[session] else { return }
+        withdraw(transfer.request)
+        transfers[session]?.stage = .failed(Store.silence)
+        transfers[session]?.cancelling = false
         arrange()
     }
 
@@ -111,9 +126,17 @@ final class Store {
     private func write(_ request: Request) throws {
         try FileManager.default.createDirectory(at: requests, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let temp = requests.appending(path: "\(request.id).tmp")
-        try JSONEncoder.magi.encode(request).write(to: temp, options: .withoutOverwriting)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temp.path)
-        try FileManager.default.moveItem(at: temp, to: requests.appending(path: "\(request.id).json"))
+        let file = open(temp.path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
+        guard file >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        do {
+            let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
+            try handle.write(contentsOf: JSONEncoder.magi.encode(request))
+            try handle.close()
+            try FileManager.default.moveItem(at: temp, to: requests.appending(path: "\(request.id).json"))
+        } catch {
+            unlink(temp.path)
+            throw error
+        }
     }
 
     private func read() {
@@ -127,11 +150,15 @@ final class Store {
             machines[name] = modified[name] == date ? self.machines[name] : try? JSONDecoder.magi.decode(Machine.self, from: Data(contentsOf: file))
         }
         modified = dated.mapValues(\.1)
-        for (session, transfer) in transfers where transfer.stage == .moved && machines[transfer.to]?.sessions.contains(where: { $0.id == session }) == true {
+        for (session, transfer) in transfers where transfer.stage == .moved && lists(transfer.to, session) && !lists(transfer.row.machine, session) {
             transfers[session] = nil
         }
         arrange()
         evaluate()
+    }
+
+    private func lists(_ machine: String, _ session: String) -> Bool {
+        machines[machine]?.sessions.contains { $0.id == session } == true
     }
 
     private func follow() {
@@ -150,7 +177,7 @@ final class Store {
                 if !transfer.heard {
                     transfers[session]?.heard = true
                 }
-                if entry.stage == .cancelled {
+                if entry.stage == .cancelled || transfer.cancelling && entry.stage.isConfirm {
                     transfers[session] = nil
                 } else if entry.stage != transfer.stage {
                     transfers[session]?.stage = entry.stage
@@ -159,13 +186,19 @@ final class Store {
                 transfers[session] = nil
             }
         }
+        for entry in entries where !entry.finished && transfers[entry.session] == nil && !dismissed.contains(entry.request) {
+            guard let row = rows.first(where: { $0.id == entry.session }) else { continue }
+            transfers[entry.session] = Transfer(row: row, request: Request(id: entry.request, kind: .move, session: entry.session, from: entry.from, to: entry.to, digest: nil), stage: entry.stage, heard: true)
+        }
         arrange()
     }
 
     private func arrange() {
         let listed = machines.sorted { $0.key < $1.key }.flatMap { name, machine in machine.sessions.map { Row(machine: name, remote: machine.remote, session: $0) } }
         let chosen = Dictionary(grouping: listed, by: \.id).map { id, copies in
-            transfers[id].flatMap { transfer in copies.first { $0.machine == transfer.to } } ?? copies[0]
+            transfers[id].flatMap { transfer in copies.first { $0.machine == transfer.to } } ?? copies.dropFirst().reduce(copies[0]) { newest, copy in
+                (copy.session.since ?? .distantPast) > (newest.session.since ?? .distantPast) ? copy : newest
+            }
         }
         let pinned = transfers.values.map(\.row).filter { row in !listed.contains { $0.id == row.id } }
         rows = Row.urgent(chosen + pinned)
@@ -175,6 +208,11 @@ final class Store {
         let now = Date()
         let heard = machines.filter { $0.value.answers(at: now) }
         answering = Set(heard.keys)
+        if let here, !answering.contains(here) {
+            for (session, transfer) in transfers where transfer.heard && transfer.stage.watched {
+                fail(session)
+            }
+        }
         let next: DispatchWallTime? = heard.values.compactMap(\.heard).min().map { .now() + $0.addingTimeInterval(Machine.quietAfter).timeIntervalSince(now) }
         deadline.schedule(wallDeadline: next ?? .distantFuture)
     }

@@ -161,6 +161,12 @@ struct Snapshots {
                     await until { store.transfer(row.id)?.stage != .checking }
                 })
             }
+            try await shot("move-confirm-keyboard-\(suffix)", movingStore(list), scheme, act: { window in
+                for _ in 0..<7 {
+                    down(window, times: 1)
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+            })
             let cancelling = try await movingStore(list)
             try await shot("move-cancelling-\(suffix)", cancelling, scheme, act: { _ in
                 let row = try #require(cancelling.rows.first { $0.session.title == "Blog drafts" })
@@ -192,15 +198,15 @@ struct Snapshots {
     private func dragging(_ store: Store, _ scheme: ColorScheme) throws -> some View {
         let row = try #require(store.rows.first { $0.session.title == "Blog drafts" })
         let refusals: [[(String, Refusal?)]] = [
-            [("homelab", nil), ("laptop", .alreadyHere), ("box", .notAnswering)],
-            [("homelab", .waiting), ("box", .claudeApp), ("laptop", .remoteControl)],
-            [("box", .notThisMac), ("homelab", .olderMagi), ("laptop", nil)],
+            [("homelab", nil), ("laptop", .alreadyHere), ("box", .notAnswering("box"))],
+            [("homelab", .waiting), ("box", .claudeApp), ("laptop", .notCLI)],
+            [("box", .notThisMac), ("homelab", .olderMagi("laptop")), ("laptop", nil)],
         ]
         return VStack(alignment: .leading, spacing: 10) {
             Text("Dragged row, tiles with the pointer over homelab, every refusal, and the drag image")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-            SessionRow(row: row, showsMachine: true, highlighted: false, usage: false, now: now, targets: store.targets(row), dragging: .constant(row.id), open: { _ in }, move: { _ in })
+            SessionRow(row: row, showsMachine: true, highlighted: false, usage: false, now: now, movable: true, targets: { store.targets(row) }, dragging: .constant(row.id), open: { _ in }, move: { _ in })
                 .opacity(0.4)
             ForEach(refusals.indices, id: \.self) { line in
                 HStack(spacing: 6) {
@@ -209,7 +215,7 @@ struct Snapshots {
                     }
                 }
             }
-            SessionRow(row: row, showsMachine: true, highlighted: false, usage: false, now: now, targets: [], dragging: .constant(nil), open: { _ in }, move: { _ in }).preview
+            SessionRow(row: row, showsMachine: true, highlighted: false, usage: false, now: now, movable: true, targets: { [] }, dragging: .constant(nil), open: { _ in }, move: { _ in }).preview
                 .padding(.vertical, 8)
         }
         .frame(width: 344)
@@ -287,11 +293,11 @@ struct Snapshots {
     }
 
     private func panel(_ store: Store, _ scheme: ColorScheme, height: CGFloat, fill: Color, environment: (AnyView) -> AnyView = { $0 }) async throws -> NSWindow {
-        let root = environment(AnyView(PanelView(store: store, height: height) {}))
+        let root = environment(AnyView(PanelView(store: store, height: height, moveKey: MoveKey()) {}))
             .background(fill, in: .rect(cornerRadius: PanelView.radius))
             .environment(\.colorScheme, scheme)
         let host = NSHostingView(rootView: root)
-        let window = KeyWindow(contentRect: CGRect(origin: .zero, size: CGSize(width: host.fittingSize.width, height: fill == .clear ? height : host.fittingSize.height)), styleMask: .borderless, backing: .buffered, defer: false)
+        let window = KeyWindow(contentRect: CGRect(origin: .zero, size: CGSize(width: host.fittingSize.width, height: fill == .clear ? height : host.fittingSize.height)), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1)
         window.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
         window.backgroundColor = scheme == .light ? NSColor(white: 0.55, alpha: 1) : NSColor(white: 0.08, alpha: 1)
@@ -474,6 +480,6 @@ struct Snapshots {
 
 private final class Marker {}
 
-private final class KeyWindow: NSWindow {
+private final class KeyWindow: NSPanel {
     override var canBecomeKey: Bool { true }
 }

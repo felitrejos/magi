@@ -24,6 +24,7 @@ struct Magi: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = Store(home: .homeDirectory.appending(path: ".magi"))
     let permission = Permission()
+    private let moveKey = MoveKey()
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let icon = NSImageView()
     private let panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -65,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.settings = { [weak self] in self?.openSettings() }
+        panel.moves = { [moveKey] in moveKey.show() }
         UNUserNotificationCenter.current().delegate = self
         Task { await permission.refresh() }
         Task { [store] in
@@ -107,7 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             withdrawStale()
         }
         withdraw(glance.stopped(after: shown))
-        for line in started.values.map(\.announcement).sorted() + (shown?.answering.subtracting(glance.answering).sorted() ?? []).map({ "\($0) stopped answering" }) + glance.settled(after: shown) {
+        for line in started.values.map(\.announcement).sorted() + (shown?.answering.subtracting(glance.answering).sorted() ?? []).map({ "\($0) stopped answering" }) + glance.moveAnnouncements(after: shown) {
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: line, .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }
         item.length = icon.fittingSize.width
@@ -159,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard host == nil, let window = item.button?.window, let screen = window.screen else { return }
         Apps.forgetMissing()
         let height = min(560, screen.visibleFrame.height * 0.7)
-        let host = NSHostingView(rootView: PanelView(store: store, height: height) { [weak self] in self?.close() }.padding([.horizontal, .bottom], PanelView.margin))
+        let host = NSHostingView(rootView: PanelView(store: store, height: height, moveKey: moveKey) { [weak self] in self?.close() }.padding([.horizontal, .bottom], PanelView.margin))
         host.sizingOptions = []
         panel.contentView = host
         self.host = host
@@ -235,6 +237,7 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
 
 final class Panel: NSPanel {
     var settings: () -> Void = {}
+    var moves: () -> Bool = { false }
 
     override var canBecomeKey: Bool { true }
 
@@ -243,11 +246,11 @@ final class Panel: NSPanel {
         switch event.charactersIgnoringModifiers {
         case ",":
             settings()
-        case "m":
-            firstResponder?.keyDown(with: event)
+            return true
+        case "m" where moves():
+            return true
         default:
             return super.performKeyEquivalent(with: event)
         }
-        return true
     }
 }

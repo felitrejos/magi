@@ -8,6 +8,7 @@ struct PanelView: View {
 
     let store: Store
     let height: CGFloat
+    let moveKey: MoveKey
     let close: () -> Void
     @State private var place = Place()
     @State private var highlight: String?
@@ -40,9 +41,30 @@ struct PanelView: View {
         return store.machines[scope]?.detail(module, on: scope)
     }
 
-    private func choices(_ entries: [Entry]) -> [(id: String, route: Route?)] {
-        guard !entries.isEmpty else { return rows.map { ($0.id, $0.route) } }
-        return entries.compactMap { entry in entry.row?.route.map { (entry.id, $0) } }
+    private func choices(_ entries: [Entry]) -> [(id: String, act: (() -> Void)?)] {
+        guard !entries.isEmpty else {
+            return rows.flatMap { row in
+                guard let transfer = store.transfer(row.id) else { return [(row.id, row.route.map { route in { open(route) } })] }
+                let moves: (() -> Void)? = transfer.stage.isConfirm ? { store.confirm(row.id) } : nil
+                return [(row.id, moves)] + transfer.buttons.map { button in (button.id(on: row.id), { store.press(button, on: row.id) }) }
+            }
+        }
+        return entries.compactMap { entry in entry.row?.route.map { route in (entry.id, { open(route) }) } }
+    }
+
+    private var carded: Row? {
+        highlight.flatMap { id in rows.first { id == $0.id || id.hasPrefix("\($0.id) ") } }
+    }
+
+    private func escape() {
+        guard let row = carded, store.transfer(row.id)?.buttons.contains(where: { $0 != .move }) == true else { return back() }
+        store.cancel(row.id)
+    }
+
+    private func showMoves() -> Bool {
+        guard let row = rows.first(where: { $0.id == highlight }), store.transfer(row.id) == nil, store.machines.count > 1, let frame = frames.byID[row.id] else { return false }
+        MoveMenu.show(store.targets(row), below: frame) { store.move(row, to: $0) }
+        return true
     }
 
     private var status: String {
@@ -113,6 +135,7 @@ struct PanelView: View {
             .focusEffectDisabled()
             .focused($focused)
             .onAppear {
+                moveKey.show = showMoves
                 focused = true
                 withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.3, bounce: 0.15)) {
                     shown = true
@@ -120,16 +143,11 @@ struct PanelView: View {
             }
             .onMoveCommand { move($0, choices(entries), proxy) }
             .onKeyPress(.return) {
-                guard let route = choices(entries).first(where: { $0.id == highlight })?.route else { return .ignored }
-                open(route)
+                guard let act = choices(entries).first(where: { $0.id == highlight })?.act else { return .ignored }
+                act()
                 return .handled
             }
-            .onKeyPress("m", phases: .down) { press in
-                guard press.modifiers == .command, let row = rows.first(where: { $0.id == highlight }), store.transfer(row.id) == nil, let frame = frames.byID[row.id] else { return .ignored }
-                MoveMenu.show(store.targets(row), below: frame) { store.move(row, to: $0) }
-                return .handled
-            }
-            .onExitCommand(perform: back)
+            .onExitCommand(perform: escape)
         }
     }
 
@@ -164,8 +182,7 @@ struct PanelView: View {
     }
 
     private func tile(_ name: String, _ machine: Machine, now: Date) -> some View {
-        let moving = dragging.flatMap { id in store.rows.first { $0.id == id } }
-        let refusal = moving?.refusal(to: name, here: store.here, answering: store.answering)
+        let refusal = dragging.flatMap { id in store.rows.first { $0.id == id } }?.refusal(to: name, here: store.here, answering: store.answering)
         return Button {
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.4)) {
                 place.show(scope == name ? nil : name, in: store.machines)
@@ -174,10 +191,10 @@ struct PanelView: View {
             Tile(name: name, machine: machine, answers: store.answering.contains(name), selected: scope == name, refusal: refusal, targeted: target == name, now: now)
         }
         .buttonStyle(Press())
-        .dropDestination(for: String.self, isEnabled: moving != nil) { _, _ in
+        .dropDestination(for: String.self, isEnabled: dragging != nil) { items, _ in
             target = nil
             dragging = nil
-            moving.map { store.move($0, to: name) }
+            items.first.flatMap { id in store.rows.first { $0.id == id } }.map { store.move($0, to: name) }
         }
         .dropConfiguration { _ in DropConfiguration(operation: refusal == nil ? .move : .forbidden) }
         .onDropSessionUpdated { session in
@@ -186,7 +203,7 @@ struct PanelView: View {
             default: target = target == name ? nil : target
             }
         }
-        .accessibilityDropPoint(.center, description: "Move to \(name)", isEnabled: moving != nil && refusal == nil)
+        .accessibilityDropPoint(.center, description: "Move to \(name)", isEnabled: dragging != nil && refusal == nil)
     }
 
     private func open(_ route: Route) {
@@ -194,7 +211,7 @@ struct PanelView: View {
         close()
     }
 
-    private func move(_ direction: MoveCommandDirection, _ choices: [(id: String, route: Route?)], _ proxy: ScrollViewProxy) {
+    private func move(_ direction: MoveCommandDirection, _ choices: [(id: String, act: (() -> Void)?)], _ proxy: ScrollViewProxy) {
         if direction == .left || direction == .right {
             let index = scope.flatMap(names.firstIndex(of:))
             let next = direction == .right ? (index ?? -1) + 1 : (index ?? names.count) - 1
@@ -278,6 +295,8 @@ struct SessionList: View {
     let open: (Route) -> Void
     let show: (Module) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityShowBorders) private var showBorders
 
     private var scope: String? {
         place.machine
@@ -297,18 +316,25 @@ struct SessionList: View {
             }
             ForEach(rows) { row in
                 let transfer = store.transfer(row.id)
+                let focused = highlight.map { $0 == row.id || $0.hasPrefix("\(row.id) ") } ?? false
                 VStack(spacing: 0) {
-                    SessionRow(row: row, showsMachine: showsMachine, highlighted: highlight == row.id, usage: scope != nil, now: now, targets: transfer == nil ? store.targets(row) : [], dragging: $dragging, open: open) { store.move(row, to: $0) }
+                    SessionRow(row: row, showsMachine: showsMachine, highlighted: transfer == nil && focused, usage: scope != nil, now: now, movable: transfer == nil && store.machines.count > 1, targets: { store.targets(row) }, dragging: $dragging, open: open) { store.move(row, to: $0) }
                         .opacity(dragging == row.id ? 0.4 : 1)
                     if let transfer {
-                        MoveCard(transfer: transfer, confirm: { store.confirm(row.id) }, cancel: { store.cancel(row.id) })
+                        MoveCard(transfer: transfer, highlight: highlight) { store.press($0, on: row.id) }
                             .transition(.opacity)
                     }
                 }
                 .background {
                     if transfer != nil {
-                        ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true)
-                            .fill(.quinary)
+                        let shape = ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true)
+                        shape
+                            .fill(focused ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.quinary))
+                            .overlay {
+                                if contrast == .increased || showBorders {
+                                    shape.stroke(.separator)
+                                }
+                            }
                     }
                 }
                 .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: transfer?.stage)
@@ -322,8 +348,8 @@ struct SessionList: View {
                         break
                     }
                 }
-                .animation(.easeOut(duration: 0.15), value: dragging == row.id)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.byID[row.id] = $0 }
+                .onDisappear { frames.byID[row.id] = nil }
                 .id(row.id)
                 .transition(.blurReplace)
                 .highlights(row.id, in: $highlight)
@@ -402,7 +428,8 @@ struct SessionRow: View {
     let highlighted: Bool
     let usage: Bool
     let now: Date
-    let targets: [Target]
+    let movable: Bool
+    let targets: () -> [Target]
     @Binding var dragging: String?
     let open: (Route) -> Void
     let move: (String) -> Void
@@ -419,25 +446,26 @@ struct SessionRow: View {
     var body: some View {
         label
             .choice(row.route, highlighted: highlighted, height: waiting && row.session.waitingOn != nil ? 62 : 44, label: accessibility, open: open)
-            .accessibilityHint(targets.isEmpty ? "" : "Command-M lists the machines it can move to")
-            .accessibilityDragPoint(.center, description: "Move \(row.session.title)", isEnabled: !targets.isEmpty)
+            .accessibilityDragPoint(.center, description: "Move \(row.session.title)", isEnabled: movable)
             .accessibilityActions {
-                ForEach(targets.filter { $0.refusal == nil }) { target in
-                    Button("Move to \(target.name)") { move(target.name) }
+                if movable {
+                    ForEach(targets().filter { $0.refusal == nil }) { target in
+                        Button("Move to \(target.name)") { move(target.name) }
+                    }
                 }
             }
             .draggable(row.session.id) { preview }
             .dragConfiguration(DragConfiguration(operationsWithinApp: .init(allowCopy: false, allowMove: true), operationsOutsideApp: .init(allowCopy: false)))
             .onDragSessionUpdated { session in
-                let now = !targets.isEmpty && (session.phase == .initial || session.phase == .active) ? row.id : nil
+                let now = movable && (session.phase == .initial || session.phase == .active) ? row.id : nil
                 if dragging != now {
                     dragging = now
                 }
             }
             .contextMenu {
-                if !targets.isEmpty {
+                if movable {
                     Menu("Move to") {
-                        ForEach(targets) { target in
+                        ForEach(targets()) { target in
                             Button {
                                 move(target.name)
                             } label: {
@@ -449,22 +477,17 @@ struct SessionRow: View {
                             .disabled(target.refusal != nil)
                         }
                     }
-                    .keyboardShortcut("m")
                 }
             }
     }
 
     var preview: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        return label
+        label
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .frame(width: PanelView.width - 16)
             .frame(minHeight: 44)
-            .background {
-                shape.fill(.background)
-                shape.fill(.quaternary)
-            }
+            .background(.quaternary, in: ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true))
             .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
     }
 
@@ -783,14 +806,14 @@ struct Tile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             heading
-                .opacity(refusal == nil ? 1 : contrast == .increased ? 0.6 : 0.4)
             summary
         }
+        .opacity(refusal == nil ? 1 : contrast == .increased ? 0.6 : 0.4)
         .lineLimit(1)
         .padding(.horizontal, 8)
         .frame(height: 44)
         .background { plate }
-        .opacity(answers || refusal != nil ? 1 : 0.6)
+        .opacity(answers ? 1 : 0.6)
         .animation(.easeOut(duration: 0.15), value: hovered)
         .animation(.easeOut(duration: 0.15), value: targeted)
         .animation(.easeOut(duration: 0.15), value: refusal)
@@ -813,6 +836,7 @@ struct Tile: View {
             .overlay {
                 if targeted {
                     shape.stroke(.tint, lineWidth: 2)
+                        .padding(1)
                 } else if selected || contrast == .increased || showBorders {
                     shape.stroke(.separator)
                 }
