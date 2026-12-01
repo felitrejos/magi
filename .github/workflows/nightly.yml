@@ -44,9 +44,8 @@ jobs:
         with:
           go-version-file: remote/go.mod
           cache-dependency-path: remote/go.sum
-      - name: Install tmux and Claude Code
+      - name: Install Claude Code
         run: |
-          if [ "$RUNNER_OS" = macOS ]; then brew install tmux; else sudo apt-get install -y tmux; fi
           ci/install.sh "$CLAUDE_VERSION" "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Log in to Claude Code

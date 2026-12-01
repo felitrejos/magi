@@ -32,7 +32,8 @@ jobs:
         with:
           go-version-file: remote/go.mod
           cache-dependency-path: remote/go.sum
-      - run: if [ "$RUNNER_OS" = macOS ]; then brew install tmux; else sudo apt-get install -y tmux fish tcsh git-lfs; fi
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y fish tcsh git-lfs
       - if: runner.os == 'Linux'
         run: shellcheck --severity=style scripts/*.sh internal/*/scripts/*.sh ../ci/*.sh ../mac/release.sh ../plugin/bin/magi
       - run: go vet ./... && go vet -tags contract ./...
@@ -65,7 +66,7 @@ jobs:
     runs-on: ubuntu-latest
     container: alpine:3.20
     steps:
-      - run: apk add --no-cache git git-lfs tmux go curl
+      - run: apk add --no-cache git git-lfs go curl
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
