@@ -5,6 +5,7 @@ struct Glance: Equatable {
     let waiting: [String: Waiting]
     let answering: Set<String>
     let hasMachines: Bool
+    let moves: [String: String]
 
     var symbol: String {
         waiting.isEmpty ? answering.isEmpty ? "orbit.slash" : "orbit" : "orbit.badge"
@@ -29,6 +30,11 @@ struct Glance: Equatable {
         shown?.waiting.keys.filter { waiting[$0] == nil } ?? []
     }
 
+    func settled(after shown: Glance?) -> [String] {
+        guard let shown else { return [] }
+        return moves.filter { shown.moves[$0.key] != $0.value }.values.sorted()
+    }
+
     func stale(_ delivered: [String]) -> [String] {
         delivered.filter { waiting[$0] == nil }
     }
@@ -36,7 +42,7 @@ struct Glance: Equatable {
 
 extension Glance {
     @MainActor init(store: Store) {
-        self.init(waiting: Dictionary(uniqueKeysWithValues: store.rows.filter { $0.session.state == "waiting" }.map { ($0.id, Waiting(row: $0)) }), answering: store.answering, hasMachines: !store.machines.isEmpty)
+        self.init(waiting: Dictionary(uniqueKeysWithValues: store.rows.filter { $0.session.state == "waiting" }.map { ($0.id, Waiting(row: $0)) }), answering: store.answering, hasMachines: !store.machines.isEmpty, moves: store.outcomes)
     }
 }
 

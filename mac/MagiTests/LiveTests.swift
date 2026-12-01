@@ -113,14 +113,14 @@ struct LiveTests {
         func row(_ machine: String, _ id: String, _ state: String, _ since: TimeInterval) -> Row {
             Row(machine: machine, remote: nil, session: session(id, state: state, since: since))
         }
-        let rows = [row("a", "idle", "idle", 1), row("a", "busy", "busy", 2), row("a", "late", "waiting", 9), row("b", "early", "waiting", 3), row("b", "busy", "busy", 1)]
+        let rows = [row("a", "idle", "idle", 1), row("a", "busy-a", "busy", 2), row("a", "late", "waiting", 9), row("b", "early", "waiting", 3), row("b", "busy-b", "busy", 1)]
         let urgent = Row.urgent(rows)
-        #expect(urgent.map(\.id) == ["b/early", "a/late", "a/busy", "b/busy", "a/idle"])
-        let frozen = ["a/idle", "b/early", "gone/x"]
-        #expect(urgent.ordered(keeping: frozen).map(\.id) == ["a/idle", "b/early", "a/late", "a/busy", "b/busy"])
+        #expect(urgent.map(\.id) == ["early", "late", "busy-a", "busy-b", "idle"])
+        let frozen = ["idle", "early", "gone"]
+        #expect(urgent.ordered(keeping: frozen).map(\.id) == ["idle", "early", "late", "busy-a", "busy-b"])
     }
 }
 
-func session(_ id: String = "a", state: String = "idle", since: TimeInterval = 0, hostSession: String? = nil, tmux: String? = nil, rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
-    Session(id: id, title: id, folder: "/", state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, tmux: tmux, rex: rex, app: app, tty: tty)
+func session(_ id: String = "a", state: String = "idle", since: TimeInterval = 0, hostSession: String? = nil, entrypoint: String? = "cli", tmux: String? = nil, rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
+    Session(id: id, title: id, folder: "/", state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, entrypoint: entrypoint, tmux: tmux, rex: rex, app: app, tty: tty)
 }

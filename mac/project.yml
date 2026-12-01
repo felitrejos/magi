@@ -33,6 +33,7 @@ targets:
       - Magi/Live.swift
       - Magi/Open.swift
       - Magi/Store.swift
+      - Magi/Move.swift
       - Magi/PanelView.swift
       - Magi/Scope.swift
       - Magi/Settings.swift

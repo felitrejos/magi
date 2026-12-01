@@ -64,6 +64,7 @@ struct Session: Decodable {
     let cpuHistory: [CPUReading]?
     let remoteControl: URL?
     let hostSession: String?
+    let entrypoint: String?
     let tmux: String?
     let rex: RexBlock?
     let app: String?
@@ -142,7 +143,7 @@ struct Row: Identifiable {
     let session: Session
 
     var id: String {
-        "\(machine)/\(session.id)"
+        session.id
     }
 
     private var rank: Int {
@@ -177,5 +178,13 @@ extension JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return decoder
+    }()
+}
+
+extension JSONEncoder {
+    static let magi = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
     }()
 }

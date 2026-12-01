@@ -33,6 +33,6 @@ struct GlanceTests {
     }
 
     private func glance(_ waiting: [String: Waiting]) -> Glance {
-        Glance(waiting: waiting, answering: ["laptop"], hasMachines: true)
+        Glance(waiting: waiting, answering: ["laptop"], hasMachines: true, moves: [:])
     }
 }
