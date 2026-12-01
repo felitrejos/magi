@@ -27,6 +27,8 @@ type Move struct {
 	Host     Host
 	Session  remoteSession
 	Note     string
+	Digest   string
+	Preview  bool
 	NoTab    bool
 	Out      io.Writer
 	Progress func(step string)
@@ -49,6 +51,19 @@ type Result struct {
 	Ports     []int
 	NewFolder string
 	ToDir     string
+	Copy      Copy
+}
+
+type needsYes struct {
+	Copy    Copy
+	changed bool
+}
+
+func (e needsYes) Error() string {
+	if e.changed {
+		return "what goes changed since the user's yes"
+	}
+	return "this copy needs the user's yes first"
 }
 
 func tabLabel(name string) string {
@@ -212,6 +227,9 @@ func (r *moveRun) run() error {
 	if err := r.st.run("inspect", func() error { return r.inspect(ctx) }); err != nil {
 		return err
 	}
+	if err := r.confirm(); err != nil || r.Preview {
+		return err
+	}
 	r.toDir = filepath.Join(r.where.Root, r.ws.Subdir)
 	r.res.NewFolder, r.res.ToDir = r.where.NewFolder, r.toDir
 	toTranscript, err := claudeTranscript(r.to.Home(), r.toDir, r.Session.ID)
@@ -236,16 +254,15 @@ func (r *moveRun) run() error {
 		if err := r.st.run("recheck", r.recheck); err != nil {
 			return r.abandon(err)
 		}
+		if err := r.confirm(); err != nil {
+			return r.abandon(err)
+		}
 	}
 	if r.j.Turns, err = turnsIn(r.from, r.Session.Transcript); err != nil {
 		return r.abandon(err)
 	}
 	if r.Out != nil {
-		if list, err := describeCopy(r.from, r.res.To, r.Host, r.ws, !r.back); err != nil {
-			r.res.note(err)
-		} else {
-			fmt.Fprintln(r.Out, list)
-		}
+		fmt.Fprintln(r.Out, r.res.Copy)
 	}
 	if err := r.j.at("sync"); err != nil {
 		return r.abandon(err)
@@ -337,6 +354,18 @@ func (r *moveRun) plan() error {
 	return nil
 }
 
+func (r *moveRun) confirm() error {
+	c, err := describeCopy(r.from, r.res.To, r.Session.ID, r.Host, r.ws, !r.back)
+	if err != nil {
+		return err
+	}
+	r.res.Copy = c
+	if r.Preview || c.Agreed(r.Digest) {
+		return nil
+	}
+	return needsYes{c, r.Digest != ""}
+}
+
 func (r *moveRun) stopThere() error {
 	wait, cancel := context.WithTimeout(r.parent, pullWait)
 	defer cancel()
@@ -368,9 +397,11 @@ func (r *moveRun) recheck() error {
 	}
 	r.j.Workspace = r.ws
 	if r.back {
-		if r.Note, err = wantedNote(r.from, r.Session.ID); err != nil {
+		w, err := readWanted(r.from, r.Session.ID)
+		if err != nil {
 			return err
 		}
+		r.Note = w.Note
 	}
 	if r.ws.Git != nil || r.where.NewFolder != "" {
 		return nil

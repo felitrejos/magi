@@ -73,7 +73,7 @@ func TestAHandoffMovesTheSessionAndOpensItInItsOwnTab(t *testing.T) {
 	id := "0f0f0f0f-1111-2222-3333-444444444444"
 	h := f.handoffToServer(id)
 	f.messUp(f.local)
-	res, err := h.Run(context.Background())
+	res, err := agreed(t, runMove, h).Run(context.Background())
 	if err != nil {
 		t.Fatalf("handoff failed after %s: %v", res.Summary(), err)
 	}
@@ -103,6 +103,7 @@ func TestAFailedHandoffLeavesNoTabAndARetryPicksUpFromIt(t *testing.T) {
 	f := newFixture(t)
 	h := f.handoffToServer("0f0f0f0f-1111-2222-3333-777777777777")
 	f.messUp(f.local)
+	h = agreed(t, runMove, h)
 	aside := filepath.Join(f.home, "aside.jsonl")
 	if err := os.Rename(h.Session.Transcript, aside); err != nil {
 		t.Fatal(err)

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -13,23 +16,25 @@ import (
 const askSize = 50_000_000
 
 type Copy struct {
-	To        string
-	Git       bool
-	Branch    string
-	Changed   int
-	Files     int
-	Exclude   []string
-	Untracked []string
-	LeftOut   []string
-	Size      int64
-	Secrets   []string
-	LFS       int
-	Project   string
+	To        string   `json:"-"`
+	Session   string   `json:"-"`
+	Git       bool     `json:"git"`
+	Branch    string   `json:"branch,omitempty"`
+	Changed   int      `json:"changed,omitempty"`
+	Files     int      `json:"files,omitempty"`
+	Exclude   []string `json:"-"`
+	Untracked []string `json:"untracked,omitempty"`
+	LeftOut   []string `json:"leftOut,omitempty"`
+	Size      int64    `json:"size"`
+	Secrets   []string `json:"secrets,omitempty"`
+	LFS       int      `json:"lfs,omitempty"`
+	Project   string   `json:"-"`
 }
 
-func describeCopy(m sh.Machine, hostName string, host Host, ws Workspace, here bool) (Copy, error) {
+func describeCopy(m sh.Machine, hostName, sessionID string, host Host, ws Workspace, here bool) (Copy, error) {
 	c := Copy{
 		To:        hostName,
+		Session:   sessionID,
 		Git:       ws.Git != nil,
 		Secrets:   nested(ws, func(w Workspace) []string { return w.Secrets }),
 		Untracked: nested(ws, func(w Workspace) []string { return w.Untracked }),
@@ -69,6 +74,22 @@ func describeCopy(m sh.Machine, hostName string, host Host, ws Workspace, here b
 
 func (c Copy) Asks() bool {
 	return len(c.Secrets) > 0 || len(c.Untracked) > 0 || c.Size >= askSize
+}
+
+func (c Copy) Digest() string {
+	data, _ := json.Marshal(struct {
+		To        string   `json:"to"`
+		Session   string   `json:"session"`
+		Secrets   []string `json:"secrets"`
+		Untracked []string `json:"untracked"`
+		Large     bool     `json:"large"`
+	}{c.To, c.Session, slices.Sorted(slices.Values(c.Secrets)), slices.Sorted(slices.Values(c.Untracked)), c.Size >= askSize})
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func (c Copy) Agreed(digest string) bool {
+	return digest == c.Digest() || digest == "" && !c.Asks()
 }
 
 func (c Copy) String() string {
@@ -118,7 +139,7 @@ func describeSession(m sh.Machine, hostName string, host Host, sessionID string,
 	if err != nil {
 		return Copy{}, err
 	}
-	return describeCopy(m, hostName, host, ws, here)
+	return describeCopy(m, hostName, sessionID, host, ws, here)
 }
 
 func nested(ws Workspace, list func(Workspace) []string) []string {

@@ -38,21 +38,22 @@ const (
 )
 
 type wanted struct {
-	To   string `json:"to"`
-	PID  int    `json:"pid"`
-	Note string `json:"note"`
+	To     string `json:"to"`
+	PID    int    `json:"pid"`
+	Note   string `json:"note"`
+	Digest string `json:"digest,omitempty"`
 }
 
-func wantedNote(m sh.Machine, sessionID string) (string, error) {
+func readWanted(m sh.Machine, sessionID string) (wanted, error) {
+	var w wanted
 	out, err := sh.Run(m, `f="$HOME/.magi/wanted/$1.json"; [ ! -f "$f" ] || cat "$f"`, sessionID)
 	if err != nil || len(out) == 0 {
-		return "", err
+		return w, err
 	}
-	var w wanted
 	if err := json.Unmarshal(out, &w); err != nil {
-		return "", fmt.Errorf("the request to take session %s back is unreadable on %s: %w", store.ShortID(sessionID), m.Name(), err)
+		return w, fmt.Errorf("the request to take session %s back is unreadable on %s: %w", store.ShortID(sessionID), m.Name(), err)
 	}
-	return w.Note, nil
+	return w, nil
 }
 
 func writeWanted(sessionID string, w wanted) error {
@@ -114,6 +115,24 @@ func waitForPull(input stopInput, out io.Writer) error {
 	}
 	if err != nil {
 		return err
+	}
+	host, err := takerCopies(w.To)
+	if err != nil {
+		return err
+	}
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		return err
+	}
+	list, err := describeSession(local, w.To, host, input.SessionID, true)
+	if err != nil {
+		return err
+	}
+	if !list.Agreed(w.Digest) {
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		return askAgain(out, w.To, input.SessionID, needsYes{list, w.Digest != ""}, list)
 	}
 	w.Note = stillRunning(w.Note, input.BackgroundTasks)
 	if err := writeWanted(input.SessionID, w); err != nil {
@@ -840,13 +859,19 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 	progress := func(step string) {
 		logger.Printf("%s: taking session %s back: %s", name, store.ShortID(id), step)
 	}
-	res, err := pullHere(name, id, nil, true, progress)
+	w, err := readWanted(remote, id)
+	var res Result
+	if err == nil {
+		res, err = pullHere(Move{HostName: name, Session: remoteSession{ID: id}, Digest: w.Digest, Progress: progress})
+	}
+	if _, asks := errors.AsType[needsYes](err); err == nil || asks {
+		if _, err := sh.Run(remote, `rm -f "$HOME/.magi/wanted/$1.json"`, id); err != nil {
+			logger.Printf("%s: removing the request for session %s failed: %v", name, store.ShortID(id), err)
+		}
+	}
 	if err != nil {
 		logger.Printf("%s: taking session %s back failed: %s", name, store.ShortID(id), flatten(err.Error()))
 		return
-	}
-	if _, err := sh.Run(remote, `rm -f "$HOME/.magi/wanted/$1.json"`, id); err != nil {
-		logger.Printf("%s: removing the request for session %s failed: %v", name, store.ShortID(id), err)
 	}
 	logger.Print(flatten(res.Report()))
 }

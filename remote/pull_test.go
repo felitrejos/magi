@@ -36,7 +36,7 @@ func TestPullBringsTheSessionAndItsWorkBackFromTheServer(t *testing.T) {
 	id := "0f0f0f0f-1111-2222-3333-888888888888"
 	transcript := f.sessionLeftOnServer(f.home, id)
 
-	res, err := Move{Kind: "pull", HostName: "server", Host: Host{SSH: "fakehost", Claude: "claude", Roots: []string{"~/developer"}, LocalRoots: []string{"~/laptop"}, Secrets: []string{".env"}}, Session: remoteSession{ID: id}, NoTab: true, Out: io.Discard}.Run(context.Background())
+	res, err := agreed(t, runMove, Move{Kind: "pull", HostName: "server", Host: Host{SSH: "fakehost", Claude: "claude", Roots: []string{"~/developer"}, LocalRoots: []string{"~/laptop"}, Secrets: []string{".env"}}, Session: remoteSession{ID: id}, NoTab: true, Out: io.Discard}).Run(context.Background())
 	if err != nil {
 		t.Fatalf("pull failed after %s: %v", res.Summary(), err)
 	}
@@ -152,7 +152,7 @@ func TestPullingASessionTakesTheMoveLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unlock()
-	if _, err := pullHere("server", id, io.Discard, false, nil); err == nil || !strings.Contains(err.Error(), "already being moved") {
+	if _, err := pullHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, NoTab: true}); err == nil || !strings.Contains(err.Error(), "already being moved") {
 		t.Fatalf("err = %v, want the pull refused while the session is being moved", err)
 	}
 }
@@ -187,7 +187,7 @@ func TestATakenBackSessionGetsTheNoteItsLastTurnLeft(t *testing.T) {
 		request("dev server on :3000; still running when the turn ended: pnpm dev")
 		live("idle")
 	}()
-	if _, err := pullHere("server", id, io.Discard, true, nil); err != nil {
+	if _, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard})); err != nil {
 		t.Fatal(err)
 	}
 	if args := f.read(f.home, "claude-args"); !strings.Contains(args, "still running when the turn ended: pnpm dev") {
@@ -205,13 +205,81 @@ func (f *fixture) sessionToTakeBack(fake string) (string, string) {
 	return id, f.sessionLeftOnServer(server, id)
 }
 
+func (f *fixture) wantedBack(id, digest string) {
+	f.t.Helper()
+	f.write(filepath.Join(f.home, "server", ".magi", "wanted"), id+".json", `{"to":"laptop","pid":1,"digest":"`+digest+`"}`)
+}
+
 func TestATakeLogsItsStepsButNoFileNames(t *testing.T) {
 	f := newFixture(t)
 	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
+	f.wantedBack(id, agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}}).Digest)
 	var logged strings.Builder
 	take("server", f.remoteHost(), id, log.New(&logged, "", 0))
 	if got := logged.String(); !strings.Contains(got, "server: taking session 0f0f0f0f back: sync\n") || !strings.Contains(got, "Brought session 0f0f0f0f back") || strings.Contains(got, ".env") || strings.Contains(got, "untracked.bin") {
 		t.Errorf("logged:\n%s", got)
+	}
+}
+
+func TestATakeIsRefusedWhenWhatGoesChangedSinceTheYesInTheSession(t *testing.T) {
+	f := newFixture(t)
+	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
+	f.wantedBack(id, agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}}).Digest)
+	f.write(f.remote, "notes.txt", "new since the yes")
+	var logged strings.Builder
+	take("server", f.remoteHost(), id, log.New(&logged, "", 0))
+	if got := logged.String(); !strings.Contains(got, "taking session 0f0f0f0f back failed: what goes changed since the user's yes") || strings.Contains(got, "notes.txt") || strings.Contains(got, "back: sync") {
+		t.Errorf("logged:\n%s", got)
+	}
+	if got := f.read(f.local, "edited.txt"); got == "finished on the server" {
+		t.Error("the session's work came here although what goes changed since the yes")
+	}
+	if f.read(filepath.Join(f.home, "server", ".magi", "wanted"), id+".json") != "<missing>" {
+		t.Error("the request stayed, so the watcher would try again with the same yes every minute")
+	}
+}
+
+func (f *fixture) armedBack(id string) string {
+	f.t.Helper()
+	server, here := filepath.Join(f.home, "server"), f.machine().Name()
+	f.t.Setenv("HOME", server)
+	f.t.Setenv("CLAUDE_PID", "4242")
+	f.write(filepath.Join(server, ".magi", "watchers"), here, `{"secrets":[".env"]}`)
+	var out strings.Builder
+	if err := arm(here, id, "", "", &out); err != nil || !strings.HasPrefix(out.String(), "Not armed") {
+		f.t.Fatalf("arm without a yes: %v\n%s", err, out.String())
+	}
+	yes := digestIn(f.t, out.String())
+	out.Reset()
+	if err := arm(here, id, "", yes, &out); err != nil || !strings.HasPrefix(out.String(), "Asked "+here) {
+		f.t.Fatalf("arm with a yes: %v\n%s", err, out.String())
+	}
+	return yes
+}
+
+func TestASessionHandedBackGoesWithTheListItsYesWasFor(t *testing.T) {
+	f := newFixture(t)
+	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
+	f.armedBack(id)
+	t.Setenv("HOME", f.home)
+	var logged strings.Builder
+	take("server", f.remoteHost(), id, log.New(&logged, "", 0))
+	if got := logged.String(); !strings.Contains(got, "Brought session 0f0f0f0f back") {
+		t.Errorf("logged:\n%s", got)
+	}
+}
+
+func TestTheTurnEndAsksAgainWhenWhatGoesBackChangedSinceTheYes(t *testing.T) {
+	f := newFixture(t)
+	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
+	f.armedBack(id)
+	f.write(f.remote, "notes.txt", "written in the turn")
+	var out strings.Builder
+	if err := stopHook(strings.NewReader(`{"session_id":"`+id+`"}`), &out); err != nil || !strings.Contains(out.String(), `"decision":"block"`) || !strings.Contains(out.String(), "what goes changed since the user's yes") || !strings.Contains(out.String(), "notes.txt") || !strings.Contains(out.String(), "--digest ") {
+		t.Errorf("stop hook: %v\n%s", err, out.String())
+	}
+	if f.read(filepath.Join(f.home, "server", ".magi", "wanted"), id+".json") != "<missing>" {
+		t.Error("the request to take the session back stayed")
 	}
 }
 
@@ -220,7 +288,7 @@ func TestAPulledSessionOpensInAFolderTrustedLikeTheOneItLeft(t *testing.T) {
 	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
 	f.write(filepath.Join(f.home, "server"), ".claude.json", `{"projects":{"`+f.remote+`":{"hasTrustDialogAccepted":true}}}`)
 	f.write(f.home, ".claude.json", `{}`)
-	if _, err := pullHere("server", id, io.Discard, true, nil); err != nil {
+	if _, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard})); err != nil {
 		t.Fatal(err)
 	}
 	if trusted, err := isTrusted(f.machine(), f.local); err != nil || !trusted {
@@ -234,7 +302,7 @@ func TestAPullSucceedsWhenRemoteControlIsSlowToComeUp(t *testing.T) {
 	launchBudget = time.Second
 	t.Cleanup(func() { launchBudget = budget })
 	id, there := f.sessionToTakeBack("#!/bin/sh\n" + fakeAgents + "exec sleep 60\n")
-	res, err := pullHere("server", id, io.Discard, true, nil)
+	res, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard}))
 	if message := res.Report(); err != nil || !strings.Contains(message, "Brought session 0f0f0f0f back from server") || !strings.Contains(message, "Remote Control") {
 		t.Fatalf("message %q, err %v", message, err)
 	}
@@ -248,7 +316,7 @@ func TestAPulledSessionRunsTheProjectsSetupInAPaneHere(t *testing.T) {
 	f.write(f.local, projectFile, "setup = \"echo ready > setup.txt\"\n")
 	f.allow(f.local)
 	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
-	if _, err := pullHere("server", id, io.Discard, true, nil); err != nil {
+	if _, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard})); err != nil {
 		t.Fatal(err)
 	}
 	if !waitForFile(t, filepath.Join(f.local, "setup.txt"), 10*time.Second) {

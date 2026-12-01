@@ -21,7 +21,7 @@ func TestTheBlockNamesWhatGoesAndNeverASecretsValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list, err := describeCopy(f.machine(), "server", Host{Secrets: []string{".env"}}, f.workspace(f.local), true)
+	list, err := describeCopy(f.machine(), "server", "", Host{Secrets: []string{".env"}}, f.workspace(f.local), true)
 	want := `What goes to server:
   branch main, its commits, and 1 changed file
   files git doesn't track yet: .magi.toml, a.txt, b.txt, c.txt, d.txt and 2 more
@@ -44,7 +44,7 @@ func TestAPlainFolderNamesItsSecretsButNeverTheirValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list, err := describeCopy(f.machine(), "server", Host{Secrets: []string{".env"}}, ws, true)
+	list, err := describeCopy(f.machine(), "server", "", Host{Secrets: []string{".env"}}, ws, true)
 	if got := list.String(); err != nil || !strings.Contains(got, "secret files, by name only: .env") || strings.Contains(got, "private-value") {
 		t.Fatalf("block = %q, %v", got, err)
 	}
@@ -72,7 +72,7 @@ func TestAnExcludedUntrackedFileStaysBehind(t *testing.T) {
 	if got := f.git(f.local, "show", ws.Git.Worktree+":build/run.sh"); got != "edited" {
 		t.Errorf("a tracked file under an excluded name went as %q", got)
 	}
-	if list, err := describeCopy(f.machine(), "server", Host{}, ws, false); err != nil || !strings.Contains(list.String(), "\n  left out by exclude in magi's config: build/out.o and web/dist/\n") {
+	if list, err := describeCopy(f.machine(), "server", "", Host{}, ws, false); err != nil || !strings.Contains(list.String(), "\n  left out by exclude in magi's config: build/out.o and web/dist/\n") {
 		t.Errorf("block = %v\n%s", err, list)
 	}
 	if err := park(f.machine(), f.local, ws); err != nil {
@@ -103,8 +103,55 @@ func TestACopyNeedsAYesForSecretsUntrackedFilesOr50MB(t *testing.T) {
 		{Workspace{Git: git, Untracked: []string{"notes.txt"}}, true},
 		{Workspace{Git: git, Secrets: []string{".env"}}, true},
 	} {
-		if list, err := describeCopy(nil, "server", Host{}, c.ws, false); err != nil || list.Asks() != c.ask {
+		if list, err := describeCopy(nil, "server", "", Host{}, c.ws, false); err != nil || list.Asks() != c.ask {
 			t.Errorf("%+v: ask %v, %v", c.ws, list.Asks(), err)
+		}
+	}
+}
+
+func TestTheDigestChangesWithWhereWhichSessionTheSecretAndUntrackedNamesAndTheSize(t *testing.T) {
+	base := Copy{To: "server", Session: "0f0f0f0f-1111-2222-3333-444444444444", Git: true, Branch: "main", Changed: 3, Secrets: []string{".env", ".env.local"}, Untracked: []string{"a.txt", "b.txt"}, Size: 1000}
+	reordered := base
+	reordered.Secrets, reordered.Untracked, reordered.Changed, reordered.Branch = []string{".env.local", ".env"}, []string{"b.txt", "a.txt"}, 7, "other"
+	if base.Digest() != reordered.Digest() {
+		t.Error("the digest depends on the order of the names or on what the yes isn't about")
+	}
+	for name, change := range map[string]func(*Copy){
+		"to":        func(c *Copy) { c.To = "box" },
+		"session":   func(c *Copy) { c.Session = "1f1f1f1f-1111-2222-3333-444444444444" },
+		"secrets":   func(c *Copy) { c.Secrets = []string{".env"} },
+		"untracked": func(c *Copy) { c.Untracked = []string{"a.txt", "b.txt", "c.txt"} },
+		"size":      func(c *Copy) { c.Size = askSize },
+		"moved":     func(c *Copy) { c.Secrets, c.Untracked = []string{".env"}, []string{".env.local", "a.txt", "b.txt"} },
+	} {
+		changed := base
+		change(&changed)
+		if changed.Digest() == base.Digest() {
+			t.Errorf("changing %s kept the digest", name)
+		}
+	}
+	if d := base.Digest(); len(d) != 64 || strings.Trim(d, "0123456789abcdef") != "" {
+		t.Errorf("digest %q isn't 64 lowercase hex", d)
+	}
+}
+
+func TestACopyIsAgreedToByItsDigestOrWithoutOneWhenItNeedsNoYes(t *testing.T) {
+	plain := Copy{To: "server", Git: true, Size: 10}
+	secret := Copy{To: "server", Git: true, Secrets: []string{".env"}}
+	for _, c := range []struct {
+		copy   Copy
+		digest string
+		agreed bool
+	}{
+		{plain, "", true},
+		{plain, plain.Digest(), true},
+		{plain, secret.Digest(), false},
+		{secret, "", false},
+		{secret, plain.Digest(), false},
+		{secret, secret.Digest(), true},
+	} {
+		if got := c.copy.Agreed(c.digest); got != c.agreed {
+			t.Errorf("%+v with %q: agreed %v", c.copy, c.digest, got)
 		}
 	}
 }

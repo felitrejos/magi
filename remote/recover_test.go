@@ -215,7 +215,7 @@ func TestAMoveWhoseUndoCantReachTheHostIsSettledOnceItAnswers(t *testing.T) {
 	if out := f.status(); !strings.Contains(out, "magi can't reach server") || !journaled(id) || !strings.Contains(tmuxWindows(), "claude") {
 		t.Fatalf("with the network down:\n%s", out)
 	}
-	if _, err := (mover{session: id, host: "other", out: io.Discard}).run(); err == nil || !strings.Contains(err.Error(), "magi can't reach server") || !journaled(id) {
+	if _, err := pushHere(Move{HostName: "other", Session: remoteSession{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), "magi can't reach server") || !journaled(id) {
 		t.Fatalf("a move to another host went ahead: %v", err)
 	}
 	if err := os.Remove(down); err != nil {
@@ -248,7 +248,8 @@ func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatus(t *testing.T) {
 	f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
 	id := "0f0f0f0f-1111-2222-3333-123456789011"
 	there := f.sessionLeftOnServer(server, id)
-	f.cutOff(id, "retire", "", "pull", "server", id)
+	yes := agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}})
+	f.cutOff(id, "retire", "", "pull", "server", id, yes.Digest)
 	os.Remove(filepath.Join(f.home, ".magi", "handoffs.jsonl"))
 	out := f.status()
 	if journaled(id) || !strings.Contains(out, "The copy here is the live one") || !strings.Contains(out, "pull  0f0f0f0f") {

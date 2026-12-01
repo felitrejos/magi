@@ -313,7 +313,7 @@ func TestArmAsksAMachineThatWatchesToTakeTheSessionBack(t *testing.T) {
 	heartbeat := filepath.Join(f.home, ".magi", "watchers", "Felipes-MacBook-Pro")
 	f.write(filepath.Dir(heartbeat), filepath.Base(heartbeat), `{"secrets":[".env"],"exclude":["node_modules"]}`)
 	f.localSession(id, "busy")
-	if err := arm("mac", id, "dev server on :3000", false, io.Discard); err != nil {
+	if err := arm("mac", id, "dev server on :3000", "", io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	path, _ := store.SessionPath("wanted", id, ".json")
@@ -328,14 +328,14 @@ func TestArmAsksAMachineThatWatchesToTakeTheSessionBack(t *testing.T) {
 	if err := json.Unmarshal([]byte(f.read(filepath.Dir(path), filepath.Base(path))), &w); err != nil || !strings.Contains(w.Note, "npm run dev") {
 		t.Errorf("after the turn the request is %+v, %v; want it kept with what was still running", w, err)
 	}
-	if err := arm("laptop", id, "", false, io.Discard); err == nil || !strings.Contains(err.Error(), "Felipes-MacBook-Pro") {
+	if err := arm("laptop", id, "", "", io.Discard); err == nil || !strings.Contains(err.Error(), "Felipes-MacBook-Pro") {
 		t.Errorf("arm to a name no watcher matches gave %v; want it to name the machines that watch", err)
 	}
 	old := time.Now().Add(-time.Minute)
 	if err := os.Chtimes(heartbeat, old, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := arm("mac", id, "", false, io.Discard); err == nil || !strings.Contains(err.Error(), "set up magi with this machine") {
+	if err := arm("mac", id, "", "", io.Discard); err == nil || !strings.Contains(err.Error(), "set up magi with this machine") {
 		t.Errorf("arm with only a stale watcher gave %v", err)
 	}
 }
@@ -356,18 +356,29 @@ func TestArmWaitsForTheUsersYesWhenSecretFilesGo(t *testing.T) {
 	} {
 		path, _ := store.SessionPath(c.kind, id, ".json")
 		var out strings.Builder
-		if err := arm(c.to, id, "", false, &out); err != nil || !strings.HasPrefix(out.String(), "Not armed") || !strings.Contains(out.String(), "magi arm "+c.to+" "+id+" --yes") || !strings.Contains(out.String(), c.block) || !strings.Contains(out.String(), c.secrets) {
+		if err := arm(c.to, id, "", "", &out); err != nil || !strings.HasPrefix(out.String(), "Not armed: this copy needs the user's yes first") || !strings.Contains(out.String(), "magi arm "+c.to+" "+id+" --digest ") || !strings.Contains(out.String(), c.block) || !strings.Contains(out.String(), c.secrets) {
 			t.Errorf("arm %s without a yes: %v\n%s", c.to, err, out.String())
 		}
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Errorf("arm %s without a yes left %s", c.to, path)
 		}
+		yes := digestIn(t, out.String())
+		f.write(f.local, "notes-"+c.to+".txt", "new since the yes")
 		out.Reset()
-		if err := arm(c.to, id, "", true, &out); err != nil || !strings.HasPrefix(out.String(), c.done) {
+		if err := arm(c.to, id, "", yes, &out); err != nil || !strings.HasPrefix(out.String(), "Not armed: what goes changed since the user's yes") || !strings.Contains(out.String(), "notes-"+c.to+".txt") {
+			t.Errorf("arm %s with a yes to an older list: %v\n%s", c.to, err, out.String())
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("arm %s with a yes to an older list left %s", c.to, path)
+		}
+		yes = digestIn(t, out.String())
+		out.Reset()
+		if err := arm(c.to, id, "", yes, &out); err != nil || !strings.HasPrefix(out.String(), c.done) {
 			t.Errorf("arm %s with a yes: %v\n%s", c.to, err, out.String())
 		}
-		if _, err := os.Stat(path); err != nil {
-			t.Errorf("arm %s with a yes: %v", c.to, err)
+		var record struct{ Digest string }
+		if err := store.ReadJSON(path, &record); err != nil || record.Digest != yes {
+			t.Errorf("arm %s with a yes recorded %+v, %v", c.to, record, err)
 		}
 	}
 }
@@ -377,18 +388,18 @@ func TestArmNeedsAConfiguredHostAndTheClaudeProcess(t *testing.T) {
 	id := "0f0f0f0f-1111-2222-3333-555555555555"
 	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nssh = \"fakehost\"\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
 	t.Setenv("CLAUDE_PID", "")
-	if err := arm("server", id, "", false, io.Discard); err == nil || !strings.Contains(err.Error(), "CLAUDE_PID") {
+	if err := arm("server", id, "", "", io.Discard); err == nil || !strings.Contains(err.Error(), "CLAUDE_PID") {
 		t.Errorf("arm outside Claude Code gave %v", err)
 	}
 	t.Setenv("CLAUDE_PID", "4242")
-	if err := arm("nowhere", id, "", false, io.Discard); err == nil || !strings.Contains(err.Error(), "server") {
+	if err := arm("nowhere", id, "", "", io.Discard); err == nil || !strings.Contains(err.Error(), "server") {
 		t.Errorf("arm to an unknown host gave %v", err)
 	}
-	if err := arm("server", "not-an-id", "", false, io.Discard); err == nil {
+	if err := arm("server", "not-an-id", "", "", io.Discard); err == nil {
 		t.Error("arm accepted a malformed session id")
 	}
 	path, _ := store.SessionPath("armed", id, ".json")
-	if err := arm("server", id, "", true, io.Discard); err == nil || !strings.Contains(err.Error(), "no session") {
+	if err := arm("server", id, "", "", io.Discard); err == nil || !strings.Contains(err.Error(), "no session") {
 		t.Errorf("arm for a session whose copy can't be read gave %v", err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -396,7 +407,7 @@ func TestArmNeedsAConfiguredHostAndTheClaudeProcess(t *testing.T) {
 	}
 	f.localSession(id, "busy")
 	var out strings.Builder
-	if err := arm("server", id, "dev server on :3000", false, &out); err != nil || !strings.Contains(out.String(), "What goes to server:\n  branch main") {
+	if err := arm("server", id, "dev server on :3000", "", &out); err != nil || !strings.Contains(out.String(), "What goes to server:\n  branch main") {
 		t.Fatalf("arm: %q, %v", out.String(), err)
 	}
 	var a armed
@@ -421,6 +432,33 @@ func TestTheStopHookOnlyMovesASessionArmedFromItsOwnProcess(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Error("the armed file outlived the turn it was meant for")
+	}
+}
+
+func TestTheStopHookHandsOffOnlyWhatTheUserSaidYesTo(t *testing.T) {
+	f := newFixture(t)
+	id := "0f0f0f0f-1111-2222-3333-666666666667"
+	_, exited, hook := f.armedToMove(id)
+	f.write(f.local, "notes.txt", "untracked")
+	var out strings.Builder
+	if err := arm("server", id, "", "", &out); err != nil {
+		t.Fatal(err)
+	}
+	if err := arm("server", id, "", digestIn(t, out.String()), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	f.write(f.local, "more.txt", "written after the yes")
+	out.Reset()
+	if err := stopHook(strings.NewReader(hook), &out); err != nil || !strings.Contains(out.String(), `"decision":"block"`) || !strings.Contains(out.String(), "what goes changed since the user's yes") || !strings.Contains(out.String(), "more.txt") || !strings.Contains(out.String(), "magi arm server "+id+" --digest ") {
+		t.Fatalf("stop hook: %q, %v", out.String(), err)
+	}
+	select {
+	case <-exited:
+		t.Error("the session was stopped")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if f.read(f.remote, "notes.txt") != "<missing>" {
+		t.Error("the copy went across")
 	}
 }
 

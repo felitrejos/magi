@@ -20,17 +20,21 @@ import (
 )
 
 type armed struct {
-	Host string `json:"host"`
-	PID  int    `json:"pid"`
-	Note string `json:"note"`
+	Host   string `json:"host"`
+	PID    int    `json:"pid"`
+	Note   string `json:"note"`
+	Digest string `json:"digest,omitempty"`
 }
 
 func armCommand(hostName, sessionID string, flags []string, in io.Reader, out io.Writer) error {
-	note, yes := "", false
-	for _, flag := range flags {
-		switch flag {
-		case "--yes":
-			yes = true
+	note, digest := "", ""
+	for i := 0; i < len(flags); i++ {
+		switch flags[i] {
+		case "--digest":
+			if i++; i == len(flags) {
+				return errors.New("magi arm --digest takes the digest a run without it printed")
+			}
+			digest = flags[i]
 		case "-":
 			b, err := io.ReadAll(in)
 			if err != nil {
@@ -38,13 +42,13 @@ func armCommand(hostName, sessionID string, flags []string, in io.Reader, out io
 			}
 			note = strings.TrimSpace(string(b))
 		default:
-			return fmt.Errorf("magi arm takes a host, a session id, then --yes and - for a note on stdin, not %q", flag)
+			return fmt.Errorf("magi arm takes a host, a session id, then --digest <digest> and - for a note on stdin, not %q", flags[i])
 		}
 	}
-	return arm(hostName, sessionID, note, yes, out)
+	return arm(hostName, sessionID, note, digest, out)
 }
 
-func arm(hostName, sessionID, note string, yes bool, out io.Writer) error {
+func arm(hostName, sessionID, note, digest string, out io.Writer) error {
 	pid, err := strconv.Atoi(os.Getenv("CLAUDE_PID"))
 	if err != nil {
 		return errors.New("CLAUDE_PID is not set; run arm from inside the Claude Code session being handed off")
@@ -69,10 +73,10 @@ func arm(hostName, sessionID, note string, yes bool, out io.Writer) error {
 		return fmt.Errorf("what goes to %s couldn't be read, so nothing was armed: %w", to, err)
 	}
 	switch {
-	case list.Asks() && !yes:
-		fmt.Fprintf(out, "Not armed: this copy needs the user's yes first. Show the user what goes, naming the untracked and secret files, and end your turn without arming. After their yes, run magi arm %s %s --yes.\n", hostName, sessionID)
+	case !list.Agreed(digest):
+		fmt.Fprintf(out, "Not armed: %v. Show the user what goes, naming the untracked and secret files, and end your turn without arming. After their yes, run magi arm %s %s --digest %s.\n", needsYes{list, digest != ""}, hostName, sessionID, list.Digest())
 	case back:
-		if err := writeWanted(sessionID, wanted{To: to, PID: pid, Note: note}); err != nil {
+		if err := writeWanted(sessionID, wanted{To: to, PID: pid, Note: note, Digest: digest}); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "Asked %s to take this session back: it moves there as soon as this turn ends. End the turn now.\n", to)
@@ -81,7 +85,7 @@ func arm(hostName, sessionID, note string, yes bool, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if err := store.WriteJSON(path, armed{Host: hostName, PID: pid, Note: note}); err != nil {
+		if err := store.WriteJSON(path, armed{Host: hostName, PID: pid, Note: note, Digest: digest}); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "Armed: this session moves to %s as soon as this turn ends. End the turn now.\n", hostName)
@@ -166,6 +170,9 @@ func stopHook(in io.Reader, out io.Writer) error {
 	defer stop()
 
 	res, err := handoff(ctx, a, input)
+	if yes, ok := errors.AsType[needsYes](err); ok {
+		return askAgain(out, a.Host, input.SessionID, err, yes.Copy)
+	}
 	if err != nil {
 		return block(out, fmt.Sprintf("magi could not hand this session off to %s, so it is still running here: %v. Tell the user what failed in plain words.", a.Host, err))
 	}
@@ -197,6 +204,10 @@ func promptHook(in io.Reader, out io.Writer) error {
 	return block(out, fmt.Sprintf("This session moved to %s, so this copy takes no more messages. Continue it there, or start a new Claude session here and ask it to move session %s here.", to, store.ShortID(input.SessionID)))
 }
 
+func askAgain(out io.Writer, to, sessionID string, err error, list Copy) error {
+	return block(out, fmt.Sprintf("magi didn't hand this session off to %s, so it is still running here: %v. What goes now:\n%s\nShow the user what goes, naming the untracked and secret files, and end your turn. After their yes, run magi arm %s %s --digest %s.", to, err, list, to, sessionID, list.Digest()))
+}
+
 func block(out io.Writer, reason string) error {
 	return json.NewEncoder(out).Encode(map[string]string{"decision": "block", "reason": reason})
 }
@@ -216,6 +227,7 @@ func handoff(ctx context.Context, a armed, input stopInput) (Result, error) {
 		Host:     host,
 		Session:  remoteSession{ID: input.SessionID, Transcript: input.TranscriptPath, Cwd: input.Cwd},
 		Note:     stillRunning(a.Note, input.BackgroundTasks),
+		Digest:   a.Digest,
 		Retire: func() (int, error) {
 			return retire(local, a.Host, input.SessionID, input.TranscriptPath, a.PID)
 		},

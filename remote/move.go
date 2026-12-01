@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"time"
 
@@ -12,32 +11,25 @@ import (
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-type mover struct {
-	session  string
-	host     string
-	out      io.Writer
-	progress func(step string)
-}
-
 func busyError(session string) error {
 	id := store.ShortID(session)
 	return fmt.Errorf("session %s is in the middle of a turn or waiting on the user, so it wasn't moved; run magi wait %s as a background shell command, then move it if that says it's idle, or ask the user to answer it first if that says it's waiting on them", id, id)
 }
 
-func (m mover) run() (Result, error) {
-	if !store.SessionIDPattern.MatchString(m.session) {
-		return Result{}, fmt.Errorf("%q is not a session id", m.session)
+func pushHere(m Move) (Result, error) {
+	if !store.SessionIDPattern.MatchString(m.Session.ID) {
+		return Result{}, fmt.Errorf("%q is not a session id", m.Session.ID)
 	}
-	host, err := loadHost(m.host)
+	host, err := loadHost(m.HostName)
 	if err != nil {
 		return Result{}, err
 	}
-	unlock, err := lockMove(m.session)
+	unlock, err := lockMove(m.Session.ID)
 	if err != nil {
 		return Result{}, err
 	}
 	defer unlock()
-	if err := recoverBefore(m.session, true); err != nil {
+	if err := recoverBefore(m.Session.ID, true); err != nil {
 		return Result{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -46,16 +38,17 @@ func (m mover) run() (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	s, err := findLocalSession(local, m.session)
+	s, err := findLocalSession(local, m.Session.ID)
 	if err != nil {
 		return Result{}, err
 	}
-	closeHere := func() (int, error) {
+	m.Kind, m.Host, m.Session = "push", host, s
+	m.Retire = func() (int, error) {
 		finish, cancel := context.WithTimeout(context.Background(), finishBudget)
 		defer cancel()
-		return retire(local.With(finish), m.host, s.ID, s.Transcript, 0)
+		return retire(local.With(finish), m.HostName, s.ID, s.Transcript, 0)
 	}
-	return Move{Kind: "push", HostName: m.host, Host: host, Session: s, Out: m.out, Progress: m.progress, Retire: closeHere}.Run(context.Background())
+	return m.Run(context.Background())
 }
 
 func lockMove(sessionID string) (func(), error) {

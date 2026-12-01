@@ -410,10 +410,10 @@ func tryRoundTrip(cfg Config, name string, host Host, out io.Writer) (err error)
 		return fmt.Errorf("starting a Claude session here failed: %w", err)
 	}
 	id = started.SessionID
-	if _, err := (mover{session: id, host: name, out: io.Discard}).run(); err != nil {
+	if _, err := pushHere(Move{HostName: name, Session: remoteSession{ID: id}, Out: io.Discard}); err != nil {
 		return fmt.Errorf("moving the session to %s failed: %w", name, err)
 	}
-	if _, err := pullHere(name, id, out, false, nil); err != nil {
+	if _, err := pullHere(Move{HostName: name, Session: remoteSession{ID: id}, Out: out, NoTab: true}); err != nil {
 		return fmt.Errorf("bringing the session back from %s failed: %w", name, err)
 	}
 	checked, err := tryClaude(dir, "--resume", id, "What word did I ask you to remember? Reply with just the word.")

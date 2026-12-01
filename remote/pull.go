@@ -31,20 +31,21 @@ type remoteSession struct {
 	Live       *liveSession
 }
 
-func pullHere(hostName, sessionID string, out io.Writer, open bool, progress func(step string)) (Result, error) {
-	host, err := loadHost(hostName)
+func pullHere(m Move) (Result, error) {
+	host, err := loadHost(m.HostName)
 	if err != nil {
 		return Result{}, err
 	}
-	unlock, err := lockMove(sessionID)
+	unlock, err := lockMove(m.Session.ID)
 	if err != nil {
 		return Result{}, err
 	}
 	defer unlock()
-	if err := recoverBefore(sessionID, false); err != nil {
+	if err := recoverBefore(m.Session.ID, false); err != nil {
 		return Result{}, err
 	}
-	return Move{Kind: "pull", HostName: hostName, Host: host, Session: remoteSession{ID: sessionID}, NoTab: !open, Out: out, Progress: progress}.Run(context.Background())
+	m.Kind, m.Host = "pull", host
+	return m.Run(context.Background())
 }
 
 func findSession(r sh.Machine, id string) (remoteSession, error) {

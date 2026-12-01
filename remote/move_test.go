@@ -2,10 +2,12 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -49,6 +51,12 @@ func (f *fixture) localSession(id, status string) (*exec.Cmd, string) {
 	return proc, transcript
 }
 
+func (f *fixture) yes(session, to string) string {
+	f.t.Helper()
+	text, _ := f.call("move_session", map[string]any{"session": session, "to": to})
+	return digestIn(f.t, text)
+}
+
 func TestMoveRefusesUnknownSessions(t *testing.T) {
 	f := newFixture(t)
 	f.moveHost(fakeClaudeThatStarts)
@@ -60,7 +68,7 @@ func TestMoveRefusesUnknownSessions(t *testing.T) {
 		"0f0f0f0f-1111-2222-3333-777777777777": "no Claude Code session 0f0f0f0f-1111-2222-3333-777777777777",
 		"not-an-id":                            "is not a session id",
 	} {
-		if _, err := (mover{session: id, host: "server", out: io.Discard}).run(); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", id, err, want)
 		}
 	}
@@ -76,7 +84,7 @@ func TestASecondMoveOfTheSameSessionIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unlock()
-	if _, err := (mover{session: id, host: "server", out: io.Discard}).run(); err == nil || !strings.Contains(err.Error(), "already being moved") {
+	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), "already being moved") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -137,8 +145,8 @@ func TestMoveSessionMovesAnIdleSessionButNotABusyOneOrItsCaller(t *testing.T) {
 	move := func(id string) (string, bool) {
 		return f.call("move_session", map[string]any{"session": id[:8], "to": "server"})
 	}
-	confirmed := func(id string) (string, bool) {
-		return f.call("move_session", map[string]any{"session": id[:8], "to": "server", "confirmed": true})
+	confirmed := func(id, digest string) (string, bool) {
+		return f.call("move_session", map[string]any{"session": id[:8], "to": "server", "digest": digest})
 	}
 
 	if text, failed := move(busy); !failed || !strings.Contains(text, "magi wait 2b2b2b2b") {
@@ -151,13 +159,14 @@ func TestMoveSessionMovesAnIdleSessionButNotABusyOneOrItsCaller(t *testing.T) {
 	if text, failed := move(self); !failed || !strings.Contains(text, "is this session; to move it, use the handoff skill") {
 		t.Errorf("the caller's own session: %q", text)
 	}
-	if text, failed := move(idle); failed || !strings.Contains(text, "secret files, by name only: .env") || !strings.Contains(text, "confirmed set to true") || strings.Contains(text, "Moved") {
-		t.Errorf("an idle session with secret files, before the user's yes:\n%s", text)
+	asked, failed := move(idle)
+	if failed || !strings.Contains(asked, "secret files, by name only: .env") || !strings.Contains(asked, "Nothing moved: this copy needs the user's yes first.") || !strings.Contains(asked, "call move_session again with digest ") || strings.Contains(asked, "Moved") {
+		t.Errorf("an idle session with secret files, before the user's yes:\n%s", asked)
 	}
 	if idleProc.Process.Signal(syscall.Signal(0)) != nil {
 		t.Fatal("the idle session was stopped before the user's yes")
 	}
-	if text, failed := confirmed(idle); failed || !strings.Contains(text, "What goes to server:") || !strings.Contains(text, "Moved session 1a1a1a1a to server") || !strings.Contains(text, "in the Claude apps at https://claude.ai/code/bridge") || strings.Contains(text, "tmux attach") {
+	if text, failed := confirmed(idle, digestIn(t, asked)); failed || !strings.Contains(text, "What goes to server:") || !strings.Contains(text, "Moved session 1a1a1a1a to server") || !strings.Contains(text, "in the Claude apps at https://claude.ai/code/bridge") || strings.Contains(text, "tmux attach") {
 		t.Errorf("an idle session:\n%s", text)
 	}
 	select {
@@ -211,7 +220,7 @@ func TestMoveSessionBringsASessionHereFromAHost(t *testing.T) {
 	pid := strconv.Itoa(proc.Process.Pid)
 	f.write(filepath.Join(server, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.remote+`","startedAt":1,"status":"idle"}`)
 
-	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": f.machine().Name(), "confirmed": true})
+	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": f.machine().Name(), "digest": f.yes(id[:8], f.machine().Name())})
 	if failed || !strings.Contains(text, "Brought session 4d4d4d4d back from server to "+f.local) {
 		t.Fatalf("move_session:\n%s", text)
 	}
@@ -237,7 +246,7 @@ func TestMoveSessionBringsBackASessionThatWasQuitOnAHost(t *testing.T) {
 	f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
 	f.sessionLeftOnServer(server, id)
 
-	if text, failed := f.call("move_session", map[string]any{"session": id, "to": f.machine().Name(), "confirmed": true}); failed || !strings.Contains(text, "Brought session 5e5e5e5e back from server to "+f.local) || strings.HasSuffix(strings.TrimSpace(text), "..") {
+	if text, failed := f.call("move_session", map[string]any{"session": id, "to": f.machine().Name(), "digest": f.yes(id, f.machine().Name())}); failed || !strings.Contains(text, "Brought session 5e5e5e5e back from server to "+f.local) || strings.HasSuffix(strings.TrimSpace(text), "..") {
 		t.Fatalf("move_session:\n%s", text)
 	}
 	if got := f.read(f.local, "edited.txt"); got != "finished on the server" {
@@ -261,11 +270,65 @@ func TestAMoveThatFailsAfterStoppingTheSessionReopensItHere(t *testing.T) {
 			f.git(f.remote, "commit", "-qm", "there")
 		}
 	}
-	if _, err := (mover{session: id, host: "server", out: io.Discard, progress: cutOff}).run(); err == nil || !strings.HasPrefix(err.Error(), "sync: ") || !strings.Contains(err.Error(), "magi reopened it here in a tmux window") {
+	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: cutOff}); err == nil || !strings.HasPrefix(err.Error(), "sync: ") || !strings.Contains(err.Error(), "magi reopened it here in a tmux window") {
 		t.Fatalf("err = %v", err)
 	}
 	if !strings.Contains(tmuxWindows(), "claude") {
 		t.Errorf("no tab opened here: %q", tmuxWindows())
+	}
+}
+
+func TestMoveSessionAsksAgainWithoutStoppingWhenWhatGoesChangedSinceTheYes(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	f.messUp(f.local)
+	id := "6f6f6f6f-1111-2222-3333-888888888888"
+	proc, _ := f.localSession(id, "idle")
+	exited := make(chan error, 1)
+	go func() { exited <- proc.Wait() }()
+	callerPID = os.Getpid()
+	t.Cleanup(func() { callerPID = 0 })
+	yes := f.yes(id[:8], "server")
+	f.write(f.local, ".env.local", "NEW=1")
+	f.config(strings.Replace(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"), `secrets = [".env"]`, `secrets = [".env", ".env.local"]`, 1))
+	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "server", "digest": yes})
+	if failed || !strings.Contains(text, "Nothing moved: what goes changed since the user's yes.") || !strings.Contains(text, "secret files, by name only: .env.local and .env") || digestIn(t, text) == yes || strings.Contains(text, "reopened") {
+		t.Errorf("a yes to an older list:\n%s", text)
+	}
+	select {
+	case <-exited:
+		t.Error("the session was stopped")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if f.read(f.remote, ".env") != "<missing>" {
+		t.Error("the copy went across")
+	}
+}
+
+func TestAMoveWhoseListChangesWhileTheSessionStopsIsRefusedBeforeCopyingAndReopensIt(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	f.messUp(f.local)
+	id := "6f6f6f6f-1111-2222-3333-999999999999"
+	proc, _ := f.localSession(id, "idle")
+	go proc.Wait()
+	addFile := func(step string) {
+		if step == "recheck" {
+			f.write(f.local, "new-notes.txt", "written as the session stopped")
+		}
+	}
+	m := agreed(t, pushHere, Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: addFile})
+	_, err := pushHere(m)
+	if yes, ok := errors.AsType[needsYes](err); !ok || !strings.Contains(err.Error(), "what goes changed since the user's yes") || !strings.Contains(err.Error(), "magi reopened it here in a tmux window") || !slices.Contains(yes.Copy.Untracked, "new-notes.txt") {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(tmuxWindows(), "claude") {
+		t.Errorf("no tab opened here: %q", tmuxWindows())
+	}
+	if f.read(f.remote, ".env") != "<missing>" || journaled(id) {
+		t.Error("the copy went across or the move stayed journaled")
 	}
 }
 
@@ -285,7 +348,7 @@ func TestAMoveInspectsOnceAndRecordsTheStopBeforeStoppingTheSession(t *testing.T
 			recorded = journaled(id) && stillOpen(exited)
 		}
 	}
-	if _, err := (mover{session: id, host: "server", out: io.Discard, progress: progress}).run(); err != nil {
+	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: progress}); err != nil {
 		t.Fatal(err)
 	}
 	if len(steps) < 4 || strings.Join(steps[:4], " ") != "inspect stop recheck sync" || !recorded {
@@ -310,7 +373,7 @@ func TestAMoveStopsTheSessionThatRunsWhenItStops(t *testing.T) {
 		second, _ := f.localSession(id, "idle")
 		go func() { second.Wait(); close(exited) }()
 	}
-	if _, err := (mover{session: id, host: "server", out: io.Discard, progress: resume}).run(); err != nil {
+	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: resume}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -335,7 +398,7 @@ func TestAMoveThatCantGoLeavesTheSessionRunningWhereItIs(t *testing.T) {
 			exited := make(chan error, 1)
 			go func() { exited <- proc.Wait() }()
 			refuse(t, f)
-			text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "server", "confirmed": true})
+			text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "server"})
 			if !failed || !strings.Contains(text, want) || strings.Contains(text, "reopened") {
 				t.Errorf("move_session:\n%s", text)
 			}

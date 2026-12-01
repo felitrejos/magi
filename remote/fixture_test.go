@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -347,6 +348,31 @@ func (f *fixture) handoffToServer(id string) Move {
 	}
 }
 
+func agreed(t *testing.T, run func(Move) (Result, error), m Move) Move {
+	t.Helper()
+	preview := m
+	preview.Preview = true
+	res, err := run(preview)
+	if err != nil {
+		t.Fatalf("previewing the move: %v", err)
+	}
+	m.Digest = res.Copy.Digest()
+	return m
+}
+
+func runMove(m Move) (Result, error) {
+	return m.Run(context.Background())
+}
+
+func digestIn(t *testing.T, text string) string {
+	t.Helper()
+	found := regexp.MustCompile(`digest ([0-9a-f]{64})`).FindStringSubmatch(text)
+	if found == nil {
+		t.Fatalf("no digest in\n%s", text)
+	}
+	return found[1]
+}
+
 func runProgram(t *testing.T, name string, args ...string) <-chan error {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
@@ -369,9 +395,9 @@ func TestMain(m *testing.M) {
 		os.Args = append([]string{"magi"}, strings.Fields(args)...)
 		switch os.Args[1] {
 		case "pull":
-			pullHere(os.Args[2], os.Args[3], os.Stdout, false, nil)
+			pullHere(Move{HostName: os.Args[2], Session: remoteSession{ID: os.Args[3]}, Digest: os.Args[4], Out: os.Stdout, NoTab: true})
 		case "move":
-			mover{session: os.Args[2], host: os.Args[3], out: os.Stdout}.run()
+			pushHere(Move{HostName: os.Args[3], Session: remoteSession{ID: os.Args[2]}, Out: os.Stdout})
 		default:
 			main()
 		}
