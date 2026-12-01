@@ -15,12 +15,12 @@ import (
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-const (
-	pullWait   = 30 * time.Minute
-	pullBudget = 3 * time.Minute
-)
+const pullBudget = 3 * time.Minute
 
-var turnEndPoll = 2 * time.Second
+var (
+	turnWait    = 30 * time.Minute
+	turnEndPoll = 2 * time.Second
+)
 
 var errNoSession = errors.New("no session")
 

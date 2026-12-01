@@ -190,7 +190,11 @@ func watch() error {
 		<-signals
 		quit()
 	}()
+	if err := restoreMoves(local.Name()); err != nil {
+		logger.Printf("reading the app's moves failed: %v", err)
+	}
 	go heartbeat(logger, quit)
+	go followRequests(&requests{here: local.Name(), machines: append([]string{local.Name()}, cfg.Order...), logger: logger, active: map[string]bool{}})
 	go followTailnet(logger)
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -323,6 +327,7 @@ type liveMachine struct {
 	Relayed   bool        `json:"relayed,omitempty"`
 	History   []reading   `json:"history,omitempty"`
 	Sessions  []liveEntry `json:"sessions"`
+	Moves     []moveEntry `json:"moves,omitempty"`
 
 	Top         *top         `json:"top,omitempty"`
 	MemoryParts []memoryPart `json:"memoryParts,omitempty"`
@@ -418,6 +423,7 @@ type liveEntry struct {
 	Since         time.Time `json:"since,omitzero"`
 	RemoteControl string    `json:"remoteControl,omitempty"`
 	HostSession   string    `json:"hostSession,omitempty"`
+	Entrypoint    string    `json:"entrypoint,omitempty"`
 	location
 	CPU        int          `json:"cpu"`
 	MemoryMB   int          `json:"memoryMB"`
@@ -560,7 +566,7 @@ func (w *watcher) sessions() {
 	entries := []liveEntry{}
 	at := map[string]int{}
 	for _, s := range sessions {
-		e := liveEntry{ID: s.SessionID, Title: sessionTitle(s), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.remoteControl(), location: places[s.PID], pid: s.PID}
+		e := liveEntry{ID: s.SessionID, Title: sessionTitle(s), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.remoteControl(), Entrypoint: s.Entrypoint, location: places[s.PID], pid: s.PID}
 		if s.Entrypoint == "claude-desktop" {
 			e.HostSession = s.HostSessionID
 		}
@@ -825,10 +831,15 @@ func (w *watcher) save() error {
 	}
 	liveFiles.Lock()
 	defer liveFiles.Unlock()
+	liveMoves[w.name] = recentMoves(liveMoves[w.name], time.Now())
+	w.live.Moves = liveMoves[w.name]
 	return store.WriteJSON(path, w.live)
 }
 
-var liveFiles sync.Mutex
+var (
+	liveFiles sync.Mutex
+	liveMoves = map[string][]moveEntry{}
+)
 
 func livePath(name string) (string, error) {
 	return store.Dir(filepath.Join("live", name+".json"))

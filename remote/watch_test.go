@@ -647,14 +647,14 @@ esac
 	for _, s := range readLive(t, "mac").Sessions {
 		var pid int
 		fmt.Sscanf(s.ID[len(s.ID)-12:], "%d", &pid)
-		got[pid] = fmt.Sprintf("%s|%s|%s|%s|%v", s.HostSession, s.Tmux, s.TTY, s.App, s.Rex)
+		got[pid] = fmt.Sprintf("%s|%s|%s|%s|%s|%v", s.Entrypoint, s.HostSession, s.Tmux, s.TTY, s.App, s.Rex)
 	}
 	want := map[int]string{
-		desktop: "local_7cbf|||com.anthropic.claudefordesktop|<nil>",
-		ghostty: "||/dev/ttys004|com.mitchellh.ghostty|<nil>",
-		tmux:    "|%4|/dev/ttys008|com.apple.Terminal|<nil>",
-		alone:   "|%5|||<nil>",
-		linked:  "|%6|/dev/ttys007|com.mitchellh.ghostty|<nil>",
+		desktop: "claude-desktop|local_7cbf|||com.anthropic.claudefordesktop|<nil>",
+		ghostty: "cli|||/dev/ttys004|com.mitchellh.ghostty|<nil>",
+		tmux:    "cli||%4|/dev/ttys008|com.apple.Terminal|<nil>",
+		alone:   "cli||%5|||<nil>",
+		linked:  "cli||%6|/dev/ttys007|com.mitchellh.ghostty|<nil>",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("sessions run in %v, want %v", got, want)

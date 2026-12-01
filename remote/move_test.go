@@ -332,6 +332,25 @@ func TestAMoveWhoseListChangesWhileTheSessionStopsIsRefusedBeforeCopyingAndReope
 	}
 }
 
+func TestAMoveNoLongerWantedStopsNothing(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	id := "6f6f6f6f-1111-2222-3333-aaaaaaaaaaaa"
+	proc, _ := f.localSession(id, "idle")
+	exited := make(chan error, 1)
+	go func() { exited <- proc.Wait() }()
+	_, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, StillWanted: func() error { return errCancelled }})
+	if !errors.Is(err, errCancelled) || journaled(id) {
+		t.Errorf("err = %v, journaled %v", err, journaled(id))
+	}
+	select {
+	case <-exited:
+		t.Error("the session was stopped")
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
 func TestAMoveInspectsOnceAndRecordsTheStopBeforeStoppingTheSession(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()

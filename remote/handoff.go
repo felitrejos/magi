@@ -22,17 +22,19 @@ const (
 var launchBudget = 45 * time.Second
 
 type Move struct {
-	Kind     string
-	HostName string
-	Host     Host
-	Session  remoteSession
-	Note     string
-	Digest   string
-	Preview  bool
-	NoTab    bool
-	Out      io.Writer
-	Progress func(step string)
-	Retire   func() (int, error)
+	Kind        string
+	HostName    string
+	Host        Host
+	Session     remoteSession
+	Note        string
+	Digest      string
+	Preview     bool
+	Via         string
+	NoTab       bool
+	Out         io.Writer
+	Progress    func(step string)
+	StillWanted func() error
+	Retire      func() (int, error)
 }
 
 type Step struct {
@@ -241,6 +243,11 @@ func (r *moveRun) run() error {
 		r.j.LocalTranscript, r.j.RemoteTranscript = toTranscript, r.Session.Transcript
 	}
 	if r.back || r.Session.Live != nil {
+		if r.StillWanted != nil {
+			if err := r.StillWanted(); err != nil {
+				return err
+			}
+		}
 		if err := r.j.at("stop"); err != nil {
 			return err
 		}
@@ -367,7 +374,7 @@ func (r *moveRun) confirm() error {
 }
 
 func (r *moveRun) stopThere() error {
-	wait, cancel := context.WithTimeout(r.parent, pullWait)
+	wait, cancel := context.WithTimeout(r.parent, turnWait)
 	defer cancel()
 	return stopAtTurnEnd(r.remote.With(wait).(*sh.Remote), r.Session, r.Out)
 }
@@ -459,7 +466,7 @@ func (r *moveRun) pull(sidecar string) error {
 }
 
 func (r *moveRun) logEntry() logEntry {
-	return logEntry{Time: time.Now(), Kind: r.Kind, Session: r.Session.ID, From: r.res.From, To: r.res.To, FromDir: r.Session.Cwd, ToDir: r.toDir}
+	return logEntry{Time: time.Now(), Kind: r.Kind, Session: r.Session.ID, From: r.res.From, To: r.res.To, FromDir: r.Session.Cwd, ToDir: r.toDir, Via: r.Via}
 }
 
 func (r *moveRun) open(sidecar string) error {
