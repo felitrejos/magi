@@ -2,21 +2,30 @@ import AppKit
 import SwiftUI
 
 struct MoveCard: View {
-    let stage: Stage
-    let to: String
+    let transfer: Transfer
     let confirm: () -> Void
     let cancel: () -> Void
 
+    private var to: String {
+        transfer.to
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            switch stage {
+            switch transfer.stage {
+            case _ where transfer.withdrawing:
+                status("Cancelling\u{2026}", turning: true)
             case .checking:
                 status("Checking what goes across\u{2026}", turning: true)
             case let .confirm(list, _, changed):
                 if changed {
-                    Text("What goes changed since you said yes.")
-                        .font(.subheadline)
-                        .foregroundStyle(.orange)
+                    Label {
+                        Text("What goes changed since you said yes.")
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                    .font(.subheadline)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("What goes to \(to)")
@@ -69,7 +78,9 @@ struct MoveCard: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        switch stage {
+        switch transfer.stage {
+        case _ where transfer.withdrawing:
+            EmptyView()
         case .checking, .waiting, .queued:
             HStack {
                 Spacer()

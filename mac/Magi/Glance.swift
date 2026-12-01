@@ -42,7 +42,7 @@ struct Glance: Equatable {
 
 extension Glance {
     @MainActor init(store: Store) {
-        self.init(waiting: Dictionary(uniqueKeysWithValues: store.rows.filter { $0.session.state == "waiting" }.map { ($0.id, Waiting(row: $0)) }), answering: store.answering, hasMachines: !store.machines.isEmpty, moves: store.outcomes)
+        self.init(waiting: Dictionary(uniqueKeysWithValues: store.rows.filter { $0.session.state == "waiting" }.map { ($0.id, Waiting(row: $0)) }), answering: store.answering, hasMachines: !store.machines.isEmpty, moves: store.announcements)
     }
 }
 

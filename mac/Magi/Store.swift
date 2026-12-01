@@ -17,8 +17,10 @@ final class Store {
     @ObservationIgnored private let deadline = DispatchSource.makeTimerSource(queue: .main)
     @ObservationIgnored private var modified: [String: Date] = [:]
     @ObservationIgnored private var reported: Date?
+    @ObservationIgnored private let patience: Duration
 
-    init(home: URL) {
+    init(home: URL, patience: Duration = .seconds(130)) {
+        self.patience = patience
         live = home.appending(path: "live")
         requests = home.appending(path: "requests")
         moves = home.appending(path: "moves.json")
@@ -43,8 +45,8 @@ final class Store {
         transfers.values.contains { $0.stage.inFlight }
     }
 
-    var outcomes: [String: String] {
-        transfers.compactMapValues(\.outcome)
+    var announcements: [String: String] {
+        transfers.compactMapValues(\.announcement)
     }
 
     func targets(_ row: Row) -> [Target] {
@@ -65,21 +67,45 @@ final class Store {
     }
 
     func cancel(_ session: String) {
-        guard let transfer = transfers.removeValue(forKey: session) else { return }
-        unlink(requests.appending(path: "\(transfer.request).json").path)
-        unlink(requests.appending(path: "taken/\(transfer.request).json").path)
-        arrange()
+        guard let transfer = transfers[session] else { return }
+        withdraw(transfer.request)
+        if transfer.heard, transfer.request.kind == .move, [.checking, .waiting, .queued].contains(transfer.stage) {
+            transfers[session]?.cancelling = true
+        } else {
+            transfers[session] = nil
+            arrange()
+        }
     }
 
     private func send(_ request: Request, moving row: Row) {
-        var transfer = Transfer(row: row, to: request.to, request: request.id)
+        var transfer = Transfer(row: row, request: request)
         do {
             try write(request)
+            Task { [weak self, patience] in
+                try? await Task.sleep(for: patience)
+                self?.expire(request)
+            }
         } catch {
             transfer.stage = .failed(error.localizedDescription)
         }
         transfers[row.id] = transfer
         arrange()
+    }
+
+    private func expire(_ request: Request) {
+        guard let transfer = transfers[request.session], transfer.request.id == request.id, !transfer.heard else { return }
+        withdraw(request)
+        if transfer.cancelling {
+            transfers[request.session] = nil
+        } else {
+            transfers[request.session]?.stage = .failed("magi's watcher didn't answer, so nothing moved")
+        }
+        arrange()
+    }
+
+    private func withdraw(_ request: Request) {
+        unlink(requests.appending(path: "\(request.id).json").path)
+        unlink(requests.appending(path: "taken/\(request.id).json").path)
     }
 
     private func write(_ request: Request) throws {
@@ -101,12 +127,15 @@ final class Store {
             machines[name] = modified[name] == date ? self.machines[name] : try? JSONDecoder.magi.decode(Machine.self, from: Data(contentsOf: file))
         }
         modified = dated.mapValues(\.1)
+        for (session, transfer) in transfers where transfer.stage == .moved && machines[transfer.to]?.sessions.contains(where: { $0.id == session }) == true {
+            transfers[session] = nil
+        }
         arrange()
         evaluate()
     }
 
     private func follow() {
-        let date = try? moves.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        let date = (try? FileManager.default.attributesOfItem(atPath: moves.path))?[.modificationDate] as? Date
         guard date != reported else { return }
         let entries: [MoveEntry]
         if let data = try? Data(contentsOf: moves) {
@@ -117,8 +146,13 @@ final class Store {
         }
         reported = date
         for (session, transfer) in transfers {
-            if let entry = entries.first(where: { $0.request == transfer.request }) {
-                if entry.stage != transfer.stage {
+            if let entry = entries.first(where: { $0.request == transfer.request.id }) {
+                if !transfer.heard {
+                    transfers[session]?.heard = true
+                }
+                if entry.stage == .cancelled {
+                    transfers[session] = nil
+                } else if entry.stage != transfer.stage {
                     transfers[session]?.stage = entry.stage
                 }
             } else if transfer.stage == .moved {

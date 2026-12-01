@@ -161,6 +161,17 @@ struct Snapshots {
                     await until { store.transfer(row.id)?.stage != .checking }
                 })
             }
+            let cancelling = try await movingStore(list)
+            try await shot("move-cancelling-\(suffix)", cancelling, scheme, act: { _ in
+                let row = try #require(cancelling.rows.first { $0.session.title == "Blog drafts" })
+                let preview = try #require(cancelling.transfer(row.id)).request.id
+                cancelling.confirm(row.id)
+                let move = try #require(cancelling.transfer(row.id)).request.id
+                let folder = try #require(FileManager.default.contentsOfDirectory(at: home, includingPropertiesForKeys: nil).first { FileManager.default.fileExists(atPath: $0.appending(path: "requests/\(preview).json").path) })
+                try JSONSerialization.data(withJSONObject: ["moves": [["request": move, "session": row.session.id, "from": "laptop", "to": "homelab", "state": "waiting"]]]).write(to: folder.appending(path: "moves.json"), options: .atomic)
+                await until { cancelling.transfer(row.id)?.stage == .waiting }
+                cancelling.cancel(row.id)
+            })
             try await render("move-drag-\(suffix)", dragging(store(machines(sessions: true)), scheme), scheme)
         }
         try await shot("move-confirm-reduce-transparency", movingStore(list), .light, opaque: true, environment: { AnyView($0.environment(\._accessibilityReduceTransparency, true)) })

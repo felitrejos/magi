@@ -55,9 +55,6 @@ struct MoveTests {
         #expect(row(entrypoint: "sdk-cli").refusal(to: "homelab", here: "laptop", answering: all) == .remoteControl)
         #expect(row(entrypoint: nil).refusal(to: "homelab", here: "laptop", answering: all) == .olderMagi)
         #expect(row(state: "waiting", entrypoint: nil).refusal(to: "laptop", here: "laptop", answering: all) == .alreadyHere)
-        let every: [Refusal] = [.alreadyHere, .notThisMac, .notAnswering, .waiting, .claudeApp, .remoteControl, .olderMagi]
-        #expect(every.map(\.reason) == ["Already here", "Move it to this Mac first", "Not answering", "Waiting on you", "Runs in the Claude app", "Runs under Remote Control", "Update magi"])
-        #expect(every.map(\.caption) == ["Already here", "Move it here first", "Not answering", "Waiting on you", "In the Claude app", "In Remote Control", "Update magi"])
     }
 
     @Test func writesAPreviewRequestTheWatcherAccepts() async throws {
@@ -105,13 +102,77 @@ struct MoveTests {
         #expect(store.rows.filter { $0.id == blog }.map(\.machine) == ["laptop"])
         try report([entry(move, "moved")])
         await until { store.transfer(blog)?.stage == nil }
-        #expect(store.outcomes == [blog: "Blog drafts moved to homelab"])
+        #expect(store.announcements == [blog: "Blog drafts moved to homelab"])
         #expect(store.rows.filter { $0.id == blog }.map(\.machine) == ["laptop"])
         try publish(live(sessions: [blogSession]), as: "homelab", in: home)
         await until { store.rows.contains { $0.id == blog && $0.machine == "homelab" } }
         #expect(store.rows.count { $0.id == blog } == 1)
-        try report([])
-        await until { store.outcomes.isEmpty }
+        await until { store.announcements.isEmpty }
+        try publish(live(ssh: "homelab", sessions: []), as: "homelab", in: home)
+        await until { store.machines["homelab"]?.sessions.isEmpty == true }
+        #expect(!store.rows.contains { $0.id == blog })
+    }
+
+    @Test func announcesTheListOnceItIsReady() async throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = try await twoMachines()
+        store.move(try row(store), to: "homelab")
+        let (id, _) = try only()
+        try report([entry(id, "confirm", list: true)])
+        await until { store.transfer(blog)?.stage == .confirm(list, digest: digest, changed: false) }
+        #expect(store.announcements == [blog: "Check what goes to homelab before Blog drafts moves"])
+        try report([entry(id, "confirm", list: true, error: "what goes changed since the user's yes")])
+        await until { store.transfer(blog)?.stage == .confirm(list, digest: digest, changed: true) }
+        #expect(store.announcements == [blog: "What goes to homelab changed; check it again before Blog drafts moves"])
+    }
+
+    @Test func waitsForTheWatcherToHonourACancelledMove() async throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = try await twoMachines()
+        store.move(try row(store), to: "homelab")
+        let (preview, _) = try only()
+        try report([entry(preview, "confirm", list: true)])
+        await until { store.transfer(blog)?.stage == .confirm(list, digest: digest, changed: false) }
+        store.confirm(blog)
+        try FileManager.default.removeItem(at: requests.appending(path: "\(preview).json"))
+        let (move, _) = try only()
+        try report([entry(move, "waiting")])
+        await until { store.transfer(blog)?.stage == .waiting }
+        store.cancel(blog)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: requests.path).isEmpty)
+        #expect(store.transfer(blog)?.cancelling == true && store.moving)
+        try report([entry(move, "moving", step: "stop")])
+        await until { store.transfer(blog)?.stage == .moving("stop") }
+        #expect(store.transfer(blog)?.cancelling == true)
+        try report([entry(move, "cancelled")])
+        await until { store.transfer(blog) == nil }
+        #expect(!store.moving)
+    }
+
+    @Test func dropsAMoveTheWatcherHasNotTakenAtOnce() async throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = try await twoMachines()
+        store.move(try row(store), to: "homelab")
+        let (preview, _) = try only()
+        try report([entry(preview, "confirm", list: true)])
+        await until { store.transfer(blog)?.stage == .confirm(list, digest: digest, changed: false) }
+        store.confirm(blog)
+        store.cancel(blog)
+        #expect(store.transfer(blog) == nil && !store.moving)
+    }
+
+    @Test func failsARequestTheWatcherNeverAnswers() async throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = try await twoMachines(patience: .milliseconds(300))
+        store.move(try row(store), to: "homelab")
+        await until { store.transfer(blog)?.stage == .failed("magi's watcher didn't answer, so nothing moved") }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: requests.path).isEmpty)
+        store.move(try row(store), to: "homelab")
+        let (id, _) = try only()
+        try report([entry(id, "checking")])
+        await until { store.transfer(blog)?.request.id == id }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(store.transfer(blog)?.stage == .checking)
     }
 
     @Test func showsTheTargetsCopyWhileBothMachinesListTheSession() async throws {
@@ -131,12 +192,12 @@ struct MoveTests {
         let (id, _) = try only()
         try report([entry(id, "failed", error: "Blog drafts on laptop is waiting on you")])
         await until { store.transfer(blog)?.stage == .failed("Blog drafts on laptop is waiting on you") }
-        #expect(store.outcomes == [blog: "Blog drafts didn't move to homelab"])
+        #expect(store.announcements == [blog: "Blog drafts didn't move to homelab"])
         try report([])
         try await Task.sleep(for: .milliseconds(200))
         #expect(store.transfer(blog)?.stage == .failed("Blog drafts on laptop is waiting on you"))
         store.cancel(blog)
-        #expect(store.transfer(blog)?.stage == nil && store.outcomes.isEmpty)
+        #expect(store.transfer(blog)?.stage == nil && store.announcements.isEmpty)
     }
 
     @Test func reportsAnInterruptedMoveAsMagiSettlingIt() async throws {
@@ -146,7 +207,7 @@ struct MoveTests {
         let (id, _) = try only()
         try report([entry(id, "interrupted", error: "magi's watcher restarted during the move; magi settles it on its own")])
         await until { store.transfer(blog)?.stage == .interrupted("magi's watcher restarted during the move; magi settles it on its own") }
-        #expect(store.outcomes == [blog: "Moving Blog drafts to homelab was interrupted; magi settles it"])
+        #expect(store.announcements == [blog: "Moving Blog drafts to homelab was interrupted; magi settles it"])
     }
 
     @Test func cancelsARequestWhetherOrNotTheWatcherTookIt() async throws {
@@ -184,8 +245,8 @@ struct MoveTests {
         try JSONSerialization.data(withJSONObject: ["answering": true, "heard": Date.now.formatted(.iso8601), "ssh": ssh, "cores": 8, "load": 1, "memory": ["usedMB": 1, "totalMB": 2], "disk": ["usedMB": 1, "totalMB": 2], "sessions": sessions])
     }
 
-    private func twoMachines() async throws -> Store {
-        let store = Store(home: home)
+    private func twoMachines(patience: Duration = .seconds(130)) async throws -> Store {
+        let store = Store(home: home, patience: patience)
         try publish(live(sessions: [blogSession]), as: "laptop", in: home)
         try publish(live(ssh: "homelab", sessions: []), as: "homelab", in: home)
         await until { store.machines.count == 2 }

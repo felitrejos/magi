@@ -176,6 +176,7 @@ struct PanelView: View {
         .buttonStyle(Press())
         .dropDestination(for: String.self, isEnabled: moving != nil) { _, _ in
             target = nil
+            dragging = nil
             moving.map { store.move($0, to: name) }
         }
         .dropConfiguration { _ in DropConfiguration(operation: refusal == nil ? .move : .forbidden) }
@@ -300,7 +301,7 @@ struct SessionList: View {
                     SessionRow(row: row, showsMachine: showsMachine, highlighted: highlight == row.id, usage: scope != nil, now: now, targets: transfer == nil ? store.targets(row) : [], dragging: $dragging, open: open) { store.move(row, to: $0) }
                         .opacity(dragging == row.id ? 0.4 : 1)
                     if let transfer {
-                        MoveCard(stage: transfer.stage, to: transfer.to, confirm: { store.confirm(row.id) }, cancel: { store.cancel(row.id) })
+                        MoveCard(transfer: transfer, confirm: { store.confirm(row.id) }, cancel: { store.cancel(row.id) })
                             .transition(.opacity)
                     }
                 }
@@ -310,10 +311,15 @@ struct SessionList: View {
                             .fill(.quinary)
                     }
                 }
-                .animation(reduceMotion ? .easeOut(duration: 0.2) : .snappy(duration: 0.35), value: transfer?.stage)
-                .onChange(of: transfer?.stage) {
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) {
-                        proxy.scrollTo(row.id)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: transfer?.stage)
+                .onChange(of: transfer?.stage) { _, stage in
+                    switch stage {
+                    case .checking, .confirm:
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) {
+                            proxy.scrollTo(row.id)
+                        }
+                    default:
+                        break
                     }
                 }
                 .animation(.easeOut(duration: 0.15), value: dragging == row.id)
@@ -411,27 +417,25 @@ struct SessionRow: View {
     }
 
     var body: some View {
-        let content = label.choice(row.route, highlighted: highlighted, height: waiting && row.session.waitingOn != nil ? 62 : 44, label: accessibility, open: open)
-        if targets.isEmpty {
-            content
-        } else {
-            content
-                .accessibilityHint("Command-M moves it to another machine")
-                .accessibilityDragPoint(.center, description: "Move \(row.session.title)")
-                .accessibilityActions {
-                    ForEach(targets.filter { $0.refusal == nil }) { target in
-                        Button("Move to \(target.name)") { move(target.name) }
-                    }
+        label
+            .choice(row.route, highlighted: highlighted, height: waiting && row.session.waitingOn != nil ? 62 : 44, label: accessibility, open: open)
+            .accessibilityHint(targets.isEmpty ? "" : "Command-M lists the machines it can move to")
+            .accessibilityDragPoint(.center, description: "Move \(row.session.title)", isEnabled: !targets.isEmpty)
+            .accessibilityActions {
+                ForEach(targets.filter { $0.refusal == nil }) { target in
+                    Button("Move to \(target.name)") { move(target.name) }
                 }
-                .draggable(row.session.id) { preview }
-                .dragConfiguration(DragConfiguration(operationsWithinApp: .init(allowCopy: false, allowMove: true), operationsOutsideApp: .init(allowCopy: false)))
-                .onDragSessionUpdated { session in
-                    let now = session.phase == .initial || session.phase == .active ? row.id : nil
-                    if dragging != now {
-                        dragging = now
-                    }
+            }
+            .draggable(row.session.id) { preview }
+            .dragConfiguration(DragConfiguration(operationsWithinApp: .init(allowCopy: false, allowMove: true), operationsOutsideApp: .init(allowCopy: false)))
+            .onDragSessionUpdated { session in
+                let now = !targets.isEmpty && (session.phase == .initial || session.phase == .active) ? row.id : nil
+                if dragging != now {
+                    dragging = now
                 }
-                .contextMenu {
+            }
+            .contextMenu {
+                if !targets.isEmpty {
                     Menu("Move to") {
                         ForEach(targets) { target in
                             Button {
@@ -447,7 +451,7 @@ struct SessionRow: View {
                     }
                     .keyboardShortcut("m")
                 }
-        }
+            }
     }
 
     var preview: some View {
@@ -779,7 +783,7 @@ struct Tile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             heading
-                .opacity(refusal == nil ? 1 : 0.4)
+                .opacity(refusal == nil ? 1 : contrast == .increased ? 0.6 : 0.4)
             summary
         }
         .lineLimit(1)

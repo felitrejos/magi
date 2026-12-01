@@ -86,12 +86,23 @@ enum Stage: Equatable {
 
 struct Transfer {
     let row: Row
-    let to: String
-    let request: String
+    let request: Request
     var stage = Stage.checking
+    var heard = false
+    var cancelling = false
 
-    var outcome: String? {
+    var withdrawing: Bool {
+        cancelling && [.checking, .waiting, .queued].contains(stage)
+    }
+
+    var to: String {
+        request.to
+    }
+
+    var announcement: String? {
         switch stage {
+        case .confirm(_, _, false): "Check what goes to \(to) before \(row.session.title) moves"
+        case .confirm(_, _, true): "What goes to \(to) changed; check it again before \(row.session.title) moves"
         case .moved: "\(row.session.title) moved to \(to)"
         case .failed: "\(row.session.title) didn't move to \(to)"
         case .interrupted: "Moving \(row.session.title) to \(to) was interrupted; magi settles it"
