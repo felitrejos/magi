@@ -334,7 +334,7 @@ func (q *requests) handle(req request) {
 	case busy:
 		e.State, e.Error = "failed", "the session started a turn just as it was about to move, so it stays where it is"
 	default:
-		e.State, e.Error = "failed", err.Error()
+		e.State, e.Error = "failed", reason(err)
 	}
 	e.Step, e.Finished = "", time.Now()
 	q.report(e)

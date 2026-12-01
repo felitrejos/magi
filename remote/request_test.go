@@ -145,6 +145,20 @@ func TestTheAppPreviewsThenMovesASessionToTheListItsYesWasFor(t *testing.T) {
 	}
 }
 
+func TestTheAppIsToldWhyAMoveCantGoWithoutTheStepItFailedIn(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	t.Setenv("MAGI_FAKE_CLAUDE_VERSION", "9.9.9")
+	id := "1a1a1a1a-1111-2222-3333-777777777777"
+	a := f.app()
+	a.idleSession(id)
+	e := a.ask(appRequest("preview", id, a.q.here, "server", ""))
+	if e.State != "failed" || !strings.HasPrefix(e.Error, a.q.here+" has Claude Code 9.9.9") {
+		t.Errorf("preview = %+v", e)
+	}
+}
+
 func TestTheAppsMoveAsksAgainWhenWhatGoesChangedSinceItsYes(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()

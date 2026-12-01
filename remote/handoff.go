@@ -123,9 +123,30 @@ func (s *stepper) run(name string, fn func() error) error {
 	err := fn()
 	s.steps = append(s.steps, Step{name, time.Since(start)})
 	if err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return stepError{name, err}
 	}
 	return nil
+}
+
+type stepError struct {
+	step string
+	err  error
+}
+
+func (e stepError) Error() string {
+	return e.step + ": " + e.err.Error()
+}
+
+func (e stepError) Unwrap() error {
+	return e.err
+}
+
+func reason(err error) string {
+	text := err.Error()
+	if failed, ok := errors.AsType[stepError](err); ok {
+		text = strings.Replace(text, failed.Error(), failed.err.Error(), 1)
+	}
+	return text
 }
 
 type direction struct {
