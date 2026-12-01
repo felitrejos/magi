@@ -20,7 +20,6 @@ type logEntry struct {
 	FromDir string    `json:"from_dir"`
 	ToDir   string    `json:"to_dir"`
 	Note    string    `json:"note,omitempty"`
-	Via     string    `json:"via,omitempty"`
 }
 
 func appendLog(e logEntry) error {

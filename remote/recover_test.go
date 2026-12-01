@@ -19,18 +19,16 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func (f *fixture) armedToMove(id string) (*exec.Cmd, <-chan struct{}, string) {
+func (f *fixture) armedToMove(id string) (sessionProc, string) {
 	f.t.Helper()
 	f.serverHome()
 	f.moveHost(fakeClaudeThatAnswers)
 	proc, transcript := f.localSession(id, "idle")
-	exited := make(chan struct{})
-	go func() { proc.Wait(); close(exited) }()
-	pid := strconv.Itoa(proc.Process.Pid)
+	pid := strconv.Itoa(proc.pid)
 	f.t.Setenv("CLAUDE_PID", pid)
 	path, _ := store.SessionPath("armed", id, ".json")
 	f.write(filepath.Dir(path), filepath.Base(path), `{"host":"server","pid":`+pid+`}`)
-	return proc, exited, `{"session_id":"` + id + `","transcript_path":"` + transcript + `","cwd":"` + f.local + `"}`
+	return proc, `{"session_id":"` + id + `","transcript_path":"` + transcript + `","cwd":"` + f.local + `"}`
 }
 
 func (f *fixture) cutOff(id, step, stdin string, args ...string) {
@@ -146,18 +144,18 @@ func TestStatusLeavesOneCopyWhereverTheStopHookWasKilled(t *testing.T) {
 		t.Run(step, func(t *testing.T) {
 			f := newFixture(t)
 			id := "0f0f0f0f-1111-2222-3333-12345678900" + strconv.Itoa(i)
-			_, exited, hook := f.armedToMove(id)
+			proc, hook := f.armedToMove(id)
 			f.cutOff(id, step, hook, "hook", "stop")
 			if step == "finish" {
 				f.answered(id)
-				if !stillOpen(exited) || !f.runsOnServer(id) {
+				if !stillOpen(proc.exited) || !f.runsOnServer(id) {
 					t.Fatal("killing the hook after launch should leave a copy on each machine")
 				}
 			}
 			recorded := journaled(id)
 			out := f.status()
 			there := step == "retire"
-			if here, server := stillOpen(exited), f.runsOnServer(id); here == there || server != there || journaled(id) {
+			if here, server := stillOpen(proc.exited), f.runsOnServer(id); here == there || server != there || journaled(id) {
 				t.Fatalf("running here %v, on the server %v, still recorded %v\n%s", here, server, journaled(id), out)
 			}
 			moved := f.read(filepath.Join(f.home, ".magi", "moved"), id)
@@ -177,7 +175,7 @@ func TestStatusLeavesOneCopyWhereverTheStopHookWasKilled(t *testing.T) {
 func TestACutOffMoveIsSettledWhenTheToolServerStarts(t *testing.T) {
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-123456789013"
-	_, exited, hook := f.armedToMove(id)
+	proc, hook := f.armedToMove(id)
 	f.cutOff(id, "sync", hook, "hook", "stop")
 	t.Cleanup(func() { callerPID = 0 })
 	ctx, cancel := context.WithCancel(context.Background())
@@ -189,7 +187,7 @@ func TestACutOffMoveIsSettledWhenTheToolServerStarts(t *testing.T) {
 			t.Fatal("starting the tool server didn't settle the move")
 		}
 	}
-	if !stillOpen(exited) || f.runsOnServer(id) {
+	if !stillOpen(proc.exited) || f.runsOnServer(id) {
 		t.Error("the copy here should be the live one")
 	}
 	if out := f.status(); !strings.Contains(out, "The copy here is the live one") {
@@ -271,17 +269,17 @@ func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatus(t *testing.T) {
 func TestWhenBothCopiesWereUsedStatusWaitsUntilOneIsQuit(t *testing.T) {
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-123456789012"
-	proc, exited, hook := f.armedToMove(id)
+	proc, hook := f.armedToMove(id)
 	f.cutOff(id, "finish", hook, "hook", "stop")
 	f.answered(id)
 	here := f.transcript(f.home, f.local, id)
 	f.appendTurn(here)
 	f.appendTurn(f.transcript(filepath.Join(f.home, "server"), f.remote, id))
-	if out := f.status(); !journaled(id) || !stillOpen(exited) || !f.runsOnServer(id) || !strings.Contains(out, "Quit the one you don't want") {
+	if out := f.status(); !journaled(id) || !stillOpen(proc.exited) || !f.runsOnServer(id) || !strings.Contains(out, "Quit the one you don't want") {
 		t.Fatalf("with both copies used:\n%s", out)
 	}
-	proc.Process.Kill()
-	<-exited
+	syscall.Kill(proc.pid, syscall.SIGKILL)
+	<-proc.exited
 	out := f.status()
 	if journaled(id) || !f.runsOnServer(id) || !strings.Contains(out, "kept in "+here+".handed-off-to-server") {
 		t.Errorf("after quitting the copy here:\n%s", out)

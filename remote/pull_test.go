@@ -205,15 +205,11 @@ func (f *fixture) sessionToTakeBack(fake string) (string, string) {
 	return id, f.sessionLeftOnServer(server, id)
 }
 
-func (f *fixture) wantedBack(id, digest string) {
-	f.t.Helper()
-	f.write(filepath.Join(f.home, "server", ".magi", "wanted"), id+".json", `{"to":"laptop","pid":1,"digest":"`+digest+`"}`)
-}
-
 func TestATakeLogsItsStepsButNoFileNames(t *testing.T) {
 	f := newFixture(t)
 	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
-	f.wantedBack(id, agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}}).Digest)
+	f.armedBack(id)
+	t.Setenv("HOME", f.home)
 	var logged strings.Builder
 	take("server", f.remoteHost(), id, log.New(&logged, "", 0))
 	if got := logged.String(); !strings.Contains(got, "server: taking session 0f0f0f0f back: sync\n") || !strings.Contains(got, "Brought session 0f0f0f0f back") || strings.Contains(got, ".env") || strings.Contains(got, "untracked.bin") {
@@ -224,7 +220,8 @@ func TestATakeLogsItsStepsButNoFileNames(t *testing.T) {
 func TestATakeIsRefusedWhenWhatGoesChangedSinceTheYesInTheSession(t *testing.T) {
 	f := newFixture(t)
 	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
-	f.wantedBack(id, agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}}).Digest)
+	f.armedBack(id)
+	t.Setenv("HOME", f.home)
 	f.write(f.remote, "notes.txt", "new since the yes")
 	var logged strings.Builder
 	take("server", f.remoteHost(), id, log.New(&logged, "", 0))
@@ -234,8 +231,17 @@ func TestATakeIsRefusedWhenWhatGoesChangedSinceTheYesInTheSession(t *testing.T) 
 	if got := f.read(f.local, "edited.txt"); got == "finished on the server" {
 		t.Error("the session's work came here although what goes changed since the yes")
 	}
-	if f.read(filepath.Join(f.home, "server", ".magi", "wanted"), id+".json") != "<missing>" {
-		t.Error("the request stayed, so the watcher would try again with the same yes every minute")
+	wanted := filepath.Join(f.home, "server", ".magi", "wanted")
+	if f.read(wanted, id+".json") != "<missing>" || f.read(wanted, id+".refused") == "<missing>" {
+		t.Fatal("the request wasn't set aside as refused, so the watcher would try again with the same yes every minute")
+	}
+	t.Setenv("HOME", filepath.Join(f.home, "server"))
+	var out strings.Builder
+	if err := promptHook(strings.NewReader(`{"session_id":"`+id+`"}`), &out); err != nil || !strings.Contains(out.String(), `"additionalContext"`) || !strings.Contains(out.String(), "what goes changed since the user's yes") || !strings.Contains(out.String(), "notes.txt") || !strings.Contains(out.String(), "--digest ") || strings.Contains(out.String(), `"decision"`) {
+		t.Errorf("the next prompt: %v\n%s", err, out.String())
+	}
+	if f.read(wanted, id+".refused") != "<missing>" {
+		t.Error("the refused request is still there after the session was told")
 	}
 }
 
@@ -257,15 +263,16 @@ func (f *fixture) armedBack(id string) string {
 	return yes
 }
 
-func TestASessionHandedBackGoesWithTheListItsYesWasFor(t *testing.T) {
+func TestARefusedHandBackThatCantBeListedIsDroppedAfterOnePrompt(t *testing.T) {
 	f := newFixture(t)
-	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
-	f.armedBack(id)
-	t.Setenv("HOME", f.home)
-	var logged strings.Builder
-	take("server", f.remoteHost(), id, log.New(&logged, "", 0))
-	if got := logged.String(); !strings.Contains(got, "Brought session 0f0f0f0f back") {
-		t.Errorf("logged:\n%s", got)
+	id := "0f0f0f0f-1111-2222-3333-999999999988"
+	wanted := filepath.Join(f.home, ".magi", "wanted")
+	f.write(wanted, id+".refused", `{"to":"gone","pid":1}`)
+	if err := promptHook(strings.NewReader(`{"session_id":"`+id+`"}`), io.Discard); err == nil {
+		t.Error("a refused hand-back to a machine that doesn't take sessions back said nothing")
+	}
+	if f.read(wanted, id+".refused") != "<missing>" {
+		t.Error("the refused request stays, so every prompt fails")
 	}
 }
 

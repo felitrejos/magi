@@ -407,19 +407,12 @@ func moveSession(ctx context.Context, in moveInput) (string, error) {
 		return "", err
 	}
 	var out strings.Builder
-	move := Move{HostName: m.Name, Session: remoteSession{ID: s.SessionID}, Digest: in.Digest, Out: &out}
-	var res Result
-	if m.Name == here {
-		move.HostName = in.To
-		move.Progress = func(step string) {
-			fmt.Fprintf(&out, "Moving session %s to %s: %s\n", store.ShortID(s.SessionID), in.To, step)
-		}
-		res, err = pushHere(move)
-	} else {
-		res, err = pullHere(move)
+	progress := func(step string) {
+		fmt.Fprintf(&out, "Moving session %s to %s: %s\n", store.ShortID(s.SessionID), in.To, step)
 	}
+	res, err := moveBetween(here, m.Name, in.To, Move{Session: remoteSession{ID: s.SessionID}, Digest: in.Digest, Out: &out, Progress: progress})
 	if yes, ok := errors.AsType[needsYes](err); ok {
-		return fmt.Sprintf("%s\nNothing moved: %v. Show the user what goes, naming the untracked and secret files, and after their yes call move_session again with digest %s.", yes.Copy, err, yes.Copy.Digest()), nil
+		return fmt.Sprintf("%s%s\nNothing moved: %v. Show the user what goes, naming the untracked and secret files, and after their yes call move_session again with the same session and to, plus digest %s.", out.String(), yes.Copy, err, yes.Copy.Digest()), nil
 	}
 	if err != nil {
 		return "", fmt.Errorf("%s%w", out.String(), err)
@@ -437,7 +430,7 @@ func movable(from, here, to string, s liveSession) error {
 	case from != here && to != here:
 		return fmt.Errorf("%s runs on %s, and magi moves a session between this machine and another; move it here first, then on to %s", sessionLabel(from, s), from, to)
 	case s.Status == "busy" || s.Status == "waiting" || from != here && s.Status != "idle":
-		return busyError(s.SessionID)
+		return busySession(s.SessionID)
 	}
 	return nil
 }

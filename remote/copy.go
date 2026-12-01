@@ -80,16 +80,32 @@ func (c Copy) Digest() string {
 	data, _ := json.Marshal(struct {
 		To        string   `json:"to"`
 		Session   string   `json:"session"`
+		Branch    string   `json:"branch"`
 		Secrets   []string `json:"secrets"`
 		Untracked []string `json:"untracked"`
 		Large     bool     `json:"large"`
-	}{c.To, c.Session, slices.Sorted(slices.Values(c.Secrets)), slices.Sorted(slices.Values(c.Untracked)), c.Size >= askSize})
+	}{c.To, c.Session, c.Branch, slices.Sorted(slices.Values(c.Secrets)), slices.Sorted(slices.Values(c.Untracked)), c.Size >= askSize})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
-func (c Copy) Agreed(digest string) bool {
-	return digest == c.Digest() || digest == "" && !c.Asks()
+func (c Copy) agreedTo(digest string) error {
+	if !c.Asks() || digest == c.Digest() {
+		return nil
+	}
+	return needsYes{c, digest != ""}
+}
+
+type needsYes struct {
+	Copy    Copy
+	changed bool
+}
+
+func (e needsYes) Error() string {
+	if e.changed {
+		return "what goes changed since the user's yes"
+	}
+	return "this copy needs the user's yes first"
 }
 
 func (c Copy) String() string {

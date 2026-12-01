@@ -197,3 +197,25 @@ func sessionDiff(m sh.Machine, s liveSession) (string, error) {
 	}
 	return text, nil
 }
+
+var errNotRunning = errors.New("isn't running")
+
+func liveIn(machine, id string) (liveSession, error) {
+	path, err := livePath(machine)
+	if err != nil {
+		return liveSession{}, err
+	}
+	var live liveMachine
+	if err := store.ReadJSON(path, &live); err != nil {
+		return liveSession{}, err
+	}
+	if !live.Answering {
+		return liveSession{}, fmt.Errorf("%s isn't answering", machine)
+	}
+	for _, s := range live.Sessions {
+		if s.ID == id {
+			return liveSession{SessionID: s.ID, Name: s.Title, Cwd: s.Folder, Status: s.State, Entrypoint: s.Entrypoint}, nil
+		}
+	}
+	return liveSession{}, fmt.Errorf("session %s %w on %s", store.ShortID(id), errNotRunning, machine)
+}

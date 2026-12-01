@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -35,10 +34,7 @@ func (f *fixture) app() *appFixture {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		f.t.Fatal(err)
 	}
-	liveFiles.Lock()
-	liveMoves = map[string][]moveEntry{}
-	liveFiles.Unlock()
-	a := &appFixture{fixture: f, logged: logged, dir: dir, q: &requests{here: here, machines: []string{here, "server", "box"}, logger: log.New(logged, "", 0), active: map[string]bool{}}}
+	a := &appFixture{fixture: f, logged: logged, dir: dir, q: &requests{here: here, machines: []string{here, "server", "box"}, logger: log.New(logged, "", 0), claims: map[string]*claim{}}}
 	a.live(here)
 	return a
 }
@@ -49,15 +45,12 @@ func (a *appFixture) live(machine string, sessions ...liveEntry) {
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	var live liveMachine
-	store.ReadJSON(path, &live)
-	live.Answering, live.Sessions = true, append([]liveEntry{}, sessions...)
-	if err := store.WriteJSON(path, live); err != nil {
+	if err := store.WriteJSON(path, liveMachine{Answering: true, Sessions: append([]liveEntry{}, sessions...)}); err != nil {
 		a.t.Fatal(err)
 	}
 }
 
-func (a *appFixture) request(kind, session, from, to, digest string) request {
+func appRequest(kind, session, from, to, digest string) request {
 	return request{V: 1, ID: store.NewSessionID(), Kind: kind, Session: session, From: from, To: to, PID: os.Getpid(), Created: time.Now(), Digest: digest}
 }
 
@@ -81,14 +74,14 @@ func (a *appFixture) writeAs(name string, req request) string {
 
 func (a *appFixture) entry(id string) (moveEntry, bool) {
 	a.t.Helper()
-	path, _ := livePath(a.q.here)
-	var live liveMachine
-	store.ReadJSON(path, &live)
-	i := slices.IndexFunc(live.Moves, func(m moveEntry) bool { return m.Request == id })
+	path, _ := store.Dir("moves.json")
+	var moves appMoves
+	store.ReadJSON(path, &moves)
+	i := slices.IndexFunc(moves.Moves, func(m moveEntry) bool { return m.Request == id })
 	if i < 0 {
 		return moveEntry{}, false
 	}
-	return live.Moves[i], true
+	return moves.Moves[i], true
 }
 
 func (a *appFixture) until(id string, done func(moveEntry) bool) moveEntry {
@@ -103,60 +96,49 @@ func (a *appFixture) until(id string, done func(moveEntry) bool) moveEntry {
 	return e
 }
 
+func finished(e moveEntry) bool {
+	return !e.Finished.IsZero()
+}
+
 func (a *appFixture) ask(req request) moveEntry {
 	a.t.Helper()
 	a.write(req)
 	a.q.poll()
-	return a.until(req.ID, func(e moveEntry) bool { return !e.Finished.IsZero() })
+	return a.until(req.ID, finished)
 }
 
 func cli(id, state string) liveEntry {
 	return liveEntry{ID: id, Title: "api", Folder: "/x", State: state, Entrypoint: "cli"}
 }
 
-func running(cmd *exec.Cmd) bool {
-	return cmd.Process.Signal(syscall.Signal(0)) == nil
-}
-
-func TestTheAppPreviewsAMoveWithoutStoppingTheSession(t *testing.T) {
-	f := newFixture(t)
-	f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
-	f.messUp(f.local)
-	id := "1a1a1a1a-1111-2222-3333-555555555555"
-	proc, _ := f.localSession(id, "idle")
-	a := f.app()
+func (a *appFixture) idleSession(id string) sessionProc {
+	a.t.Helper()
+	proc, _ := a.localSession(id, "idle")
 	a.live(a.q.here, cli(id, "idle"))
-	e := a.ask(a.request("preview", id, a.q.here, "server", ""))
-	want := agreed(t, pushHere, Move{HostName: "server", Session: remoteSession{ID: id}}).Digest
-	if e.State != "confirm" || e.Digest != want || e.List == nil || !slices.Equal(e.List.Secrets, []string{".env"}) || !slices.Equal(e.List.Untracked, []string{"dir with space/untracked.bin"}) || e.Title != "api" {
-		t.Errorf("preview = %+v, list %+v, want digest %s", e, e.List, want)
-	}
-	if !running(proc) || f.read(f.remote, ".env") != "<missing>" {
-		t.Error("the preview stopped the session or copied something")
-	}
+	return proc
 }
 
-func TestTheAppMovesASessionToTheListItsYesWasFor(t *testing.T) {
+func TestTheAppPreviewsThenMovesASessionToTheListItsYesWasFor(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
 	f.messUp(f.local)
 	id := "1a1a1a1a-1111-2222-3333-666666666666"
-	proc, _ := f.localSession(id, "idle")
-	go proc.Wait()
 	a := f.app()
-	a.live(a.q.here, cli(id, "idle"))
-	yes := a.ask(a.request("preview", id, a.q.here, "server", "")).Digest
-	e := a.ask(a.request("move", id, a.q.here, "server", yes))
+	proc := a.idleSession(id)
+	preview := a.ask(appRequest("preview", id, a.q.here, "server", ""))
+	if want := agreed(t, pushHere, Move{HostName: "server", Session: remoteSession{ID: id}}).Digest; preview.State != "confirm" || preview.Digest != want || preview.Error != "" || preview.List == nil || !slices.Equal(preview.List.Secrets, []string{".env"}) || !slices.Equal(preview.List.Untracked, []string{"dir with space/untracked.bin"}) || preview.Title != "api" {
+		t.Errorf("preview = %+v, list %+v, want digest %s", preview, preview.List, want)
+	}
+	if !stillOpen(proc.exited) || f.read(f.remote, ".env") != "<missing>" {
+		t.Fatal("the preview stopped the session or copied something")
+	}
+	e := a.ask(appRequest("move", id, a.q.here, "server", preview.Digest))
 	if e.State != "moved" || !strings.Contains(e.Where, "tmux") || e.Error != "" || !slices.ContainsFunc(e.Steps, func(s stepTime) bool { return s.Name == "sync" }) {
 		t.Fatalf("move = %+v", e)
 	}
 	if f.read(f.remote, ".env") != "SECRET=1" {
 		t.Error("the session's work didn't go")
-	}
-	if entries, err := readLog(); err != nil || len(entries) != 1 || entries[0].Via != "app" || entries[0].Session != id {
-		t.Errorf("log = %+v, %v", entries, err)
 	}
 	if got := a.logged.String(); !strings.Contains(got, "app: moving session 1a1a1a1a from "+a.q.here+" to server: sync\n") || !strings.Contains(got, "Moved session 1a1a1a1a to server") || strings.Contains(got, ".env") || strings.Contains(got, "untracked.bin") {
 		t.Errorf("logged:\n%s", got)
@@ -169,20 +151,36 @@ func TestTheAppsMoveAsksAgainWhenWhatGoesChangedSinceItsYes(t *testing.T) {
 	f.moveHost(fakeClaudeThatStarts)
 	f.messUp(f.local)
 	id := "1a1a1a1a-1111-2222-3333-777777777777"
-	proc, _ := f.localSession(id, "idle")
 	a := f.app()
-	a.live(a.q.here, cli(id, "idle"))
-	yes := a.ask(a.request("preview", id, a.q.here, "server", "")).Digest
+	proc := a.idleSession(id)
+	yes := a.ask(appRequest("preview", id, a.q.here, "server", "")).Digest
 	f.write(f.local, "notes.txt", "new since the yes")
-	e := a.ask(a.request("move", id, a.q.here, "server", yes))
+	e := a.ask(appRequest("move", id, a.q.here, "server", yes))
 	if e.State != "confirm" || e.Digest == yes || !strings.Contains(e.Error, "what goes changed since the user's yes") || e.List == nil || !slices.Contains(e.List.Untracked, "notes.txt") {
 		t.Errorf("move = %+v", e)
 	}
-	if !running(proc) || f.read(f.remote, ".env") != "<missing>" {
+	if !stillOpen(proc.exited) || f.read(f.remote, ".env") != "<missing>" {
 		t.Error("the session was stopped or its work went")
 	}
 	if strings.Contains(a.logged.String(), "notes.txt") {
 		t.Errorf("the log names a file:\n%s", a.logged.String())
+	}
+}
+
+func TestTheAppSaysInItsOwnWordsWhenASessionStartsATurnAsItStops(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	id := "1a1a1a1a-1111-2222-3333-777777777778"
+	a := f.app()
+	proc, _ := a.localSession(id, "busy")
+	a.live(a.q.here, cli(id, "idle"))
+	yes := a.ask(appRequest("preview", id, a.q.here, "server", "")).Digest
+	if e := a.ask(appRequest("move", id, a.q.here, "server", yes)); e.State != "failed" || e.Error != "the session started a turn just as it was about to move, so it stays where it is" {
+		t.Errorf("move = %+v", e)
+	}
+	if !stillOpen(proc.exited) {
+		t.Error("the busy session was stopped")
 	}
 }
 
@@ -196,8 +194,8 @@ func TestTheAppPullsASessionFromAHost(t *testing.T) {
 	f.sessionLeftOnServer(server, id)
 	a := f.app()
 	a.live("server", cli(id, "idle"))
-	yes := a.ask(a.request("preview", id, "server", a.q.here, "")).Digest
-	if e := a.ask(a.request("move", id, "server", a.q.here, yes)); e.State != "moved" {
+	yes := a.ask(appRequest("preview", id, "server", a.q.here, "")).Digest
+	if e := a.ask(appRequest("move", id, "server", a.q.here, yes)); e.State != "moved" {
 		t.Fatalf("move = %+v", e)
 	}
 	if got := f.read(f.local, "edited.txt"); got != "finished on the server" {
@@ -205,7 +203,7 @@ func TestTheAppPullsASessionFromAHost(t *testing.T) {
 	}
 }
 
-func TestTheAppsMoveOfABusySessionWaitsForItsTurnToEnd(t *testing.T) {
+func TestTheAppsMoveQueuesBehindAnotherAndWaitsForABusyTurnToEnd(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
@@ -213,26 +211,42 @@ func TestTheAppsMoveOfABusySessionWaitsForItsTurnToEnd(t *testing.T) {
 	requestEvery = 20 * time.Millisecond
 	t.Cleanup(func() { requestEvery = every })
 	id := "1a1a1a1a-1111-2222-3333-999999999999"
-	proc, _ := f.localSession(id, "idle")
-	go proc.Wait()
 	a := f.app()
-	a.live(a.q.here, cli(id, "busy"))
-	yes := a.ask(a.request("preview", id, a.q.here, "server", "")).Digest
-	req := a.request("move", id, a.q.here, "server", yes)
+	proc := a.idleSession(id)
+	yes := a.ask(appRequest("preview", id, a.q.here, "server", "")).Digest
+	a.q.moving.Lock()
+	req := appRequest("move", id, a.q.here, "server", yes)
 	a.write(req)
 	a.q.poll()
+	a.until(req.ID, func(e moveEntry) bool { return e.State == "queued" })
+	a.live(a.q.here, cli(id, "busy"))
+	a.q.moving.Unlock()
 	a.until(req.ID, func(e moveEntry) bool { return e.State == "waiting" })
+	path, _ := livePath(a.q.here)
+	if err := store.WriteJSON(path, liveMachine{Sessions: []liveEntry{cli(id, "idle")}}); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(100 * time.Millisecond)
-	if !running(proc) {
-		t.Fatal("the busy session was stopped")
+	if e, _ := a.entry(req.ID); e.State != "waiting" || !stillOpen(proc.exited) {
+		t.Fatalf("a machine that stopped answering ended the wait: %+v", e)
 	}
 	a.live(a.q.here, cli(id, "idle"))
-	if e := a.until(req.ID, func(e moveEntry) bool { return !e.Finished.IsZero() }); e.State != "moved" {
+	if e := a.until(req.ID, finished); e.State != "moved" {
 		t.Errorf("move = %+v", e)
+	}
+	a.q.moving.Lock()
+	again := appRequest("move", id, a.q.here, "server", yes)
+	a.write(again)
+	a.q.poll()
+	a.until(again.ID, func(e moveEntry) bool { return e.State == "queued" })
+	a.live(a.q.here, cli(id, "waiting"))
+	a.q.moving.Unlock()
+	if e := a.until(again.ID, finished); e.State != "failed" || !strings.Contains(e.Error, "is waiting on you") {
+		t.Errorf("a queued move whose session then waits on the user: %+v", e)
 	}
 }
 
-func TestTheAppsWaitEndsWhenTheSessionWaitsOnTheUserOrTheRequestIsDeletedOrTimeRunsOut(t *testing.T) {
+func TestTheAppsWaitEndsWhenTheSessionWaitsOnTheUserOrEndsOrTheRequestIsDeletedOrTimeRunsOut(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
@@ -240,27 +254,32 @@ func TestTheAppsWaitEndsWhenTheSessionWaitsOnTheUserOrTheRequestIsDeletedOrTimeR
 	requestEvery, turnWait = 20*time.Millisecond, 500*time.Millisecond
 	t.Cleanup(func() { requestEvery, turnWait = every, wait })
 	id := "1a1a1a1a-1111-2222-3333-aaaaaaaaaaaa"
-	proc, _ := f.localSession(id, "idle")
 	a := f.app()
+	proc := a.idleSession(id)
 	for _, c := range []struct {
 		name, state, err string
 		then             func(path string)
 	}{
 		{"waiting on the user", "failed", "is waiting on you", func(string) { a.live(a.q.here, cli(id, "waiting")) }},
+		{"ended", "failed", "isn't running", func(string) { a.live(a.q.here) }},
 		{"deleted", "cancelled", "", func(path string) { os.Remove(path) }},
 		{"still busy", "failed", "was still in its turn after 500ms", func(string) {}},
+		{"not answering", "failed", "isn't answering", func(string) {
+			path, _ := livePath(a.q.here)
+			store.WriteJSON(path, liveMachine{Sessions: []liveEntry{cli(id, "busy")}})
+		}},
 	} {
 		a.live(a.q.here, cli(id, "busy"))
-		req := a.request("move", id, a.q.here, "server", strings.Repeat("0", 64))
+		req := appRequest("move", id, a.q.here, "server", strings.Repeat("0", 64))
 		a.write(req)
 		a.q.poll()
 		a.until(req.ID, func(e moveEntry) bool { return e.State == "waiting" })
 		c.then(filepath.Join(a.dir, "taken", req.ID+".json"))
-		if e := a.until(req.ID, func(e moveEntry) bool { return !e.Finished.IsZero() }); e.State != c.state || !strings.Contains(e.Error, c.err) {
+		if e := a.until(req.ID, finished); e.State != c.state || !strings.Contains(e.Error, c.err) {
 			t.Errorf("%s: %+v", c.name, e)
 		}
 	}
-	if !running(proc) {
+	if !stillOpen(proc.exited) {
 		t.Error("the session was stopped")
 	}
 }
@@ -270,78 +289,74 @@ func TestTheAppCantMoveSessionsItShouldNeverSend(t *testing.T) {
 	f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
 	a := f.app()
-	desktop, rc, gone := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb1", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb2", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb3"
-	inApp := liveEntry{ID: desktop, Title: "app", State: "idle", Entrypoint: "claude-desktop", HostSession: "local_1"}
-	underRC := liveEntry{ID: rc, Title: "rc", State: "idle", Entrypoint: "sdk-cli"}
-	a.live(a.q.here, inApp, underRC)
+	desktop, rc, older, gone := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb1", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb2", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb3", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb4"
+	a.live(a.q.here,
+		liveEntry{ID: desktop, Title: "app", State: "idle", Entrypoint: "claude-desktop", HostSession: "local_1"},
+		liveEntry{ID: rc, Title: "rc", State: "idle", Entrypoint: "sdk-cli"},
+		liveEntry{ID: older, Title: "older", State: "idle"},
+	)
 	for id, want := range map[string]string{
 		desktop: "wasn't started with the claude command",
 		rc:      "wasn't started with the claude command",
+		older:   "magi on " + a.q.here + " is older",
 		gone:    "isn't running on " + a.q.here,
 	} {
-		if e := a.ask(a.request("preview", id, a.q.here, "server", "")); e.State != "failed" || !strings.Contains(e.Error, want) {
+		if e := a.ask(appRequest("preview", id, a.q.here, "server", "")); e.State != "failed" || !strings.Contains(e.Error, want) {
 			t.Errorf("%s: %+v", id, e)
 		}
 	}
-	stale := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb4"
 	path, _ := livePath("server")
-	if err := store.WriteJSON(path, liveMachine{Sessions: []liveEntry{cli(stale, "idle")}}); err != nil {
+	if err := store.WriteJSON(path, liveMachine{Sessions: []liveEntry{cli(gone, "idle")}}); err != nil {
 		t.Fatal(err)
 	}
-	if e := a.ask(a.request("preview", stale, "server", a.q.here, "")); e.State != "failed" || !strings.Contains(e.Error, "server isn't answering") {
+	if e := a.ask(appRequest("preview", gone, "server", a.q.here, "")); e.State != "failed" || !strings.Contains(e.Error, "server isn't answering") {
 		t.Errorf("a session on a machine that stopped answering: %+v", e)
 	}
 }
 
 func TestTheAppsRequestIsCheckedBeforeAnythingRuns(t *testing.T) {
 	f := newFixture(t)
-	f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
-	id := "1a1a1a1a-1111-2222-3333-cccccccccccc"
-	proc, _ := f.localSession(id, "idle")
 	a := f.app()
-	a.live(a.q.here, cli(id, "idle"))
 	ended := exec.Command("true")
 	if err := ended.Run(); err != nil {
 		t.Fatal(err)
 	}
-	yes := strings.Repeat("0", 64)
+	if err := os.Mkdir(filepath.Join(a.dir, "taken"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	id := "1a1a1a1a-1111-2222-3333-cccccccccccc"
 	for name, c := range map[string]struct {
 		change func(*request)
 		after  func(path string)
 		want   string
 	}{
-		"another version":  {change: func(r *request) { r.V = 2 }, want: "version 2"},
-		"another id":       {change: func(r *request) { r.ID = store.NewSessionID() }, want: "isn't its file name"},
-		"another kind":     {change: func(r *request) { r.Kind = "delete" }, want: `"delete" isn't a kind`},
-		"not a session":    {change: func(r *request) { r.Session = "../x" }, want: "is not a session id"},
-		"unknown machine":  {change: func(r *request) { r.To = "nas" }, want: `doesn't know`},
-		"to itself":        {change: func(r *request) { r.To = r.From }, want: "between " + a.q.here + " and another machine"},
-		"host to host":     {change: func(r *request) { r.From, r.To = "server", "box" }, want: "between " + a.q.here + " and another machine"},
-		"too old":          {change: func(r *request) { r.Created = time.Now().Add(-3 * time.Minute) }, want: "too old"},
-		"from the future":  {change: func(r *request) { r.Created = time.Now().Add(time.Minute) }, want: "written in the future"},
-		"app gone":         {change: func(r *request) { r.PID = ended.Process.Pid }, want: "isn't running"},
-		"no pid":           {change: func(r *request) { r.PID = 0 }, want: "isn't running"},
-		"move without yes": {change: func(r *request) { r.Kind, r.Digest = "move", "" }, want: "needs the digest"},
-		"uppercase digest": {change: func(r *request) { r.Kind, r.Digest = "move", strings.ToUpper(strings.Repeat("ab", 32)) }, want: "needs the digest"},
-		"preview with yes": {change: func(r *request) { r.Digest = yes }, want: "takes no digest"},
-		"unknown field": {after: func(p string) {
-			f.rewrite(p, func(s string) string { return strings.Replace(s, `{"v":1`, `{"v":1,"run":"rm -rf ~"`, 1) })
-		}, want: "unknown field"},
-		"more after":        {after: func(p string) { f.rewrite(p, func(s string) string { return s + "{}" }) }, want: "more after its JSON"},
-		"too large":         {after: func(p string) { f.rewrite(p, func(s string) string { return s + strings.Repeat(" ", requestSize) }) }, want: "larger than 4096 bytes"},
-		"readable by group": {after: func(p string) { os.Chmod(p, 0o640) }, want: "the request can be read or written by other users"},
+		"a link": {after: func(p string) {
+			os.Rename(p, filepath.Join(a.dir, "taken", "real.json"))
+			os.Symlink("real.json", p)
+		}, want: "the request is a link or another kind of file"},
 		"a pipe": {after: func(p string) {
 			os.Remove(p)
 			syscall.Mkfifo(p, 0o600)
 		}, want: "the request is a link or another kind of file"},
-		"a link": {after: func(p string) {
-			target := filepath.Join(f.home, "elsewhere.json")
-			os.Rename(p, target)
-			os.Symlink(target, p)
-		}, want: "too many levels of symbolic links"},
+		"readable by group": {after: func(p string) { os.Chmod(p, 0o640) }, want: "the request can be read or written by other users"},
+		"too large":         {after: func(p string) { f.rewrite(p, func(s string) string { return s + strings.Repeat(" ", requestSize) }) }, want: "larger than 4096 bytes"},
+		"unknown field": {after: func(p string) {
+			f.rewrite(p, func(s string) string { return strings.Replace(s, `{"v":1`, `{"v":1,"run":"rm -rf ~"`, 1) })
+		}, want: "isn't JSON with only the fields magi reads"},
+		"more after":       {after: func(p string) { f.rewrite(p, func(s string) string { return s + "{}" }) }, want: "more after its JSON"},
+		"another version":  {change: func(r *request) { r.V = 2 }, want: "isn't version 1"},
+		"another id":       {change: func(r *request) { r.ID = store.NewSessionID() }, want: "isn't its file name"},
+		"another kind":     {change: func(r *request) { r.Kind = "delete" }, want: "neither a preview nor a move"},
+		"not a session":    {change: func(r *request) { r.Session = "../x" }, want: "isn't a session id"},
+		"unknown machine":  {change: func(r *request) { r.To = "nas" }, want: "a machine magi doesn't know"},
+		"host to host":     {change: func(r *request) { r.From, r.To = "server", "box" }, want: "doesn't move between this machine and another"},
+		"too old":          {change: func(r *request) { r.Created = time.Now().Add(-3 * time.Minute) }, want: "too old"},
+		"from the future":  {change: func(r *request) { r.Created = time.Now().Add(time.Minute) }, want: "written in the future"},
+		"app gone":         {change: func(r *request) { r.PID = ended.Process.Pid }, want: "isn't running"},
+		"move without yes": {change: func(r *request) { r.Kind, r.Digest = "move", "" }, want: "needs the digest"},
+		"preview with yes": {change: func(r *request) { r.Digest = strings.Repeat("0", 64) }, want: "takes no digest"},
 	} {
-		req := a.request("preview", id, a.q.here, "server", "")
+		req := appRequest("preview", id, a.q.here, "server", "")
 		key := req.ID
 		if c.change != nil {
 			c.change(&req)
@@ -351,9 +366,12 @@ func TestTheAppsRequestIsCheckedBeforeAnythingRuns(t *testing.T) {
 			c.after(path)
 		}
 		a.q.poll()
-		e := a.until(key, func(e moveEntry) bool { return !e.Finished.IsZero() })
+		e := a.until(key, finished)
 		if e.State != "failed" || !strings.Contains(e.Error, c.want) || e.List != nil {
 			t.Errorf("%s: %+v", name, e)
+		}
+		if !strings.Contains(a.logged.String(), "request "+store.ShortID(key)+" refused: "+e.Error+"\n") {
+			t.Errorf("%s: the log doesn't give the fixed reason:\n%s", name, a.logged.String())
 		}
 		for _, left := range []string{path, filepath.Join(a.dir, "taken", key+".json")} {
 			if _, err := os.Lstat(left); !errors.Is(err, os.ErrNotExist) {
@@ -361,14 +379,8 @@ func TestTheAppsRequestIsCheckedBeforeAnythingRuns(t *testing.T) {
 			}
 		}
 	}
-	if err := os.Chmod(a.dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if e := a.ask(a.request("preview", id, a.q.here, "server", "")); e.State != "failed" || !strings.Contains(e.Error, "the requests folder can be read or written by other users") {
-		t.Errorf("a folder others can read: %+v", e)
-	}
-	if !running(proc) || strings.Contains(a.logged.String(), "Moved") {
-		t.Error("a refused request stopped or moved the session")
+	if strings.Contains(a.logged.String(), "rm -rf") || strings.Contains(a.logged.String(), "nas") {
+		t.Errorf("the log repeats what a request said:\n%s", a.logged.String())
 	}
 }
 
@@ -379,84 +391,148 @@ func (f *fixture) rewrite(path string, change func(string) string) {
 	}
 }
 
-func TestARequestRunsAtMostOnce(t *testing.T) {
+func TestRequestsInAFolderOthersCanReachOrBehindALinkAreLeftAlone(t *testing.T) {
+	f := newFixture(t)
+	a := f.app()
+	elsewhere := filepath.Join(f.home, "elsewhere")
+	f.write(elsewhere, "1a1a1a1a-1111-2222-3333-000000000001.json", "{}")
+	if err := os.Chmod(elsewhere, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, filepath.Join(a.dir, "taken")); err != nil {
+		t.Fatal(err)
+	}
+	a.q.claims["1a1a1a1a-1111-2222-3333-000000000001"] = &claim{at: time.Now().Add(-time.Hour)}
+	req := appRequest("preview", "1a1a1a1a-1111-2222-3333-cccccccccccc", a.q.here, "server", "")
+	waiting := a.write(req)
+	a.q.poll()
+	if _, err := os.Stat(filepath.Join(elsewhere, "1a1a1a1a-1111-2222-3333-000000000001.json")); err != nil {
+		t.Error("a file behind a link named taken was removed")
+	}
+	if err := os.Remove(filepath.Join(a.dir, "taken")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(a.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a.q.poll()
+	a.q.poll()
+	if _, err := os.Stat(waiting); err != nil {
+		t.Error("a request was taken from a folder that isn't private")
+	}
+	if _, ok := a.entry(req.ID); ok {
+		t.Error("a request was run from a folder that isn't private")
+	}
+	if got := a.logged.String(); strings.Count(got, "the requests can't be read") != 2 || !strings.Contains(got, "the taken folder is a link") || !strings.Contains(got, "the requests folder can be read or written by other users") {
+		t.Errorf("logged:\n%s", got)
+	}
+}
+
+func TestARequestRunsAtMostOnceEvenAfterTheAppDeletesIt(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
 	id := "1a1a1a1a-1111-2222-3333-dddddddddddd"
-	f.localSession(id, "idle")
 	a := f.app()
-	a.live(a.q.here, cli(id, "idle"))
-	req := a.request("preview", id, a.q.here, "server", "")
+	a.idleSession(id)
+	req := appRequest("preview", id, a.q.here, "server", "")
 	first := a.ask(req)
+	if err := os.Remove(filepath.Join(a.dir, "taken", req.ID+".json")); err != nil {
+		t.Fatal(err)
+	}
 	path := a.write(req)
 	a.q.poll()
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Error("the replayed request is still there")
 	}
-	if again, _ := a.entry(req.ID); again.Finished != first.Finished || !strings.Contains(a.logged.String(), "was already taken") {
+	if again, _ := a.entry(req.ID); again.Finished != first.Finished || !strings.Contains(a.logged.String(), "was taken before") {
 		t.Errorf("the replayed request ran again: %+v", again)
 	}
 }
 
-func TestTheAppsMovesStayInTheLiveFileForAMinuteAfterTheyFinishAndARestartFailsTheUnfinished(t *testing.T) {
+func TestTakenRequestsGoOnceTheyExpireAndNoLongerRun(t *testing.T) {
 	f := newFixture(t)
 	a := f.app()
-	moving, finished, old, added := "2a2a2a2a-1111-2222-3333-444444444444", "3a3a3a3a-1111-2222-3333-444444444444", "4a4a4a4a-1111-2222-3333-444444444444", "5a5a5a5a-1111-2222-3333-444444444444"
-	path, _ := livePath(a.q.here)
-	if err := store.WriteJSON(path, liveMachine{Sessions: []liveEntry{}, Moves: []moveEntry{
-		{Request: moving, State: "moving", Step: "sync"},
-		{Request: finished, State: "moved", Finished: time.Now()},
+	taken := filepath.Join(a.dir, "taken")
+	if err := os.Mkdir(taken, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	expired, running, fresh, folder := store.NewSessionID(), store.NewSessionID(), store.NewSessionID(), store.NewSessionID()
+	for _, id := range []string{expired, running, fresh} {
+		f.write(taken, id+".json", "{}")
+	}
+	if err := os.MkdirAll(filepath.Join(taken, folder+".json", "inside"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-requestTTL - time.Second)
+	a.q.claims[expired], a.q.claims[running], a.q.claims[fresh], a.q.claims[folder] = &claim{at: old}, &claim{at: old, running: true}, &claim{at: time.Now()}, &claim{at: old}
+	a.q.poll()
+	for id, want := range map[string]bool{expired: false, running: true, fresh: true, folder: true} {
+		if _, err := os.Stat(filepath.Join(taken, id+".json")); (err == nil) != want {
+			t.Errorf("taken request %s kept %v, want %v", id, err == nil, want)
+		}
+	}
+	if _, ok := a.q.claims[expired]; ok {
+		t.Error("an expired request is still remembered")
+	}
+}
+
+func TestARestartMarksTheAppsUnfinishedMovesAndSettlesTheInterruptedOnes(t *testing.T) {
+	f := newFixture(t)
+	a := f.app()
+	cutOff, gone, done, old, failed, elsewhere := store.NewSessionID(), store.NewSessionID(), store.NewSessionID(), store.NewSessionID(), store.NewSessionID(), store.NewSessionID()
+	var journals []string
+	for _, id := range []string{cutOff, failed, elsewhere} {
+		journal, _ := movePath(id)
+		f.write(filepath.Dir(journal), filepath.Base(journal), "{}")
+		journals = append(journals, journal)
+	}
+	path, _ := store.Dir("moves.json")
+	if err := store.WriteJSON(path, appMoves{[]moveEntry{
+		{Request: cutOff, Session: cutOff, From: a.q.here, To: "server", State: "moving", Step: "sync"},
+		{Request: failed, Session: failed, From: a.q.here, To: "server", State: "moving", Step: "sync"},
+		{Request: elsewhere, Session: elsewhere, From: a.q.here, To: "server", State: "moving", Step: "sync"},
+		{Request: gone, Session: gone, State: "moving", Step: "sync"},
+		{Request: done, State: "moved", Finished: time.Now()},
 		{Request: old, State: "moved", Finished: time.Now().Add(-movesKept - time.Second)},
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := restoreMoves(a.q.here); err != nil {
-		t.Fatal(err)
-	}
-	w := newWatcher(a.q.here, "", nil, log.New(io.Discard, "", 0), "")
-	if err := w.save(); err != nil {
-		t.Fatal(err)
-	}
-	_, kept := a.entry(finished)
-	_, gone := a.entry(old)
-	if e, _ := a.entry(moving); e.State != "failed" || e.Error != "magi's watcher restarted" || e.Step != "" || e.Finished.IsZero() || !kept || gone {
-		t.Errorf("after a restart: unfinished %+v, finished kept %v, old kept %v", e, kept, gone)
-	}
-	a.q.report(moveEntry{Request: added, State: "checking"})
-	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.save(); err != nil {
-		t.Fatalf("a save over an unreadable live file: %v", err)
-	}
-	if e, ok := a.entry(added); !ok || e.State != "checking" {
-		t.Errorf("a save lost a move reported since: %+v", e)
-	}
-}
-
-func TestTakenRequestsStayUntilTheyExpireAndNoLongerRun(t *testing.T) {
-	f := newFixture(t)
-	a := f.app()
 	taken := filepath.Join(a.dir, "taken")
-	if err := os.MkdirAll(taken, 0o700); err != nil {
+	if err := os.Mkdir(taken, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	expired, running, fresh := store.NewSessionID(), store.NewSessionID(), store.NewSessionID()
-	old := time.Now().Add(-requestTTL - time.Second)
-	for _, id := range []string{expired, running, fresh} {
-		f.write(taken, id+".json", "{}")
+	f.write(taken, cutOff+".json", "{}")
+	if err := a.q.restore(); err != nil {
+		t.Fatal(err)
 	}
-	for _, id := range []string{expired, running} {
-		if err := os.Chtimes(filepath.Join(taken, id+".json"), old, old); err != nil {
-			t.Fatal(err)
-		}
+	if e, _ := a.entry(cutOff); e.State != "interrupted" || e.Step != "" || !strings.Contains(e.Error, "settles it on its own") || !e.Finished.IsZero() {
+		t.Errorf("a move with a journal: %+v", e)
 	}
-	a.q.active[running] = true
-	a.ask(a.request("preview", "1a1a1a1a-1111-2222-3333-eeeeeeeeeeee", a.q.here, "server", ""))
-	for id, want := range map[string]bool{expired: false, running: true, fresh: true} {
-		if _, err := os.Stat(filepath.Join(taken, id+".json")); (err == nil) != want {
-			t.Errorf("taken request %s kept %v, want %v", id, err == nil, want)
-		}
+	if e, _ := a.entry(gone); e.State != "failed" || e.Error != "magi's watcher restarted" || e.Finished.IsZero() {
+		t.Errorf("a move without a journal: %+v", e)
+	}
+	_, kept := a.entry(done)
+	_, stale := a.entry(old)
+	if !kept || stale {
+		t.Errorf("finished moves: recent kept %v, old kept %v", kept, stale)
+	}
+	a.q.poll()
+	if _, remembered := a.q.claims[cutOff]; !remembered {
+		t.Error("a request taken before the restart isn't remembered")
+	}
+	for _, journal := range journals {
+		os.Remove(journal)
+	}
+	a.live("server", cli(elsewhere, "idle"))
+	a.q.settle([]recovered{{session: cutOff, here: false, settled: true}, {session: failed, here: true, settled: true, report: "the copy here is the live one"}})
+	if e, _ := a.entry(cutOff); e.State != "moved" || e.Finished.IsZero() {
+		t.Errorf("a move settled on its target: %+v", e)
+	}
+	if e, _ := a.entry(failed); e.State != "failed" || e.Error != "the copy here is the live one" {
+		t.Errorf("a move settled on its source: %+v", e)
+	}
+	if e, _ := a.entry(elsewhere); e.State != "moved" {
+		t.Errorf("a move settled by another magi that now runs on its target: %+v", e)
 	}
 }

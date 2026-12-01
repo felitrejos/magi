@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"log"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -65,151 +64,76 @@ type stepTime struct {
 	Seconds float64 `json:"seconds"`
 }
 
+type appMoves struct {
+	Moves []moveEntry `json:"moves"`
+}
+
+type claim struct {
+	at      time.Time
+	running bool
+}
+
 type requests struct {
 	here     string
 	machines []string
 	logger   *log.Logger
 	mu       sync.Mutex
-	active   map[string]bool
+	claims   map[string]*claim
+	seeded   bool
+	moves    []moveEntry
+	said     string
 	moving   sync.Mutex
 }
 
 func followRequests(q *requests) {
+	if err := q.restore(); err != nil {
+		q.logger.Printf("app: reading the app's moves failed: %v", err)
+	}
 	for range time.Tick(requestEvery) {
 		q.poll()
 	}
 }
 
-func (q *requests) poll() {
-	dir, err := store.Dir("requests")
+func withRequests(fn func(dir, taken *os.Root) error) error {
+	home, err := store.Dir("")
 	if err != nil {
-		q.logger.Print(err)
-		return
+		return err
 	}
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return
-	}
+	magi, err := os.OpenRoot(home)
 	if err != nil {
-		q.logger.Printf("reading the app's requests failed: %v", err)
-		return
+		return err
 	}
-	var ids []string
-	for _, e := range entries {
-		if id, ok := strings.CutSuffix(e.Name(), ".json"); ok && store.SessionIDPattern.MatchString(id) {
-			ids = append(ids, id)
-		}
+	defer magi.Close()
+	dir, err := privateDir(magi, "requests")
+	if err != nil {
+		return err
 	}
-	if len(ids) == 0 {
-		return
+	defer dir.Close()
+	if err := dir.Mkdir("taken", 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
 	}
-	q.sweep(filepath.Join(dir, "taken"))
-	for _, id := range ids {
-		q.claim(dir, id)
+	taken, err := privateDir(dir, "taken")
+	if err != nil {
+		return err
 	}
+	defer taken.Close()
+	return fn(dir, taken)
 }
 
-func (q *requests) sweep(taken string) {
-	entries, err := os.ReadDir(taken)
+func privateDir(parent *os.Root, name string) (*os.Root, error) {
+	before, err := parent.Lstat(name)
+	if err := private(before, err, fs.ModeDir); err != nil {
+		return nil, fmt.Errorf("the %s folder %w", name, err)
+	}
+	dir, err := parent.OpenRoot(name)
 	if err != nil {
-		return
+		return nil, err
 	}
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	for _, e := range entries {
-		id := strings.TrimSuffix(e.Name(), ".json")
-		if info, err := e.Info(); err == nil && !q.active[id] && time.Since(info.ModTime()) > requestTTL {
-			os.Remove(filepath.Join(taken, e.Name()))
-		}
+	if after, err := dir.Stat("."); err != nil || !os.SameFile(before, after) {
+		dir.Close()
+		return nil, fmt.Errorf("the %s folder changed while it was opened", name)
 	}
-}
-
-func (q *requests) claim(dir, id string) {
-	path, taken := filepath.Join(dir, id+".json"), filepath.Join(dir, "taken", id+".json")
-	q.mu.Lock()
-	running := q.active[id]
-	q.mu.Unlock()
-	if _, err := os.Lstat(taken); err == nil || running {
-		q.logger.Printf("app: request %s was already taken, so it was removed", store.ShortID(id))
-		os.Remove(path)
-		return
-	}
-	if err := os.MkdirAll(filepath.Dir(taken), 0o700); err != nil {
-		q.logger.Printf("app: taking request %s failed: %v", store.ShortID(id), err)
-		return
-	}
-	if err := os.Rename(path, taken); err != nil {
-		q.logger.Printf("app: taking request %s failed: %v", store.ShortID(id), err)
-		return
-	}
-	req, err := readRequest(dir, id, q.here, q.machines, time.Now())
-	if err != nil {
-		os.Remove(taken)
-		q.logger.Printf("app: request %s refused: %s", store.ShortID(id), flatten(err.Error()))
-		q.report(moveEntry{Request: id, State: "failed", Error: err.Error(), Finished: time.Now()})
-		return
-	}
-	q.mu.Lock()
-	q.active[id] = true
-	q.mu.Unlock()
-	go q.handle(req)
-}
-
-func readRequest(dir, id, here string, machines []string, now time.Time) (request, error) {
-	var req request
-	info, err := os.Lstat(dir)
-	if err := private(info, err, fs.ModeDir); err != nil {
-		return req, fmt.Errorf("the requests folder %w", err)
-	}
-	f, err := os.OpenFile(filepath.Join(dir, "taken", id+".json"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return req, err
-	}
-	defer f.Close()
-	info, err = f.Stat()
-	if err := private(info, err, 0); err != nil {
-		return req, fmt.Errorf("the request %w", err)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, requestSize+1))
-	if err != nil {
-		return req, err
-	}
-	if len(data) > requestSize {
-		return req, fmt.Errorf("the request is larger than %d bytes", requestSize)
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		return req, fmt.Errorf("the request is unreadable: %w", err)
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return req, errors.New("the request has more after its JSON")
-	}
-	switch {
-	case req.V != 1:
-		return req, fmt.Errorf("the request is version %d, and this magi reads version 1", req.V)
-	case req.ID != id:
-		return req, errors.New("the request's id isn't its file name")
-	case req.Kind != "preview" && req.Kind != "move":
-		return req, fmt.Errorf("%q isn't a kind of request", req.Kind)
-	case !store.SessionIDPattern.MatchString(req.Session):
-		return req, fmt.Errorf("%q is not a session id", req.Session)
-	case !slices.Contains(machines, req.From) || !slices.Contains(machines, req.To):
-		return req, fmt.Errorf("magi doesn't know %q or %q", req.From, req.To)
-	case (req.From == here) == (req.To == here):
-		return req, fmt.Errorf("a move goes between %s and another machine", here)
-	case now.Sub(req.Created) > requestTTL:
-		return req, errors.New("the request is too old")
-	case req.Created.After(now):
-		return req, errors.New("the request was written in the future")
-	case req.PID <= 0 || syscall.Kill(req.PID, 0) != nil:
-		return req, errors.New("the app that asked isn't running")
-	case req.Kind == "move" && !digestPattern.MatchString(req.Digest):
-		return req, errors.New("a move needs the digest of the list the user said yes to")
-	case req.Kind == "preview" && req.Digest != "":
-		return req, errors.New("a preview takes no digest")
-	}
-	return req, nil
+	return dir, nil
 }
 
 func private(info fs.FileInfo, err error, kind fs.FileMode) error {
@@ -226,69 +150,219 @@ func private(info fs.FileInfo, err error, kind fs.FileMode) error {
 	return nil
 }
 
+func (q *requests) poll() {
+	err := withRequests(func(dir, taken *os.Root) error {
+		if err := q.seed(taken); err != nil {
+			return err
+		}
+		q.sweep(taken)
+		ids, err := requestIDs(dir)
+		for _, id := range ids {
+			q.claim(dir, taken, id)
+		}
+		return err
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	said := ""
+	if err != nil {
+		said = err.Error()
+	}
+	if said != q.said && said != "" {
+		q.logger.Printf("app: the requests can't be read: %s", flatten(said))
+	}
+	q.said = said
+}
+
+func requestIDs(dir *os.Root) ([]string, error) {
+	f, err := dir.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	entries, err := f.ReadDir(-1)
+	var ids []string
+	for _, e := range entries {
+		if id, ok := strings.CutSuffix(e.Name(), ".json"); ok && store.SessionIDPattern.MatchString(id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, err
+}
+
+func (q *requests) seed(taken *os.Root) error {
+	if q.seeded {
+		return nil
+	}
+	ids, err := requestIDs(taken)
+	if err != nil {
+		return err
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, id := range ids {
+		if q.claims[id] == nil {
+			q.claims[id] = &claim{at: time.Now()}
+		}
+	}
+	q.seeded = true
+	return nil
+}
+
+func (q *requests) sweep(taken *os.Root) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for id, c := range q.claims {
+		if c.running || time.Since(c.at) <= requestTTL {
+			continue
+		}
+		if info, err := taken.Lstat(id + ".json"); err == nil && info.Mode().IsRegular() {
+			taken.Remove(id + ".json")
+		}
+		delete(q.claims, id)
+	}
+}
+
+func (q *requests) claim(dir, taken *os.Root, id string) {
+	q.mu.Lock()
+	_, seen := q.claims[id]
+	if !seen {
+		q.claims[id] = &claim{at: time.Now(), running: true}
+	}
+	q.mu.Unlock()
+	if seen {
+		dir.Remove(id + ".json")
+		q.logger.Printf("app: request %s was taken before, so it was removed", store.ShortID(id))
+		return
+	}
+	if err := dir.Rename(id+".json", "taken/"+id+".json"); err != nil {
+		q.logger.Printf("app: taking request %s failed", store.ShortID(id))
+		q.done(id)
+		return
+	}
+	req, err := readRequest(taken, id, q.here, q.machines, time.Now())
+	if err != nil {
+		taken.Remove(id + ".json")
+		q.logger.Printf("app: request %s refused: %v", store.ShortID(id), err)
+		q.report(moveEntry{Request: id, State: "failed", Error: err.Error(), Finished: time.Now()})
+		q.done(id)
+		return
+	}
+	go q.handle(req)
+}
+
+func (q *requests) done(id string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.claims[id].running = false
+}
+
+func readRequest(taken *os.Root, id, here string, machines []string, now time.Time) (request, error) {
+	var req request
+	before, err := taken.Lstat(id + ".json")
+	if err := private(before, err, 0); err != nil {
+		return req, fmt.Errorf("the request %w", err)
+	}
+	f, err := taken.OpenFile(id+".json", os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return req, errors.New("the request can't be opened")
+	}
+	defer f.Close()
+	if after, err := f.Stat(); err != nil || !os.SameFile(before, after) {
+		return req, errors.New("the request changed while it was opened")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, requestSize+1))
+	if err != nil {
+		return req, errors.New("the request can't be read")
+	}
+	if len(data) > requestSize {
+		return req, fmt.Errorf("the request is larger than %d bytes", requestSize)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		return req, errors.New("the request isn't JSON with only the fields magi reads")
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return req, errors.New("the request has more after its JSON")
+	}
+	switch {
+	case req.V != 1:
+		return req, errors.New("the request isn't version 1, the one this magi reads")
+	case req.ID != id:
+		return req, errors.New("the request's id isn't its file name")
+	case req.Kind != "preview" && req.Kind != "move":
+		return req, errors.New("the request is neither a preview nor a move")
+	case !store.SessionIDPattern.MatchString(req.Session):
+		return req, errors.New("the request's session isn't a session id")
+	case !slices.Contains(machines, req.From) || !slices.Contains(machines, req.To):
+		return req, errors.New("the request names a machine magi doesn't know")
+	case (req.From == here) == (req.To == here):
+		return req, errors.New("the request doesn't move between this machine and another")
+	case now.Sub(req.Created) > requestTTL:
+		return req, errors.New("the request is too old")
+	case req.Created.After(now):
+		return req, errors.New("the request was written in the future")
+	case req.PID <= 0 || syscall.Kill(req.PID, 0) != nil:
+		return req, errors.New("the app that asked isn't running")
+	case req.Kind == "move" && !digestPattern.MatchString(req.Digest):
+		return req, errors.New("a move needs the digest of the list the user said yes to")
+	case req.Kind == "preview" && req.Digest != "":
+		return req, errors.New("a preview takes no digest")
+	}
+	return req, nil
+}
+
 func (q *requests) handle(req request) {
+	defer q.done(req.ID)
 	e := moveEntry{Request: req.ID, Session: req.Session, From: req.From, To: req.To, State: "checking"}
 	q.report(e)
 	err := q.run(req, &e)
 	yes, asks := errors.AsType[needsYes](err)
+	_, busy := errors.AsType[busySession](err)
 	switch {
 	case asks:
-		e.State, e.List, e.Digest, e.Error = "confirm", &yes.Copy, yes.Copy.Digest(), err.Error()
+		e.State, e.List, e.Digest = "confirm", &yes.Copy, yes.Copy.Digest()
+		if yes.changed {
+			e.Error = err.Error()
+		}
+	case err == nil:
+		e.State = "moved"
 	case errors.Is(err, errCancelled):
 		e.State = "cancelled"
-	case err != nil:
+	case busy:
+		e.State, e.Error = "failed", "the session started a turn just as it was about to move, so it stays where it is"
+	default:
 		e.State, e.Error = "failed", err.Error()
 	}
 	e.Step, e.Finished = "", time.Now()
 	q.report(e)
-	q.mu.Lock()
-	delete(q.active, req.ID)
-	q.mu.Unlock()
 }
 
 func (q *requests) run(req request, e *moveEntry) error {
-	s, err := liveIn(req.From, req.Session)
-	if err != nil {
+	m := Move{Session: remoteSession{ID: req.Session}, Digest: req.Digest}
+	if req.Kind == "preview" {
+		if _, err := q.check(req, e); err != nil {
+			return err
+		}
+		m.Preview = true
+		_, err := moveBetween(q.here, req.From, req.To, m)
 		return err
 	}
-	e.Title = s.Name
-	if s.Entrypoint != "cli" {
-		return fmt.Errorf("%s wasn't started with the claude command, and magi only moves those", sessionLabel(req.From, s))
+	if err := q.takeTurn(req, e); err != nil {
+		return err
 	}
-	if req.Kind == "move" && s.Status == "busy" {
-		e.State = "waiting"
-		q.report(*e)
-		if s, err = q.waitForTurn(req); err != nil {
-			return err
-		}
-	}
-	if s.Status == "waiting" {
-		return fmt.Errorf("%s is waiting on you", sessionLabel(req.From, s))
-	}
-	m := Move{HostName: req.To, Session: remoteSession{ID: req.Session}, Digest: req.Digest, Preview: req.Kind == "preview", Via: "app"}
-	move := pushHere
-	if req.From != q.here {
-		m.HostName, move = req.From, pullHere
-	}
-	if m.Preview {
-		res, err := move(m)
-		if err != nil {
-			return err
-		}
-		e.State, e.List, e.Digest = "confirm", &res.Copy, res.Copy.Digest()
-		return nil
-	}
+	defer q.moving.Unlock()
 	m.StillWanted = func() error { return q.stillWanted(req.ID) }
 	m.Progress = func(step string) {
 		e.State, e.Step = "moving", step
 		q.report(*e)
 		q.logger.Printf("app: moving session %s from %s to %s: %s", store.ShortID(req.Session), req.From, req.To, step)
 	}
-	q.moving.Lock()
-	defer q.moving.Unlock()
 	taking.RLock()
 	defer taking.RUnlock()
-	res, err := move(m)
+	res, err := moveBetween(q.here, req.From, req.To, m)
 	for _, s := range res.Steps {
 		e.Steps = append(e.Steps, stepTime{s.Name, s.Took.Seconds()})
 	}
@@ -297,113 +371,166 @@ func (q *requests) run(req request, e *moveEntry) error {
 		return err
 	}
 	q.logger.Print("app: " + flatten(res.Report()))
-	e.State, e.Where = "moved", res.Where
+	e.Where = res.Where
 	return nil
 }
 
-func liveIn(machine, id string) (liveSession, error) {
-	path, err := livePath(machine)
-	if err != nil {
-		return liveSession{}, err
-	}
-	var live liveMachine
-	if err := store.ReadJSON(path, &live); err != nil {
-		return liveSession{}, err
-	}
-	if !live.Answering {
-		return liveSession{}, fmt.Errorf("%s isn't answering", machine)
-	}
-	for _, s := range live.Sessions {
-		if s.ID == id {
-			return liveSession{SessionID: s.ID, Name: s.Title, Cwd: s.Folder, Status: s.State, Entrypoint: s.Entrypoint}, nil
+func (q *requests) takeTurn(req request, e *moveEntry) error {
+	for {
+		if err := q.ready(req, e); err != nil {
+			return err
+		}
+		if q.moving.TryLock() {
+			return nil
+		}
+		e.State = "queued"
+		q.report(*e)
+		q.moving.Lock()
+		s, err := q.check(req, e)
+		if err == nil && s.Status != "busy" {
+			return nil
+		}
+		q.moving.Unlock()
+		if err != nil {
+			return err
 		}
 	}
-	return liveSession{}, fmt.Errorf("session %s isn't running on %s", store.ShortID(id), machine)
 }
 
-func (q *requests) waitForTurn(req request) (liveSession, error) {
+func (q *requests) check(req request, e *moveEntry) (liveSession, error) {
+	s, err := liveIn(req.From, req.Session)
+	if err != nil {
+		return s, err
+	}
+	e.Title = s.Name
+	switch {
+	case s.Entrypoint == "":
+		return s, fmt.Errorf("magi on %s is older and doesn't say how %s was started; update it", req.From, sessionLabel(req.From, s))
+	case s.Entrypoint != "cli":
+		return s, fmt.Errorf("%s wasn't started with the claude command, and magi only moves those", sessionLabel(req.From, s))
+	case s.Status == "waiting":
+		return s, fmt.Errorf("%s is waiting on you", sessionLabel(req.From, s))
+	}
+	return s, nil
+}
+
+func (q *requests) ready(req request, e *moveEntry) error {
+	s, err := q.check(req, e)
+	if err != nil || s.Status != "busy" {
+		return err
+	}
+	e.State = "waiting"
+	q.report(*e)
+	if err := q.waitForTurn(req, s); err != nil {
+		return err
+	}
+	_, err = q.check(req, e)
+	return err
+}
+
+func (q *requests) waitForTurn(req request, s liveSession) error {
 	deadline := time.Now().Add(turnWait)
 	for {
 		time.Sleep(requestEvery)
 		if err := q.stillWanted(req.ID); err != nil {
-			return liveSession{}, err
+			return err
 		}
-		s, err := liveIn(req.From, req.Session)
-		if err != nil || s.Status != "busy" {
-			return s, err
-		}
-		if time.Now().After(deadline) {
-			return s, fmt.Errorf("%s was still in its turn after %s", sessionLabel(req.From, s), turnWait)
+		now, err := liveIn(req.From, req.Session)
+		switch {
+		case errors.Is(err, errNotRunning):
+			return err
+		case err == nil && now.Status != "busy":
+			return nil
+		case time.Now().After(deadline) && err != nil:
+			return err
+		case time.Now().After(deadline):
+			return fmt.Errorf("%s was still in its turn after %s", sessionLabel(req.From, s), turnWait)
 		}
 	}
 }
 
 func (q *requests) stillWanted(id string) error {
-	dir, err := store.Dir("requests")
-	if err != nil {
+	err := withRequests(func(_, taken *os.Root) error {
+		_, err := taken.Lstat(id + ".json")
 		return err
-	}
-	if _, err := os.Lstat(filepath.Join(dir, "taken", id+".json")); errors.Is(err, os.ErrNotExist) {
+	})
+	if errors.Is(err, fs.ErrNotExist) {
 		return errCancelled
 	}
-	return nil
+	return err
 }
 
 func (q *requests) report(e moveEntry) {
-	err := editMoves(q.here, func(moves []moveEntry) []moveEntry {
-		if i := slices.IndexFunc(moves, func(m moveEntry) bool { return m.Request == e.Request }); i >= 0 {
-			moves[i] = e
-			return moves
-		}
-		return append(moves, e)
-	})
-	if err != nil {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if i := slices.IndexFunc(q.moves, func(m moveEntry) bool { return m.Request == e.Request }); i >= 0 {
+		q.moves[i] = e
+	} else {
+		q.moves = append(q.moves, e)
+	}
+	if err := q.write(); err != nil {
 		q.logger.Printf("app: reporting request %s failed: %v", store.ShortID(e.Request), err)
 	}
 }
 
-func restoreMoves(name string) error {
-	path, err := livePath(name)
+func (q *requests) write() error {
+	path, err := store.Dir("moves.json")
 	if err != nil {
 		return err
 	}
-	var live liveMachine
-	err = store.ReadJSON(path, &live)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	for i, m := range live.Moves {
-		if m.Finished.IsZero() {
-			live.Moves[i].State, live.Moves[i].Step, live.Moves[i].Error, live.Moves[i].Finished = "failed", "", "magi's watcher restarted", time.Now()
-		}
-	}
-	liveFiles.Lock()
-	defer liveFiles.Unlock()
-	liveMoves[name] = live.Moves
-	return nil
-}
-
-func editMoves(name string, edit func([]moveEntry) []moveEntry) error {
-	path, err := livePath(name)
-	if err != nil {
-		return err
-	}
-	liveFiles.Lock()
-	defer liveFiles.Unlock()
-	liveMoves[name] = recentMoves(edit(liveMoves[name]), time.Now())
-	var live liveMachine
-	if err := store.ReadJSON(path, &live); err != nil {
-		return err
-	}
-	live.Moves = liveMoves[name]
-	return store.WriteJSON(path, live)
-}
-
-func recentMoves(moves []moveEntry, now time.Time) []moveEntry {
-	return slices.DeleteFunc(moves, func(m moveEntry) bool {
-		return !m.Finished.IsZero() && now.Sub(m.Finished) > movesKept
+	q.moves = slices.DeleteFunc(q.moves, func(m moveEntry) bool {
+		return !m.Finished.IsZero() && time.Since(m.Finished) > movesKept
 	})
+	return store.WriteJSON(path, appMoves{q.moves})
+}
+
+func (q *requests) restore() error {
+	path, err := store.Dir("moves.json")
+	if err != nil {
+		return err
+	}
+	var was appMoves
+	if err := store.ReadJSON(path, &was); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, m := range was.Moves {
+		switch {
+		case !m.Finished.IsZero():
+		case journaled(m.Session):
+			m.State, m.Step, m.Error = "interrupted", "", "magi's watcher restarted during the move; magi settles it on its own"
+		default:
+			m.State, m.Step, m.Error, m.Finished = "failed", "", "magi's watcher restarted", time.Now()
+		}
+		q.moves = append(q.moves, m)
+	}
+	return q.write()
+}
+
+func (q *requests) settle(results []recovered) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	changed := false
+	for i, m := range q.moves {
+		if m.State != "interrupted" || journaled(m.Session) {
+			continue
+		}
+		m.State, m.Error, m.Finished = "failed", "magi settled the interrupted move; status says where the session carries on", time.Now()
+		if j := slices.IndexFunc(results, func(r recovered) bool { return r.session == m.Session }); j >= 0 {
+			m.Error = results[j].report
+			if results[j].here == (m.To == q.here) {
+				m.State, m.Error = "moved", ""
+			}
+		} else if _, err := liveIn(m.To, m.Session); err == nil {
+			m.State, m.Error = "moved", ""
+		}
+		q.moves[i], changed = m, true
+	}
+	if !changed {
+		return
+	}
+	if err := q.write(); err != nil {
+		q.logger.Printf("app: reporting settled moves failed: %v", err)
+	}
 }

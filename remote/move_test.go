@@ -32,7 +32,12 @@ secrets = [".env"]
 `)
 }
 
-func (f *fixture) localSession(id, status string) (*exec.Cmd, string) {
+type sessionProc struct {
+	pid    int
+	exited <-chan struct{}
+}
+
+func (f *fixture) localSession(id, status string) (sessionProc, string) {
 	f.t.Helper()
 	slug, err := projectSlug(f.local)
 	if err != nil {
@@ -44,11 +49,13 @@ func (f *fixture) localSession(id, status string) (*exec.Cmd, string) {
 	if err := proc.Start(); err != nil {
 		f.t.Fatal(err)
 	}
-	f.t.Cleanup(func() { proc.Process.Kill(); proc.Wait() })
+	exited := make(chan struct{})
+	go func() { proc.Wait(); close(exited) }()
+	f.t.Cleanup(func() { proc.Process.Kill(); <-exited })
 	pid := strconv.Itoa(proc.Process.Pid)
 	f.write(filepath.Join(f.home, ".claude", "sessions"), pid+".json",
 		`{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.local+`","startedAt":1,"status":"`+status+`"}`)
-	return proc, transcript
+	return sessionProc{proc.Process.Pid, exited}, transcript
 }
 
 func (f *fixture) yes(session, to string) string {
@@ -66,7 +73,7 @@ func TestMoveRefusesUnknownSessions(t *testing.T) {
 	for id, want := range map[string]string{
 		fresh:                                  "session 0f0f0f0f hasn't started a conversation yet, so there's nothing to move",
 		"0f0f0f0f-1111-2222-3333-777777777777": "no Claude Code session 0f0f0f0f-1111-2222-3333-777777777777",
-		"not-an-id":                            "is not a session id",
+		"not-an-id":                            "is not a Claude session id",
 	} {
 		if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", id, err, want)
@@ -92,11 +99,11 @@ func TestASecondMoveOfTheSameSessionIsRefused(t *testing.T) {
 func TestAReusedPidIsNotStopped(t *testing.T) {
 	f := newFixture(t)
 	proc, _ := f.localSession("0f0f0f0f-1111-2222-3333-dddddddddddd", "idle")
-	s := liveSession{PID: proc.Process.Pid, fromRegistry: fromRegistry{ProcStart: "Mon Jan  1 00:00:00 2001"}}
+	s := liveSession{PID: proc.pid, fromRegistry: fromRegistry{ProcStart: "Mon Jan  1 00:00:00 2001"}}
 	if _, err := sh.Run(f.machine(), sessionScript, "stop", strconv.Itoa(s.PID), "0f0f0f0f-1111-2222-3333-dddddddddddd", s.since(), "claude"); err != nil {
 		t.Fatal(err)
 	}
-	if err := proc.Process.Signal(syscall.Signal(0)); err != nil {
+	if !stillOpen(proc.exited) {
 		t.Error("stop killed a process that only had the session's pid")
 	}
 }
@@ -136,11 +143,9 @@ func TestMoveSessionMovesAnIdleSessionButNotABusyOneOrItsCaller(t *testing.T) {
 	f.messUp(f.local)
 	idle, busy, self := "1a1a1a1a-1111-2222-3333-444444444444", "2b2b2b2b-1111-2222-3333-444444444444", "3c3c3c3c-1111-2222-3333-444444444444"
 	idleProc, transcript := f.localSession(idle, "idle")
-	exited := make(chan error, 1)
-	go func() { exited <- idleProc.Wait() }()
 	busyProc, _ := f.localSession(busy, "busy")
 	selfProc, _ := f.localSession(self, "idle")
-	callerPID = selfProc.Process.Pid
+	callerPID = selfProc.pid
 	t.Cleanup(func() { callerPID = 0 })
 	move := func(id string) (string, bool) {
 		return f.call("move_session", map[string]any{"session": id[:8], "to": "server"})
@@ -153,24 +158,24 @@ func TestMoveSessionMovesAnIdleSessionButNotABusyOneOrItsCaller(t *testing.T) {
 		t.Errorf("a busy session: %q", text)
 	}
 	armedPath, _ := store.SessionPath("armed", busy, ".json")
-	if _, err := os.Stat(armedPath); !os.IsNotExist(err) || busyProc.Process.Signal(syscall.Signal(0)) != nil {
+	if _, err := os.Stat(armedPath); !os.IsNotExist(err) || !stillOpen(busyProc.exited) {
 		t.Error("the busy session was armed or stopped")
 	}
 	if text, failed := move(self); !failed || !strings.Contains(text, "is this session; to move it, use the handoff skill") {
 		t.Errorf("the caller's own session: %q", text)
 	}
 	asked, failed := move(idle)
-	if failed || !strings.Contains(asked, "secret files, by name only: .env") || !strings.Contains(asked, "Nothing moved: this copy needs the user's yes first.") || !strings.Contains(asked, "call move_session again with digest ") || strings.Contains(asked, "Moved") {
+	if failed || !strings.Contains(asked, "secret files, by name only: .env") || !strings.Contains(asked, "Nothing moved: this copy needs the user's yes first.") || !strings.Contains(asked, "call move_session again with the same session and to, plus digest ") || strings.Contains(asked, "Moved") {
 		t.Errorf("an idle session with secret files, before the user's yes:\n%s", asked)
 	}
-	if idleProc.Process.Signal(syscall.Signal(0)) != nil {
+	if !stillOpen(idleProc.exited) {
 		t.Fatal("the idle session was stopped before the user's yes")
 	}
 	if text, failed := confirmed(idle, digestIn(t, asked)); failed || !strings.Contains(text, "What goes to server:") || !strings.Contains(text, "Moved session 1a1a1a1a to server") || !strings.Contains(text, "in the Claude apps at https://claude.ai/code/bridge") || strings.Contains(text, "tmux attach") {
 		t.Errorf("an idle session:\n%s", text)
 	}
 	select {
-	case <-exited:
+	case <-idleProc.exited:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the idle session wasn't stopped")
 	}
@@ -261,8 +266,7 @@ func TestAMoveThatFailsAfterStoppingTheSessionReopensItHere(t *testing.T) {
 	id := "6f6f6f6f-1111-2222-3333-444444444444"
 	f.git(f.home, "clone", "-q", f.local, f.remote)
 	f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
-	proc, _ := f.localSession(id, "idle")
-	go proc.Wait()
+	f.localSession(id, "idle")
 	cutOff := func(step string) {
 		if step == "recheck" {
 			f.write(f.remote, "there.txt", "committed there meanwhile")
@@ -285,19 +289,17 @@ func TestMoveSessionAsksAgainWithoutStoppingWhenWhatGoesChangedSinceTheYes(t *te
 	f.messUp(f.local)
 	id := "6f6f6f6f-1111-2222-3333-888888888888"
 	proc, _ := f.localSession(id, "idle")
-	exited := make(chan error, 1)
-	go func() { exited <- proc.Wait() }()
 	callerPID = os.Getpid()
 	t.Cleanup(func() { callerPID = 0 })
 	yes := f.yes(id[:8], "server")
 	f.write(f.local, ".env.local", "NEW=1")
 	f.config(strings.Replace(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"), `secrets = [".env"]`, `secrets = [".env", ".env.local"]`, 1))
 	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "server", "digest": yes})
-	if failed || !strings.Contains(text, "Nothing moved: what goes changed since the user's yes.") || !strings.Contains(text, "secret files, by name only: .env.local and .env") || digestIn(t, text) == yes || strings.Contains(text, "reopened") {
+	if failed || !strings.Contains(text, "Moving session 6f6f6f6f to server: confirm\n") || !strings.Contains(text, "Nothing moved: what goes changed since the user's yes.") || !strings.Contains(text, "call move_session again with the same session and to, plus digest ") || !strings.Contains(text, "secret files, by name only: .env.local and .env") || digestIn(t, text) == yes || strings.Contains(text, "reopened") {
 		t.Errorf("a yes to an older list:\n%s", text)
 	}
 	select {
-	case <-exited:
+	case <-proc.exited:
 		t.Error("the session was stopped")
 	case <-time.After(300 * time.Millisecond):
 	}
@@ -312,8 +314,7 @@ func TestAMoveWhoseListChangesWhileTheSessionStopsIsRefusedBeforeCopyingAndReope
 	f.moveHost(fakeClaudeThatStarts)
 	f.messUp(f.local)
 	id := "6f6f6f6f-1111-2222-3333-999999999999"
-	proc, _ := f.localSession(id, "idle")
-	go proc.Wait()
+	f.localSession(id, "idle")
 	addFile := func(step string) {
 		if step == "recheck" {
 			f.write(f.local, "new-notes.txt", "written as the session stopped")
@@ -338,16 +339,22 @@ func TestAMoveNoLongerWantedStopsNothing(t *testing.T) {
 	f.moveHost(fakeClaudeThatStarts)
 	id := "6f6f6f6f-1111-2222-3333-aaaaaaaaaaaa"
 	proc, _ := f.localSession(id, "idle")
-	exited := make(chan error, 1)
-	go func() { exited <- proc.Wait() }()
-	_, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, StillWanted: func() error { return errCancelled }})
-	if !errors.Is(err, errCancelled) || journaled(id) {
-		t.Errorf("err = %v, journaled %v", err, journaled(id))
+	quit := "6f6f6f6f-1111-2222-3333-bbbbbbbbbbbb"
+	slug, _ := projectSlug(f.local)
+	f.write(filepath.Join(f.home, ".claude", "projects", slug), quit+".jsonl", `{"cwd":"`+f.local+`"}`+"\n")
+	for _, session := range []string{id, quit} {
+		_, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: session}, StillWanted: func() error { return errCancelled }})
+		if !errors.Is(err, errCancelled) || journaled(session) {
+			t.Errorf("%s: err = %v, journaled %v", session, err, journaled(session))
+		}
 	}
 	select {
-	case <-exited:
+	case <-proc.exited:
 		t.Error("the session was stopped")
 	case <-time.After(300 * time.Millisecond):
+	}
+	if windows := tmuxWindows(); strings.Contains(windows, "claude") {
+		t.Errorf("a cancelled move opened a tab: %q", windows)
 	}
 }
 
@@ -357,20 +364,18 @@ func TestAMoveInspectsOnceAndRecordsTheStopBeforeStoppingTheSession(t *testing.T
 	f.moveHost(fakeClaudeThatStarts)
 	id := "6f6f6f6f-1111-2222-3333-666666666666"
 	proc, _ := f.localSession(id, "idle")
-	exited := make(chan struct{})
-	go func() { proc.Wait(); close(exited) }()
 	var steps []string
 	recorded := false
 	progress := func(step string) {
 		steps = append(steps, step)
 		if step == "stop" {
-			recorded = journaled(id) && stillOpen(exited)
+			recorded = journaled(id) && stillOpen(proc.exited)
 		}
 	}
 	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: progress}); err != nil {
 		t.Fatal(err)
 	}
-	if len(steps) < 4 || strings.Join(steps[:4], " ") != "inspect stop recheck sync" || !recorded {
+	if len(steps) < 5 || strings.Join(steps[:5], " ") != "inspect confirm stop recheck sync" || !recorded {
 		t.Errorf("steps %v, recorded before stopping %v", steps, recorded)
 	}
 }
@@ -381,22 +386,21 @@ func TestAMoveStopsTheSessionThatRunsWhenItStops(t *testing.T) {
 	f.moveHost(fakeClaudeThatStarts)
 	id := "6f6f6f6f-1111-2222-3333-777777777777"
 	first, _ := f.localSession(id, "idle")
-	exited := make(chan struct{})
+	var second sessionProc
 	resume := func(step string) {
 		if step != "inspect" {
 			return
 		}
-		first.Process.Kill()
-		first.Wait()
-		os.Remove(filepath.Join(f.home, ".claude", "sessions", strconv.Itoa(first.Process.Pid)+".json"))
-		second, _ := f.localSession(id, "idle")
-		go func() { second.Wait(); close(exited) }()
+		syscall.Kill(first.pid, syscall.SIGKILL)
+		<-first.exited
+		os.Remove(filepath.Join(f.home, ".claude", "sessions", strconv.Itoa(first.pid)+".json"))
+		second, _ = f.localSession(id, "idle")
 	}
 	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: resume}); err != nil {
 		t.Fatal(err)
 	}
 	select {
-	case <-exited:
+	case <-second.exited:
 	case <-time.After(5 * time.Second):
 		t.Error("the session resumed during the move still runs here")
 	}
@@ -414,15 +418,13 @@ func TestAMoveThatCantGoLeavesTheSessionRunningWhereItIs(t *testing.T) {
 			f.git(f.home, "clone", "-q", f.local, f.remote)
 			f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
 			proc, _ := f.localSession(id, "idle")
-			exited := make(chan error, 1)
-			go func() { exited <- proc.Wait() }()
 			refuse(t, f)
 			text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "server"})
 			if !failed || !strings.Contains(text, want) || strings.Contains(text, "reopened") {
 				t.Errorf("move_session:\n%s", text)
 			}
 			select {
-			case <-exited:
+			case <-proc.exited:
 				t.Error("the session was stopped")
 			case <-time.After(300 * time.Millisecond):
 			}

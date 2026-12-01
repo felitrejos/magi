@@ -11,15 +11,23 @@ import (
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-func busyError(session string) error {
-	id := store.ShortID(session)
-	return fmt.Errorf("session %s is in the middle of a turn or waiting on the user, so it wasn't moved; run magi wait %s as a background shell command, then move it if that says it's idle, or ask the user to answer it first if that says it's waiting on them", id, id)
+type busySession string
+
+func (s busySession) Error() string {
+	id := store.ShortID(string(s))
+	return fmt.Sprintf("session %s is in the middle of a turn or waiting on the user, so it wasn't moved; run magi wait %s as a background shell command, then move it if that says it's idle, or ask the user to answer it first if that says it's waiting on them", id, id)
+}
+
+func moveBetween(here, from, to string, m Move) (Result, error) {
+	if from == here {
+		m.HostName = to
+		return pushHere(m)
+	}
+	m.HostName = from
+	return pullHere(m)
 }
 
 func pushHere(m Move) (Result, error) {
-	if !store.SessionIDPattern.MatchString(m.Session.ID) {
-		return Result{}, fmt.Errorf("%q is not a session id", m.Session.ID)
-	}
 	host, err := loadHost(m.HostName)
 	if err != nil {
 		return Result{}, err

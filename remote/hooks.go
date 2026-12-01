@@ -72,9 +72,10 @@ func arm(hostName, sessionID, note, digest string, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("what goes to %s couldn't be read, so nothing was armed: %w", to, err)
 	}
+	yes, asks := errors.AsType[needsYes](list.agreedTo(digest))
 	switch {
-	case !list.Agreed(digest):
-		fmt.Fprintf(out, "Not armed: %v. Show the user what goes, naming the untracked and secret files, and end your turn without arming. After their yes, run magi arm %s %s --digest %s.\n", needsYes{list, digest != ""}, hostName, sessionID, list.Digest())
+	case asks:
+		fmt.Fprintf(out, "Not armed: %v. %s\n", yes, armAgain(hostName, sessionID, yes))
 	case back:
 		if err := writeWanted(sessionID, wanted{To: to, PID: pid, Note: note, Digest: digest}); err != nil {
 			return err
@@ -171,7 +172,7 @@ func stopHook(in io.Reader, out io.Writer) error {
 
 	res, err := handoff(ctx, a, input)
 	if yes, ok := errors.AsType[needsYes](err); ok {
-		return askAgain(out, a.Host, input.SessionID, err, yes.Copy)
+		return block(out, askAgain(a.Host, input.SessionID, yes))
 	}
 	if err != nil {
 		return block(out, fmt.Sprintf("magi could not hand this session off to %s, so it is still running here: %v. Tell the user what failed in plain words.", a.Host, err))
@@ -195,7 +196,7 @@ func promptHook(in io.Reader, out io.Writer) error {
 	}
 	host, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return refusedBack(input.SessionID, out)
 	}
 	if err != nil {
 		return err
@@ -204,8 +205,38 @@ func promptHook(in io.Reader, out io.Writer) error {
 	return block(out, fmt.Sprintf("This session moved to %s, so this copy takes no more messages. Continue it there, or start a new Claude session here and ask it to move session %s here.", to, store.ShortID(input.SessionID)))
 }
 
-func askAgain(out io.Writer, to, sessionID string, err error, list Copy) error {
-	return block(out, fmt.Sprintf("magi didn't hand this session off to %s, so it is still running here: %v. What goes now:\n%s\nShow the user what goes, naming the untracked and secret files, and end your turn. After their yes, run magi arm %s %s --digest %s.", to, err, list, to, sessionID, list.Digest()))
+func refusedBack(sessionID string, out io.Writer) error {
+	path, err := store.SessionPath("wanted", sessionID, ".refused")
+	if err != nil {
+		return err
+	}
+	var w wanted
+	err = store.ReadJSON(path, &w)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	list, err := handBackList(sessionID, w.To)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]string{
+		"hookEventName":     "UserPromptSubmit",
+		"additionalContext": askAgain(w.To, sessionID, needsYes{list, true}),
+	}})
+}
+
+func askAgain(to, sessionID string, yes needsYes) string {
+	return fmt.Sprintf("magi didn't hand this session off to %s, so it is still running here: %v. What goes now:\n%s\n%s", to, yes, yes.Copy, armAgain(to, sessionID, yes))
+}
+
+func armAgain(to, sessionID string, yes needsYes) string {
+	return fmt.Sprintf("Show the user what goes, naming the untracked and secret files, and end your turn without arming. After their yes, run magi arm %s %s --digest %s.", to, sessionID, yes.Copy.Digest())
 }
 
 func block(out io.Writer, reason string) error {

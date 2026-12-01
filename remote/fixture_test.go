@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -352,11 +353,12 @@ func agreed(t *testing.T, run func(Move) (Result, error), m Move) Move {
 	t.Helper()
 	preview := m
 	preview.Preview = true
-	res, err := run(preview)
-	if err != nil {
+	_, err := run(preview)
+	yes, ok := errors.AsType[needsYes](err)
+	if !ok {
 		t.Fatalf("previewing the move: %v", err)
 	}
-	m.Digest = res.Copy.Digest()
+	m.Digest = yes.Copy.Digest()
 	return m
 }
 

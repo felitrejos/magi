@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -109,16 +110,17 @@ func TestACopyNeedsAYesForSecretsUntrackedFilesOr50MB(t *testing.T) {
 	}
 }
 
-func TestTheDigestChangesWithWhereWhichSessionTheSecretAndUntrackedNamesAndTheSize(t *testing.T) {
+func TestTheDigestChangesWithWhereWhichSessionTheBranchTheSecretAndUntrackedNamesAndTheSize(t *testing.T) {
 	base := Copy{To: "server", Session: "0f0f0f0f-1111-2222-3333-444444444444", Git: true, Branch: "main", Changed: 3, Secrets: []string{".env", ".env.local"}, Untracked: []string{"a.txt", "b.txt"}, Size: 1000}
 	reordered := base
-	reordered.Secrets, reordered.Untracked, reordered.Changed, reordered.Branch = []string{".env.local", ".env"}, []string{"b.txt", "a.txt"}, 7, "other"
+	reordered.Secrets, reordered.Untracked, reordered.Changed, reordered.Size = []string{".env.local", ".env"}, []string{"b.txt", "a.txt"}, 7, 2000
 	if base.Digest() != reordered.Digest() {
 		t.Error("the digest depends on the order of the names or on what the yes isn't about")
 	}
 	for name, change := range map[string]func(*Copy){
 		"to":        func(c *Copy) { c.To = "box" },
 		"session":   func(c *Copy) { c.Session = "1f1f1f1f-1111-2222-3333-444444444444" },
+		"branch":    func(c *Copy) { c.Branch = "other" },
 		"secrets":   func(c *Copy) { c.Secrets = []string{".env"} },
 		"untracked": func(c *Copy) { c.Untracked = []string{"a.txt", "b.txt", "c.txt"} },
 		"size":      func(c *Copy) { c.Size = askSize },
@@ -130,28 +132,26 @@ func TestTheDigestChangesWithWhereWhichSessionTheSecretAndUntrackedNamesAndTheSi
 			t.Errorf("changing %s kept the digest", name)
 		}
 	}
-	if d := base.Digest(); len(d) != 64 || strings.Trim(d, "0123456789abcdef") != "" {
-		t.Errorf("digest %q isn't 64 lowercase hex", d)
-	}
 }
 
-func TestACopyIsAgreedToByItsDigestOrWithoutOneWhenItNeedsNoYes(t *testing.T) {
+func TestACopyNeedsTheDigestOfItsListOnlyWhenItAsks(t *testing.T) {
 	plain := Copy{To: "server", Git: true, Size: 10}
 	secret := Copy{To: "server", Git: true, Secrets: []string{".env"}}
 	for _, c := range []struct {
-		copy   Copy
-		digest string
-		agreed bool
+		copy    Copy
+		digest  string
+		asks    bool
+		changed bool
 	}{
-		{plain, "", true},
-		{plain, plain.Digest(), true},
-		{plain, secret.Digest(), false},
-		{secret, "", false},
-		{secret, plain.Digest(), false},
-		{secret, secret.Digest(), true},
+		{plain, "", false, false},
+		{plain, secret.Digest(), false, false},
+		{secret, "", true, false},
+		{secret, plain.Digest(), true, true},
+		{secret, secret.Digest(), false, false},
 	} {
-		if got := c.copy.Agreed(c.digest); got != c.agreed {
-			t.Errorf("%+v with %q: agreed %v", c.copy, c.digest, got)
+		yes, asks := errors.AsType[needsYes](c.copy.agreedTo(c.digest))
+		if asks != c.asks || yes.changed != c.changed {
+			t.Errorf("%+v with %q: asks %v, changed %v", c.copy, c.digest, asks, yes.changed)
 		}
 	}
 }

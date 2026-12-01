@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,7 +30,6 @@ type Move struct {
 	Note        string
 	Digest      string
 	Preview     bool
-	Via         string
 	NoTab       bool
 	Out         io.Writer
 	Progress    func(step string)
@@ -53,19 +53,6 @@ type Result struct {
 	Ports     []int
 	NewFolder string
 	ToDir     string
-	Copy      Copy
-}
-
-type needsYes struct {
-	Copy    Copy
-	changed bool
-}
-
-func (e needsYes) Error() string {
-	if e.changed {
-		return "what goes changed since the user's yes"
-	}
-	return "this copy needs the user's yes first"
 }
 
 func tabLabel(name string) string {
@@ -168,6 +155,7 @@ type moveRun struct {
 	project    *Project
 	status     string
 	tab        sh.Tab
+	list       Copy
 	launchedAt time.Time
 	stopped    bool
 	j          *moveJournal
@@ -229,8 +217,8 @@ func (r *moveRun) run() error {
 	if err := r.st.run("inspect", func() error { return r.inspect(ctx) }); err != nil {
 		return err
 	}
-	if err := r.confirm(); err != nil || r.Preview {
-		return err
+	if err := r.st.run("confirm", r.confirm); err != nil {
+		return errors.Unwrap(err)
 	}
 	r.toDir = filepath.Join(r.where.Root, r.ws.Subdir)
 	r.res.NewFolder, r.res.ToDir = r.where.NewFolder, r.toDir
@@ -242,12 +230,12 @@ func (r *moveRun) run() error {
 	if r.back {
 		r.j.LocalTranscript, r.j.RemoteTranscript = toTranscript, r.Session.Transcript
 	}
-	if r.back || r.Session.Live != nil {
-		if r.StillWanted != nil {
-			if err := r.StillWanted(); err != nil {
-				return err
-			}
+	if r.StillWanted != nil {
+		if err := r.StillWanted(); err != nil {
+			return err
 		}
+	}
+	if r.back || r.Session.Live != nil {
 		if err := r.j.at("stop"); err != nil {
 			return err
 		}
@@ -269,7 +257,7 @@ func (r *moveRun) run() error {
 		return r.abandon(err)
 	}
 	if r.Out != nil {
-		fmt.Fprintln(r.Out, r.res.Copy)
+		fmt.Fprintln(r.Out, r.list)
 	}
 	if err := r.j.at("sync"); err != nil {
 		return r.abandon(err)
@@ -327,6 +315,11 @@ func (r *moveRun) inspectPull(ctx context.Context) error {
 	if r.Session, err = findSession(r.from, r.Session.ID); err != nil {
 		return err
 	}
+	w, err := readWanted(r.from, r.Session.ID)
+	if err != nil {
+		return err
+	}
+	r.Note, r.Digest = w.Note, cmp.Or(r.Digest, w.Digest)
 	return r.plan()
 }
 
@@ -366,11 +359,11 @@ func (r *moveRun) confirm() error {
 	if err != nil {
 		return err
 	}
-	r.res.Copy = c
-	if r.Preview || c.Agreed(r.Digest) {
-		return nil
+	r.list = c
+	if r.Preview {
+		return needsYes{Copy: c}
 	}
-	return needsYes{c, r.Digest != ""}
+	return c.agreedTo(r.Digest)
 }
 
 func (r *moveRun) stopThere() error {
@@ -392,7 +385,7 @@ func (r *moveRun) stopHere() error {
 	}
 	_, err = sh.Run(local, sessionScript, "stop", strconv.Itoa(s.Live.PID), s.ID, s.Live.since(), local.Claude())
 	if sh.ExitCode(err) == sh.ExitBusy {
-		return busyError(s.ID)
+		return busySession(s.ID)
 	}
 	return err
 }
@@ -466,7 +459,7 @@ func (r *moveRun) pull(sidecar string) error {
 }
 
 func (r *moveRun) logEntry() logEntry {
-	return logEntry{Time: time.Now(), Kind: r.Kind, Session: r.Session.ID, From: r.res.From, To: r.res.To, FromDir: r.Session.Cwd, ToDir: r.toDir, Via: r.Via}
+	return logEntry{Time: time.Now(), Kind: r.Kind, Session: r.Session.ID, From: r.res.From, To: r.res.To, FromDir: r.Session.Cwd, ToDir: r.toDir}
 }
 
 func (r *moveRun) open(sidecar string) error {

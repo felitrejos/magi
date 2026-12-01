@@ -186,6 +186,7 @@ func (r *recovery) live(reached bool) *sessionCopy {
 }
 
 type recovered struct {
+	session string
 	report  string
 	here    bool
 	settled bool
@@ -280,7 +281,7 @@ func recoverMove(id string) recovered {
 	if err := appendLog(logEntry{Time: time.Now(), Kind: "settled", Session: id, Note: report}); err != nil {
 		report += fmt.Sprintf(" Recording this in magi's log failed: %v.", err)
 	}
-	return recovered{here: live.here, settled: true, report: report}
+	return recovered{session: id, here: live.here, settled: true, report: report}
 }
 
 func (r *recovery) finish() error {

@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
@@ -116,23 +117,15 @@ func waitForPull(input stopInput, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	host, err := takerCopies(w.To)
+	list, err := handBackList(input.SessionID, w.To)
 	if err != nil {
 		return err
 	}
-	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		return err
-	}
-	list, err := describeSession(local, w.To, host, input.SessionID, true)
-	if err != nil {
-		return err
-	}
-	if !list.Agreed(w.Digest) {
+	if yes, ok := errors.AsType[needsYes](list.agreedTo(w.Digest)); ok {
 		if err := os.Remove(path); err != nil {
 			return err
 		}
-		return askAgain(out, w.To, input.SessionID, needsYes{list, w.Digest != ""}, list)
+		return block(out, askAgain(w.To, input.SessionID, yes))
 	}
 	w.Note = stillRunning(w.Note, input.BackgroundTasks)
 	if err := writeWanted(input.SessionID, w); err != nil {
@@ -141,6 +134,18 @@ func waitForPull(input stopInput, out io.Writer) error {
 	return json.NewEncoder(out).Encode(map[string]string{
 		"systemMessage": fmt.Sprintf("Waiting for %s to take this session back.", w.To),
 	})
+}
+
+func handBackList(sessionID, to string) (Copy, error) {
+	host, err := takerCopies(to)
+	if err != nil {
+		return Copy{}, err
+	}
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		return Copy{}, err
+	}
+	return describeSession(local, to, host, sessionID, true)
 }
 
 func reportWanted(w io.Writer) error {
@@ -190,11 +195,9 @@ func watch() error {
 		<-signals
 		quit()
 	}()
-	if err := restoreMoves(local.Name()); err != nil {
-		logger.Printf("reading the app's moves failed: %v", err)
-	}
-	go heartbeat(logger, quit)
-	go followRequests(&requests{here: local.Name(), machines: append([]string{local.Name()}, cfg.Order...), logger: logger, active: map[string]bool{}})
+	app := &requests{here: local.Name(), machines: append([]string{local.Name()}, cfg.Order...), logger: logger, claims: map[string]*claim{}}
+	go heartbeat(logger, quit, app.settle)
+	go followRequests(app)
 	go followTailnet(logger)
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -220,7 +223,7 @@ var heartbeatEvery = time.Minute
 
 var taking sync.RWMutex
 
-func heartbeat(logger *log.Logger, restart func()) {
+func heartbeat(logger *log.Logger, restart func(), settled func([]recovered)) {
 	link, err := magiLink()
 	if err != nil {
 		logger.Print(err)
@@ -245,6 +248,7 @@ func heartbeat(logger *log.Logger, restart func()) {
 				logger.Print(r.report)
 			}
 		}
+		settled(moves)
 		changed := ""
 		if now, err := filepath.EvalSymlinks(link); err == nil && now != self {
 			changed = "magi was updated to " + now
@@ -327,7 +331,6 @@ type liveMachine struct {
 	Relayed   bool        `json:"relayed,omitempty"`
 	History   []reading   `json:"history,omitempty"`
 	Sessions  []liveEntry `json:"sessions"`
-	Moves     []moveEntry `json:"moves,omitempty"`
 
 	Top         *top         `json:"top,omitempty"`
 	MemoryParts []memoryPart `json:"memoryParts,omitempty"`
@@ -831,15 +834,10 @@ func (w *watcher) save() error {
 	}
 	liveFiles.Lock()
 	defer liveFiles.Unlock()
-	liveMoves[w.name] = recentMoves(liveMoves[w.name], time.Now())
-	w.live.Moves = liveMoves[w.name]
 	return store.WriteJSON(path, w.live)
 }
 
-var (
-	liveFiles sync.Mutex
-	liveMoves = map[string][]moveEntry{}
-)
+var liveFiles sync.Mutex
 
 func livePath(name string) (string, error) {
 	return store.Dir(filepath.Join("live", name+".json"))
@@ -870,14 +868,14 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 	progress := func(step string) {
 		logger.Printf("%s: taking session %s back: %s", name, store.ShortID(id), step)
 	}
-	w, err := readWanted(remote, id)
-	var res Result
-	if err == nil {
-		res, err = pullHere(Move{HostName: name, Session: remoteSession{ID: id}, Digest: w.Digest, Progress: progress})
-	}
+	res, err := pullHere(Move{HostName: name, Session: remoteSession{ID: id}, Progress: progress})
 	if _, asks := errors.AsType[needsYes](err); err == nil || asks {
-		if _, err := sh.Run(remote, `rm -f "$HOME/.magi/wanted/$1.json"`, id); err != nil {
-			logger.Printf("%s: removing the request for session %s failed: %v", name, store.ShortID(id), err)
+		request := `rm -f "$HOME/.magi/wanted/$1.json"`
+		if asks {
+			request = `mv -f "$HOME/.magi/wanted/$1.json" "$HOME/.magi/wanted/$1.refused"`
+		}
+		if _, err := sh.Run(remote, request, id); err != nil {
+			logger.Printf("%s: settling the request for session %s failed: %v", name, store.ShortID(id), err)
 		}
 	}
 	if err != nil {
@@ -888,5 +886,10 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 }
 
 func flatten(s string) string {
-	return strings.ReplaceAll(s, "\n", "; ")
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, strings.ReplaceAll(s, "\n", "; "))
 }

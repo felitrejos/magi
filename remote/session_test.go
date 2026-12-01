@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -300,7 +299,7 @@ func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	if err := stopAtTurnEnd(f.remoteHost(), remoteSession{ID: id, Live: &liveSession{PID: other.Process.Pid}}, &out); err != nil {
 		t.Fatal(err)
 	}
-	if err := other.Process.Signal(syscall.Signal(0)); err != nil {
+	if !alive(other.Process.Pid) {
 		t.Error("a process that isn't Claude was stopped")
 	}
 }
@@ -438,7 +437,7 @@ func TestTheStopHookOnlyMovesASessionArmedFromItsOwnProcess(t *testing.T) {
 func TestTheStopHookHandsOffOnlyWhatTheUserSaidYesTo(t *testing.T) {
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-666666666667"
-	_, exited, hook := f.armedToMove(id)
+	proc, hook := f.armedToMove(id)
 	f.write(f.local, "notes.txt", "untracked")
 	var out strings.Builder
 	if err := arm("server", id, "", "", &out); err != nil {
@@ -453,7 +452,7 @@ func TestTheStopHookHandsOffOnlyWhatTheUserSaidYesTo(t *testing.T) {
 		t.Fatalf("stop hook: %q, %v", out.String(), err)
 	}
 	select {
-	case <-exited:
+	case <-proc.exited:
 		t.Error("the session was stopped")
 	case <-time.After(300 * time.Millisecond):
 	}
@@ -511,7 +510,7 @@ func TestWaitingOnASessionReturnsOnceItIsntBusy(t *testing.T) {
 		t.Fatalf("the wait returned while the session was busy: %s", got)
 	case <-time.After(300 * time.Millisecond):
 	}
-	pid := strconv.Itoa(proc.Process.Pid)
+	pid := strconv.Itoa(proc.pid)
 	f.write(filepath.Join(f.home, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.local+`","startedAt":1,"status":"idle"}`)
 	select {
 	case got := <-done:

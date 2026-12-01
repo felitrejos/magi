@@ -706,18 +706,12 @@ func TestANewWatchLoopStopsOrphanedLoopsForItsMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
-	running := func(pid int) bool {
-		if stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
-			return !strings.Contains(string(stat), ") Z ")
-		}
-		return syscall.Kill(pid, 0) == nil
-	}
-	for deadline := time.Now().Add(10 * time.Second); running(old); time.Sleep(100 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); alive(old); time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the orphaned loop for this machine is still running")
 		}
 	}
-	if !running(other) || !running(connected.Process.Pid) {
+	if !alive(other) || !alive(connected.Process.Pid) {
 		t.Error("the new loop stopped a loop for another machine or one that still has its connection")
 	}
 }
@@ -748,7 +742,7 @@ func TestTheWatcherRestartsForAnUpdateOnlyOnceNoSessionIsBeingTakenBack(t *testi
 		taking.Unlock()
 		close(restarted)
 		runtime.Goexit()
-	})
+	}, func([]recovered) {})
 	time.Sleep(50 * time.Millisecond)
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
@@ -780,7 +774,7 @@ func TestTheWatcherRestartsWhenAMachineIsAdded(t *testing.T) {
 		taking.Unlock()
 		close(restarted)
 		runtime.Goexit()
-	})
+	}, func([]recovered) {})
 	time.Sleep(50 * time.Millisecond)
 	f.config("local_roots = [\"/tmp\"]\n[hosts.server]\nssh = \"server\"\n")
 	select {
@@ -1050,5 +1044,11 @@ func TestADisksDrivetempSensorIsNeverRead(t *testing.T) {
 	s := sampleLinux(t, map[string]string{"hwmon": "/sys/class/hwmon/hwmon0/name:drivetemp\n/sys/class/hwmon/hwmon1/name:nvme\n/sys/class/hwmon/hwmon0/temp1_input:36000\n/sys/class/hwmon/hwmon1/temp1_input:38000\n/sys/class/hwmon/hwmon1/temp1_label:Composite\n"})
 	if s.live.Sensors == nil || len(s.live.Sensors) != 1 || s.live.Sensors[0].Name != "Composite" {
 		t.Errorf("sensors %+v from stats line %q, want only the NVMe drive's", s.live.Sensors, s.stats[1])
+	}
+}
+
+func TestALogLineHoldsNoLineBreakOrControlCharacter(t *testing.T) {
+	if got := flatten("sync: failed\nhere\r\x1b[31m red\x07"); got != "sync: failed; here[31m red" {
+		t.Errorf("flatten = %q", got)
 	}
 }
