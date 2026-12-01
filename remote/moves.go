@@ -345,7 +345,7 @@ func (r *recovery) undo() (string, error) {
 		}
 	case synced:
 		note = fmt.Sprintf("%s on %s has this session's files now; trying again updates it", j.Where.Root, to.m.Name())
-	case j.Where.NewFolder != "":
+	case j.Where.NewFolder != "" && !j.reached("stop"):
 		note = fmt.Sprintf("the folder %s it created on %s is still there; remove it if you don't need it", j.Where.NewFolder, to.m.Name())
 	}
 	return note, errors.Join(errs...)

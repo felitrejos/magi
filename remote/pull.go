@@ -99,7 +99,7 @@ func stopAtTurnEnd(r *sh.Remote, s remoteSession, out io.Writer) error {
 		if sh.ExitCode(err) != sh.ExitBusy {
 			return err
 		}
-		if !told {
+		if !told && out != nil {
 			fmt.Fprintf(out, "Waiting for the session on %s to finish its turn...\n", r.Name())
 			told = true
 		}

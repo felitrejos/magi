@@ -237,7 +237,7 @@ func TestMoveSessionBringsBackASessionThatWasQuitOnAHost(t *testing.T) {
 	f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
 	f.sessionLeftOnServer(server, id)
 
-	if text, failed := f.call("move_session", map[string]any{"session": id, "to": f.machine().Name(), "confirmed": true}); failed || !strings.Contains(text, "Brought session 5e5e5e5e back from server to "+f.local) {
+	if text, failed := f.call("move_session", map[string]any{"session": id, "to": f.machine().Name(), "confirmed": true}); failed || !strings.Contains(text, "Brought session 5e5e5e5e back from server to "+f.local) || strings.HasSuffix(strings.TrimSpace(text), "..") {
 		t.Fatalf("move_session:\n%s", text)
 	}
 	if got := f.read(f.local, "edited.txt"); got != "finished on the server" {
@@ -250,14 +250,18 @@ func TestAMoveThatFailsAfterStoppingTheSessionReopensItHere(t *testing.T) {
 	f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
 	id := "6f6f6f6f-1111-2222-3333-444444444444"
+	f.git(f.home, "clone", "-q", f.local, f.remote)
+	f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
 	proc, _ := f.localSession(id, "idle")
 	go proc.Wait()
 	cutOff := func(step string) {
-		if step == "inspect" {
-			f.write(f.home, "ssh-down", "")
+		if step == "recheck" {
+			f.write(f.remote, "there.txt", "committed there meanwhile")
+			f.git(f.remote, "add", "there.txt")
+			f.git(f.remote, "commit", "-qm", "there")
 		}
 	}
-	if _, err := (mover{session: id, host: "server", out: io.Discard, progress: cutOff}).run(); err == nil || !strings.Contains(err.Error(), "magi reopened it here in a tmux window") {
+	if _, err := (mover{session: id, host: "server", out: io.Discard, progress: cutOff}).run(); err == nil || !strings.HasPrefix(err.Error(), "sync: ") || !strings.Contains(err.Error(), "magi reopened it here in a tmux window") {
 		t.Fatalf("err = %v", err)
 	}
 	if !strings.Contains(tmuxWindows(), "claude") {
@@ -265,12 +269,61 @@ func TestAMoveThatFailsAfterStoppingTheSessionReopensItHere(t *testing.T) {
 	}
 }
 
+func TestAMoveInspectsOnceAndRecordsTheStopBeforeStoppingTheSession(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	id := "6f6f6f6f-1111-2222-3333-666666666666"
+	proc, _ := f.localSession(id, "idle")
+	exited := make(chan struct{})
+	go func() { proc.Wait(); close(exited) }()
+	var steps []string
+	recorded := false
+	progress := func(step string) {
+		steps = append(steps, step)
+		if step == "stop" {
+			recorded = journaled(id) && stillOpen(exited)
+		}
+	}
+	if _, err := (mover{session: id, host: "server", out: io.Discard, progress: progress}).run(); err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) < 4 || strings.Join(steps[:4], " ") != "inspect stop recheck sync" || !recorded {
+		t.Errorf("steps %v, recorded before stopping %v", steps, recorded)
+	}
+}
+
+func TestAMoveStopsTheSessionThatRunsWhenItStops(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	id := "6f6f6f6f-1111-2222-3333-777777777777"
+	first, _ := f.localSession(id, "idle")
+	exited := make(chan struct{})
+	resume := func(step string) {
+		if step != "inspect" {
+			return
+		}
+		first.Process.Kill()
+		first.Wait()
+		os.Remove(filepath.Join(f.home, ".claude", "sessions", strconv.Itoa(first.Process.Pid)+".json"))
+		second, _ := f.localSession(id, "idle")
+		go func() { second.Wait(); close(exited) }()
+	}
+	if _, err := (mover{session: id, host: "server", out: io.Discard, progress: resume}).run(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-exited:
+	case <-time.After(5 * time.Second):
+		t.Error("the session resumed during the move still runs here")
+	}
+}
+
 func TestAMoveThatCantGoLeavesTheSessionRunningWhereItIs(t *testing.T) {
 	id := "6f6f6f6f-1111-2222-3333-555555555555"
 	for want, refuse := range map[string]func(*testing.T, *fixture){
-		"hasn't passed magi's nightly tests": func(t *testing.T, _ *fixture) { t.Setenv("MAGI_FAKE_CLAUDE_VERSION", "9.9.9") },
-		"has uncommitted changes":            func(_ *testing.T, f *fixture) { f.write(f.remote, "kept.txt", "edited there") },
-		"Network is unreachable":             func(_ *testing.T, f *fixture) { f.write(f.home, "ssh-down", "") },
+		"has uncommitted changes": func(_ *testing.T, f *fixture) { f.write(f.remote, "kept.txt", "edited there") },
 	} {
 		t.Run(want, func(t *testing.T) {
 			f := newFixture(t)

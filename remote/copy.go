@@ -67,12 +67,8 @@ func describeCopy(m sh.Machine, hostName string, host Host, ws Workspace, here b
 	return c, nil
 }
 
-func (c Copy) Large() bool {
-	return c.Size >= askSize
-}
-
 func (c Copy) Asks() bool {
-	return len(c.Secrets) > 0 || len(c.Untracked) > 0 || c.Large()
+	return len(c.Secrets) > 0 || len(c.Untracked) > 0 || c.Size >= askSize
 }
 
 func (c Copy) String() string {

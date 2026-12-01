@@ -840,13 +840,17 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 	progress := func(step string) {
 		logger.Printf("%s: taking session %s back: %s", name, store.ShortID(id), step)
 	}
-	res, err := pullHere(name, id, io.Discard, true, progress)
+	res, err := pullHere(name, id, nil, true, progress)
 	if err != nil {
-		logger.Printf("%s: taking session %s back failed: %v", name, store.ShortID(id), err)
+		logger.Printf("%s: taking session %s back failed: %s", name, store.ShortID(id), flatten(err.Error()))
 		return
 	}
 	if _, err := sh.Run(remote, `rm -f "$HOME/.magi/wanted/$1.json"`, id); err != nil {
 		logger.Printf("%s: removing the request for session %s failed: %v", name, store.ShortID(id), err)
 	}
-	logger.Print(res.Report())
+	logger.Print(flatten(res.Report()))
+}
+
+func flatten(s string) string {
+	return strings.ReplaceAll(s, "\n", "; ")
 }

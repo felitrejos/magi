@@ -194,8 +194,17 @@ unit on Linux. It runs as you, never as root, and starts at login.
   temperature and critical value. The file holds no conversation text beyond what a
   session waits on, no file contents, and no process arguments or
   command lines.
-- Its log holds machine names, short session ids, folder paths, branch
-  and file names, and errors. When it can't read a stats line it logs
+- Its log holds machine names, short session ids, the steps of each
+  move, folder paths, and the Remote Control link and ports of a
+  session the watcher took back. It holds errors in full. An error can
+  quote output from magi's scripts or git, so it can name a branch, a
+  changed, untracked or ignored file, a secret file such as `.env`
+  included, or a transcript path. When a project's `.magi.toml` isn't
+  allowed yet, the log quotes its setup and service commands. It holds
+  no other file contents and no conversation text. In the lines about
+  taking a session back, line breaks inside an error or report are
+  replaced, so each of those entries stays on one line. Other lines
+  print errors as they are. When it can't read a stats line it logs
   the whole line, which can hold process names, volume names and mount
   points, interface names and sensor names.
 

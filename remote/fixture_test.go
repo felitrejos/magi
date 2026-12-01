@@ -367,9 +367,12 @@ func TestMain(m *testing.M) {
 	retireDelay = 0
 	if args := os.Getenv("MAGI_TEST_RUN"); args != "" {
 		os.Args = append([]string{"magi"}, strings.Fields(args)...)
-		if os.Args[1] == "pull" {
+		switch os.Args[1] {
+		case "pull":
 			pullHere(os.Args[2], os.Args[3], os.Stdout, false, nil)
-		} else {
+		case "move":
+			mover{session: os.Args[2], host: os.Args[3], out: os.Stdout}.run()
+		default:
 			main()
 		}
 		os.Exit(0)

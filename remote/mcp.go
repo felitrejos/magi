@@ -417,15 +417,14 @@ func moveSession(ctx context.Context, in moveInput) (string, error) {
 		progress := func(step string) {
 			fmt.Fprintf(&out, "Moving session %s to %s: %s\n", store.ShortID(s.SessionID), in.To, step)
 		}
-		if res, err = (mover{session: s.SessionID, host: in.To, out: &out, progress: progress}).run(); err == nil {
-			fmt.Fprintln(&out, res.Report())
-		}
-	} else if res, err = pullHere(m.Name, s.SessionID, &out, true, nil); err == nil {
-		fmt.Fprintln(&out, res.Report()+".")
+		res, err = (mover{session: s.SessionID, host: in.To, out: &out, progress: progress}).run()
+	} else {
+		res, err = pullHere(m.Name, s.SessionID, &out, true, nil)
 	}
 	if err != nil {
 		return "", fmt.Errorf("%s%w", out.String(), err)
 	}
+	fmt.Fprintln(&out, res.Report())
 	return out.String(), nil
 }
 

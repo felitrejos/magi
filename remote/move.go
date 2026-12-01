@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/sh"
@@ -51,24 +50,12 @@ func (m mover) run() (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	move := m.move(local, host, s)
-	if s.Live == nil {
-		return move.Run(context.Background())
+	closeHere := func() (int, error) {
+		finish, cancel := context.WithTimeout(context.Background(), finishBudget)
+		defer cancel()
+		return retire(local.With(finish), m.host, s.ID, s.Transcript, 0)
 	}
-	if err := move.Check(context.Background()); err != nil {
-		return Result{}, err
-	}
-	stop, cancelStop := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancelStop()
-	_, err = sh.Run(local.With(stop), sessionScript, "stop", strconv.Itoa(s.Live.PID), s.ID, s.Live.since(), local.Claude())
-	if sh.ExitCode(err) == sh.ExitBusy {
-		return Result{}, busyError(s.ID)
-	}
-	if err != nil {
-		return Result{}, err
-	}
-	move.Stopped = true
-	return move.Run(context.Background())
+	return Move{Kind: "push", HostName: m.host, Host: host, Session: s, Out: m.out, Progress: m.progress, Retire: closeHere}.Run(context.Background())
 }
 
 func lockMove(sessionID string) (func(), error) {
@@ -88,13 +75,4 @@ func findLocalSession(local *sh.Local, id string) (remoteSession, error) {
 		return s, fmt.Errorf("session %s hasn't started a conversation yet, so there's nothing to move", store.ShortID(id))
 	}
 	return s, fmt.Errorf("no Claude Code session %s on %s", id, local.Name())
-}
-
-func (m mover) move(local *sh.Local, host Host, s remoteSession) Move {
-	closeHere := func() (int, error) {
-		finish, cancel := context.WithTimeout(context.Background(), finishBudget)
-		defer cancel()
-		return retire(local.With(finish), m.host, s.ID, s.Transcript, 0)
-	}
-	return Move{Kind: "push", HostName: m.host, Host: host, Session: s, Out: m.out, Progress: m.progress, Retire: closeHere}
 }

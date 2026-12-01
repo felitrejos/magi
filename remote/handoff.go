@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,7 +14,10 @@ import (
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-const prepareBudget = 80 * time.Second
+const (
+	prepareBudget = 80 * time.Second
+	stopBudget    = 30 * time.Second
+)
 
 var launchBudget = 45 * time.Second
 
@@ -23,7 +27,6 @@ type Move struct {
 	Host     Host
 	Session  remoteSession
 	Note     string
-	Stopped  bool
 	NoTab    bool
 	Out      io.Writer
 	Progress func(step string)
@@ -61,7 +64,7 @@ func (r *Result) note(err error) {
 func (r Result) Noted() string {
 	notes := make([]string, len(r.Notes))
 	for i, note := range r.Notes {
-		notes[i] = strings.ReplaceAll(note.Error(), "\n", "; ")
+		notes[i] = flatten(note.Error())
 	}
 	return strings.Join(notes, "; ")
 }
@@ -138,6 +141,7 @@ type moveRun struct {
 	status     string
 	tab        sh.Tab
 	launchedAt time.Time
+	stopped    bool
 	j          *moveJournal
 }
 
@@ -145,7 +149,7 @@ func (m Move) Run(parent context.Context) (Result, error) {
 	r := &moveRun{Move: m, parent: parent, st: stepper{progress: m.Progress}, res: Result{Kind: m.Kind, Session: m.Session.ID}}
 	err := r.run()
 	r.res.Steps = r.st.steps
-	if err != nil && r.Stopped {
+	if err != nil && r.stopped {
 		err = r.reopen(err)
 	}
 	return r.res, err
@@ -159,22 +163,11 @@ func (r *moveRun) use(ctx context.Context) {
 	}
 }
 
-func (m Move) Check(parent context.Context) error {
-	ctx, cancel := context.WithTimeout(parent, m.budget())
-	defer cancel()
-	r := &moveRun{Move: m}
-	return r.st.run("inspect", func() error { return r.inspect(ctx) })
-}
-
-func (m Move) budget() time.Duration {
-	if m.Kind == "pull" {
-		return pullBudget
-	}
-	return prepareBudget
-}
-
 func (r *moveRun) run() error {
-	budget := r.budget()
+	budget := prepareBudget
+	if r.Kind == "pull" {
+		budget = pullBudget
+	}
 	ctx, cancel := context.WithTimeout(r.parent, budget)
 	defer cancel()
 	if err := r.st.run("inspect", func() error { return r.inspect(ctx) }); err != nil {
@@ -189,20 +182,24 @@ func (r *moveRun) run() error {
 	r.j = &moveJournal{Session: r.Session.ID, Kind: r.Kind, Host: r.HostName, Started: time.Now(), LocalTranscript: r.Session.Transcript, RemoteTranscript: toTranscript, Workspace: r.ws, Where: r.where}
 	if r.Kind == "pull" {
 		r.j.LocalTranscript, r.j.RemoteTranscript = toTranscript, r.Session.Transcript
+	}
+	if r.Kind == "pull" || r.Session.Live != nil {
 		if err := r.j.at("stop"); err != nil {
 			return err
 		}
 		if err := r.st.run("stop", r.stop); err != nil {
 			return r.abandon(err)
 		}
+		r.stopped = r.Session.Live != nil
 		ctx, cancel := context.WithTimeout(r.parent, budget)
 		defer cancel()
 		r.use(ctx)
 		if err := r.st.run("recheck", r.recheck); err != nil {
 			return r.abandon(err)
 		}
-	} else if r.j.Turns, err = turnsIn(r.from, r.Session.Transcript); err != nil {
-		return err
+	}
+	if r.j.Turns, err = turnsIn(r.from, r.Session.Transcript); err != nil {
+		return r.abandon(err)
 	}
 	if r.Out != nil {
 		if list, err := describeCopy(r.from, r.res.To, r.Host, r.ws, r.Kind == "push"); err != nil {
@@ -302,15 +299,29 @@ func (r *moveRun) inspect(ctx context.Context) error {
 }
 
 func (r *moveRun) stop() error {
+	if r.Kind == "push" {
+		return r.stopHere()
+	}
 	wait, cancel := context.WithTimeout(r.parent, pullWait)
 	defer cancel()
-	from := r.remote.With(wait).(*sh.Remote)
-	if err := stopAtTurnEnd(from, r.Session, r.Out); err != nil {
+	return stopAtTurnEnd(r.remote.With(wait).(*sh.Remote), r.Session, r.Out)
+}
+
+func (r *moveRun) stopHere() error {
+	ctx, cancel := context.WithTimeout(r.parent, stopBudget)
+	defer cancel()
+	local := r.local.With(ctx).(*sh.Local)
+	s, err := findLocalSession(local, r.Session.ID)
+	if err != nil {
 		return err
 	}
-	r.Stopped = r.Session.Live != nil
-	var err error
-	r.j.Turns, err = turnsIn(from, r.Session.Transcript)
+	if r.Session.Live = s.Live; s.Live == nil {
+		return nil
+	}
+	_, err = sh.Run(local, sessionScript, "stop", strconv.Itoa(s.Live.PID), s.ID, s.Live.since(), local.Claude())
+	if sh.ExitCode(err) == sh.ExitBusy {
+		return busyError(s.ID)
+	}
 	return err
 }
 
@@ -320,8 +331,13 @@ func (r *moveRun) recheck() error {
 		return err
 	}
 	r.j.Workspace = r.ws
-	if r.Note, err = wantedNote(r.from, r.Session.ID); err != nil || r.ws.Git != nil || r.where.NewFolder != "" {
-		return err
+	if r.Kind == "pull" {
+		if r.Note, err = wantedNote(r.from, r.Session.ID); err != nil {
+			return err
+		}
+	}
+	if r.ws.Git != nil || r.where.NewFolder != "" {
+		return nil
 	}
 	return ourFolderUnchanged(r.to, r.where.Root, r.Host.Exclude)
 }
