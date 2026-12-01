@@ -146,10 +146,7 @@ func (j *moveJournal) recovery(local, remote sh.Machine, host Host) *recovery {
 		here:  &sessionCopy{m: local, here: true, name: local.Name(), transcript: j.LocalTranscript},
 		there: &sessionCopy{m: remote, name: j.Host, transcript: j.RemoteTranscript},
 	}
-	r.from, r.to = r.here, r.there
-	if j.Kind == "pull" {
-		r.from, r.to = r.there, r.here
-	}
+	r.from, r.to = ends(j.Kind == "pull", r.here, r.there)
 	r.from.dir, r.to.dir = filepath.Join(j.Workspace.Root, j.Workspace.Subdir), filepath.Join(j.Where.Root, j.Workspace.Subdir)
 	return r
 }
