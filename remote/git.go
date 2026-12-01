@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -205,6 +206,7 @@ func findSecrets(m sh.Machine, root string, patterns, exclude, submodules []stri
 	for _, p := range splitNull(out) {
 		secrets = append(secrets, strings.TrimPrefix(p, "./"))
 	}
+	slices.Sort(secrets)
 	return secrets, nil
 }
 

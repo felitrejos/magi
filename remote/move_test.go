@@ -295,7 +295,7 @@ func TestMoveSessionAsksAgainWithoutStoppingWhenWhatGoesChangedSinceTheYes(t *te
 	f.write(f.local, ".env.local", "NEW=1")
 	f.config(strings.Replace(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"), `secrets = [".env"]`, `secrets = [".env", ".env.local"]`, 1))
 	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "server", "digest": yes})
-	if failed || !strings.Contains(text, "Moving session 6f6f6f6f to server: confirm\n") || !strings.Contains(text, "Nothing moved: what goes changed since the user's yes.") || !strings.Contains(text, "call move_session again with the same session and to, plus digest ") || !strings.Contains(text, "secret files, by name only: .env.local and .env") || digestIn(t, text) == yes || strings.Contains(text, "reopened") {
+	if failed || !strings.Contains(text, "Moving session 6f6f6f6f to server: confirm\n") || !strings.Contains(text, "Nothing moved: what goes changed since the user's yes.") || !strings.Contains(text, "call move_session again with the same session and to, plus digest ") || !strings.Contains(text, "secret files, by name only: .env and .env.local") || digestIn(t, text) == yes || strings.Contains(text, "reopened") {
 		t.Errorf("a yes to an older list:\n%s", text)
 	}
 	select {
