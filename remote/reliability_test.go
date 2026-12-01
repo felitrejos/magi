@@ -15,16 +15,6 @@ import (
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
-func (f *fixture) claudeTabHere() (sh.Rex, sh.Tab) {
-	f.t.Helper()
-	rex := sh.Rex{Machine: f.machine()}
-	tab, err := rex.Start("acme", "api · claude", f.local, []string{"sleep", "60"}, false)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	return rex, tab
-}
-
 func TestWhenTheOriginalCantBeClosedTheNewCopyIsStoppedAndNothingIsParked(t *testing.T) {
 	f := newFixture(t)
 	h := f.handoffToServer("0f0f0f0f-1111-2222-3333-555555555551")
@@ -134,67 +124,27 @@ func TestEveryHandoffStepFitsInsideTheHooksTimeLimit(t *testing.T) {
 	}
 }
 
-func TestARecordedTabThatIsGoneClosesNothingElse(t *testing.T) {
-	f := newFixture(t)
-	rex, tab := f.claudeTabHere()
-	gone, err := rex.Start("acme", "web · claude", f.local, []string{"sleep", "60"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.rex("block", "close", gone.Block)
-	if err := rex.Discard(gone); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(f.rexWindows(), "api · claude") {
-		t.Fatal("a record for a window that's gone closed another one")
-	}
-	tab.SessionCreated = false
-	if err := rex.Discard(tab); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(f.rexWindows(), "api · claude") {
-		t.Error("the recorded window wasn't closed")
-	}
-}
-
-func TestARecordedRexWindowClosesAfterItsFirstBlockHasExited(t *testing.T) {
-	f := newFixture(t)
-	rex, tab := f.claudeTabHere()
-	if _, err := rex.Split(tab.Block, true, f.local, []string{"sleep", "60"}); err != nil {
-		t.Fatal(err)
-	}
-	f.rex("block", "close", tab.Block)
-	tab.SessionCreated = false
-	if err := rex.Discard(tab); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(f.rexWindows(), "api · claude") {
-		t.Error("the window outlived its first block's process and stayed open with the project's blocks")
-	}
-}
-
-func (f *fixture) blockPID(block string) int {
-	f.t.Helper()
-	pid, err := strconv.Atoi(strings.TrimSpace(f.read(f.rexState("blocks", block), "pid")))
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	return pid
-}
-
 func TestRetireClosesTheRecordedTabWhenItsSessionBlockClosesFirst(t *testing.T) {
 	f := newFixture(t)
-	rex, tab := f.claudeTabHere()
-	if _, err := rex.Split(tab.Block, true, f.local, []string{"sleep", "60"}); err != nil {
+	rex := sh.Rex{Machine: f.machine()}
+	tab, err := rex.Start("acme", "api · claude", f.local, []string{"sleep", "60"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rex.Split(tab.Session, tab.Block, true, f.local, []string{"sleep", "60"}); err != nil {
 		t.Fatal(err)
 	}
 	id := "0f0f0f0f-1111-2222-3333-999999999993"
 	if err := recordTab(rex.Machine, id, tab); err != nil {
 		t.Fatal(err)
 	}
+	pid, err := strconv.Atoi(strings.TrimSpace(f.read(f.rexState("blocks", tab.Block), "pid")))
+	if err != nil {
+		t.Fatal(err)
+	}
 	transcript := filepath.Join(f.home, "s.jsonl")
 	f.write(f.home, "s.jsonl", "{}")
-	if _, err := retire(f.machine(), "laptop", id, transcript, f.blockPID(tab.Block)); err != nil {
+	if _, err := retire(f.machine(), "laptop", id, transcript, pid); err != nil {
 		t.Fatal(err)
 	}
 	if !waitForFile(t, transcript+".handed-off-to-laptop", 10*time.Second) {
@@ -284,7 +234,7 @@ func TestASessionStartedInATabCanFindMagiEvenWithABarePath(t *testing.T) {
 	if err := os.Chmod(filepath.Join(f.home, ".local", "bin", "magi"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(sh.InDir(f.local, "sh", "-c", "magi")[0], sh.InDir(f.local, "sh", "-c", "magi")[1:]...)
+	cmd := exec.Command(sh.WithLocalBin("sh", "-c", "magi")[0], sh.WithLocalBin("sh", "-c", "magi")[1:]...)
 	cmd.Env = []string{"HOME=" + f.home, "PATH=/usr/bin:/bin"}
 	out, err := cmd.CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "found" {

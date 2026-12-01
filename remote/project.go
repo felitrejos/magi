@@ -255,7 +255,7 @@ func startProject(l sh.Rex, tab sh.Tab, dir, status string, p *Project) error {
 	}
 	anchor, below := tab.Block, true
 	for _, pn := range panes {
-		id, err := l.Split(anchor, below, dir, sh.InDir(dir, "sh", "-c", projectScript, "magi", pn.role, marker, pn.command))
+		id, err := l.Split(tab.Session, anchor, below, dir, []string{"sh", "-c", projectScript, "magi", pn.role, marker, pn.command})
 		if err != nil {
 			return fmt.Errorf("the project's panes didn't open: %w", err)
 		}

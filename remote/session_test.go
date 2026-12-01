@@ -121,11 +121,11 @@ func TestTrustCarriesOverToTheOtherMachineAndKeepsEverythingElse(t *testing.T) {
 	}
 }
 
-func TestStopSessionStopsTheSessionButNotTheRexServerThatStartedIt(t *testing.T) {
+func TestStopSessionStopsOnlyClaudeAndNotAnotherProgramNamingTheSession(t *testing.T) {
 	f := newFixture(t)
 	f.tool("ps", "#!/bin/sh\nPATH=${PATH#*:} ps \"$@\" | sed 's/^/   /'\n")
 	sessionID := "11111111-2222-3333-4444-555555555555"
-	server := runProgram(t, "rex", "server", "run", "--resume", sessionID)
+	other := runProgram(t, "tail", "--resume", sessionID)
 	session := runProgram(t, "claude", "--resume", sessionID)
 	if err := stopSession(f.remoteHost(), sessionID); err != nil {
 		t.Fatalf("stopSession failed: %v", err)
@@ -136,12 +136,12 @@ func TestStopSessionStopsTheSessionButNotTheRexServerThatStartedIt(t *testing.T)
 		t.Fatal("the session process was not stopped")
 	}
 	select {
-	case <-server:
-		t.Fatal("the Rex server that started the session was killed too")
+	case <-other:
+		t.Fatal("another program naming the session was killed too")
 	case <-time.After(300 * time.Millisecond):
 	}
 	if running, err := runningThere(f.remoteHost(), sessionID); err != nil || running {
-		t.Errorf("runningThere = %v, %v with only the Rex server left", running, err)
+		t.Errorf("runningThere = %v, %v with only the other program left", running, err)
 	}
 }
 

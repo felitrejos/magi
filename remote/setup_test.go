@@ -99,6 +99,15 @@ func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
 	if err != nil || h.SSH != "fakehost" || strings.Join(h.Roots, ",") != "~/code" || strings.Join(h.LocalRoots, ",") != "~/laptop" {
 		t.Errorf("host = %+v, %v", h, err)
 	}
+	f.write(f.rexState(), "down", "")
+	cfg, _, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var checked strings.Builder
+	if err := doctor(cfg, "server", h, magiPlugin{}, nil, &checked); err == nil || !strings.Contains(checked.String(), "✗ Rex isn't answering on server") {
+		t.Errorf("with Rex down on the server, %v:\n%s", err, checked.String())
+	}
 }
 
 func TestTryRemovesOnlyItsOwnProject(t *testing.T) {

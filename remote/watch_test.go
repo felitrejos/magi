@@ -676,14 +676,15 @@ func TestASessionInRexSaysItsSessionAndBlock(t *testing.T) {
 				out, _ := exec.Command("pgrep", "-P", strconv.Itoa(pane.Process.Pid)).Output()
 				fmt.Sscanf(string(out), "%d", &pid)
 			}
+			t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
 			f.write(filepath.Join(home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"0f0f0f0f-1111-2222-3333-555555555562","cwd":"/srv","status":"idle"}`, pid))
 			f.write(filepath.Join(home, ".local", "bin"), "rex", fmt.Sprintf(`#!/bin/sh
 case "$*" in
 "--autostart=false --timeout 2s ls --json") printf '{\n  "sessions": [\n    {\n      "session_id": "session:01a0",\n      "label": "other"\n    },\n    {\n      "session_id": "session:01a1",\n      "label": "work"\n    }\n  ]\n}\n' ;;
 "--autostart=false --timeout 2s block ls -s session:01a0 --json") printf '{\n  "blocks": [\n    {\n      "block_id": "block:01b0",\n      "label": "shell"\n    }\n  ]\n}\n' ;;
 "--autostart=false --timeout 2s block ls -s session:01a1 --json") printf '{\n  "blocks": [\n    {\n      "block_id": "block:01a2",\n      "label": "shell"\n    }\n  ]\n}\n' ;;
-"--autostart=false --timeout 2s block call --block block:01b0 process") echo '{"last_exit":null,"child":{"pid":1,"name":"login"}}' ;;
-"--autostart=false --timeout 2s block call --block block:01a2 process") echo '{"last_exit":null,"child":{"pid":%d,"user_id":501,"name":"sh"},"foreground":{"pid":%d}}' ;;
+"--autostart=false --timeout 2s block call -s session:01a0 --block block:01b0 process") echo '{"last_exit":null,"child":{"pid":1,"name":"login"}}' ;;
+"--autostart=false --timeout 2s block call -s session:01a1 --block block:01a2 process") echo '{"last_exit":null,"child":{"pid":%d,"user_id":501,"name":"sh"},"foreground":{"pid":%d}}' ;;
 *) exit 1 ;;
 esac
 `, pane.Process.Pid, pid))

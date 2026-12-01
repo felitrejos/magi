@@ -8,9 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -48,7 +46,7 @@ exec "${MAGI_TEST_LOGIN_SHELL:-sh}" -c "$*"
 
 const fakeRex = `#!/bin/sh
 state=$MAGI_TEST_REX
-mkdir -p "$state/sessions" "$state/windows" "$state/blocks"
+mkdir -p "$state/sessions" "$state/windows" "$state/blocks" "$state/exited"
 printf '%s\n' "$*" >> "$state/calls"
 if [ -e "$state/down" ]; then
   echo "Error: the Rex server could not be reached" >&2
@@ -94,7 +92,7 @@ missing() {
 }
 prune() {
   for b in "$state"/blocks/*; do
-    if [ -f "$b/pid" ] && ! kill -0 "$(cat "$b/pid")" 2>/dev/null; then rm -rf "$b"; fi
+    if [ -e "$state/exited/${b##*/}" ]; then rm -rf "$b"; fi
   done
   for w in "$state"/windows/*; do
     if [ -d "$w" ] && ! cat "$state"/blocks/*/window 2>/dev/null | grep -qxF "${w##*/}"; then rm -rf "$w"; fi
@@ -113,7 +111,7 @@ start() {
   printf '%s\n' "$w" > "$state/blocks/.$b/window"
   mkfifo "$state/blocks/.$b/input"
   exec 3<>"$state/blocks/.$b/input"
-  (cd "$cwd" && REX_BLOCK=$b && export REX_BLOCK && exec "$@") <&3 3<&- > "$state/blocks/.$b/log" 2>&1 &
+  (cd "$cwd" && REX_BLOCK=$b && export REX_BLOCK && "$@"; : > "$state/exited/$b") <&3 3<&- > "$state/blocks/.$b/log" 2>&1 &
   echo $! > "$state/blocks/.$b/pid"
   exec 3<&-
   mv "$state/blocks/.$b" "$state/blocks/$b"
@@ -133,8 +131,15 @@ find_session() {
   done
   missing session "$1"
 }
+in_scope() { [ -d "$1" ] && { [ -z "$scope" ] || [ "$(cat "$1/session")" = "$scope" ]; }; }
 first=${pos%%
 *}
+scope=
+if [ -n "$session" ]; then
+  scope=$(find_session "$session") || exit
+elif [ -n "$REX_BLOCK" ] && [ -d "$state/blocks/$REX_BLOCK" ]; then
+  scope=$(cat "$state/blocks/$REX_BLOCK/session")
+fi
 prune
 case $command in
   ls)
@@ -156,14 +161,13 @@ case $command in
     printf '{\n  "session_id": "%s",\n  "initial_windows": [\n    {\n      "window_id": "%s",\n      "block_ids": [\n        "%s"\n      ],\n      "revision": 1\n    }\n  ]\n}\n' "$s" "$w" "$b"
     ;;
   "window new")
-    s=$(find_session "$session") || exit
     w=$(next window) b=$(next block)
-    start "$b" "$s" "$w" "$@"
-    open_window "$s" "$w" "$first"
+    start "$b" "$scope" "$w" "$@"
+    open_window "$scope" "$w" "$first"
     printf '{\n  "window_id": "%s",\n  "block_ids": [\n    "%s"\n  ],\n  "revision": 2\n}\n' "$w" "$b"
     ;;
   split)
-    [ -d "$state/blocks/$block" ] || missing block "$block"
+    in_scope "$state/blocks/$block" || missing block "$block"
     w=$(cat "$state/blocks/$block/window")
     b=$(next block)
     start "$b" "$(cat "$state/blocks/$block/session")" "$w" "$@"
@@ -171,17 +175,15 @@ case $command in
     printf '{\n  "anchor_id": "%s",\n  "block_ids": [\n    "%s"\n  ],\n  "split_ids": [\n    "%s"\n  ],\n  "revision": 3\n}\n' "$block" "$b" "$(next split)"
     ;;
   "window ls")
-    s=$(find_session "$session") || exit
     for w in "$state"/windows/*; do
-      if [ -d "$w" ] && [ "$(cat "$w/session")" = "$s" ]; then echo "${w##*/}"; fi
+      if [ -d "$w" ] && [ "$(cat "$w/session")" = "$scope" ]; then echo "${w##*/}"; fi
     done
     ;;
   "block ls")
-    s=$(find_session "$session") || exit
     printf '{\n  "blocks": ['
     sep=
     for b in "$state"/blocks/*; do
-      if [ -d "$b" ] && [ "$(cat "$b/session")" = "$s" ]; then
+      if [ -d "$b" ] && [ "$(cat "$b/session")" = "$scope" ]; then
         printf '%s\n    {\n      "block_id": "%s",\n      "label": "shell",\n      "window_id": "%s"\n    }' "$sep" "${b##*/}" "$(cat "$b/window")"
         sep=,
       fi
@@ -189,19 +191,19 @@ case $command in
     printf '\n  ]\n}\n'
     ;;
   "block call")
-    [ -d "$state/blocks/$block" ] || missing block "$block"
+    in_scope "$state/blocks/$block" || missing block "$block"
     printf '{"last_exit":null,"child":{"pid":%s,"name":"sh"}}\n' "$(cat "$state/blocks/$block/pid")"
     ;;
   "block close")
     printf '%s' "$pos" | while read -r b; do
-      [ -d "$state/blocks/$b" ] || missing block "$b"
+      in_scope "$state/blocks/$b" || missing block "$b"
       end "$state/blocks/$b"
     done || exit
     prune
     ;;
   "window close")
     printf '%s' "$pos" | while read -r w; do
-      [ -d "$state/windows/$w" ] || missing window "$w"
+      in_scope "$state/windows/$w" || missing window "$w"
       for b in "$state"/blocks/*; do
         if [ -d "$b" ] && [ "$(cat "$b/window")" = "$w" ]; then end "$b"; fi
       done
@@ -487,6 +489,7 @@ func (f *fixture) rexWindows() string {
 }
 
 func (f *fixture) endRex() {
+	os.Remove(f.rexState("down"))
 	sessions, _ := filepath.Glob(f.rexState("sessions", "*"))
 	pids, _ := filepath.Glob(f.rexState("blocks", "*", "pid"))
 	if len(sessions) == 0 {
@@ -498,12 +501,16 @@ func (f *fixture) endRex() {
 	f.rex(append([]string{"kill"}, sessions...)...)
 	deadline := time.Now().Add(5 * time.Second)
 	for _, path := range pids {
-		data, _ := os.ReadFile(path)
-		pid, _ := strconv.Atoi(strings.TrimSpace(string(data)))
-		for pid > 0 && syscall.Kill(pid, 0) == nil && time.Now().Before(deadline) {
+		pid := strings.TrimSpace(f.read(filepath.Dir(path), "pid"))
+		for running(pid) && time.Now().Before(deadline) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	}
+}
+
+func running(pid string) bool {
+	state, err := exec.Command("ps", "-o", "stat=", "-p", pid).Output()
+	return err == nil && !strings.HasPrefix(strings.TrimSpace(string(state)), "Z")
 }
 
 func (f *fixture) allow(dir string) {

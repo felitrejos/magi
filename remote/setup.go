@@ -328,15 +328,12 @@ func doctor(cfg Config, name string, h Host, plugin magiPlugin, pluginErr error,
 	_, err = exec.LookPath("ssh")
 	c.check(err, "ssh is installed", "install ssh")
 	doctorMachine(c, versions, local, "this machine", cfg.LocalRoots)
-	running := watchRunning()
-	_, rexErr := rexStatus(local)
-	switch {
-	case running && rexErr != nil:
-		c.warn("magi watch runs here but Rex isn't answering here", "install Rex here and start it: a session handed back here opens in Rex")
-	case running:
-		c.pass("magi watch runs here, so sessions on other machines can be handed back")
-	default:
+	if !watchRunning() {
 		c.warn("magi watch isn't running here", "other machines can't hand sessions back here until it does; its service log says why")
+	} else if _, err := rexStatus(local); err != nil {
+		c.warn("magi watch runs here but Rex isn't answering here", "install Rex here and start it: a session handed back here opens in Rex")
+	} else {
+		c.pass("magi watch runs here, so sessions on other machines can be handed back")
 	}
 	fmt.Fprintf(out, "\n%s\n", name)
 	b, _ := h.budget()

@@ -16,8 +16,8 @@ type Tab struct {
 	SessionCreated bool
 }
 
-func InDir(dir string, command ...string) []string {
-	return append([]string{"sh", "-c", `cd -- "$1" && shift && PATH="$HOME/.local/bin:$PATH" exec "$@"`, "magi", dir}, command...)
+func WithLocalBin(command ...string) []string {
+	return append([]string{"sh", "-c", `PATH="$HOME/.local/bin:$PATH" exec "$@"`, "magi"}, command...)
 }
 
 type Rex struct {
@@ -61,7 +61,7 @@ func (x Rex) Start(group, label, dir string, command []string, focus bool) (Tab,
 	if err != nil {
 		return Tab{}, err
 	}
-	shell := append([]string{"--cwd", dir, "--json", "--"}, InDir(dir, command...)...)
+	shell := append([]string{"--cwd", dir, "--json", "--"}, WithLocalBin(command...)...)
 	var c created
 	if session == "" {
 		if err := x.json(&c, append([]string{"new", group, "--window", label}, shell...)...); err != nil {
@@ -92,21 +92,21 @@ func (x Rex) session(label string) (string, error) {
 		return "", err
 	}
 	for _, s := range listed.Sessions {
-		if s.Label == label {
+		if strings.EqualFold(s.Label, label) {
 			return s.ID, nil
 		}
 	}
 	return "", nil
 }
 
-func (x Rex) Split(anchor string, below bool, dir string, command []string) (string, error) {
+func (x Rex) Split(session, anchor string, below bool, dir string, command []string) (string, error) {
 	placement := []string{"--split", "right"}
 	if below {
 		placement = []string{"--split", "below", "--ratio", "35"}
 	}
 	var c created
-	args := append(append([]string{"split", "-b", anchor}, placement...), "--focus=false", "--cwd", dir, "--json", "--")
-	if err := x.json(&c, append(args, command...)...); err != nil {
+	args := append(append([]string{"split", "-s", session, "-b", anchor}, placement...), "--focus=false", "--cwd", dir, "--json", "--")
+	if err := x.json(&c, append(args, WithLocalBin(command...)...)...); err != nil {
 		return "", err
 	}
 	if len(c.Blocks) != 1 {
@@ -131,11 +131,11 @@ func (x Rex) Show(tab Tab) ([]string, error) {
 	shown := 0
 	var errs []error
 	for _, c := range listed.Clients {
-		if c.Info.Kind != "app" || c.State != "connected" {
+		if c.Info.Kind != "app" || c.State == "lost" {
 			continue
 		}
-		if _, err := x.run("-C", c.ID, "do", "session.select", "session_id="+tab.Session, "window_id="+tab.Window); err != nil {
-			errs = append(errs, fmt.Errorf("the Rex app connected to %s didn't show it, so turn on Remote Control in its settings: %w", x.Machine.Name(), err))
+		if _, err := x.run("--timeout", "5s", "-C", c.ID, "do", "session.select", "session_id="+tab.Session, "window_id="+tab.Window); err != nil {
+			errs = append(errs, fmt.Errorf("the Rex app connected to %s didn't show it; it needs Remote Control turned on in its settings: %w", x.Machine.Name(), err))
 			continue
 		}
 		shown++
@@ -147,29 +147,20 @@ func (x Rex) Show(tab Tab) ([]string, error) {
 }
 
 func (x Rex) Discard(tab Tab) error {
-	switch {
-	case tab.SessionCreated:
+	if tab.Window == "" {
+		return nil
+	}
+	if tab.SessionCreated {
 		out, err := x.run("--autostart=false", "window", "ls", "-s", tab.Session, "-q", "--short=false")
 		if err != nil {
 			return gone(err)
 		}
 		if !slices.ContainsFunc(strings.Fields(string(out)), func(w string) bool { return w != tab.Window }) {
-			return x.kill(tab.Session)
+			_, err := x.run("--autostart=false", "kill", tab.Session)
+			return gone(err)
 		}
-		return x.closeWindow(tab.Window)
-	case tab.Window != "":
-		return x.closeWindow(tab.Window)
 	}
-	return nil
-}
-
-func (x Rex) kill(session string) error {
-	_, err := x.run("--autostart=false", "kill", session)
-	return gone(err)
-}
-
-func (x Rex) closeWindow(window string) error {
-	_, err := x.run("--autostart=false", "window", "close", window)
+	_, err := x.run("--autostart=false", "window", "close", "-s", tab.Session, tab.Window)
 	return gone(err)
 }
 

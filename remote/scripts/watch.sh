@@ -31,7 +31,7 @@ usage() {
 rexpanes() {
   rex --autostart=false --timeout 2s ls --json 2>/dev/null | sed -n 's/^ *"session_id": "\([^"]*\)".*/\1/p' | while read -r session; do
     rex --autostart=false --timeout 2s block ls -s "$session" --json 2>/dev/null | sed -n 's/^ *"block_id": "\([^"]*\)".*/\1/p' | while read -r block; do
-      pid=$(rex --autostart=false --timeout 2s block call --block "$block" process 2>/dev/null | sed -n 's/.*"child":{"pid":\([0-9]*\).*/\1/p')
+      pid=$(rex --autostart=false --timeout 2s block call -s "$session" --block "$block" process 2>/dev/null | sed -n 's/.*"child":{"pid":\([0-9]*\).*/\1/p')
       if [ -n "$pid" ]; then printf 'rex %s %s %s\n' "$pid" "$session" "$block"; fi
     done
   done

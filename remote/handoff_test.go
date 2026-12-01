@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
@@ -31,57 +34,77 @@ func TestAHandoffWorksWhenTheServersLoginShellIsTcsh(t *testing.T) {
 	}
 }
 
-func TestRexLauncherOpensItsOwnWindowAndCleansUp(t *testing.T) {
+const rexClients = `{
+  "clients": [
+    {"client_id": "client:mac", "info": {"kind": "app", "platform": "macos"}, "connection_state": "connected"},
+    {"client_id": "client:phone", "info": {"kind": "app", "platform": "ios"}},
+    {"client_id": "client:lost", "info": {"kind": "app", "platform": "ios"}, "connection_state": "lost"},
+    {"client_id": "client:cli", "info": {"kind": "cli"}, "connection_state": "connected"}
+  ]
+}
+`
+
+func TestTheRexLauncherOpensShowsAndClosesOnlyItsOwnTabs(t *testing.T) {
 	f := newFixture(t)
+	var mine struct {
+		Windows []struct {
+			Blocks []string `json:"block_ids"`
+		} `json:"initial_windows"`
+	}
+	if err := json.Unmarshal([]byte(f.rex("new", "Acme", "--window", "shell", "--json", "--", "sleep", "60")), &mine); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REX_BLOCK", mine.Windows[0].Blocks[0])
 	rex := sh.Rex{Machine: f.remoteHost()}
 
-	first, err := rex.Start(`my.group "x"`, "api · claude", f.remote, []string{"sleep", "60"}, true)
+	joined, err := rex.Start("acme", "api · claude", f.remote, []string{"sh", "-c", `printf %s "${LC_ALL-}" > "$HOME/lc"; exec sleep 60`}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !first.SessionCreated || !strings.HasPrefix(first.Session, "session:") || !strings.HasPrefix(first.Window, "window:") || !strings.HasPrefix(first.Block, "block:") {
-		t.Fatalf("first tab = %+v", first)
-	}
-	second, err := rex.Start(`my.group "x"`, "web · claude", f.remote, []string{"sleep", "60"}, false)
+	first, err := rex.Start(`my.group "x"`, "web · claude", f.remote, []string{"sleep", "60"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.SessionCreated || second.Session != first.Session {
-		t.Fatalf("second tab = %+v, want a window in the same session", second)
+	second, err := rex.Start(`my.group "x"`, "docs · claude", f.remote, []string{"sleep", "60"}, false)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := f.rexWindows(); got != "my.group \"x\" api · claude\nmy.group \"x\" web · claude" {
-		t.Errorf("windows = %q", got)
+	if joined.SessionCreated || !first.SessionCreated || second.SessionCreated || second.Session != first.Session || !strings.HasPrefix(first.Block, "block:") {
+		t.Fatalf("tabs = %+v, %+v, %+v, want the user's Acme session joined and one new session for both my.group tabs", joined, first, second)
 	}
 	if active := strings.TrimSpace(f.read(f.rexState("sessions", first.Session), "active")); active != first.Window {
 		t.Errorf("the active window is %s, want the first one, since the second didn't take focus", active)
 	}
-	if err := rex.Discard(second); err != nil {
+	if !waitForFile(t, filepath.Join(f.home, "lc"), 5*time.Second) || f.read(f.home, "lc") == "C" {
+		t.Errorf("the tab started with magi's LC_ALL=C")
+	}
+	if _, err := rex.Split(first.Session, first.Block, true, f.remote, []string{"sleep", "60"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := rex.Discard(first); err != nil {
-		t.Fatal(err)
-	}
-	if sessions := f.rex("ls", "--json"); strings.Contains(sessions, "my.group") {
-		t.Errorf("session left behind: %s", sessions)
-	}
-	if err := rex.Discard(first); err != nil {
-		t.Errorf("discarding a tab that's already gone: %v", err)
-	}
-}
+	f.rex("window", "new", "-s", first.Session, "notes", "--json", "--", "sleep", "60")
 
-func TestDiscardingTheTabThatStartedASessionLeavesTheUsersOtherTabs(t *testing.T) {
-	f := newFixture(t)
-	rex := sh.Rex{Machine: f.remoteHost()}
-	tab, err := rex.Start("acme", "api · claude", f.remote, []string{"sleep", "60"}, true)
-	if err != nil {
-		t.Fatal(err)
+	f.write(f.rexState(), "clients.json", rexClients)
+	if shown, err := rex.Show(first); err != nil || !slices.Equal(shown, []string{"Rex on fakehost (2 connected)"}) {
+		t.Errorf("shown = %q, %v", shown, err)
 	}
-	f.rex("window", "new", "-s", "acme", "notes", "--json", "--", "sleep", "60")
-	if err := rex.Discard(tab); err != nil {
-		t.Fatal(err)
+	asked := slices.DeleteFunc(strings.Split(f.read(f.rexState(), "calls"), "\n"), func(call string) bool { return !strings.Contains(call, " do ") })
+	for i, client := range []string{"client:mac", "client:phone"} {
+		if want := "--timeout 5s -C " + client + " do session.select session_id=" + first.Session + " window_id=" + first.Window; i >= len(asked) || asked[i] != want {
+			t.Errorf("rex was asked %q, want %q", asked, want)
+		}
 	}
-	if got := f.rexWindows(); got != "acme notes" {
-		t.Errorf("windows = %q, want only the user's own tab left in the acme session", got)
+	f.write(f.rexState(), "remote-control-off", "")
+	if _, err := rex.Show(first); err == nil || !strings.Contains(err.Error(), "the Rex app connected to fakehost didn't show it; it needs Remote Control turned on in its settings") {
+		t.Errorf("showing it with Remote Control off: %v", err)
+	}
+
+	for _, tab := range []sh.Tab{second, first, joined, first} {
+		if err := rex.Discard(tab); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := f.rexWindows(); got != "Acme shell\nmy.group \"x\" notes" {
+		t.Errorf("windows = %q, want only the user's own tabs left", got)
 	}
 }
 
@@ -90,12 +113,13 @@ func TestAHandoffMovesTheSessionAndOpensItInItsOwnTab(t *testing.T) {
 	id := "0f0f0f0f-1111-2222-3333-444444444444"
 	h := f.handoffToServer(id)
 	f.messUp(f.local)
+	f.write(f.rexState(), "clients.json", rexClients)
 	res, err := agreed(t, runMove, h).Run(context.Background())
 	if err != nil {
 		t.Fatalf("handoff failed after %s: %v", res.Summary(), err)
 	}
-	if res.ToDir != f.remote || res.NewFolder != "" {
-		t.Errorf("handed off to %s (new folder %q), want the existing clone %s", res.ToDir, res.NewFolder, f.remote)
+	if res.ToDir != f.remote || res.NewFolder != "" || res.Where != "open in Rex on fakehost (2 connected)" {
+		t.Errorf("handed off to %s (new folder %q) and %s, want the existing clone %s open in the connected Rex apps", res.ToDir, res.NewFolder, res.Where, f.remote)
 	}
 	if got, want := f.git(f.remote, "status", "--porcelain"), f.git(f.local, "status", "--porcelain"); got != want {
 		t.Errorf("server status:\n%s\nwant:\n%s", got, want)
@@ -112,50 +136,6 @@ func TestAHandoffMovesTheSessionAndOpensItInItsOwnTab(t *testing.T) {
 	}
 	if windows := f.rexWindows(); windows != "acme api · claude" {
 		t.Errorf("Rex windows = %q, want the session's own tab in the acme session", windows)
-	}
-}
-
-const rexClients = `{
-  "clients": [
-    {"client_id": "client:app", "info": {"kind": "app", "platform": "macos"}, "connection_state": "connected"},
-    {"client_id": "client:away", "info": {"kind": "app", "platform": "ios"}, "connection_state": "away"},
-    {"client_id": "client:cli", "info": {"kind": "cli"}, "connection_state": "connected"},
-    {"client_id": "client:bare", "connection_state": "connected"}
-  ]
-}
-`
-
-func TestAHandoffShowsTheNewTabInTheConnectedRexApps(t *testing.T) {
-	f := newFixture(t)
-	f.write(f.rexState(), "clients.json", rexClients)
-	res, err := f.handoffToServer("0f0f0f0f-1111-2222-3333-444444444445").Run(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Where != "open in Rex on fakehost (1 connected)" || len(res.Notes) > 0 {
-		t.Errorf("where = %q, notes %q", res.Where, res.Noted())
-	}
-	var asked []string
-	for _, call := range strings.Split(f.read(f.rexState(), "calls"), "\n") {
-		if strings.Contains(call, " do ") {
-			asked = append(asked, call)
-		}
-	}
-	if len(asked) != 1 || !strings.HasPrefix(asked[0], "-C client:app do session.select session_id=session:") || !strings.Contains(asked[0], " window_id=window:") {
-		t.Errorf("rex was asked %q, want the connected app alone to show the new tab", asked)
-	}
-}
-
-func TestAHandoffSaysWhenTheRexAppCantShowTheNewTab(t *testing.T) {
-	f := newFixture(t)
-	f.write(f.rexState(), "clients.json", rexClients)
-	f.write(f.rexState(), "remote-control-off", "")
-	res, err := f.handoffToServer("0f0f0f0f-1111-2222-3333-444444444446").Run(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Where != "running in Rex session acme on fakehost" || !strings.Contains(res.Noted(), "showing the new tab failed: the Rex app connected to fakehost didn't show it, so turn on Remote Control in its settings") {
-		t.Errorf("where = %q, notes %q", res.Where, res.Noted())
 	}
 }
 

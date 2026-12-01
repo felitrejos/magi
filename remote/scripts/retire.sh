@@ -10,9 +10,9 @@ fi
 mv -- "$transcript" "$transcript.handed-off-to-$host" || exit
 record=$HOME/.magi/tabs/$session_id
 if [ -f "$record" ]; then
-  { read -r _; read -r tab_window; } < "$record"
+  { read -r tab_session; read -r tab_window; } < "$record"
   rm -f "$record"
-  rex --autostart=false window close "$tab_window"
+  rex --autostart=false window close -s "$tab_session" "$tab_window"
 elif [ -n "$rex_block" ]; then
   rex --autostart=false block close "$rex_block"
 fi
