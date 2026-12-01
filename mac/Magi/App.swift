@@ -107,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             withdrawStale()
         }
         withdraw(glance.stopped(after: shown))
-        for line in started.values.map(\.announcement).sorted() + (shown?.answering.subtracting(glance.answering).sorted() ?? []).map({ "\($0) stopped answering" }) {
+        for line in started.values.map(\.announcement).sorted() + (shown?.answering.subtracting(glance.answering).sorted() ?? []).map({ "\($0) stopped answering" }) + glance.settled(after: shown) {
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: line, .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }
         item.length = icon.fittingSize.width
@@ -239,8 +239,15 @@ final class Panel: NSPanel {
     override var canBecomeKey: Bool { true }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "," else { return super.performKeyEquivalent(with: event) }
-        settings()
+        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else { return super.performKeyEquivalent(with: event) }
+        switch event.charactersIgnoringModifiers {
+        case ",":
+            settings()
+        case "m":
+            firstResponder?.keyDown(with: event)
+        default:
+            return super.performKeyEquivalent(with: event)
+        }
         return true
     }
 }

@@ -34,6 +34,7 @@ targets:
       - Magi/Open.swift
       - Magi/Store.swift
       - Magi/Move.swift
+      - Magi/MoveCard.swift
       - Magi/PanelView.swift
       - Magi/Scope.swift
       - Magi/Settings.swift
