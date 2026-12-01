@@ -1,5 +1,6 @@
 #!/bin/sh
 name=$1 cli=$2 copies=$3
+PATH=$HOME/.local/bin:$PATH
 wanted=$HOME/.magi/wanted
 if [ -n "$name" ]; then
   mkdir -p "$HOME/.magi/watchers" "$wanted"
@@ -27,26 +28,40 @@ usage() {
     }'
   fi
 }
+rexpanes() {
+  rex --autostart=false --timeout 2s ls --json 2>/dev/null | sed -n 's/^ *"session_id": "\([^"]*\)".*/\1/p' | while read -r session; do
+    rex --autostart=false --timeout 2s block ls -s "$session" --json 2>/dev/null | sed -n 's/^ *"block_id": "\([^"]*\)".*/\1/p' | while read -r block; do
+      pid=$(rex --autostart=false --timeout 2s block call --block "$block" process 2>/dev/null | sed -n 's/.*"child":{"pid":\([0-9]*\).*/\1/p')
+      if [ -n "$pid" ]; then printf 'rex %s %s %s\n' "$pid" "$session" "$block"; fi
+    done
+  done
+}
 places() {
-  {
-    if [ "$os" = Darwin ]; then
-      tmux list-panes -a -F 'pane #{pane_pid} #{pane_id} #{session_id}' \; list-clients -F 'client #{client_activity} #{client_pid} #{client_tty} #{session_id}' 2>/dev/null
-      ps -A -o pid= -o ppid= -o tty=
-    else
-      tmux list-panes -a -F 'pane #{pane_pid} #{pane_id} #{session_id}' 2>/dev/null
-      ps -A -o pid= -o ppid=
-      for pid in $1; do
-        tr '\0' '\n' 2>/dev/null < "/proc/$pid/environ" | sed -n "s/^REX_SESSION=/rex $pid session /p; s/^REX_BLOCK=/rex $pid block /p"
-      done
-    fi
-  } | awk -v pids="$1" -v os="$os" "$quote"'
+  if [ "$os" = Darwin ]; then
+    seen=$(tmux list-panes -a -F 'pane #{pane_pid} #{pane_id} #{session_id}' \; list-clients -F 'client #{client_activity} #{client_pid} #{client_tty} #{session_id}' 2>/dev/null; ps -A -o pid= -o ppid= -o tty=)
+  else
+    seen=$(tmux list-panes -a -F 'pane #{pane_pid} #{pane_id} #{session_id}' 2>/dev/null; ps -A -o pid= -o ppid=)
+  fi
+  panes=
+  if command -v rex >/dev/null && ! printf '%s\n' "$seen" | awk -v pids="$1" '
+    $1 == "pane" { pane[$2] = 1 }
+    $1 ~ /^[0-9]+$/ { parent[$1] = $2 }
+    END {
+      n = split(pids, p, " ")
+      for (i = 1; i <= n; i++) {
+        for (q = p[i]; q > 1 && !(q in pane); q = parent[q] + 0) continue
+        if (!(q in pane)) exit 1
+      }
+    }'; then
+    panes=$(rexpanes)
+  fi
+  printf '%s\n%s\n' "$seen" "$panes" | awk -v pids="$1" -v os="$os" "$quote"'
     function place(pid, key, value) {
       if (value != "") print "place", pid, key, value
     }
     $1 == "pane" { pane[$2] = $3; sessions[$2] = sessions[$2] " " $4 }
     $1 == "client" && (!($5 in active) || $2 >= active[$5]) { active[$5] = $2 + 0; client[$5] = $3; seat[$5] = $4 }
-    $1 == "rex" && $3 == "session" { rs[$2] = $4 }
-    $1 == "rex" && $3 == "block" { rb[$2] = $4 }
+    $1 == "rex" { rex[$2] = $3 " " $4 }
     $1 ~ /^[0-9]+$/ { parent[$1] = $2; tty[$1] = $3 }
     END {
       n = split(pids, p, " ")
@@ -64,7 +79,8 @@ places() {
           }
         } else {
           if (tty[s] ~ /^tty/) place(s, "tty", "/dev/" tty[s])
-          if (s in rs && s in rb) place(s, "rex", rs[s] " " rb[s])
+          for (q = s; q > 1 && !(q in rex); q = parent[q] + 0) continue
+          if (q in rex) place(s, "rex", rex[q])
           top[s] = s
         }
         for (q = top[s]; q > 1; q = parent[q] + 0) chain[q] = 1

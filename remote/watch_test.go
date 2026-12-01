@@ -600,10 +600,9 @@ func sessionsOnce(t *testing.T, m sh.Machine, w *watcher) {
 	t.Fatal("the watcher never reported its sessions")
 }
 
-func (f *fixture) sleeper(env ...string) int {
+func (f *fixture) sleeper() int {
 	f.t.Helper()
 	cmd := exec.Command("sleep", "60")
-	cmd.Env = append(os.Environ(), env...)
 	if err := cmd.Start(); err != nil {
 		f.t.Fatal(err)
 	}
@@ -661,17 +660,62 @@ esac
 	}
 }
 
-func TestALinuxSessionInRexSaysItsSessionAndBlock(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("only Linux shows other processes their environment")
+func TestASessionInRexSaysItsSessionAndBlock(t *testing.T) {
+	for _, remote := range []bool{false, true} {
+		t.Run(fmt.Sprint("remote=", remote), func(t *testing.T) {
+			f := newFixture(t)
+			f.tool("tmux", "#!/bin/sh\n")
+			home, m := f.home, sh.Machine(f.machine())
+			if remote {
+				home, m = f.serverHome(), f.remoteHost()
+			}
+			pane := exec.Command("sh", "-c", "sleep 60; :")
+			if err := pane.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { pane.Process.Kill(); pane.Wait() })
+			var pid int
+			for deadline := time.Now().Add(5 * time.Second); pid == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+				out, _ := exec.Command("pgrep", "-P", strconv.Itoa(pane.Process.Pid)).Output()
+				fmt.Sscanf(string(out), "%d", &pid)
+			}
+			f.write(filepath.Join(home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"0f0f0f0f-1111-2222-3333-555555555562","cwd":"/srv","status":"idle"}`, pid))
+			f.write(filepath.Join(home, ".local", "bin"), "rex", fmt.Sprintf(`#!/bin/sh
+case "$*" in
+"--autostart=false --timeout 2s ls --json") printf '{\n  "sessions": [\n    {\n      "session_id": "session:01a0",\n      "label": "other"\n    },\n    {\n      "session_id": "session:01a1",\n      "label": "work"\n    }\n  ]\n}\n' ;;
+"--autostart=false --timeout 2s block ls -s session:01a0 --json") printf '{\n  "blocks": [\n    {\n      "block_id": "block:01b0",\n      "label": "shell"\n    }\n  ]\n}\n' ;;
+"--autostart=false --timeout 2s block ls -s session:01a1 --json") printf '{\n  "blocks": [\n    {\n      "block_id": "block:01a2",\n      "label": "shell"\n    }\n  ]\n}\n' ;;
+"--autostart=false --timeout 2s block call --block block:01b0 process") echo '{"last_exit":null,"child":{"pid":1,"name":"login"}}' ;;
+"--autostart=false --timeout 2s block call --block block:01a2 process") echo '{"last_exit":null,"child":{"pid":%d,"user_id":501,"name":"sh"},"foreground":{"pid":%d}}' ;;
+*) exit 1 ;;
+esac
+`, pane.Process.Pid, pid))
+			if err := os.Chmod(filepath.Join(home, ".local", "bin", "rex"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
+			sessionsOnce(t, m, w)
+			if s := readLive(t, "box").Sessions; len(s) != 1 || s[0].Rex == nil || *s[0].Rex != (rex{Session: "session:01a1", Block: "block:01a2"}) {
+				t.Errorf("live sessions = %+v, want the Rex session and block whose pane runs it", s)
+			}
+		})
 	}
+}
+
+func TestRexIsAskedOnlyForSessionsThatRunOutsideTmux(t *testing.T) {
 	f := newFixture(t)
-	pid := f.sleeper("REX_SESSION=session:01a1", "REX_BLOCK=block:01a2")
-	f.write(filepath.Join(f.home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"0f0f0f0f-1111-2222-3333-555555555562","cwd":"/srv","status":"idle"}`, pid))
+	pid := f.sleeper()
+	f.write(filepath.Join(f.home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"0f0f0f0f-1111-2222-3333-555555555563","cwd":"/srv","status":"idle"}`, pid))
+	f.tool("tmux", fmt.Sprintf("#!/bin/sh\necho 'pane %d %%1 $1'\n", pid))
+	asked := filepath.Join(f.home, "rex-asked")
+	f.tool("rex", "#!/bin/sh\ntouch "+strconv.Quote(asked)+"\n")
 	w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
 	sessionsOnce(t, f.machine(), w)
-	if s := readLive(t, "box").Sessions; len(s) != 1 || s[0].Rex == nil || *s[0].Rex != (rex{Session: "session:01a1", Block: "block:01a2"}) || s[0].App != "" || s[0].TTY != "" {
-		t.Errorf("live sessions = %+v, want the Rex session and block from its environment", s)
+	if s := readLive(t, "box").Sessions; len(s) != 1 || s[0].Tmux != "%1" {
+		t.Fatalf("live sessions = %+v, want the session in tmux pane %%1", s)
+	}
+	if _, err := os.Stat(asked); err == nil {
+		t.Error("rex was asked about a session already placed in tmux")
 	}
 }
 
