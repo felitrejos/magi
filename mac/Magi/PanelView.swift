@@ -65,6 +65,7 @@ struct PanelView: View {
     }
 
     private func escape() {
+        guard carry.row == nil else { return carry.abandon() }
         guard let row = carded, store.transfer(row.id)?.buttons.isEmpty == false else { return back() }
         store.cancel(row.id)
         highlight = row.id
@@ -325,7 +326,7 @@ struct SessionList: View {
                 VStack(spacing: 0) {
                     SessionRow(row: row, showsMachine: showsMachine, highlighted: transfer == nil && focused, usage: scope != nil, now: now, movable: store.movable(row), targets: { store.targets(row) }, open: open) { store.move(row, to: $0) }
                         .opacity(carry.row?.id == row.id ? 0.4 : 1)
-                        .animation(.easeOut(duration: 0.2), value: carry.row?.id == row.id)
+                        .animation(Carry.fade, value: carry.row?.id == row.id)
                         .gesture(lifting(row), isEnabled: store.movable(row))
                     if let transfer {
                         MoveCard(transfer: transfer, highlight: highlight) { store.press($0, on: row.id) }
@@ -360,6 +361,9 @@ struct SessionList: View {
                 .onDisappear {
                     frames.byID[row.id] = nil
                     frames.rows[row.id] = nil
+                    if carry.row?.id == row.id {
+                        carry.cancel()
+                    }
                 }
                 .id(row.id)
                 .transition(.blurReplace)
@@ -472,13 +476,9 @@ struct SessionRow: View {
     let open: (Route) -> Void
     let move: (String) -> Void
 
-    private var waiting: Bool {
-        row.session.state == "waiting"
-    }
-
     var body: some View {
         RowLabel(row: row, showsMachine: showsMachine, usage: usage, now: now)
-            .choice(row.route, highlighted: highlighted, height: waiting && row.session.waitingOn != nil ? 62 : 44, label: accessibility, open: open)
+            .choice(row.route, highlighted: highlighted, height: row.waiting && row.session.waitingOn != nil ? 62 : 44, label: accessibility, open: open)
             .accessibilityActions {
                 if movable {
                     ForEach(targets().filter { $0.refusal == nil }) { target in
@@ -522,10 +522,6 @@ struct RowLabel: View {
     let usage: Bool
     let now: Date
 
-    private var waiting: Bool {
-        row.session.state == "waiting"
-    }
-
     var body: some View {
         let route = row.route
         let elapsed = row.elapsed(now: now)
@@ -533,11 +529,11 @@ struct RowLabel: View {
             StateSymbol(state: row.session.state)
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.session.title)
-                    .font(.body.weight(waiting ? .semibold : .regular))
+                    .font(.body.weight(row.waiting ? .semibold : .regular))
                 Text(showsMachine ? "\(row.session.folderName) \u{00B7} \(row.machine)" : row.session.folderName)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                if waiting, let question = row.session.waitingOn {
+                if row.waiting, let question = row.session.waitingOn {
                     Text(question)
                         .font(.callout)
                         .lineLimit(2)
@@ -568,6 +564,10 @@ struct RowLabel: View {
 }
 
 extension Row {
+    var waiting: Bool {
+        session.state == "waiting"
+    }
+
     func elapsed(now: Date) -> String? {
         guard let since = session.since, now.timeIntervalSince(since) >= 60 else { return nil }
         return span(now.timeIntervalSince(since))

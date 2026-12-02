@@ -120,6 +120,22 @@ struct CarryTests {
         let carry = carried(to: CGPoint(x: 60, y: 120))
         carry.lift(Row(machine: "laptop", remote: nil, session: session("notes")), grip: grip, home: .zero, reduced: false)
         #expect(carry.row?.id == "blog")
+        carry.cancel()
+    }
+
+    @Test func escapeSendsTheRowBackAndHoldsUntilTheGestureEnds() {
+        let carry = carried(to: CGPoint(x: 60, y: 320))
+        var moved = 0
+        carry.abandon()
+        carry.release { _, _ in moved += 1 }
+        #expect(moved == 0)
+        #expect(carry.row == nil)
+        carry.lift(row, grip: grip, home: .zero, reduced: false)
+        #expect(carry.row == nil)
+        carry.cancel()
+        carry.lift(row, grip: grip, home: .zero, reduced: false)
+        #expect(carry.row?.id == "blog")
+        carry.cancel()
     }
 
     @Test func bouncesTheTileItLandsOnToFivePercent() {

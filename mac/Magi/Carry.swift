@@ -70,7 +70,7 @@ enum Motion {
 
     var turn: Animation {
         switch self {
-        case .lifting: Carry.lift
+        case .lifting: Carry.pickup
         case .carrying: Carry.swing
         case .landing: Carry.land
         case .returning: Carry.back
@@ -79,7 +79,7 @@ enum Motion {
 
     var growth: Animation {
         switch self {
-        case .lifting, .carrying: Carry.lift
+        case .lifting, .carrying: Carry.pickup
         case .landing: Carry.land
         case .returning: Carry.back
         }
@@ -90,7 +90,7 @@ enum Motion {
 @Observable
 final class Carry {
     nonisolated static let space = "carry"
-    nonisolated static let lift = Animation.spring(response: 0.27, dampingFraction: 0.65)
+    nonisolated static let pickup = Animation.spring(response: 0.27, dampingFraction: 0.65)
     nonisolated static let swing = Animation.spring(response: 0.6, dampingFraction: 0.5)
     nonisolated static let land = Animation.spring(response: 0.44, dampingFraction: 0.71)
     nonisolated static let back = Animation.spring(response: 0.35, dampingFraction: 0.85)
@@ -112,13 +112,14 @@ final class Carry {
     @ObservationIgnored private var home = CGPoint.zero
     @ObservationIgnored private var reduced = false
     @ObservationIgnored private var holding = false
+    @ObservationIgnored private var dropped = false
     @ObservationIgnored private var refused = false
     @ObservationIgnored private var pointer = CGPoint.zero
     @ObservationIgnored private var spots: [Spot] = []
     @ObservationIgnored private var settle: Task<Void, Never>?
 
     func lift(_ row: Row, grip: Grip, home: CGPoint, reduced: Bool) {
-        guard self.row == nil else { return }
+        guard self.row == nil, !dropped else { return }
         self.row = row
         self.grip = grip
         self.home = home
@@ -187,19 +188,38 @@ final class Carry {
                 move(row, landing.name)
             }
         } else {
-            withAnimation(Carry.back) {
-                motion = .returning
-                raised = false
-                place(Pose(origin: home, angle: 0, scale: 1))
+            back()
+        }
+    }
+
+    func abandon() {
+        guard letGo() else { return }
+        dropped = true
+        if reduced {
+            withAnimation(Carry.fade) {
+                shown = false
             } completion: { [self] in
                 finish()
             }
+        } else {
+            back()
         }
     }
 
     func cancel() {
+        dropped = false
         guard row != nil, letGo() else { return }
         finish()
+    }
+
+    private func back() {
+        withAnimation(Carry.back, completionCriteria: .removed) {
+            motion = .returning
+            raised = false
+            place(Pose(origin: home, angle: 0, scale: 1))
+        } completion: { [self] in
+            finish()
+        }
     }
 
     private func letGo() -> Bool {

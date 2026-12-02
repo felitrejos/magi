@@ -129,6 +129,28 @@ struct Snapshots {
                 .background(scheme == .light ? Color(white: 0.97) : Color(white: 0.14))
                 .ignoresSafeArea()
                 try await render("tiles-\(kind)-\(scheme == .light ? "light" : "dark")", grid, scheme)
+                let refusals: [[(String, Refusal)]] = [
+                    [("homelab", .waiting), ("laptop", .alreadyHere), ("box", .notAnswering("box"))],
+                    [("homelab", .claudeApp), ("laptop", .notCLI), ("box", .notThisMac)],
+                    [("homelab", .olderMagi("laptop"))],
+                ]
+                let refusing = VStack(alignment: .leading, spacing: 6) {
+                    Text("Tiles that can't take the dragged session")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    ForEach(refusals.indices, id: \.self) { line in
+                        HStack(spacing: 6) {
+                            ForEach(refusals[line], id: \.0) { name, refusal in
+                                Tile(name: name, machine: store.machines[name]!, answers: store.answering.contains(name), selected: false, refusal: refusal, targeted: false, landings: 0, now: now)
+                            }
+                        }
+                        .frame(width: 344, alignment: .leading)
+                    }
+                }
+                .padding(12)
+                .background(scheme == .light ? Color(white: 0.97) : Color(white: 0.14))
+                .ignoresSafeArea()
+                try await render("tiles-refusing-\(kind)-\(scheme == .light ? "light" : "dark")", refusing, scheme)
             }
         }
     }
