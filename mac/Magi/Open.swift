@@ -127,36 +127,54 @@ enum Script {
         (["tell application id \(scripted(app))"] + lines + ["end tell"]).flatMap { ["-e", $0] }
     }
 
-    static func rexClient(_ clients: Data, label: String) throws -> String? {
-        try JSONDecoder.rex.decode(Clients.self, from: clients).clients.last { $0.info?.kind == "app" && $0.info?.label == label && $0.connectionState == "connected" }?.clientId
+    static func showInRex(label: String?, app: String, session: String, block: String, seconds: Int) throws -> [String] {
+        let args = try JSONSerialization.data(withJSONObject: ["app": app, "session": session, "block": block, "seconds": seconds], options: .sortedKeys)
+        return (label.map { ["-S", $0] } ?? []) + ["do", "-", "--args", String(decoding: args, as: UTF8.self)]
     }
 
-    private struct Clients: Decodable {
-        let clients: [Client]
+    static let rexRefused: Int32 = 5
 
-        struct Client: Decodable {
-            let clientId: String
-            let info: Info?
-            let connectionState: String
-        }
-
-        struct Info: Decodable {
-            let kind: String
-            let label: String?
-        }
-    }
+    static let showInRexLua = """
+        local a = rex.args
+        local deadline = os.time() + a.seconds
+        local function must(v, err)
+          if v ~= nil then
+            return v
+          end
+          error(err, 0)
+        end
+        local function show()
+          local client
+          for _, c in ipairs(must(rex.call("client.list", { kinds = { "app" } })).clients) do
+            if c.info.label == a.app and c.connection_state == "connected" then
+              client = c.client_id
+            end
+          end
+          if client == nil then
+            return "no Rex app named " .. a.app .. " is connected"
+          end
+          local _, err = rex.call("client.perform", { client_id = client, action = "session.select", args = { session_id = a.session } })
+          return err
+        end
+        local err = show()
+        while err do
+          if err:find("code=refused", 1, true) then
+            io.stderr:write(err, "\\n")
+            rex.stop(\(rexRefused))
+          end
+          if os.time() >= deadline then
+            error(err, 0)
+          end
+          rex.sleep(0.25)
+          err = show()
+        end
+        must(rex.call("session.attach", { session_id = a.session }))
+        must(rex.call("session.focus_block", { session_id = a.session, block_id = a.block }))
+        """
 }
 
 func scripted(_ text: String) -> String {
     "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
-}
-
-private extension JSONDecoder {
-    static let rex = {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return decoder
-    }()
 }
 
 @MainActor
@@ -189,21 +207,10 @@ enum Opener {
             try await NSWorkspace.shared.open(url, configuration: .init())
         case let .rex(label, session, block):
             let rex = try await rex(until: deadline)
-            let server = label.map { ["-S", $0] } ?? []
             guard let name = SCDynamicStoreCopyComputerName(nil, nil) as String? else { throw Failure.notFound("this Mac's name") }
             try await NSWorkspace.shared.openApplication(at: try required(BundleID.rex), configuration: .init())
-            while true {
-                if let client = try Script.rexClient(await run(rex, server + ["client", "ls", "--json"], until: deadline), label: name) {
-                    do {
-                        try await run(rex, server + ["-C", client, "do", "session.select", "session_id=\(session)"], until: deadline)
-                        break
-                    } catch let failure as Failure where !failure.refused && ContinuousClock.now < deadline {}
-                } else if ContinuousClock.now >= deadline {
-                    throw Failure.notFound("\(name) among Rex's connected apps")
-                }
-                try await Task.sleep(for: .milliseconds(250))
-            }
-            try await run(rex, server + ["block", "focus", "-s", session, block], until: deadline)
+            let seconds = Int(((deadline - .now) / .seconds(1)).rounded(.up))
+            try await run(rex, Script.showInRex(label: label, app: name, session: session, block: block, seconds: seconds), input: Data(Script.showInRexLua.utf8), until: deadline)
         case let .app(bundle, tty):
             if let tty, let focus = Script.focus(tty: tty, in: bundle) {
                 try await run("/usr/bin/osascript", focus, until: deadline)
@@ -236,7 +243,7 @@ enum Opener {
     }
 
     @discardableResult
-    nonisolated static func run(_ tool: String, _ arguments: [String], until deadline: ContinuousClock.Instant) async throws -> Data {
+    nonisolated static func run(_ tool: String, _ arguments: [String], input: Data = Data(), until deadline: ContinuousClock.Instant) async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
             let pending = OSAllocatedUnfairLock<CheckedContinuation<Data, any Error>?>(initialState: continuation)
             let finish = { @Sendable (result: Result<Data, any Error>) -> Void in
@@ -246,14 +253,18 @@ enum Opener {
             let process = Process()
             process.executableURL = URL(filePath: tool)
             process.arguments = arguments
+            let given = Pipe()
             let output = Pipe()
             let errors = Pipe()
+            process.standardInput = given
             process.standardOutput = output
             process.standardError = errors
             let ended = DispatchGroup()
             ended.enter()
             process.terminationHandler = { _ in ended.leave() }
             do {
+                try given.fileHandleForWriting.write(contentsOf: input)
+                try given.fileHandleForWriting.close()
                 try process.run()
             } catch {
                 process.terminationHandler = nil
@@ -298,8 +309,8 @@ enum Opener {
         case timedOut(command: [String])
 
         var refused: Bool {
-            guard case let .exited(_, _, stderr) = self else { return false }
-            return stderr.contains("code=refused")
+            guard case let .exited(_, status, _) = self else { return false }
+            return status == Script.rexRefused
         }
     }
 }
