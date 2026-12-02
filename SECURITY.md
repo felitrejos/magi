@@ -333,8 +333,13 @@ where it runs, it opens apps and links through macOS and runs
   and deletes that file to cancel. The next section says what the
   watcher does with it.
 - Apart from its own settings, and creating the `~/.magi/live` and
-  `~/.magi/requests` folders when they are missing, the request files
-  are the only files the app writes.
+  `~/.magi/requests` folders when they are missing, the app writes two
+  kinds of file: the request files, and one icon per notification. For
+  a notification about a session it can open, it draws the icon of the
+  app the session opens in to `magi-<uuid>.png` in its temporary
+  folder and attaches it. The file holds the icon only. The app doesn't
+  delete it: macOS moves an attached file into its own notification
+  store.
 
 ## Moving from the menu bar app
 
