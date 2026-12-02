@@ -97,8 +97,8 @@ func TestAnUnapprovedProjectFileRunsNothing(t *testing.T) {
 	if !strings.Contains(res.Noted(), "call allow_project with dir "+f.local) {
 		t.Errorf("notes = %q", res.Noted())
 	}
-	if waitForFile(t, filepath.Join(f.remote, "setup.txt"), 2*time.Second) {
-		t.Error("an unapproved setup ran")
+	if blocks := f.rex("block", "ls", "-s", "acme", "--json"); strings.Count(blocks, "block_id") != 1 {
+		t.Errorf("an unapproved project opened panes: %s", blocks)
 	}
 }
 
@@ -132,17 +132,24 @@ func TestAFailedSetupKeepsServicesFromStarting(t *testing.T) {
 	if _, err := agreed(t, runMove, f.handoffToServer(id)).Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	status := filepath.Join(f.home, ".magi", "setup", id)
-	deadline := time.Now().Add(10 * time.Second)
-	for f.read(filepath.Dir(status), id) == "" && time.Now().Before(deadline) {
-		time.Sleep(100 * time.Millisecond)
+	for deadline := time.Now().Add(10 * time.Second); !f.paneSaid("setup failed, so this did not start"); time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the service pane never gave up on setup; setup status %q", f.read(filepath.Join(f.home, ".magi", "setup"), id))
+		}
 	}
-	if got := strings.TrimSpace(f.read(filepath.Dir(status), id)); got != "failed" {
-		t.Fatalf("setup status = %q", got)
-	}
-	if waitForFile(t, filepath.Join(f.remote, "served.txt"), 2*time.Second) {
+	if f.read(f.remote, "served.txt") != "<missing>" {
 		t.Error("a service started although setup failed")
 	}
+}
+
+func (f *fixture) paneSaid(text string) bool {
+	logs, _ := filepath.Glob(f.rexState("blocks", "*", "log"))
+	for _, log := range logs {
+		if strings.Contains(f.read(filepath.Dir(log), "log"), text) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestServicesWithoutSetupStartRightAway(t *testing.T) {
