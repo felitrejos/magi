@@ -137,6 +137,15 @@ func uninstall() (string, error) {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
+	forwards, err := listForwards()
+	if err != nil {
+		return "", err
+	}
+	for _, f := range forwards {
+		if err := closeLocalForwards(f.Session); err != nil {
+			return "", err
+		}
+	}
 	if runtime.GOOS != "darwin" {
 		exec.Command("systemctl", "--user", "daemon-reload").Run()
 	}

@@ -103,6 +103,25 @@ func TestAMovedSessionsPortsAreForwardedThroughRexAndShownInStatus(t *testing.T)
 	}
 }
 
+func TestUninstallStopsTheForwards(t *testing.T) {
+	f := newFixture(t)
+	f.write(f.local, projectFile, "ports = [3000]\n")
+	f.allow(f.local)
+	id := "0f0f0f0f-1111-2222-3333-999999999995"
+	if _, err := agreed(t, runMove, f.handoffToServer(id)).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.rexWindows(), "magi ports · api") {
+		t.Fatalf("no forward window to stop: %q", f.rexWindows())
+	}
+	if text, failed := f.call("uninstall", nil); failed {
+		t.Fatalf("uninstall:\n%s", text)
+	}
+	if windows := f.rexWindows(); strings.Contains(windows, "ports · api") {
+		t.Errorf("uninstall left the forward running: %q", windows)
+	}
+}
+
 func TestTakingASessionBackClosesItsForwardsAndLeavesNoneBehind(t *testing.T) {
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-999999999995"

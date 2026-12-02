@@ -1,5 +1,6 @@
 #!/bin/sh
 pid=$1 transcript=$2 host=$3 session_id=$4 rex_block=$5 journal=$6 delay=$7
+PATH=$HOME/.local/bin:$PATH
 if [ -n "$pid" ]; then
   sleep "$delay"
   kill -TERM "$pid" 2>/dev/null

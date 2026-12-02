@@ -124,6 +124,25 @@ func TestEveryHandoffStepFitsInsideTheHooksTimeLimit(t *testing.T) {
 	}
 }
 
+func TestRetireFindsRexInLocalBin(t *testing.T) {
+	f := newFixture(t)
+	id := "0f0f0f0f-1111-2222-3333-999999999994"
+	f.write(filepath.Join(f.home, ".magi", "tabs"), id, "session:01\nwindow:01\n")
+	called := filepath.Join(f.home, "rex-called")
+	f.write(filepath.Join(f.home, ".local", "bin"), "rex", "#!/bin/sh\necho \"$*\" > "+strconv.Quote(called)+"\n")
+	if err := os.Chmod(filepath.Join(f.home, ".local", "bin", "rex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	transcript := filepath.Join(f.home, "s.jsonl")
+	f.write(f.home, "s.jsonl", "{}")
+	if _, err := retire(f.machine(), "laptop", id, transcript, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.read(f.home, "rex-called"); !strings.Contains(got, "window close -s session:01 window:01") {
+		t.Errorf("rex in ~/.local/bin got %q", got)
+	}
+}
+
 func TestRetireClosesTheRecordedTabWhenItsSessionBlockClosesFirst(t *testing.T) {
 	f := newFixture(t)
 	rex := sh.Rex{Machine: f.machine()}
