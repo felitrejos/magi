@@ -65,7 +65,6 @@ struct Session: Decodable {
     let remoteControl: URL?
     let hostSession: String?
     let entrypoint: String?
-    let tmux: String?
     let rex: RexBlock?
     let app: String?
     let tty: String?

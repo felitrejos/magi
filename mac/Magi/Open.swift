@@ -9,27 +9,17 @@ enum BundleID {
     static let terminal = "com.apple.Terminal"
 }
 
-enum Host {
-    case claude, browser, rex, ghostty, tmux, terminal
+enum Host: Equatable {
+    case browser
+    case app(String)
 
     var bundle: String? {
-        switch self {
-        case .claude: BundleID.claude
-        case .rex: BundleID.rex
-        case .ghostty: BundleID.ghostty
-        case .browser, .tmux, .terminal: nil
-        }
+        guard case let .app(bundle) = self else { return nil }
+        return bundle
     }
 
-    var name: String {
-        switch self {
-        case .claude: "Claude"
-        case .browser: "Browser"
-        case .rex: "Rex"
-        case .ghostty: "Ghostty"
-        case .tmux: "tmux"
-        case .terminal: "Terminal"
-        }
+    @MainActor var name: String {
+        bundle.map(Apps.name) ?? "Browser"
     }
 
     var symbol: String {
@@ -57,19 +47,17 @@ enum Host {
 enum Route: Equatable {
     case link(URL)
     case remoteControl(URL)
-    case rex(ssh: String, session: String, block: String)
-    case terminal(pane: String?, tty: String, app: String)
-    case attach(pane: String, ssh: String?)
+    case rex(ssh: String?, session: String, block: String)
+    case app(String, tty: String?)
 }
 
 extension Route {
     @MainActor var host: Host {
         switch self {
-        case .link: .claude
-        case .remoteControl: Apps.url(BundleID.claude) == nil ? .browser : .claude
-        case .rex: .rex
-        case let .terminal(pane, _, app): app == BundleID.ghostty ? .ghostty : pane == nil ? .terminal : .tmux
-        case .attach: .tmux
+        case .link: .app(BundleID.claude)
+        case .remoteControl: Apps.url(BundleID.claude) == nil ? .browser : .app(BundleID.claude)
+        case .rex: .app(BundleID.rex)
+        case let .app(bundle, _): .app(bundle)
         }
     }
 }
@@ -83,17 +71,11 @@ extension Row {
         if remote == nil, let hostSession = session.hostSession, let url = Script.continuing(hostSession) {
             return .link(url)
         }
-        if rexInstalled, let remote, let rex = session.rex, rex.session.hasPrefix("session:"), rex.block.hasPrefix("block:") {
+        if rexInstalled, let rex = session.rex, rex.session.hasPrefix("session:"), rex.block.hasPrefix("block:") {
             return .rex(ssh: remote, session: rex.session, block: rex.block)
         }
-        if let pane = session.tmux {
-            if remote == nil, let tty = session.tty, let app = session.app {
-                return .terminal(pane: pane, tty: tty, app: app)
-            }
-            return .attach(pane: pane, ssh: remote)
-        }
-        if remote == nil, let tty = session.tty, let app = session.app, Script.focus(tty: tty, in: app) != nil {
-            return .terminal(pane: nil, tty: tty, app: app)
+        if remote == nil, let app = session.app, app != BundleID.claude {
+            return .app(app, tty: session.tty)
         }
         return session.remoteControl.map(Route.remoteControl)
     }
@@ -113,23 +95,6 @@ enum Script {
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         components?.scheme = "claude"
         return components?.url
-    }
-
-    static func attach(pane: String, ssh: String?) -> String {
-        let attach = "tmux attach -t \(quoted(pane))"
-        return ssh.map { "ssh -t -- \(quoted($0)) \(quoted(attach))" } ?? attach
-    }
-
-    static func command(running command: String) -> String {
-        "#!/bin/sh\nrm -f \"$0\"\nexec \(command)\n"
-    }
-
-    static func login(_ command: String, shell: String) -> String {
-        "\(quoted(shell)) -l -c \(quoted(command))"
-    }
-
-    static func ghosttyWindow(running command: String, shell: String) -> [String] {
-        tell(BundleID.ghostty, ["set surface to new surface configuration", "set command of surface to \(scripted(login(command, shell: shell)))", "new window with configuration surface"])
     }
 
     static func focus(tty: String, in app: String) -> [String]? {
@@ -160,11 +125,6 @@ enum Script {
 
     private static func tell(_ app: String, _ lines: [String]) -> [String] {
         (["tell application id \(scripted(app))"] + lines + ["end tell"]).flatMap { ["-e", $0] }
-    }
-
-    static func usesGhostty(_ settings: Data?) -> Bool {
-        let settings = settings.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
-        return settings?["deepLinkTerminal"] as? String == "Ghostty"
     }
 
     static func rexLabel(ssh: String, hosts: Data) throws -> String? {
@@ -209,10 +169,6 @@ enum Script {
     }
 }
 
-func quoted(_ text: String) -> String {
-    "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
-}
-
 func scripted(_ text: String) -> String {
     "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
 }
@@ -228,7 +184,7 @@ private extension JSONDecoder {
 @MainActor
 enum Opener {
     private static let log = Logger(subsystem: "io.github.felitrejos.magi", category: "open")
-    private static var tools: [String: Task<String, any Error>] = [:]
+    private static var rexPath: Task<String, any Error>?
 
     static func open(_ route: Route) {
         Task {
@@ -236,7 +192,12 @@ enum Opener {
                 try await perform(route, until: .now + .seconds(10))
             } catch {
                 log.error("Opening \(String(describing: route), privacy: .public) failed: \(String(describing: error), privacy: .public)")
-                NSSound.beep()
+                guard (error as? Failure)?.refused == true else { return NSSound.beep() }
+                let alert = NSAlert()
+                alert.messageText = "Turn on Remote Control in Rex"
+                alert.informativeText = "magi needs it to show sessions in Rex. It's in Rex's Settings, under General."
+                NSApp.activate()
+                alert.runModal()
             }
         }
     }
@@ -246,64 +207,47 @@ enum Opener {
         case let .link(url):
             try await NSWorkspace.shared.open(url, configuration: .init())
         case let .remoteControl(url):
-            guard let url = route.host == .claude ? Script.inClaude(url) : url else { throw Failure.notFound("a claude link for \(url)") }
+            guard let url = route.host == .app(BundleID.claude) ? Script.inClaude(url) : url else { throw Failure.notFound("a claude link for \(url)") }
             try await NSWorkspace.shared.open(url, configuration: .init())
         case let .rex(ssh, session, block):
-            let rex = try await tool("rex", until: deadline)
-            guard let label = try Script.rexLabel(ssh: ssh, hosts: await run(rex, ["hosts", "list", "--json"], until: deadline)) else { throw Failure.notFound("a Rex host for \(ssh)") }
+            let rex = try await rex(until: deadline)
+            var server: [String] = []
+            if let ssh {
+                guard let label = try Script.rexLabel(ssh: ssh, hosts: await run(rex, ["hosts", "list", "--json"], until: deadline)) else { throw Failure.notFound("a Rex host for \(ssh)") }
+                server = ["-S", label]
+            }
             guard let name = SCDynamicStoreCopyComputerName(nil, nil) as String? else { throw Failure.notFound("this Mac's name") }
             try await NSWorkspace.shared.openApplication(at: try required(BundleID.rex), configuration: .init())
-            var failure: any Error = Failure.notFound("\(name) among the Rex clients of \(label)")
-            while ContinuousClock.now < deadline {
-                if let client = try Script.rexClient(await run(rex, ["-S", label, "client", "ls", "--json"], until: deadline), label: name) {
+            while true {
+                if let client = try Script.rexClient(await run(rex, server + ["client", "ls", "--json"], until: deadline), label: name) {
                     do {
-                        try await run(rex, ["-S", label, "-C", client, "do", "session.select", "session_id=\(session)"], until: deadline)
-                    } catch {
-                        failure = error
-                        try await Task.sleep(for: .milliseconds(250))
-                        continue
-                    }
-                    try await run(rex, ["-S", label, "block", "focus", "-s", session, block], until: deadline)
-                    return
+                        try await run(rex, server + ["-C", client, "do", "session.select", "session_id=\(session)"], until: deadline)
+                        break
+                    } catch let failure as Failure where !failure.refused && ContinuousClock.now < deadline {}
+                } else if ContinuousClock.now >= deadline {
+                    throw Failure.notFound("\(name) among Rex's connected apps")
                 }
                 try await Task.sleep(for: .milliseconds(250))
             }
-            throw failure
-        case let .terminal(pane, tty, app):
-            if let pane {
-                try await run(try await tool("tmux", until: deadline), ["switch-client", "-c", tty, "-t", pane], until: deadline)
-            }
-            if let focus = Script.focus(tty: tty, in: app) {
+            try await run(rex, server + ["block", "focus", "-s", session, block], until: deadline)
+        case let .app(bundle, tty):
+            if let tty, let focus = Script.focus(tty: tty, in: bundle) {
                 try await run("/usr/bin/osascript", focus, until: deadline)
             }
-            try await NSWorkspace.shared.openApplication(at: try required(app), configuration: .init())
-        case let .attach(pane, ssh):
-            try await terminal(running: Script.attach(pane: pane, ssh: ssh), until: deadline)
+            try await NSWorkspace.shared.openApplication(at: try required(bundle), configuration: .init())
         }
     }
 
-    private static func terminal(running command: String, until deadline: ContinuousClock.Instant) async throws {
-        if Script.usesGhostty(try? Data(contentsOf: .homeDirectory.appending(path: ".claude.json"))) {
-            try await run("/usr/bin/osascript", Script.ghosttyWindow(running: command, shell: loginShell), until: deadline)
-            try await NSWorkspace.shared.openApplication(at: try required(BundleID.ghostty), configuration: .init())
-            return
-        }
-        let script = FileManager.default.temporaryDirectory.appending(path: "magi-\(UUID().uuidString).command")
-        try Data(Script.command(running: command).utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
-        try await NSWorkspace.shared.open([script], withApplicationAt: try required(BundleID.terminal), configuration: .init())
-    }
-
-    private static func tool(_ name: String, until deadline: ContinuousClock.Instant) async throws -> String {
-        let lookup = tools[name] ?? Task {
-            guard let path = String(decoding: try await run(loginShell, ["-l", "-c", "command -v \(name)"], until: deadline), as: UTF8.self).split(separator: "\n").last else { throw Failure.notFound(name) }
+    private static func rex(until deadline: ContinuousClock.Instant) async throws -> String {
+        let lookup = rexPath ?? Task {
+            guard let path = String(decoding: try await run(loginShell, ["-l", "-c", "command -v rex"], until: deadline), as: UTF8.self).split(separator: "\n").last else { throw Failure.notFound("rex") }
             return String(path)
         }
-        tools[name] = lookup
+        rexPath = lookup
         do {
             return try await lookup.value
         } catch {
-            tools[name] = nil
+            rexPath = nil
             throw error
         }
     }
@@ -378,6 +322,11 @@ enum Opener {
         case notFound(String)
         case exited(command: [String], status: Int32, stderr: String)
         case timedOut(command: [String])
+
+        var refused: Bool {
+            guard case let .exited(_, _, stderr) = self else { return false }
+            return stderr.contains("code=refused")
+        }
     }
 }
 
@@ -391,6 +340,10 @@ enum Apps {
         let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)
         urls[bundle] = .some(url)
         return url
+    }
+
+    static func name(_ bundle: String) -> String {
+        url(bundle).map { $0.deletingPathExtension().lastPathComponent } ?? bundle
     }
 
     static func icon(_ bundle: String) -> NSImage? {

@@ -345,7 +345,7 @@ struct MoveTests {
     }
 
     private var blogSession: [String: Any] {
-        ["id": blog, "title": "Blog drafts", "folder": "/Users/sam/code/blog", "state": "busy", "entrypoint": "cli", "tmux": "%3", "cpu": 5, "memoryMB": 533]
+        ["id": blog, "title": "Blog drafts", "folder": "/Users/sam/code/blog", "state": "busy", "entrypoint": "cli", "cpu": 5, "memoryMB": 533]
     }
 
     private var notesSession: [String: Any] {

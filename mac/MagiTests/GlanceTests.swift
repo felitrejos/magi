@@ -3,7 +3,7 @@ import Testing
 
 struct GlanceTests {
     let id = "laptop/07f37932-4bda-4e5a-a489-719326b0f477"
-    let question = Waiting(title: "Shop checkout fix", machine: "laptop", folder: "shop", on: "Allow Bash to run npm test?", host: .tmux)
+    let question = Waiting(title: "Shop checkout fix", machine: "laptop", folder: "shop", on: "Allow Bash to run npm test?", host: .browser)
 
     @MainActor @Test func notifiesOncePerChangeToWaitingAndWithdrawsItWhenTheWaitEnds() throws {
         let launch = glance([id: question])
@@ -18,7 +18,7 @@ struct GlanceTests {
         #expect(Array(started.keys) == [id] && waiting.stopped(after: idle).isEmpty)
         let content = try #require(started[id]).content()
         #expect([content.title, content.subtitle, content.body] == ["Shop checkout fix", "laptop \u{00B7} shop", "Allow Bash to run npm test?"])
-        #expect(content.attachments.map(\.identifier) == ["tmux"] && content.attachments.map(\.type) == ["public.png"])
+        #expect(content.attachments.map(\.identifier) == ["Browser"] && content.attachments.map(\.type) == ["public.png"])
         try FileManager.default.removeItem(at: #require(content.attachments.first).url)
 
         let still = glance([id: question])

@@ -32,8 +32,8 @@ struct LiveTests {
         #expect(laptop.history?.last.map { [$0.cpu, $0.thermal, $0.rx, $0.tx] } == [31, 1, 2_400_000, 310_000] && laptop.history?.first?.cpu == nil)
         #expect(box.critical == 105 && laptop.critical == nil)
         #expect(box.history == nil && box.sessions[0].cpuHistory == nil)
-        #expect(waiting.hostSession == "local_7cbf1d10" && waiting.app == "com.anthropic.claudefordesktop" && waiting.tmux == nil)
-        #expect(laptop.sessions[1].tmux == "%3" && laptop.sessions[1].tty == "/dev/ttys007" && laptop.sessions[1].app == "com.mitchellh.ghostty")
+        #expect(waiting.hostSession == "local_7cbf1d10" && waiting.app == "com.anthropic.claudefordesktop")
+        #expect(laptop.sessions[1].tty == "/dev/ttys007" && laptop.sessions[1].app == "com.mitchellh.ghostty")
         #expect(box.sessions[0].rex == RexBlock(session: "session:01a1", block: "block:01a2") && box.sessions[0].remoteControl?.absoluteString == "https://claude.ai/code/session_01AbCdEfGhIjKlMnOpQrStUv")
     }
 
@@ -121,6 +121,6 @@ struct LiveTests {
     }
 }
 
-func session(_ id: String = "a", state: String = "idle", since: TimeInterval = 0, hostSession: String? = nil, entrypoint: String? = "cli", tmux: String? = nil, rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
-    Session(id: id, title: id, folder: "/", state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, entrypoint: entrypoint, tmux: tmux, rex: rex, app: app, tty: tty)
+func session(_ id: String = "a", state: String = "idle", since: TimeInterval = 0, hostSession: String? = nil, entrypoint: String? = "cli", rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
+    Session(id: id, title: id, folder: "/", state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, entrypoint: entrypoint, rex: rex, app: app, tty: tty)
 }

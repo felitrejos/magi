@@ -18,8 +18,8 @@ struct Snapshots {
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .light ? "light" : "dark"
             try await shot("main-\(suffix)", full, scheme)
-            for (times, host) in ["rex", "claude", "ghostty", "tmux"].enumerated() {
-                try await shot("open-\(host)-row-\(suffix)", full, scheme, act: { down($0, times: times + 1) })
+            for (times, host) in [(1, "rex"), (2, "claude"), (3, "ghostty"), (5, "rex-here")] {
+                try await shot("open-\(host)-row-\(suffix)", full, scheme, act: { down($0, times: times) })
             }
             try await shot("scope-\(suffix)", full, scheme, height: 900, act: { right($0, times: 2) })
             try await shot("scope-laptop-\(suffix)", full, scheme, height: 900, act: { right($0, times: 3) })
@@ -442,7 +442,7 @@ struct Snapshots {
                 "sessions": sessions ? [
                     session("Shop checkout fix", "/Users/sam/code/shop", "waiting", 4, cpu: 0, memory: 229, waitingOn: "Allow Bash to run npm test in the shop folder?", runs: ["id": "shop-fix", "hostSession": "local_7cbf", "app": "com.anthropic.claudefordesktop"]),
                     session("magi README demo videos", "/Users/sam/code/magi", "busy", 12, cpu: 34, memory: 547, runs: ["id": "magi-demo", "app": "com.mitchellh.ghostty", "tty": "/dev/ttys004"]),
-                    session("Blog drafts", "/Users/sam/code/blog", "idle", 190, cpu: 0, memory: 212, runs: ["tmux": "%3"]),
+                    session("Blog drafts", "/Users/sam/code/blog", "idle", 190, cpu: 0, memory: 212, runs: ["rex": ["session": "session:02b1", "block": "block:02b2"], "app": "com.superlogical.rex", "tty": "/dev/ttys009"]),
                 ] : [],
             ],
             "homelab": [
@@ -460,7 +460,7 @@ struct Snapshots {
                 "sensors": [["name": "Package id 0", "temp": critical ? 83.0 : 54.0, "critical": 100.0], ["name": "Core 0", "temp": 52.0, "critical": 100.0], ["name": "Core 1", "temp": 55.0, "critical": 100.0], ["name": "nvme Composite", "temp": critical ? 78.0 : 41.9, "critical": 84.85], ["name": "acpitz", "temp": 27.8]],
                 "sessions": sessions ? [
                     session("Nightly backup audit with a long title that runs out of room", "/home/sam/ops/backups/nightly", "waiting", 11, cpu: 0, memory: 310, waitingOn: "Which retention policy should I keep for the nightly snapshots, 30 days or 90 days?", runs: ["id": "backup-audit", "rex": ["session": "session:01a1", "block": "block:01a2"]]),
-                    session("shop-db migration", "/home/sam/code/shop", "busy", 20, cpu: 82, memory: 1100, runs: ["id": "shop-db", "tmux": "%7"]),
+                    session("shop-db migration", "/home/sam/code/shop", "busy", 20, cpu: 82, memory: 1100, runs: ["id": "shop-db", "rex": ["session": "session:01a1", "block": "block:01a3"]]),
                     session("infra notes", "/home/sam/notes", "idle", 1_500, cpu: 0, memory: 180, runs: ["remoteControl": "https://claude.ai/code/session_01"]),
                 ] : [],
             ],
