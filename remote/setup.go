@@ -26,10 +26,11 @@ var projectFolders = []string{"~/Developer", "~/developer", "~/Projects", "~/pro
 const findClaudeScript = `for c in "$HOME/.local/bin/claude" "$(command -v claude 2>/dev/null)" /opt/homebrew/bin/claude /usr/local/bin/claude; do if [ -x "$c" ]; then printf '%s' "$c" | sed "s|^$HOME/|~/|"; break; fi; done`
 
 type setupInput struct {
-	Host       string   `json:"host,omitempty" jsonschema:"the name the user calls that machine by, for example homelab; it's how they'll say \"hand this off to my homelab\", and its label in the user's Rex hosts. Leave out to set up only this machine, such as installing the menu bar app on this Mac"`
-	SSH        string   `json:"ssh,omitempty" jsonschema:"for a machine that isn't one of the user's Rex hosts yet: the ssh destination magi installs Rex over, such as user@homelab or user@homelab:2222; defaults to host. A Rex host is reached at its ssh:// endpoint instead"`
-	Roots      []string `json:"roots,omitempty" jsonschema:"folders projects live in on that machine, each starting with / or ~/; new projects go in the first. Leave out to keep what the config has, or to use the usual folders that exist there, such as ~/developer or ~/projects"`
-	LocalRoots []string `json:"local_roots,omitempty" jsonschema:"folders projects live in on this machine. Leave out to keep what the config has, or to use the usual folders that exist here"`
+	Host            string   `json:"host,omitempty" jsonschema:"the name the user calls that machine by, for example homelab; it's how they'll say \"hand this off to my homelab\", and its label in the user's Rex hosts. Leave out to set up only this machine, such as installing the menu bar app on this Mac"`
+	SSH             string   `json:"ssh,omitempty" jsonschema:"for a machine that isn't one of the user's Rex hosts yet: the ssh destination magi installs Rex over, such as user@homelab or user@homelab:2222; defaults to host. A Rex host is reached at its ssh:// endpoint instead"`
+	Roots           []string `json:"roots,omitempty" jsonschema:"folders projects live in on that machine, each starting with / or ~/; new projects go in the first. Leave out to keep what the config has, or to use the usual folders that exist there, such as ~/developer or ~/projects"`
+	LocalRoots      []string `json:"local_roots,omitempty" jsonschema:"folders projects live in on this machine. Leave out to keep what the config has, or to use the usual folders that exist here"`
+	ForwardSSHAgent *bool    `json:"forward_ssh_agent,omitempty" jsonschema:"true to forward this machine's SSH agent to the tasks and moved sessions magi starts on that machine, so git and ssh there can use this machine's keys; anyone using that account there can use the agent meanwhile. Only when the user asked for it. Leave out to keep what the config has"`
 }
 
 func setupMachine(in setupInput) (string, error) {
@@ -92,6 +93,9 @@ func setupMachine(in setupInput) (string, error) {
 	if len(in.Roots) > 0 {
 		h.Roots = in.Roots
 	}
+	if in.ForwardSSHAgent != nil {
+		h.ForwardAgent = *in.ForwardSSHAgent
+	}
 	if len(h.Roots) == 0 {
 		if h.Roots = existing(remote, projectFolders); len(h.Roots) == 0 {
 			return fmt.Sprintf("None of the usual project folders exist on %s. Ask the user where projects live there, then call setup_machine again with roots.\n", in.Host), nil
@@ -120,10 +124,18 @@ func setupMachine(in setupInput) (string, error) {
 	if err := installRex(local, remote, in.Host, h.SSH, known, &b); err != nil {
 		return fmt.Sprintf("rex server install ssh://%s failed: %v\nIt installs and updates Rex only on Linux. Elsewhere only the user can install Rex, with API revision %d or newer, and add the machine with rex hosts add %s ssh://%s. Then call setup_machine again.\n", h.SSH, err, minRexAPI, in.Host, h.SSH), nil
 	}
+	if h.ForwardAgent {
+		if err := agentSupported(local, in.Host); err != nil {
+			return b.String() + err.Error() + ". Update Rex there, or call setup_machine again with forward_ssh_agent false.\n", nil
+		}
+	}
 	if err := writeConfig(path, cfg); err != nil {
 		return "", err
 	}
 	fmt.Fprintf(&b, "Saved %s to %s.\n", in.Host, path)
+	if h.ForwardAgent {
+		fmt.Fprintf(&b, "Tasks and moved sessions on %s get this machine's SSH agent.\n%s", in.Host, agentKeys(local, in.Host))
+	}
 	plugin, note, pluginErr := installPlugin(remote, sh.ExpandHome(h.Claude, remote.Home()))
 	fmt.Fprint(&b, note)
 	setUpClaude(&b, remote, in.Host)
@@ -500,7 +512,7 @@ func tryCleanup(local *sh.Local, host Host, project, sessionID string) error {
 		errs = append(errs, err)
 	} else {
 		if sessionID != "" {
-			errs = append(errs, closeRecordedTab(remote, sessionID), closeForwards(local, sessionID))
+			errs = append(errs, closeRecordedTab(remote, sessionID), closeForwards(local, sessionID), unshareAgent(local, sessionID))
 		}
 		_, err := sh.Run(remote, tryScript, append([]string{"cleanup", project, sessionID}, host.Roots...)...)
 		errs = append(errs, err)

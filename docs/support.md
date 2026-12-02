@@ -166,7 +166,8 @@ the same, and breaking one needs the major version after it.
   of `setup_machine` is only used for a machine that isn't one of your
   Rex hosts yet.
 - The config keys `local_roots`, `exclude`, `claude`, `roots`,
-  `secrets`, `max_agents`, `min_free_memory` and `quiet_hours`, and
+  `secrets`, `max_agents`, `min_free_memory`, `quiet_hours` and
+  `forward_ssh_agent`, and
   `setup`, `services` and `ports` in `.magi.toml`. Each `[hosts.<name>]`
   is the label of a Rex host. A key magi no longer uses is ignored.
 - The fields of `~/.magi/live/<machine>.json`, which can gain new ones.

@@ -98,6 +98,14 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		return nil, removeCopy(err)
 	}
 
+	agent, note, err := wantAgent(local, remote, host, spec.Host, t.Dir)
+	if err != nil {
+		return nil, removeCopy(err)
+	}
+	if note != "" {
+		res.Notes = append(res.Notes, note)
+	}
+
 	setup := ""
 	if spec.Setup {
 		project, err := approvedProject(local, ws.Root)
@@ -133,8 +141,17 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 	if err != nil {
 		return nil, removeCopy(err)
 	}
+	if agent {
+		note, err := giveAgent(local, remote, spec.Host, tab.Session, group, t.ID, t.Dir)
+		if err != nil {
+			return nil, removeCopy(errors.Join(err, launcher.Discard(tab), unshareAgent(local, t.ID)))
+		}
+		if note != "" {
+			res.Notes = append(res.Notes, note)
+		}
+	}
 	if err := waitForTask(remote, t.Dir); err != nil {
-		return nil, removeCopy(errors.Join(err, launcher.Discard(tab)))
+		return nil, removeCopy(errors.Join(err, launcher.Discard(tab), unshareAgent(local, t.ID)))
 	}
 	t.Tab, t.Where, t.Starting = tab, launcher.Where(group), false
 	if spec.Kind == kindSession {
@@ -151,7 +168,7 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		defer cancel()
 		launcher.Machine = remote.With(cleanup)
 		_, cancelErr := sh.Run(launcher.Machine, taskScript, "cancel", t.Dir)
-		return nil, removeCopy(errors.Join(err, cancelErr, launcher.Discard(tab)))
+		return nil, removeCopy(errors.Join(err, cancelErr, launcher.Discard(tab), unshareAgent(local, t.ID)))
 	}
 	return res, nil
 }

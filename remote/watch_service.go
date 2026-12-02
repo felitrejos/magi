@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"html"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -145,6 +147,13 @@ func uninstall() (string, error) {
 		if err := closeLocalForwards(f.Session); err != nil {
 			return "", err
 		}
+	}
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		return "", err
+	}
+	if err := stopAgents(local); err != nil {
+		return "", err
 	}
 	if runtime.GOOS != "darwin" {
 		exec.Command("systemctl", "--user", "daemon-reload").Run()

@@ -149,7 +149,7 @@ func closeLocalForwards(session string) error {
 	if err != nil {
 		return err
 	}
-	return closeForwards(local, session)
+	return errors.Join(closeForwards(local, session), unshareAgent(local, session))
 }
 
 func restoreForwards() error {

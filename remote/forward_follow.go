@@ -97,7 +97,7 @@ func followForwards(session string) error {
 			if err != nil {
 				return err
 			}
-			return holdForwards(func() error { return errors.Join(ignoreMissing(os.Remove(path)), ignoreMissing(os.Remove(state))) })
+			return errors.Join(holdForwards(func() error { return errors.Join(ignoreMissing(os.Remove(path)), ignoreMissing(os.Remove(state))) }), unshareAgent(local, session))
 		}
 		if time.Since(started) > time.Minute {
 			wait = time.Second

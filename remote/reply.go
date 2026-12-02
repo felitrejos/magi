@@ -67,21 +67,43 @@ func replyTask(ctx context.Context, id, message string) (*started, error) {
 	if err := checkRoom(r, host, t, "room"); err != nil {
 		return nil, err
 	}
-	if _, err := sh.RunInput(r, `cd -- "$1" && rm -f exit status pid log view && cat > prompt`, []byte(message), t.Dir); err != nil {
+	if _, err := sh.RunInput(r, `cd -- "$1" && rm -f exit status pid log view agent-wanted agent-ready && cat > prompt`, []byte(message), t.Dir); err != nil {
 		return nil, err
+	}
+	local, err := sh.NewLocal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res := &started{}
+	agent, note, err := wantAgent(local, r, host, t.Host, t.Dir)
+	if err != nil {
+		return nil, err
+	}
+	if note != "" {
+		res.Notes = append(res.Notes, note)
 	}
 	launcher := sh.Rex{Machine: r}
 	tab, err := launcher.Start(t.Group, t.Label, t.RunDir, t.delegateCommand(r.Claude(), "", true), false)
 	if err != nil {
 		return nil, err
 	}
+	if agent {
+		note, err := giveAgent(local, r, t.Host, tab.Session, t.Group, t.ID, t.Dir)
+		if err != nil {
+			return nil, errors.Join(err, launcher.Discard(tab), unshareAgent(local, t.ID))
+		}
+		if note != "" {
+			res.Notes = append(res.Notes, note)
+		}
+	}
 	if err := waitForTask(r, t.Dir); err != nil {
-		return nil, errors.Join(err, launcher.Discard(tab))
+		return nil, errors.Join(err, launcher.Discard(tab), unshareAgent(local, t.ID))
 	}
 	t.Outcome, t.Tab, t.Reply = nil, tab, message
 	t.Turn++
 	if err := t.save(); err != nil {
 		return nil, err
 	}
-	return &started{Task: t}, nil
+	res.Task = t
+	return res, nil
 }

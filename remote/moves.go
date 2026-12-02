@@ -298,9 +298,12 @@ func (r *recovery) finish() error {
 				ports = project.Ports
 			}
 			errs = append(errs, recordTab(r.remote, j.Session, *j.Tab), startForwards(r.here.m, forwardRecord{Session: j.Session, Project: baseName(j.Where.Root), Host: j.Host, RexSession: j.Tab.Session, Window: j.Tab.Window, Ports: ports}))
+			if r.host.ForwardAgent && agentSupported(r.here.m, j.Host) == nil {
+				errs = append(errs, shareAgent(r.here.m, j.Host, j.Tab.Session, j.Where.Group, j.Session))
+			}
 		}
 	} else {
-		errs = append(errs, closeRecordedTab(r.remote, j.Session), closeForwards(r.here.m, j.Session))
+		errs = append(errs, closeRecordedTab(r.remote, j.Session), closeForwards(r.here.m, j.Session), unshareAgent(r.here.m, j.Session))
 	}
 	entries, err := readLog()
 	if err == nil && !slices.ContainsFunc(entries, func(e logEntry) bool { return e.Session == j.Session && e.Kind == j.Kind && !e.Time.Before(j.Started) }) {
@@ -330,7 +333,7 @@ func (r *recovery) undo() (string, error) {
 	}
 	errs := []error{retireTranscript(to.m, to.transcript, from.name)}
 	if j.Kind == "push" {
-		errs = append(errs, closeForwards(r.here.m, j.Session))
+		errs = append(errs, closeForwards(r.here.m, j.Session), unshareAgent(r.here.m, j.Session))
 	}
 	if j.reached("finish", "retire") {
 		errs = append(errs, clearMoved(from.m, j.Session))

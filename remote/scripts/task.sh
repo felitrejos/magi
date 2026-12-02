@@ -56,6 +56,11 @@ setup() {
 }
 
 begin() {
+  waited=0
+  while [ -f "$dir/agent-wanted" ] && [ ! -f "$dir/agent-ready" ] && [ "$waited" -lt 30 ]; do
+    sleep 1
+    waited=$((waited + 1))
+  done
   printf '%s\n%s\n' "$$" "$(started "$$")" > "$dir/pid"
   trap 'echo cancelled > "$dir/exit"; exit 1' HUP TERM INT
 }

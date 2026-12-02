@@ -160,6 +160,9 @@ func collectTask(id string, cancelIt bool) (*taskReport, error) {
 	if err := (sh.Rex{Machine: r}).Discard(t.Tab); err != nil {
 		notes = append(notes, fmt.Errorf("closing its tab on %s failed: %w", t.Host, err))
 	}
+	if err := unshareAgent(local, t.ID); err != nil {
+		notes = append(notes, fmt.Errorf("stopping the SSH agent forward failed: %w", err))
+	}
 	if !o.Kept {
 		if err := t.removeCopy(r); err != nil {
 			notes = append(notes, err)

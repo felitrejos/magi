@@ -34,6 +34,7 @@ type Host struct {
 	MaxAgents     int      `toml:"max_agents,omitempty"`
 	MinFreeMemory string   `toml:"min_free_memory,omitempty"`
 	QuietHours    string   `toml:"quiet_hours,omitempty"`
+	ForwardAgent  bool     `toml:"forward_ssh_agent,omitempty"`
 	LocalRoots    []string `toml:"-"`
 	Exclude       []string `toml:"-"`
 }

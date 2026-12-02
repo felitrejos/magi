@@ -82,6 +82,21 @@ options, so your SSH config and `known_hosts` decide which hosts are
 trusted, and an unknown host fails to connect. Git objects travel with
 `git push` and `git fetch`, files as a `tar` stream.
 
+magi never forwards your SSH agent unless you set `forward_ssh_agent`
+for a machine. Then, while a task or moved session magi started there
+runs, a tab "ssh agent · <group>" in a `magi` Rex session here runs
+`rex -S <label> forward ssh-agent -s <session> --agent $SSH_AUTH_SOCK`
+for that machine's Rex session. Every terminal in that Rex session,
+not only magi's, then reaches your agent, and anyone who can act as
+that account there can use your keys, though not read them, as with
+`ssh -A`. The tab closes when the last of those tasks is collected or
+cancelled and the last of those sessions comes back, is handed back
+or ends there. A task waits up to 30 seconds for the agent before it
+starts. If Rex restarts here, the forward stops until the next task or
+move into that project's Rex session there starts it again; magi
+doesn't restart it on its own. `uninstall` stops every agent forward. A shell profile there that sets `SSH_AUTH_SOCK` itself bypasses
+the forward.
+
 ## What a move copies
 
 - The branch, commits, staged and unstaged changes, the transcript with

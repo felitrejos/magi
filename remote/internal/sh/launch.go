@@ -225,6 +225,27 @@ func (x Rex) Status() (RexStatus, error) {
 	return s, x.json(&s, "--autostart=false", "server", "status", "--json")
 }
 
+func (x Rex) StatusOf(host string) (RexStatus, error) {
+	var s RexStatus
+	return s, x.json(&s, "--autostart=false", "-S", host, "server", "status", "--json")
+}
+
+type rexForward struct {
+	Direction string `json:"direction"`
+	State     string `json:"state"`
+	Connect   string `json:"connect"`
+}
+
+func (x Rex) AgentForwarded(host, session, socket string) (bool, error) {
+	var listed struct {
+		Forwards []rexForward `json:"forwards"`
+	}
+	if err := x.json(&listed, "--autostart=false", "-S", host, "forward", "ls", "-s", session, "--json"); err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(listed.Forwards, func(f rexForward) bool { return f.Direction == "remote" && f.State == "active" && f.Connect == socket }), nil
+}
+
 type RexHost struct {
 	Label     string   `json:"label"`
 	Endpoints []string `json:"endpoints"`

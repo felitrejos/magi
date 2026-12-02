@@ -46,9 +46,9 @@ type fakeForward struct {
 }
 
 type rexCall struct {
-	server, session, label, args, block, window string
-	json                                        bool
-	listens, words                              []string
+	server, session, label, args, block, window, agent string
+	json                                               bool
+	listens, words                                     []string
 }
 
 type rexArgs struct {
@@ -87,7 +87,7 @@ func runFakeRex(args []string) int {
 
 func parseRexCall(args []string) rexCall {
 	var c rexCall
-	values := map[string]*string{"-S": &c.server, "-s": &c.session, "-b": &c.block, "-w": &c.window, "--label": &c.label, "--args": &c.args, "--agent": new(string)}
+	values := map[string]*string{"-S": &c.server, "-s": &c.session, "-b": &c.block, "-w": &c.window, "--label": &c.label, "--args": &c.args, "--agent": &c.agent}
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == "--json":
@@ -189,8 +189,30 @@ func rexCommand(dir string, c rexCall) error {
 			}
 			return nil
 		})
-	case "forward new":
+	case "forward new", "forward ssh-agent":
 		return forwardFake(c)
+	case "forward ls":
+		return withFakeRex(func(r *fakeRex) error {
+			s, err := r.session(c.session)
+			if err != nil {
+				return err
+			}
+			listed := []map[string]string{}
+			for _, f := range r.Forwards {
+				if f.Session != s.ID {
+					continue
+				}
+				direction, state, connect := "local", "orphaned", ""
+				if agent, ok := strings.CutPrefix(f.Listens[0], "ssh-agent "); ok {
+					direction, connect = "remote", agent
+				}
+				if alive(f.PID) {
+					state = "active"
+				}
+				listed = append(listed, map[string]string{"direction": direction, "state": state, "connect": connect})
+			}
+			return json.NewEncoder(os.Stdout).Encode(map[string]any{"forwards": listed})
+		})
 	case "forward close":
 		return withFakeRex(func(r *fakeRex) error {
 			s, err := r.session(c.session)
@@ -203,7 +225,11 @@ func rexCommand(dir string, c rexCall) error {
 			return nil
 		})
 	case "server status":
-		fmt.Printf("{\"rex_version\": \"0.1.0-preview.25\", \"api_revision\": %s, \"instance_id\": %q}\n", readOr(filepath.Join(os.Getenv("HOME"), "rex-api"), "24"), readOr(filepath.Join(dir, "instance"), "first"))
+		api := readOr(filepath.Join(os.Getenv("HOME"), "rex-api"), "24")
+		if c.server != "" {
+			api = readOr(filepath.Join(dir, "api-"+c.server), "24")
+		}
+		fmt.Printf("{\"rex_version\": \"0.1.0-preview.25\", \"api_revision\": %s, \"instance_id\": %q}\n", api, readOr(filepath.Join(dir, "instance"), "first"))
 		return nil
 	case "hosts", "hosts check":
 		listed := []map[string]any{}
@@ -350,6 +376,14 @@ func showFake(dir string) (map[string]any, error) {
 }
 
 func forwardFake(c rexCall) error {
+	if c.words[1] == "ssh-agent" {
+		c.listens = []string{"ssh-agent " + c.agent}
+		up := filepath.Join(os.Getenv("MAGI_TEST_REX"), "agent-up")
+		if err := os.WriteFile(up, nil, 0o644); err != nil {
+			return err
+		}
+		defer os.Remove(up)
+	}
 	pid := os.Getpid()
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
