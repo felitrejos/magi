@@ -139,7 +139,8 @@ func (w *follower) forget(local sh.Machine) error {
 }
 
 func (w *follower) rexInThisTab(ctx context.Context, args ...string) *exec.Cmd {
-	return exec.CommandContext(ctx, "rex", append([]string{"--autostart=false", "-S", w.record.Host}, args...)...)
+	rex := sh.RexOn(w.record.Host, args...)
+	return exec.CommandContext(ctx, rex[0], rex[1:]...)
 }
 
 func (w *follower) follow(ctx context.Context) error {

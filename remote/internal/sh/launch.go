@@ -31,6 +31,14 @@ type Rex struct {
 
 const rexScript = `PATH="$HOME/.local/bin:$PATH" exec rex "$@"`
 
+func on(host string, args ...string) []string {
+	return append([]string{"--autostart=false", "-S", host}, args...)
+}
+
+func RexOn(host string, args ...string) []string {
+	return append([]string{"rex"}, on(host, args...)...)
+}
+
 const (
 	RexNotFound    = 3
 	RexUnreachable = 4
@@ -182,7 +190,7 @@ func (x Rex) ResumeRecords(host string, tab Tab) ([]ResumeRecord, error) {
 	var r struct {
 		Records []ResumeRecord `json:"records"`
 	}
-	err := x.json(&r, "--autostart=false", "-S", host, "block", "call", "-s", tab.Session, "-b", tab.Block, "program_resume_records")
+	err := x.json(&r, on(host, "block", "call", "-s", tab.Session, "-b", tab.Block, "program_resume_records")...)
 	return r.Records, err
 }
 
@@ -237,7 +245,7 @@ func (x Rex) Blocks(host, session, window string) ([]string, error) {
 			ID string `json:"block_id"`
 		} `json:"blocks"`
 	}
-	if err := x.json(&listed, "--autostart=false", "-S", host, "block", "ls", "-s", session, "-w", window, "--json"); err != nil {
+	if err := x.json(&listed, on(host, "block", "ls", "-s", session, "-w", window, "--json")...); err != nil {
 		return nil, err
 	}
 	blocks := make([]string, len(listed.Blocks))
@@ -249,7 +257,7 @@ func (x Rex) Blocks(host, session, window string) ([]string, error) {
 
 func (x Rex) Ports(host, session, block string) (Ports, error) {
 	var p Ports
-	return p, x.json(&p, "--autostart=false", "-S", host, "block", "call", "-s", session, "-b", block, "ports")
+	return p, x.json(&p, on(host, "block", "call", "-s", session, "-b", block, "ports")...)
 }
 
 func (x Rex) Events(args ...string) *exec.Cmd {
@@ -257,7 +265,7 @@ func (x Rex) Events(args ...string) *exec.Cmd {
 }
 
 func (x Rex) CloseOrphanedForwards(host, session string) error {
-	_, err := x.run("--autostart=false", "-S", host, "forward", "close", "--orphaned", "-s", session)
+	_, err := x.run(on(host, "forward", "close", "--orphaned", "-s", session)...)
 	return gone(err)
 }
 
@@ -285,7 +293,7 @@ func (x Rex) Status() (RexStatus, error) {
 
 func (x Rex) StatusOf(host string) (RexStatus, error) {
 	var s RexStatus
-	return s, x.json(&s, "--autostart=false", "-S", host, "server", "status", "--json")
+	return s, x.json(&s, on(host, "server", "status", "--json")...)
 }
 
 type rexForward struct {
@@ -297,7 +305,7 @@ func (x Rex) AgentForwarded(host, session string) (bool, error) {
 	var listed struct {
 		Forwards []rexForward `json:"forwards"`
 	}
-	if err := x.json(&listed, "--autostart=false", "-S", host, "forward", "ls", "-s", session, "--json"); err != nil {
+	if err := x.json(&listed, on(host, "forward", "ls", "-s", session, "--json")...); err != nil {
 		return false, err
 	}
 	return slices.ContainsFunc(listed.Forwards, func(f rexForward) bool { return f.Direction == "remote" && f.State == "active" }), nil
