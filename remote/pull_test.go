@@ -142,6 +142,15 @@ func TestPullingASessionTakesTheMoveLock(t *testing.T) {
 	}
 }
 
+func TestAPullWithoutLocalRootsSaysSoBeforeLookingOnTheServer(t *testing.T) {
+	f := newFixture(t)
+	f.config("[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
+	_, err := pullHere(Move{HostName: "server", Session: remoteSession{ID: "0f0f0f0f-1111-2222-3333-777777777779"}, Out: io.Discard, NoTab: true})
+	if err == nil || !strings.Contains(err.Error(), "local_roots isn't set") {
+		t.Fatalf("err = %v, want the missing local_roots named", err)
+	}
+}
+
 func TestATakenBackSessionGetsTheNoteItsLastTurnLeft(t *testing.T) {
 	f := newFixture(t)
 	turnEndPoll = 50 * time.Millisecond

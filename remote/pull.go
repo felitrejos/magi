@@ -32,6 +32,11 @@ type remoteSession struct {
 }
 
 func pullHere(m Move) (Result, error) {
+	m.Kind = "pull"
+	return moveFromHost(m)
+}
+
+func moveFromHost(m Move) (Result, error) {
 	host, err := loadHost(m.HostName)
 	if err != nil {
 		return Result{}, err
@@ -44,7 +49,7 @@ func pullHere(m Move) (Result, error) {
 	if err := recoverBefore(m.Session.ID, m.HostName); err != nil {
 		return Result{}, err
 	}
-	m.Kind, m.Host = "pull", host
+	m.Host = host
 	return m.Run(context.Background())
 }
 
@@ -89,7 +94,7 @@ func findSession(r sh.Machine, id string) (remoteSession, error) {
 	return s, fmt.Errorf("couldn't tell which folder session %s on %s ran in", id, r.Name())
 }
 
-func stopAtTurnEnd(r *sh.Remote, s remoteSession, out io.Writer) error {
+func stopAtTurnEnd(r sh.Machine, s remoteSession, out io.Writer) error {
 	if s.Live == nil {
 		return nil
 	}

@@ -152,14 +152,23 @@ func reason(err error) string {
 	return text
 }
 
+type end struct {
+	name string
+	host *Host
+}
+
+func (e end) here() bool {
+	return e.host == nil
+}
+
 type direction struct {
-	back     bool
-	budget   time.Duration
-	verb     string
-	inspect  func(ctx context.Context) error
-	stop     func() error
-	syncRepo func() error
-	land     func(sidecar string) error
+	source, destination end
+	budget              time.Duration
+	verb                string
+	inspect             func(ctx context.Context) error
+	stop                func() error
+	syncRepo            func() error
+	land                func(sidecar string) error
 }
 
 type moveRun struct {
@@ -169,8 +178,6 @@ type moveRun struct {
 	st         stepper
 	res        Result
 	local      *sh.Local
-	remote     *sh.Remote
-	target     *sh.Remote
 	from, to   sh.Machine
 	fromRoots  []string
 	toRoots    []string
@@ -207,60 +214,57 @@ func (m Move) Run(parent context.Context) (Result, error) {
 
 func (r *moveRun) pushing() direction {
 	return direction{
-		budget:   prepareBudget,
-		verb:     "Moving",
-		inspect:  r.inspectPush,
-		stop:     r.stopHere,
-		syncRepo: func() error { return pushGit(r.local, r.remote, r.ws, r.where.Root) },
-		land:     r.push,
+		destination: end{r.HostName, &r.Host},
+		budget:      prepareBudget,
+		verb:        "Moving",
+		inspect:     r.inspectPush,
+		stop:        r.stopHere,
+		syncRepo:    func() error { return pushGit(r.local, r.to.(*sh.Remote), r.ws, r.where.Root) },
+		land:        r.push,
 	}
 }
 
 func (r *moveRun) pulling() direction {
 	return direction{
-		back:     true,
+		source:   end{r.HostName, &r.Host},
 		budget:   pullBudget,
 		verb:     "Bringing",
 		inspect:  r.inspectPull,
 		stop:     r.stopThere,
-		syncRepo: func() error { return pullGit(r.remote, r.local, r.ws, r.where.Root) },
+		syncRepo: func() error { return pullGit(r.from.(*sh.Remote), r.local, r.ws, r.where.Root) },
 		land:     r.pull,
 	}
 }
 
 func (r *moveRun) relaying() direction {
 	return direction{
-		back:     true,
-		budget:   pullBudget,
-		verb:     "Moving",
-		inspect:  r.inspectRelay,
-		stop:     r.stopThere,
-		syncRepo: func() error { return relayGit(r.remote, r.target, r.ws, r.where.Root) },
-		land:     r.relay,
+		source:      end{r.HostName, &r.Host},
+		destination: end{r.Target, &r.TargetHost},
+		budget:      pullBudget,
+		verb:        "Moving",
+		inspect:     r.inspectRelay,
+		stop:        r.stopThere,
+		syncRepo:    func() error { return relayGit(r.from, r.to, r.ws, r.where.Root) },
+		land:        r.relay,
 	}
-}
-
-func ends[T any](back bool, local, remote T) (from, to T) {
-	if back {
-		return remote, local
-	}
-	return local, remote
 }
 
 func (r *moveRun) use(ctx context.Context) {
-	r.local, r.remote = r.local.With(ctx).(*sh.Local), r.remote.With(ctx).(*sh.Remote)
-	r.from, r.to = ends(r.back, sh.Machine(r.local), sh.Machine(r.remote))
-	if r.target != nil {
-		r.target = r.target.With(ctx).(*sh.Remote)
-		r.to = r.target
-	}
+	r.local, r.from, r.to = r.local.With(ctx).(*sh.Local), r.from.With(ctx), r.to.With(ctx)
 }
 
-func (r *moveRun) toHost() Host {
-	if r.Kind == "relay" {
-		return r.TargetHost
+func (r *moveRun) hosts() []Host {
+	var hosts []Host
+	for _, e := range []end{r.source, r.destination} {
+		if !e.here() {
+			hosts = append(hosts, *e.host)
+		}
 	}
-	return r.Host
+	return hosts
+}
+
+func (r *moveRun) forwardAgent() bool {
+	return !r.destination.here() && r.destination.host.ForwardAgent
 }
 
 func (r *moveRun) run() error {
@@ -284,7 +288,7 @@ func (r *moveRun) run() error {
 			return err
 		}
 	}
-	if r.back || r.Session.Live != nil {
+	if !r.source.here() || r.Session.Live != nil {
 		if err := r.j.at("stop"); err != nil {
 			return err
 		}
@@ -326,10 +330,10 @@ func (r *moveRun) run() error {
 	}); err != nil {
 		return r.undo(err)
 	}
-	switch r.Kind {
-	case "push":
+	switch {
+	case r.source.here():
 		r.project, err = approvedProject(r.local, r.ws.Root)
-	case "pull":
+	case r.destination.here():
 		r.project, err = approvedProject(r.local, r.where.Root)
 	}
 	r.res.note(err)
@@ -358,15 +362,7 @@ func (r *moveRun) refuseRunningThere() error {
 }
 
 func (r *moveRun) inspectPull(ctx context.Context) error {
-	if err := r.connect(ctx); err != nil {
-		return err
-	}
-	r.followed = currentForward(r.Session.ID)
-	if len(r.toRoots) == 0 {
-		return errors.New("local_roots isn't set in magi's config, so magi doesn't know where projects go on this machine; call setup_machine with local_roots")
-	}
-	var err error
-	if r.Session, err = findSession(r.from, r.Session.ID); err != nil {
+	if err := r.findThere(ctx); err != nil {
 		return err
 	}
 	w, err := readWanted(r.from, r.Session.ID)
@@ -378,12 +374,7 @@ func (r *moveRun) inspectPull(ctx context.Context) error {
 }
 
 func (r *moveRun) inspectRelay(ctx context.Context) error {
-	if err := r.connect(ctx); err != nil {
-		return err
-	}
-	r.followed = currentForward(r.Session.ID)
-	var err error
-	if r.Session, err = findSession(r.from, r.Session.ID); err != nil {
+	if err := r.findThere(ctx); err != nil {
 		return err
 	}
 	if err := r.plan(); err != nil {
@@ -392,24 +383,39 @@ func (r *moveRun) inspectRelay(ctx context.Context) error {
 	return r.refuseRunningThere()
 }
 
+func (r *moveRun) findThere(ctx context.Context) error {
+	if err := r.connect(ctx); err != nil {
+		return err
+	}
+	if r.destination.here() && len(r.toRoots) == 0 {
+		return errors.New("local_roots isn't set in magi's config, so magi doesn't know where projects go on this machine; call setup_machine with local_roots")
+	}
+	r.followed = currentForward(r.Session.ID)
+	var err error
+	r.Session, err = findSession(r.from, r.Session.ID)
+	return err
+}
+
 func (r *moveRun) connect(ctx context.Context) error {
 	var err error
 	if r.local, err = sh.NewLocal(ctx); err != nil {
 		return err
 	}
-	if r.remote, err = newRemote(ctx, r.Host); err != nil {
+	if r.from, r.res.From, r.fromRoots, err = r.reach(ctx, r.source); err != nil {
 		return err
 	}
-	r.res.From, r.res.To = ends(r.back, r.local.Name(), r.HostName)
-	r.fromRoots, r.toRoots = ends(r.back, r.Host.LocalRoots, r.Host.Roots)
-	if r.Kind == "relay" {
-		if r.target, err = newRemote(ctx, r.TargetHost); err != nil {
-			return err
-		}
-		r.res.To, r.toRoots = r.Target, r.TargetHost.Roots
+	r.to, r.res.To, r.toRoots, err = r.reach(ctx, r.destination)
+	return err
+}
+
+func (r *moveRun) reach(ctx context.Context, e end) (m sh.Machine, name string, roots []string, err error) {
+	if e.here() {
+		return r.local, r.local.Name(), r.Host.LocalRoots, nil
 	}
-	r.use(ctx)
-	return nil
+	if m, err = newRemote(ctx, *e.host); err != nil {
+		return nil, "", nil, err
+	}
+	return m, e.name, e.host.Roots, nil
 }
 
 func (r *moveRun) refuseNonTerminal() error {
@@ -430,10 +436,10 @@ func (r *moveRun) refuseNonTerminal() error {
 }
 
 func (r *moveRun) secretPatterns() []string {
-	if r.Kind != "relay" {
-		return r.Host.Secrets
-	}
-	return slices.DeleteFunc(slices.Clone(r.Host.Secrets), func(pattern string) bool { return !slices.Contains(r.TargetHost.Secrets, pattern) })
+	hosts := r.hosts()
+	return slices.DeleteFunc(slices.Clone(hosts[0].Secrets), func(pattern string) bool {
+		return slices.ContainsFunc(hosts, func(h Host) bool { return !slices.Contains(h.Secrets, pattern) })
+	})
 }
 
 func (r *moveRun) plan() error {
@@ -458,10 +464,11 @@ func (r *moveRun) plan() error {
 
 func (r *moveRun) confirm() error {
 	listed := r.Host
-	if r.Kind == "relay" {
-		listed.Secrets = slices.Concat(r.Host.Secrets, r.TargetHost.Secrets)
+	listed.Secrets = nil
+	for _, h := range r.hosts() {
+		listed.Secrets = append(listed.Secrets, h.Secrets...)
 	}
-	c, err := describeCopy(r.from, r.res.To, r.Session.ID, listed, r.ws, !r.back)
+	c, err := describeCopy(r.from, r.res.To, r.Session.ID, listed, r.ws, r.source.here())
 	if err != nil {
 		return err
 	}
@@ -475,7 +482,7 @@ func (r *moveRun) confirm() error {
 func (r *moveRun) stopThere() error {
 	wait, cancel := context.WithTimeout(r.parent, turnWait)
 	defer cancel()
-	return stopAtTurnEnd(r.remote.With(wait).(*sh.Remote), r.Session, r.Out)
+	return stopAtTurnEnd(r.from.With(wait), r.Session, r.Out)
 }
 
 func (r *moveRun) stopHere() error {
@@ -502,7 +509,7 @@ func (r *moveRun) recheck() error {
 		return err
 	}
 	r.j.Workspace = r.ws
-	if r.Kind == "pull" {
+	if r.destination.here() {
 		w, err := readWanted(r.from, r.Session.ID)
 		if err != nil {
 			return err
@@ -539,7 +546,7 @@ func (r *moveRun) push(sidecar string) error {
 	r.res.note(appendLog(r.logEntry()))
 	retirer, err := r.Retire()
 	if err != nil {
-		return r.undo(fmt.Errorf("closing the session here failed, so the copy on %s was stopped: %w", r.HostName, err))
+		return r.undo(fmt.Errorf("closing the session here failed, so the copy on %s was stopped: %w", r.res.To, err))
 	}
 	if retirer > 0 {
 		r.j.Retirer = retirer
@@ -573,7 +580,7 @@ func (r *moveRun) retireThere() {
 	r.res.note(appendLog(r.logEntry()))
 	retired := retireCopy(r.from, r.to, r.res.To, id, r.Session.Transcript, r.ws, r.Host.Exclude)
 	if err := closeRecordedTab(r.from, id); err != nil {
-		retired = append(retired, fmt.Errorf("closing the session's old tab on %s failed: %w", r.HostName, err))
+		retired = append(retired, fmt.Errorf("closing the session's old tab on %s failed: %w", r.res.From, err))
 	}
 	for _, err := range retired {
 		r.res.note(err)
@@ -594,7 +601,7 @@ func (r *moveRun) open(sidecar string) error {
 	if err := r.st.run("launch", func() error { return r.launch(launcher, sidecar) }); err != nil {
 		return err
 	}
-	if r.Kind != "pull" {
+	if !r.destination.here() {
 		r.j.Tab = &r.tab
 		if err := r.j.at("launched"); err != nil {
 			return err
@@ -664,7 +671,7 @@ func (r *moveRun) finish() {
 	case r.followed != nil:
 		ports = r.followed.Ports
 	}
-	if r.Kind == "push" {
+	if r.source.here() {
 		if err := settle(r.local.With(finish), r.ws, r.Host.Exclude); err != nil {
 			r.res.note(fmt.Errorf("marking this checkout as handed off failed, so handing the session back here will need a clean checkout: %w", err))
 		}
@@ -677,7 +684,7 @@ func (r *moveRun) finish() {
 		notes    []string
 	)
 	r.st.run("ports", func() error {
-		followed, notes = followMoved(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.res.To, RexSession: r.tab.Session, Window: r.tab.Window, Ports: ports}, r.where.Group, r.toHost().ForwardAgent)
+		followed, notes = followMoved(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.res.To, RexSession: r.tab.Session, Window: r.tab.Window, Ports: ports}, r.where.Group, r.forwardAgent())
 		return nil
 	})
 	for _, note := range notes {
@@ -698,13 +705,13 @@ func (r *moveRun) abandon(err error) error {
 func (r *moveRun) undo(err error) error {
 	cleanup, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 	defer cancel()
-	return r.j.recovery(r.local.With(cleanup), r.from.With(cleanup), r.to.With(cleanup), r.Host.Exclude, r.toHost().ForwardAgent).giveBack(err)
+	return r.j.recovery(r.local.With(cleanup), r.from.With(cleanup), r.to.With(cleanup), r.Host.Exclude, r.forwardAgent()).giveBack(err)
 }
 
 func (r *moveRun) reopen(err error) error {
 	where := "here"
-	if r.back {
-		where = "on " + r.HostName
+	if !r.source.here() {
+		where = "on " + r.res.From
 	}
 	if journaled(r.Session.ID) {
 		return fmt.Errorf("%w. The session is stopped %s, and magi settles it on its own; status says where it carries on", err, where)

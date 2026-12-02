@@ -64,24 +64,12 @@ func pushHere(m Move) (Result, error) {
 }
 
 func relayHere(m Move) (Result, error) {
-	host, err := loadHost(m.HostName)
-	if err != nil {
-		return Result{}, err
-	}
 	target, err := loadHost(m.Target)
 	if err != nil {
 		return Result{}, err
 	}
-	unlock, err := lockMove(m.Session.ID)
-	if err != nil {
-		return Result{}, err
-	}
-	defer unlock()
-	if err := recoverBefore(m.Session.ID, m.HostName); err != nil {
-		return Result{}, err
-	}
-	m.Kind, m.Host, m.TargetHost = "relay", host, target
-	return m.Run(context.Background())
+	m.Kind, m.TargetHost = "relay", target
+	return moveFromHost(m)
 }
 
 func lockMove(sessionID string) (func(), error) {
