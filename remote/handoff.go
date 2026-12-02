@@ -560,7 +560,7 @@ func (r *moveRun) finish() {
 		return
 	}
 	if err := r.st.run("ports", func() error {
-		return startForwards(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.HostName, Server: rexServer(r.Host), RexSession: r.tab.Session, Ports: r.project.Ports})
+		return startForwards(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.HostName, RexSession: r.tab.Session, Ports: r.project.Ports})
 	}); err != nil {
 		r.res.note(fmt.Errorf("forwarding its ports failed: %w", errors.Unwrap(err)))
 	} else {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,14 +19,15 @@ import (
 )
 
 type Config struct {
-	LocalRoots []string        `toml:"local_roots"`
-	Exclude    []string        `toml:"exclude"`
-	Hosts      map[string]Host `toml:"hosts"`
-	Order      []string        `toml:"-"`
+	LocalRoots []string         `toml:"local_roots"`
+	Exclude    []string         `toml:"exclude"`
+	Hosts      map[string]Host  `toml:"hosts"`
+	Order      []string         `toml:"-"`
+	Unusable   map[string]error `toml:"-"`
 }
 
 type Host struct {
-	SSH           string   `toml:"ssh"`
+	SSH           string   `toml:"-"`
 	Claude        string   `toml:"claude"`
 	Roots         []string `toml:"roots"`
 	Secrets       []string `toml:"secrets"`
@@ -51,19 +53,88 @@ func newRemote(ctx context.Context, h Host) (*sh.Remote, error) {
 	return sh.NewRemote(ctx, h.SSH, h.Claude)
 }
 
-var errNoHost = errors.New("no host")
+var errNoHost = errors.New("isn't a machine magi can reach")
 
 func loadHost(name string) (Host, error) {
-	cfg, path, err := loadConfig()
+	cfg, path, err := loadMachines()
 	if err != nil {
 		return Host{}, err
 	}
-	if _, ok := cfg.Hosts[name]; !ok {
-		names := slices.Sorted(maps.Keys(cfg.Hosts))
-		return Host{}, fmt.Errorf("%w %q in %s; configured hosts: %s", errNoHost, name, path, strings.Join(names, ", "))
+	return cfg.machine(name, path)
+}
+
+func (c Config) machine(name, path string) (Host, error) {
+	if err := c.Unusable[name]; err != nil {
+		return Host{}, err
 	}
-	host := cfg.host(name)
-	return host, host.validate(name)
+	if !slices.Contains(c.Order, name) {
+		names := slices.Sorted(maps.Keys(c.Hosts))
+		return Host{}, fmt.Errorf("%s %w: it isn't in %s; configured hosts: %s", name, errNoHost, path, strings.Join(names, ", "))
+	}
+	return c.Hosts[name], nil
+}
+
+func loadMachines() (Config, string, error) {
+	cfg, path, err := loadConfig()
+	if err != nil || len(cfg.Order) == 0 {
+		return cfg, path, err
+	}
+	hosts, err := rexHosts()
+	order := cfg.Order
+	cfg.Order, cfg.Unusable = nil, map[string]error{}
+	for _, name := range order {
+		h, resolved := cfg.resolve(name, hosts)
+		if resolved = cmp.Or(err, resolved); resolved != nil {
+			cfg.Unusable[name] = resolved
+			continue
+		}
+		cfg.Hosts[name] = h
+		cfg.Order = append(cfg.Order, name)
+	}
+	return cfg, path, nil
+}
+
+func rexHosts() ([]sh.RexHost, error) {
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	hosts, err := sh.Rex{Machine: local}.Hosts()
+	if err != nil {
+		return nil, fmt.Errorf("magi's machines are your Rex hosts, and listing them failed: %w", err)
+	}
+	return hosts, nil
+}
+
+func (c Config) resolve(name string, hosts []sh.RexHost) (Host, error) {
+	h := c.host(name)
+	var err error
+	if h.SSH, err = sshTarget(hosts, name); err != nil {
+		return h, err
+	}
+	return h, h.validate(name)
+}
+
+func rexHost(hosts []sh.RexHost, name string) (sh.RexHost, bool) {
+	i := slices.IndexFunc(hosts, func(h sh.RexHost) bool { return strings.EqualFold(h.Label, name) })
+	if i < 0 {
+		return sh.RexHost{}, false
+	}
+	return hosts[i], true
+}
+
+func sshTarget(hosts []sh.RexHost, name string) (string, error) {
+	h, ok := rexHost(hosts, name)
+	if !ok {
+		return "", fmt.Errorf("%s %w: it isn't one of your Rex hosts; setup_machine adds it, given its ssh destination when that isn't %s", name, errNoHost, name)
+	}
+	for _, e := range h.Endpoints {
+		if rest, ok := strings.CutPrefix(e, "ssh://"); ok {
+			dest, _, _ := strings.Cut(rest, "/")
+			return dest, nil
+		}
+	}
+	return "", fmt.Errorf("Rex reaches %s only at %s, and magi needs an ssh:// endpoint there for its copies, git and watcher; add one with rex hosts edit %s, listing each endpoint it has and ssh://USER@HOST", name, strings.Join(h.Endpoints, ", "), name)
 }
 
 func (c Config) host(name string) Host {
@@ -87,8 +158,6 @@ func (h Host) validate(name string) error {
 		return fmt.Errorf("host %q: %s is required", name, field)
 	}
 	switch {
-	case h.SSH == "":
-		return missing("ssh")
 	case h.Claude == "":
 		return missing("claude")
 	case len(h.Roots) == 0:
@@ -126,7 +195,7 @@ func loadConfig() (Config, string, error) {
 		}
 	}
 	for _, name := range cfg.Order {
-		if err := checkHost(name, cfg.Hosts[name].SSH); err != nil {
+		if err := checkHost(name); err != nil {
 			return Config{}, path, fmt.Errorf("%s: %w", path, err)
 		}
 	}
@@ -135,12 +204,9 @@ func loadConfig() (Config, string, error) {
 
 var hostName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-func checkHost(name, ssh string) error {
+func checkHost(name string) error {
 	if !hostName.MatchString(name) {
 		return fmt.Errorf("%q isn't a machine name; use letters, digits, dots, dashes and underscores", name)
-	}
-	if strings.HasPrefix(ssh, "-") {
-		return fmt.Errorf("host %q: the ssh destination %q starts with a dash, which ssh reads as an option", name, ssh)
 	}
 	return nil
 }

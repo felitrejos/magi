@@ -200,7 +200,8 @@ func TestAMoveWhoseUndoCantReachTheHostIsSettledOnceItAnswers(t *testing.T) {
 	f.serverHome()
 	id := "0f0f0f0f-1111-2222-3333-123456789010"
 	h := f.handoffToServer(id)
-	f.config("[hosts.server]\nssh = \"fakehost\"\nclaude = \"" + h.Host.Claude + "\"\nroots = [\"~/developer\"]\n[hosts.other]\nssh = \"otherhost\"\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
+	f.rexHost("other", "ssh://otherhost")
+	f.config("[hosts.server]\nclaude = \"" + h.Host.Claude + "\"\nroots = [\"~/developer\"]\n[hosts.other]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
 	down := filepath.Join(f.home, "ssh-down")
 	h.Progress = func(step string) {
 		if step == "start" {

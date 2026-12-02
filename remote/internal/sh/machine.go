@@ -167,6 +167,7 @@ func (l *Local) Command(script string, args ...string) *exec.Cmd {
 type Remote struct {
 	ctx    context.Context
 	host   string
+	dest   string
 	opts   []string
 	home   string
 	claude string
@@ -193,6 +194,13 @@ func NewRemote(ctx context.Context, ssh, claude string) (*Remote, error) {
 			"-o", "ServerAliveCountMax=3",
 		},
 	}
+	if i := strings.LastIndex(ssh, ":"); i > strings.LastIndex(ssh, "]") {
+		r.host, r.opts = ssh[:i], append(r.opts, "-p", ssh[i+1:])
+	}
+	r.dest = strings.NewReplacer("[", "", "]", "").Replace(r.host)
+	if strings.HasPrefix(r.dest, "-") {
+		return nil, fmt.Errorf("the ssh destination %q starts with a dash, which ssh reads as an option", ssh)
+	}
 	home, err := Run(r, `printf '%s' "$HOME"`)
 	if err != nil {
 		return nil, err
@@ -213,7 +221,7 @@ func (r *Remote) With(ctx context.Context) Machine {
 func (r *Remote) Command(script string, args ...string) *exec.Cmd {
 	payload := "set -- " + quoteAll(args) + "\n" + script
 	line := `sh -c 'eval "$(LC_ALL=C printf "$1")"' magi '` + printfEscape(payload) + `'`
-	return command(r.ctx, "ssh", append(append([]string{}, r.opts...), r.host, "--", line)...)
+	return command(r.ctx, "ssh", append(append([]string{}, r.opts...), r.dest, "--", line)...)
 }
 
 func printfEscape(s string) string {

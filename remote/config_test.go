@@ -52,24 +52,20 @@ func TestExpandHomeOnlyExpandsALeadingTilde(t *testing.T) {
 func TestHostsWrittenWithDottedKeysOrAddedLaterKeepTheirPlace(t *testing.T) {
 	f := newFixture(t)
 	f.config(`[hosts]
-lab.ssh = "lab"
 lab.claude = "claude"
 lab.roots = ["~/d"]
 `)
 	if cfg, _, err := loadConfig(); err != nil || strings.Join(cfg.Order, " ") != "lab" {
 		t.Errorf("[hosts] with dotted keys: %v, %v", cfg.Order, err)
 	}
-	f.config(`hosts.box.ssh = "box"
-hosts.box.claude = "claude"
+	f.config(`hosts.box.claude = "claude"
 hosts.box.roots = ["~/d"]
 
 [hosts.lab]
-ssh = "lab"
-claude = "claude"
+claude = "/opt/claude"
 roots = ["~/d"]
 
 [hosts."odd.name"]
-ssh = "odd"
 claude = "claude"
 roots = ["~/d"]
 `)
@@ -89,8 +85,11 @@ roots = ["~/d"]
 	if err != nil {
 		t.Fatalf("rewritten config doesn't load: %v\n%s", err, f.read(filepath.Dir(path), "config.toml"))
 	}
-	if got := strings.Join(again.Order, "|"); got != "box|lab|odd.name|new" || again.Hosts["lab"].SSH != "lab" || again.Hosts["new"].MinFreeMemory != "2G" {
+	if got := strings.Join(again.Order, "|"); got != "box|lab|odd.name|new" || again.Hosts["lab"].Claude != "/opt/claude" || again.Hosts["new"].MinFreeMemory != "2G" {
 		t.Errorf("after rewriting: order %s, hosts %+v", got, again.Hosts)
+	}
+	if written := f.read(filepath.Dir(path), "config.toml"); strings.Contains(written, "ssh") {
+		t.Errorf("the config keeps an ssh destination, which comes from Rex:\n%s", written)
 	}
 }
 
@@ -111,19 +110,25 @@ func TestTheSameRootListedTwiceCountsOnce(t *testing.T) {
 
 func TestHostNamesThatArentFileNamesAndSSHOptionsAreRefused(t *testing.T) {
 	f := newFixture(t)
-	f.config("[hosts.\"../up\"]\nssh = \"box\"\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
+	f.config("[hosts.\"../up\"]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
 	if text, failed := f.call("machines", nil); !failed || !strings.Contains(text, "isn't a machine name") {
 		t.Errorf("machines with a host called ../up:\n%s", text)
 	}
 	f.config("")
-	if text, failed := f.call("setup_machine", map[string]any{"host": "server", "ssh": "-oProxyCommand=true"}); !failed || !strings.Contains(text, "ssh destination") {
+	if text, _ := f.call("setup_machine", map[string]any{"host": "box", "ssh": "-oProxyCommand=true"}); !strings.Contains(text, "ssh destination") {
 		t.Errorf("setup_machine with an ssh option:\n%s", text)
+	}
+	f.rexHost("box", "ssh://[-oProxyCommand=true]")
+	f.config("[hosts.box]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
+	if text, _ := f.call("sessions", nil); !strings.Contains(text, "ssh destination") {
+		t.Errorf("sessions with a Rex host whose ssh endpoint is an ssh option:\n%s", text)
 	}
 }
 
 func TestAHandWrittenConfigGetsTheDefaultExcludeAndSecrets(t *testing.T) {
 	f := newFixture(t)
-	f.config("[hosts.server]\nssh = \"fakehost\"\nclaude = \"claude\"\nroots = [\"~/developer\"]\n\n[hosts.own]\nssh = \"own\"\nclaude = \"claude\"\nroots = [\"~/developer\"]\nsecrets = [\"*.pem\"]\n")
+	f.rexHost("own", "ssh://own")
+	f.config("[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n\n[hosts.own]\nclaude = \"claude\"\nroots = [\"~/developer\"]\nsecrets = [\"*.pem\"]\n")
 	host, err := loadHost("server")
 	if err != nil || strings.Join(host.Exclude, " ") != "node_modules .venv dist build target" || strings.Join(host.Secrets, " ") != ".env .env.*" {
 		t.Errorf("server = %+v, %v", host, err)

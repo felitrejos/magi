@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -208,6 +210,9 @@ func describeMachines(view fleetView, needs needsInput) string {
 		for _, t := range m.Tasks {
 			fmt.Fprintf(&b, "    task %s (%s, started %s): %s\n", t.ID, t.Kind, ago(t.Created), t.summary())
 		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(view.Unusable)) {
+		fmt.Fprintf(&b, "- %s: CAN'T BE USED: %v\n", name, view.Unusable[name])
 	}
 	if !needs.empty() {
 		b.WriteString(describePlaces(view, needs))

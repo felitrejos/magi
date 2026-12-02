@@ -24,7 +24,6 @@ func (f *fixture) moveHost(fake string) {
 	f.config(`local_roots = ["~/laptop"]
 
 [hosts.server]
-ssh = "fakehost"
 claude = "` + claude + `"
 roots = ["~/developer"]
 secrets = [".env"]

@@ -21,7 +21,6 @@ type forwardRecord struct {
 	Session    string    `json:"session"`
 	Project    string    `json:"project"`
 	Host       string    `json:"host"`
-	Server     string    `json:"server"`
 	RexSession string    `json:"rex_session"`
 	Ports      []int     `json:"ports"`
 	Tab        sh.Tab    `json:"tab"`
@@ -29,12 +28,8 @@ type forwardRecord struct {
 	Started    time.Time `json:"started"`
 }
 
-func rexServer(h Host) string {
-	return "ssh://" + h.SSH
-}
-
 func (f forwardRecord) command() []string {
-	args := []string{"rex", "-S", f.Server, "forward", "new", "-s", f.RexSession}
+	args := []string{"rex", "-S", f.Host, "forward", "new", "-s", f.RexSession}
 	for _, port := range f.Ports {
 		p := strconv.Itoa(port)
 		args = append(args, "-L", p+":localhost:"+p)
@@ -60,7 +55,7 @@ func readForward(path string) (forwardRecord, error) {
 	if err := store.ReadJSON(path, &f); err != nil {
 		return f, err
 	}
-	if f.Server == "" {
+	if f.RexSession == "" {
 		return f, errors.Join(os.ErrNotExist, os.Remove(path))
 	}
 	return f, nil
@@ -119,7 +114,7 @@ func stopForwards(m sh.Machine, session string) error {
 	if err := os.Remove(path); err != nil {
 		return err
 	}
-	if err := (sh.Rex{Machine: m, Server: f.Server}).CloseOrphanedForwards(f.RexSession); err != nil {
+	if err := (sh.Rex{Machine: m, Server: f.Host}).CloseOrphanedForwards(f.RexSession); err != nil {
 		return fmt.Errorf("closing forwards left on %s: %w", f.Host, err)
 	}
 	return nil

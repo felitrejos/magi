@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,11 +62,12 @@ type machineInfo struct {
 
 type fleetView struct {
 	Machines []machineInfo
+	Unusable map[string]error
 	Here     *fleetMachine
 }
 
 func surveyFleet(ctx context.Context, cfg Config, agents bool) fleetView {
-	var view fleetView
+	view := fleetView{Unusable: cfg.Unusable}
 	tasks, _ := listTasks()
 	now := time.Now()
 	for _, name := range cfg.Order {
@@ -181,11 +184,14 @@ func (view fleetView) candidates() (picks []choice, skipped []string) {
 			picks = append(picks, choice{Host: m.Name, Why: "the first machine in your list that answers; its load is unknown"})
 		}
 	}
+	for _, name := range slices.Sorted(maps.Keys(view.Unusable)) {
+		skipped = append(skipped, fmt.Sprintf("%s can't be used (%v)", name, view.Unusable[name]))
+	}
 	return picks, skipped
 }
 
 func chooseHosts(ctx context.Context, requested string, agents bool) ([]choice, []string, error) {
-	cfg, path, err := loadConfig()
+	cfg, path, err := loadMachines()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -193,7 +199,7 @@ func chooseHosts(ctx context.Context, requested string, agents bool) ([]choice, 
 		return nil, nil, fmt.Errorf("no hosts in %s yet; setup_machine adds one", path)
 	}
 	if requested != "" {
-		if _, err := loadHost(requested); err != nil {
+		if _, err := cfg.machine(requested, path); err != nil {
 			return nil, nil, err
 		}
 		return []choice{{Host: requested, Why: "the machine you asked for"}}, nil, nil

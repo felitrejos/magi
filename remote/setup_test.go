@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -44,6 +45,9 @@ func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(server, "code"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(f.rexState("hosts", "server")); err != nil {
+		t.Fatal(err)
+	}
 	setup := map[string]any{"host": "server", "ssh": "fakehost", "local_roots": []string{"~/laptop"}}
 
 	for down, want := range map[string]string{"": "Network is unreachable", "Host key verification failed.\n": "doesn't know fakehost's host key"} {
@@ -56,10 +60,18 @@ func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, failed := f.call("setup_machine", setup)
-	for _, want := range []string{"Installed the magi plugin on fakehost", "✓ the magi plugin on server runs magi 9.9.9", "✓ logged in to claude.ai on server", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24", "magi works with server"} {
+	for _, want := range []string{
+		"Installed Rex on server in ~/.local/bin", "Installed the magi plugin on fakehost",
+		"Set up Rex's skill and hook for Claude Code on server", "Set up Rex's skill and hook for Claude Code on this machine",
+		"✓ the magi plugin on server runs magi 9.9.9", "✓ logged in to claude.ai on server",
+		"✓ Rex 0.1.0-preview.25 on this machine answers, with API revision 24", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24", "magi works with server",
+	} {
 		if failed || !strings.Contains(text, want) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
+	}
+	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "server install ssh://fakehost --label server --yes\n") || f.read(server, "rex-skill") == "<missing>" || f.read(f.home, "rex-skill") == "<missing>" {
+		t.Errorf("Rex wasn't installed on the server with its skill on both machines:\n%s", calls)
 	}
 	if calls := f.read(server, "claude-calls"); !strings.Contains(calls, "plugin marketplace add felitrejos/magi") || !strings.Contains(calls, "plugin install magi@magi") {
 		t.Errorf("claude ran on the server with %q", calls)
@@ -80,6 +92,12 @@ func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
 	if again := f.read(f.home, "service-calls"); strings.Count(again, "bootstrap")+strings.Count(again, "restart") != 1 {
 		t.Errorf("checking again restarted the watcher: %q", again)
 	}
+	f.write(server, "rex-api", "23")
+	text, _ = f.call("setup_machine", setup)
+	if calls := f.read(f.rexState(), "calls"); strings.Count(calls, "server install") != 2 || !strings.Contains(text, "✗ Rex 0.1.0-preview.25 on server has API revision 23, and magi needs 24 or newer\n      call setup_machine again, which installs or updates Rex there with rex server install ssh://fakehost") || !strings.Contains(text, "Updated Rex on server") {
+		t.Errorf("checking with Rex too old there didn't update it once, or let it pass:\n%s\n%s", calls, text)
+	}
+	f.write(server, "rex-api", "24")
 	service, err := watchServicePath()
 	if err != nil {
 		t.Fatal(err)
@@ -202,5 +220,46 @@ func TestSetupMachineSavesNothingWithAnExcludeMagiCantUse(t *testing.T) {
 	}
 	if saved := f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"); strings.Contains(saved, "server") {
 		t.Errorf("setup saved the machine anyway:\n%s", saved)
+	}
+}
+
+func TestMagiReachesItsMachinesAtTheirRexHostsSSHEndpoints(t *testing.T) {
+	f := newFixture(t)
+	f.rexHost("ported", "https://ported.tail1.ts.net", "ssh://me@fakehost:2222/run/rex.sock")
+	f.rexHost("web", "https://web.tail1.ts.net")
+	f.config("[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n[hosts.ported]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n[hosts.web]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n[hosts.gone]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
+	h, err := loadHost("ported")
+	if err != nil || h.SSH != "me@fakehost:2222" {
+		t.Fatalf("ported = %+v, %v", h, err)
+	}
+	for _, host := range []Host{h, {SSH: "me@[fd00::1]:2200"}} {
+		if _, err := newRemote(context.Background(), host); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := f.read(f.home, "ssh-ports"); got != "me@fakehost 2222\nme@fd00::1 2200\n" {
+		t.Errorf("ssh wasn't given each endpoint's host and port: %q", got)
+	}
+	f.probesEach(nil, quietLinux)
+	text, failed := f.call("machines", nil)
+	for _, want := range []string{
+		"- server (ssh fakehost): reachable",
+		"- ported (ssh me@fakehost:2222): reachable",
+		"- gone: CAN'T BE USED: gone isn't a machine magi can reach: it isn't one of your Rex hosts",
+		"- web: CAN'T BE USED: Rex reaches web only at https://web.tail1.ts.net, and magi needs an ssh:// endpoint",
+	} {
+		if failed || !strings.Contains(text, want) {
+			t.Errorf("machines lacks %q:\n%s", want, text)
+		}
+	}
+	if text, failed := f.call("sessions", nil); failed || !strings.Contains(text, "gone: not reachable (gone isn't a machine magi can reach: it isn't one of your Rex hosts") {
+		t.Errorf("sessions doesn't say why gone was left out:\n%s", text)
+	}
+	if text, failed := f.call("setup_machine", map[string]any{"host": "web"}); failed || !strings.Contains(text, "rex hosts edit web") || strings.Contains(f.read(f.rexState(), "calls"), "server install") {
+		t.Errorf("setting up a Rex host without an ssh endpoint:\n%s", text)
+	}
+	f.write(f.rexState(), "down", "")
+	if text, failed := f.call("sessions", nil); failed || !strings.Contains(text, "server: not reachable (magi's machines are your Rex hosts, and listing them failed") {
+		t.Errorf("with Rex down here, sessions:\n%s", text)
 	}
 }

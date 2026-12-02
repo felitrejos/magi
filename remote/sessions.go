@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -29,7 +30,7 @@ func everySession(ctx context.Context) ([]machineSessions, error) {
 		return nil, err
 	}
 	all := []machineSessions{{Name: local.Name(), Machine: local}}
-	cfg, _, err := loadConfig()
+	cfg, _, err := loadMachines()
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
@@ -55,6 +56,9 @@ func everySession(ctx context.Context) ([]machineSessions, error) {
 		})
 	}
 	wg.Wait()
+	for _, name := range slices.Sorted(maps.Keys(cfg.Unusable)) {
+		all = append(all, machineSessions{Name: name, Err: cfg.Unusable[name]})
+	}
 	return all, nil
 }
 

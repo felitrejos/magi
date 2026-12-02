@@ -26,23 +26,23 @@ var projectFolders = []string{"~/Developer", "~/developer", "~/Projects", "~/pro
 const findClaudeScript = `for c in "$HOME/.local/bin/claude" "$(command -v claude 2>/dev/null)" /opt/homebrew/bin/claude /usr/local/bin/claude; do if [ -x "$c" ]; then printf '%s' "$c" | sed "s|^$HOME/|~/|"; break; fi; done`
 
 type setupInput struct {
-	Host       string   `json:"host,omitempty" jsonschema:"the name the user calls that machine by, for example homelab; it's how they'll say \"hand this off to my homelab\". Leave out to set up only this machine, such as installing the menu bar app on this Mac"`
-	SSH        string   `json:"ssh,omitempty" jsonschema:"the ssh destination, such as user@homelab or a Tailscale name; defaults to host, or to what the config already has"`
+	Host       string   `json:"host,omitempty" jsonschema:"the name the user calls that machine by, for example homelab; it's how they'll say \"hand this off to my homelab\", and its label in the user's Rex hosts. Leave out to set up only this machine, such as installing the menu bar app on this Mac"`
+	SSH        string   `json:"ssh,omitempty" jsonschema:"for a machine that isn't one of the user's Rex hosts yet: the ssh destination magi installs Rex over, such as user@homelab or user@homelab:2222; defaults to host. A Rex host is reached at its ssh:// endpoint instead"`
 	Roots      []string `json:"roots,omitempty" jsonschema:"folders projects live in on that machine, each starting with / or ~/; new projects go in the first. Leave out to keep what the config has, or to use the usual folders that exist there, such as ~/developer or ~/projects"`
 	LocalRoots []string `json:"local_roots,omitempty" jsonschema:"folders projects live in on this machine. Leave out to keep what the config has, or to use the usual folders that exist here"`
 }
 
 func setupMachine(in setupInput) (string, error) {
-	if in.Host == "" {
-		var b strings.Builder
-		setUpHere(&b)
-		return b.String(), nil
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	local, err := sh.NewLocal(ctx)
 	if err != nil {
 		return "", err
+	}
+	if in.Host == "" {
+		var b strings.Builder
+		setUpHere(&b, local)
+		return b.String(), nil
 	}
 	path, err := configPath()
 	if err != nil {
@@ -52,10 +52,19 @@ func setupMachine(in setupInput) (string, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	h := cfg.Hosts[in.Host]
-	h.SSH = cmp.Or(in.SSH, h.SSH, in.Host)
-	if err := checkHost(in.Host, h.SSH); err != nil {
+	if err := checkHost(in.Host); err != nil {
 		return "", err
+	}
+	hosts, err := sh.Rex{Machine: local}.Hosts()
+	if err != nil {
+		return fmt.Sprintf("Rex isn't answering on this machine (%v). magi's machines are the user's Rex hosts, so only the user can fix this: install Rex here, or start it. Then call setup_machine again.\n", err), nil
+	}
+	_, known := rexHost(hosts, in.Host)
+	h := cfg.Hosts[in.Host]
+	if h.SSH = cmp.Or(in.SSH, in.Host); known {
+		if h.SSH, err = sshTarget(hosts, in.Host); err != nil {
+			return err.Error() + ". Then call setup_machine again.\n", nil
+		}
 	}
 	remote, err := newRemote(ctx, h)
 	if err != nil {
@@ -107,14 +116,18 @@ func setupMachine(in setupInput) (string, error) {
 	if err := h.validate(in.Host); err != nil {
 		return "", err
 	}
+	var b strings.Builder
+	if err := installRex(local, remote, in.Host, h.SSH, known, &b); err != nil {
+		return fmt.Sprintf("rex server install ssh://%s failed: %v\nIt installs and updates Rex only on Linux. Elsewhere only the user can install Rex, with API revision %d or newer, and add the machine with rex hosts add %s ssh://%s. Then call setup_machine again.\n", h.SSH, err, minRexAPI, in.Host, h.SSH), nil
+	}
 	if err := writeConfig(path, cfg); err != nil {
 		return "", err
 	}
-	var b strings.Builder
 	fmt.Fprintf(&b, "Saved %s to %s.\n", in.Host, path)
 	plugin, note, pluginErr := installPlugin(remote, sh.ExpandHome(h.Claude, remote.Home()))
 	fmt.Fprint(&b, note)
-	setUpHere(&b)
+	setUpClaude(&b, remote, in.Host)
+	setUpHere(&b, local)
 	if err := doctor(cfg, in.Host, h, plugin, pluginErr, &b); err != nil {
 		fmt.Fprintf(&b, "\n%v, so the round trip didn't run. Fix what failed above, then call setup_machine again.\n", err)
 		return b.String(), nil
@@ -125,7 +138,35 @@ func setupMachine(in setupInput) (string, error) {
 	return b.String(), nil
 }
 
-func setUpHere(b *strings.Builder) {
+const minRexAPI = 24
+
+func installRex(local, remote sh.Machine, label, dest string, known bool, out io.Writer) error {
+	if known {
+		if status, err := rexStatus(remote); err == nil && status.API >= minRexAPI {
+			return nil
+		}
+	}
+	if err := (sh.Rex{Machine: local}).Install(dest, label); err != nil {
+		return err
+	}
+	if known {
+		fmt.Fprintf(out, "Updated Rex on %s with rex server install.\n", label)
+	} else {
+		fmt.Fprintf(out, "Installed Rex on %s in ~/.local/bin, started at boot and kept running when the user logs out, and added it to the user's Rex hosts as %s.\n", label, label)
+	}
+	return nil
+}
+
+func setUpClaude(b *strings.Builder, m sh.Machine, where string) {
+	if err := (sh.Rex{Machine: m}).SetUpClaude(); err != nil {
+		failLine(b, "Rex's skill and hook for Claude Code weren't set up on "+where, err.Error())
+		return
+	}
+	fmt.Fprintf(b, "Set up Rex's skill and hook for Claude Code on %s, so its Claude sessions resume after Rex restarts.\n", where)
+}
+
+func setUpHere(b *strings.Builder, local *sh.Local) {
+	setUpClaude(b, local, "this machine")
 	if err := installWatch(b); err != nil {
 		failLine(b, "magi watch couldn't start here", err.Error())
 	}
@@ -216,7 +257,7 @@ func sshFailed(dest string, err error) string {
 	case strings.Contains(msg, "Host key verification failed"):
 		return fmt.Sprintf("ssh %s failed: %s\nThis machine doesn't know %s's host key yet. Only the user can check and accept it, by running ssh %s once in a terminal here. Then call setup_machine again.\n", dest, msg, dest, dest)
 	case strings.Contains(msg, "Permission denied"):
-		return fmt.Sprintf("ssh %s failed: %s\nmagi needs ssh to log in there without a password prompt. Only the user can set that up, with an SSH key or Tailscale SSH. Then call setup_machine again.\n", dest, msg)
+		return fmt.Sprintf("ssh %s failed: %s\nmagi needs ssh to log in there without a password prompt. Only the user can set that up, with an SSH key. Then call setup_machine again.\n", dest, msg)
 	}
 	return fmt.Sprintf("ssh %s failed: %s\nCheck that %s is on and reachable from here, then call setup_machine again.\n", dest, msg, dest)
 }
@@ -328,12 +369,11 @@ func doctor(cfg Config, name string, h Host, plugin magiPlugin, pluginErr error,
 	_, err = exec.LookPath("ssh")
 	c.check(err, "ssh is installed", "install ssh")
 	doctorMachine(c, versions, local, "this machine", cfg.LocalRoots)
-	if !watchRunning() {
-		c.warn("magi watch isn't running here", "other machines can't hand sessions back here until it does; its service log says why")
-	} else if _, err := rexStatus(local); err != nil {
-		c.warn("magi watch runs here but Rex isn't answering here", "install Rex here and start it: a session handed back here opens in Rex")
-	} else {
+	c.rex(local, "this machine", "only the user can do this: install or update the Rex app here, or rerun the Rex installer, and start it")
+	if watchRunning() {
 		c.pass("magi watch runs here, so sessions on other machines can be handed back")
+	} else {
+		c.warn("magi watch isn't running here", "other machines can't hand sessions back here until it does; its service log says why")
 	}
 	fmt.Fprintf(out, "\n%s\n", name)
 	b, _ := h.budget()
@@ -344,7 +384,7 @@ func doctor(cfg Config, name string, h Host, plugin magiPlugin, pluginErr error,
 	if remote, err := newRemote(context.Background(), h); c.check(err, "ssh "+h.SSH+" works without a password prompt", "only the user can do this: set up key-based SSH to "+h.SSH) {
 		doctorMachine(c, versions, remote, name, h.Roots)
 		c.plugin(remote, name, plugin, pluginErr)
-		c.rex(remote, name)
+		c.rex(remote, name, "call setup_machine again, which installs or updates Rex there with rex server install ssh://"+h.SSH)
 	}
 	if c.failed > 0 {
 		return fmt.Errorf("%d check(s) failed", c.failed)
@@ -358,13 +398,16 @@ func rexStatus(m sh.Machine) (sh.RexStatus, error) {
 	return sh.Rex{Machine: m.With(ctx)}.Status()
 }
 
-func (c *checks) rex(m sh.Machine, where string) {
+func (c *checks) rex(m sh.Machine, where, fix string) {
 	status, err := rexStatus(m)
-	if err != nil {
-		c.fail("Rex isn't answering on "+where, fmt.Sprintf("install Rex there and start its server (%v)", err))
-		return
+	switch {
+	case err != nil:
+		c.fail("Rex isn't answering on "+where, fmt.Sprintf("%s (%v)", fix, err))
+	case status.API < minRexAPI:
+		c.fail(fmt.Sprintf("Rex %s on %s has API revision %d, and magi needs %d or newer", status.Version, where, status.API, minRexAPI), fix)
+	default:
+		c.pass(fmt.Sprintf("Rex %s on %s answers, with API revision %d", status.Version, where, status.API))
 	}
-	c.pass(fmt.Sprintf("Rex %s on %s answers, with API revision %d", status.Version, where, status.API))
 }
 
 func doctorMachine(c *checks, versions testedRange, m sh.Machine, name string, roots []string) {

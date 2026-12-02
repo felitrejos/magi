@@ -47,3 +47,7 @@ func TestTheLiveFileUsesTheKeysTheAppReads(t *testing.T) {
 func TestTheMovesFileUsesTheKeysTheAppReads(t *testing.T) {
 	readsAsWritten[appMoves](t, "../mac/MagiTests/Fixtures/moves.json")
 }
+
+func TestTheMachinesFileUsesTheKeysTheAppReads(t *testing.T) {
+	readsAsWritten[appMachines](t, "../mac/MagiTests/Fixtures/machines.json")
+}

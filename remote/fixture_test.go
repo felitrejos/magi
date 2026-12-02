@@ -25,14 +25,16 @@ if [ "$1" = -G ]; then
   echo "hostname ${name:-$1}"
   exit 0
 fi
-host=
+host= port=
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) shift 2 ;;
+    -p) port=$2; shift 2 ;;
     --) shift; break ;;
     *) if [ -z "$host" ]; then host=$1; shift; else break; fi ;;
   esac
 done
+if [ -n "$port" ]; then echo "$host $port" >> "$HOME/ssh-ports"; fi
 if [ -s "$HOME/ssh-down" ]; then
   cat "$HOME/ssh-down" >&2
   exit 255
@@ -47,7 +49,7 @@ exec "${MAGI_TEST_LOGIN_SHELL:-sh}" -c "$*"
 
 const fakeRex = `#!/bin/sh
 state=$MAGI_TEST_REX
-mkdir -p "$state/sessions" "$state/windows" "$state/blocks" "$state/exited" "$state/forwards"
+mkdir -p "$state/sessions" "$state/windows" "$state/blocks" "$state/exited" "$state/forwards" "$state/hosts"
 printf '%s\n' "$*" >> "$state/calls"
 if [ -e "$state/down" ]; then
   echo "Error: the Rex server could not be reached" >&2
@@ -64,9 +66,12 @@ while :; do
   esac
 done
 command=$1
-case $command in window | block | client | server | forward) command="$1 $2"; shift ;; esac
+case $command in
+  window | block | client | server | forward | skill) command="$1 $2"; shift ;;
+  hosts) case $2 in -* | '') ;; *) command="$1 $2"; shift ;; esac ;;
+esac
 shift
-session= window= block= cwd=$PWD split= focus=true pos= quiet= limit= listens=
+session= window= block= cwd=$PWD split= focus=true pos= quiet= limit= listens= label=
 while [ $# -gt 0 ]; do
   case $1 in
     --) shift; break ;;
@@ -75,12 +80,13 @@ while [ $# -gt 0 ]; do
     -b | --block) block=$2; shift 2 ;;
     -c | --cwd) cwd=$2; shift 2 ;;
     --split) split=$2; shift 2 ;;
-    --ratio | --label) shift 2 ;;
+    --ratio | --agent) shift 2 ;;
+    --label) label=$2; shift 2 ;;
     --focus=*) focus=${1#--focus=}; shift ;;
     -q) quiet=1; shift ;;
     --for) limit=${2%s}; shift 2 ;;
     -L) listens="$listens $2"; shift 2 ;;
-    --json | --short=false | -A | --orphaned) shift ;;
+    --json | --short=false | -A | --orphaned | --yes) shift ;;
     *) pos="$pos$1
 "; shift ;;
   esac
@@ -279,7 +285,36 @@ $scope" ] && [ ! -e "$f/away" ] && ! kill -0 "$(cat "$f/pid")" 2>/dev/null; then
     fi
     ;;
   "server status")
-    printf '{\n  "rex_version": "0.1.0-preview.25",\n  "api_revision": 24,\n  "instance_id": "%s"\n}\n' "$(cat "$state/instance" 2>/dev/null || echo first)"
+    printf '{\n  "rex_version": "0.1.0-preview.25",\n  "api_revision": %s,\n  "instance_id": "%s"\n}\n' "$(cat "$HOME/rex-api" 2>/dev/null || echo 24)" "$(cat "$state/instance" 2>/dev/null || echo first)"
+    ;;
+  hosts | "hosts list")
+    printf '{\n  "home": {\n    "label": "",\n    "endpoint": "unix:///fake/server.sock",\n    "this_machine": true,\n    "reached": true\n  },\n  "hosts": ['
+    sep=
+    for h in "$state"/hosts/*; do
+      [ -f "$h" ] || continue
+      printf '%s\n    {\n      "host": {\n        "id": "host:%s",\n        "label": %s,\n        "endpoints": [%s]\n      },\n      "from": "home",\n      "held": false\n    }' "$sep" "${h##*/}" "$(str "${h##*/}")" "$(sed 's/.*/"&"/' "$h" | paste -sd, -)"
+      sep=,
+    done
+    printf '\n  ],\n  "warnings": []\n}\n'
+    ;;
+  "hosts check")
+    printf '{\n  "hosts": ['
+    sep=
+    for h in "$state"/hosts/*; do
+      [ -f "$h" ] || continue
+      status=reachable
+      if [ -e "$state/unreachable/${h##*/}" ]; then status=unreachable; fi
+      printf '%s\n    {\n      "label": %s,\n      "id": "host:%s",\n      "status": "%s",\n      "endpoint": "%s"\n    }' "$sep" "$(str "${h##*/}")" "${h##*/}" "$status" "$(head -n 1 "$h")"
+      sep=,
+    done
+    printf '\n  ]\n}\n'
+    ;;
+  "server install")
+    if [ -s "$state/install-fails" ]; then cat "$state/install-fails" >&2; exit 1; fi
+    printf '%s\n' "$first" > "$state/hosts/$label"
+    ;;
+  "skill setup")
+    : > "$HOME/rex-skill"
     ;;
   *)
     echo "Error: unknown command $command" >&2
@@ -325,9 +360,9 @@ func newFixture(t *testing.T) *fixture {
 	f.tool("claude", fakeClaude)
 	f.tool("docker", "#!/bin/sh\nexit 1\n")
 	f.tool("podman", "#!/bin/sh\nexit 1\n")
-	f.tool("tailscale", "#!/bin/sh\nexit 1\n")
 	f.tool("rex", fakeRex)
 	t.Cleanup(f.endRex)
+	f.rexHost("server", "https://server.tail1.ts.net", "ssh://fakehost")
 	f.tool("launchctl", "#!/bin/sh\necho \"$*\" >> \"$HOME/service-calls\"\n")
 	f.tool("systemctl", "#!/bin/sh\necho \"$*\" >> \"$HOME/service-calls\"\n")
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -517,6 +552,11 @@ func (f *fixture) rex(args ...string) string {
 		f.t.Fatalf("rex %v: %v\n%s", args, err, out)
 	}
 	return string(out)
+}
+
+func (f *fixture) rexHost(label string, endpoints ...string) {
+	f.t.Helper()
+	f.write(f.rexState("hosts"), label, strings.Join(endpoints, "\n")+"\n")
 }
 
 func (f *fixture) rexState(parts ...string) string {

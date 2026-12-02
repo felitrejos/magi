@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -471,29 +472,27 @@ func TestASessionInTwoProcessesIsOneEntryWithTheLatestState(t *testing.T) {
 	}
 }
 
-func TestAMachineReachedThroughATailscaleRelayIsMarkedRelayed(t *testing.T) {
+func TestTheWatcherListsTheRexHostsForTheAppsSettings(t *testing.T) {
 	f := newFixture(t)
-	t.Cleanup(func() { tailnet.peers = nil })
-	f.tool("tailscale", `#!/bin/sh
-[ "$*" = "status --json" ] && echo '{"Peer":{
-"nodekey:1":{"HostName":"homelab","DNSName":"homelab.tail1.ts.net.","TailscaleIPs":["100.64.0.1"],"CurAddr":"","Relay":"fra","Online":true},
-"nodekey:2":{"HostName":"Studio","DNSName":"studio.tail1.ts.net.","TailscaleIPs":["100.64.0.2"],"CurAddr":"192.168.1.20:41641","Relay":"fra","Online":true},
-"nodekey:3":{"HostName":"pi","DNSName":"pi.tail1.ts.net.","TailscaleIPs":["100.64.0.3"],"CurAddr":"","Relay":"fra","Online":false}}}'
-`)
-	var logged strings.Builder
-	logger := log.New(&logged, "", 0)
-	readTailnet(logger)
-	for ssh, want := range map[string]bool{"me@homelab": true, "homelab.tail1.ts.net": true, "100.64.0.1": true, "studio": false, "Studio": false, "pi": false, "elsewhere": false} {
-		w := newWatcher(ssh, ssh, nil, logger, "")
-		w.hear("stats 10 1.5 100 200 300 400 0 0 1794928938", time.Now())
-		if got := readLive(t, ssh).Relayed; got != want {
-			t.Errorf("%s reads as relayed %t, want %t", ssh, got, want)
-		}
+	f.rexHost("studio", "https://studio.tail1.ts.net")
+	f.write(f.rexState("unreachable"), "studio", "")
+	if err := writeMachines([]string{"Server"}); err != nil {
+		t.Fatal(err)
 	}
-	f.tool("tailscale", "#!/bin/sh\necho '{\"Peer\":'\n")
-	readTailnet(logger)
-	if relayed("homelab") || !strings.Contains(logged.String(), "tailscale's status is unreadable") {
-		t.Errorf("after unreadable JSON homelab reads as relayed %t and the log says %q", relayed("homelab"), logged.String())
+	path, err := store.Dir("machines.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file appMachines
+	if err := store.ReadJSON(path, &file); err != nil {
+		t.Fatal(err)
+	}
+	want := []appMachine{{Label: "server", Reachable: true, SetUp: true, Rex: "0.1.0-preview.25"}, {Label: "studio"}}
+	if !slices.Equal(file.Machines, want) {
+		t.Errorf("machines = %+v, want %+v", file.Machines, want)
+	}
+	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "-S server --autostart=false server status --json\n") || strings.Contains(calls, "-S studio") {
+		t.Errorf("magi didn't ask only the reachable host for its version:\n%s", calls)
 	}
 }
 
@@ -523,7 +522,7 @@ func TestWatchMarksAMachineThatStopsAnswering(t *testing.T) {
 func TestStoppingTheWatcherMarksEveryMachineAsNotAnswering(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()
-	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nssh = \"fakehost\"\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
+	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
 	cmd := exec.Command(os.Args[0])
 	cmd.Env = append(os.Environ(), "MAGI_TEST_RUN=watch")
 	if err := cmd.Start(); err != nil {
@@ -777,7 +776,7 @@ func TestTheWatcherRestartsForAnUpdateOnlyOnceNoSessionIsBeingTakenBack(t *testi
 	}
 	taking.RLock()
 	restarted := make(chan struct{})
-	go heartbeat(log.New(io.Discard, "", 0), func() {
+	go heartbeat(log.New(io.Discard, "", 0), "", func() {
 		taking.Unlock()
 		close(restarted)
 		runtime.Goexit()
@@ -802,24 +801,38 @@ func TestTheWatcherRestartsForAnUpdateOnlyOnceNoSessionIsBeingTakenBack(t *testi
 	}
 }
 
-func TestTheWatcherRestartsWhenAMachineIsAdded(t *testing.T) {
+func TestTheWatcherRestartsWhenAMachineIsAddedOrRexReachesItElsewhere(t *testing.T) {
 	f := newFixture(t)
 	every := heartbeatEvery
 	heartbeatEvery = 10 * time.Millisecond
 	t.Cleanup(func() { heartbeatEvery = every })
 	f.config("local_roots = [\"/tmp\"]\n")
-	restarted := make(chan struct{})
-	go heartbeat(log.New(io.Discard, "", 0), func() {
-		taking.Unlock()
-		close(restarted)
-		runtime.Goexit()
-	}, func([]recovered) {})
-	time.Sleep(50 * time.Millisecond)
-	f.config("local_roots = [\"/tmp\"]\n[hosts.server]\nssh = \"server\"\n")
-	select {
-	case <-restarted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the watcher kept running without the new machine")
+	for _, c := range []struct {
+		change string
+		apply  func()
+	}{
+		{"a machine was added", func() {
+			f.config("local_roots = [\"/tmp\"]\n[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
+		}},
+		{"Rex reaches it at another ssh endpoint", func() { f.rexHost("server", "ssh://me@fakehost:2222") }},
+	} {
+		cfg, _, err := loadMachines()
+		if err != nil {
+			t.Fatal(err)
+		}
+		restarted := make(chan struct{})
+		go heartbeat(log.New(io.Discard, "", 0), cfg.seen(), func() {
+			taking.Unlock()
+			close(restarted)
+			runtime.Goexit()
+		}, func([]recovered) {})
+		time.Sleep(50 * time.Millisecond)
+		c.apply()
+		select {
+		case <-restarted:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("the watcher kept running after %s", c.change)
+		}
 	}
 }
 

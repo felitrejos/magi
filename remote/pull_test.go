@@ -87,7 +87,7 @@ func TestPullingASessionBackClosesItsTabOnTheServer(t *testing.T) {
 func TestWatchTakesBackASessionTheServerAsksItTo(t *testing.T) {
 	f := newFixture(t)
 	f.tool("claude", fakeClaudeThatStarts)
-	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nssh = \"fakehost\"\nclaude = \"claude\"\nroots = [\"~/developer\"]\nsecrets = [\".env\"]\n")
+	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\nsecrets = [\".env\"]\n")
 	out := f.workspace(f.local)
 	if err := f.push(f.remoteHost(), out, Placement{Root: f.remote}); err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func TestWatchTakesBackASessionTheServerAsksItTo(t *testing.T) {
 
 func TestPullingASessionTakesTheMoveLock(t *testing.T) {
 	f := newFixture(t)
-	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nssh = \"fakehost\"\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
+	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
 	id := "0f0f0f0f-1111-2222-3333-777777777771"
 	unlock, err := lockMove(id)
 	if err != nil {

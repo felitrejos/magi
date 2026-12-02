@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -13,7 +12,6 @@ import (
 	"math"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -30,12 +28,11 @@ import (
 )
 
 const (
-	watcherFresh  = 15 * time.Second
-	historyKept   = time.Hour
-	watchRetry    = time.Minute
-	watchBackoff  = time.Minute
-	tailscaleWait = 5 * time.Second
-	tailnetEvery  = 30 * time.Second
+	watcherFresh = 15 * time.Second
+	historyKept  = time.Hour
+	watchRetry   = time.Minute
+	watchBackoff = time.Minute
+	hostsEvery   = time.Minute
 )
 
 type wanted struct {
@@ -179,7 +176,7 @@ func watch() error {
 		return err
 	}
 	defer unlock()
-	cfg, _, err := loadConfig()
+	cfg, _, err := loadMachines()
 	if err != nil {
 		return err
 	}
@@ -196,15 +193,15 @@ func watch() error {
 		quit()
 	}()
 	app := &requests{here: local.Name(), machines: append([]string{local.Name()}, cfg.Order...), logger: logger, claims: map[string]*claim{}}
-	go heartbeat(logger, quit, app.settle)
+	go heartbeat(logger, cfg.seen(), quit, app.settle)
 	go followRequests(app)
-	go followTailnet(logger)
+	go followHosts(cfg.Order, logger)
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		watchHost(newWatcher(local.Name(), "", nil, logger, ""), "", func() (sh.Machine, error) { return local, nil })
 	})
 	for _, name := range cfg.Order {
-		host := cfg.host(name)
+		host := cfg.Hosts[name]
 		said, err := json.Marshal(copies{Secrets: host.Secrets, Exclude: host.Exclude})
 		if err != nil {
 			return err
@@ -223,19 +220,13 @@ var heartbeatEvery = time.Minute
 
 var taking sync.RWMutex
 
-func heartbeat(logger *log.Logger, restart func(), settled func([]recovered)) {
+func heartbeat(logger *log.Logger, machines string, restart func(), settled func([]recovered)) {
 	link, err := magiLink()
 	if err != nil {
 		logger.Print(err)
 		return
 	}
-	path, err := configPath()
-	if err != nil {
-		logger.Print(err)
-		return
-	}
 	self, _ := filepath.EvalSymlinks(link)
-	config, _ := os.ReadFile(path)
 	var appTried time.Time
 	var appCurrent, appUpdating atomic.Bool
 	for range time.Tick(heartbeatEvery) {
@@ -256,7 +247,7 @@ func heartbeat(logger *log.Logger, restart func(), settled func([]recovered)) {
 		if now, err := filepath.EvalSymlinks(link); err == nil && now != self {
 			changed = "magi was updated to " + now
 		}
-		if now, _ := os.ReadFile(path); !bytes.Equal(now, config) {
+		if now, _, err := loadMachines(); err == nil && now.seen() != machines {
 			changed = "magi's machines changed"
 		}
 		if changed != "" {
@@ -331,7 +322,6 @@ type liveMachine struct {
 	BootedAt  time.Time   `json:"bootedAt,omitzero"`
 	Battery   *battery    `json:"battery,omitempty"`
 	Critical  *float64    `json:"critical,omitempty"`
-	Relayed   bool        `json:"relayed,omitempty"`
 	History   []reading   `json:"history,omitempty"`
 	Sessions  []liveEntry `json:"sessions"`
 
@@ -609,7 +599,6 @@ func (w *watcher) stats(line string, now time.Time) error {
 	l.BootedAt, l.Pressure, l.Battery, l.Critical = time.Unix(booted, 0), "", nil, nil
 	l.Top, l.MemoryParts, l.Volumes, l.Interfaces, l.Sensors = nil, nil, nil, nil, nil
 	d := details{nics: map[string]traffic{}}
-	l.Relayed = relayed(l.SSH)
 	r := reading{At: now.Unix()}
 	ids := map[int]string{}
 	cpu := map[string][]cpuReading{}
@@ -791,48 +780,58 @@ func unescape(fields ...*string) error {
 	return nil
 }
 
-type peer struct {
-	HostName, DNSName, CurAddr, Relay string
-	TailscaleIPs                      []string
-	Online                            bool
+func (c Config) seen() string {
+	return fmt.Sprint(c.Order, c.Hosts, c.Unusable)
 }
 
-var tailnet struct {
-	sync.Mutex
-	peers map[string]peer
+type appMachines struct {
+	Machines []appMachine `json:"machines"`
 }
 
-func followTailnet(logger *log.Logger) {
+type appMachine struct {
+	Label     string `json:"label"`
+	Reachable bool   `json:"reachable"`
+	SetUp     bool   `json:"setUp"`
+	Rex       string `json:"rex,omitempty"`
+}
+
+func followHosts(setUp []string, logger *log.Logger) {
 	for {
-		readTailnet(logger)
-		time.Sleep(tailnetEvery)
+		if err := writeMachines(setUp); err != nil {
+			logger.Printf("checking the Rex hosts failed: %v", err)
+		}
+		time.Sleep(hostsEvery)
 	}
 }
 
-func readTailnet(logger *log.Logger) {
-	var status struct{ Peer map[string]peer }
-	ctx, cancel := context.WithTimeout(context.Background(), tailscaleWait)
-	defer cancel()
-	if out, err := exec.CommandContext(ctx, "tailscale", "status", "--json").Output(); err == nil {
-		if err := json.Unmarshal(out, &status); err != nil {
-			logger.Printf("tailscale's status is unreadable: %v", err)
+func writeMachines(setUp []string) error {
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		return err
+	}
+	checked, err := sh.Rex{Machine: local}.CheckHosts()
+	if err != nil {
+		return err
+	}
+	file := appMachines{Machines: make([]appMachine, len(checked))}
+	var wg sync.WaitGroup
+	for i, h := range checked {
+		m := &file.Machines[i]
+		*m = appMachine{Label: h.Label, Reachable: h.Status == "reachable", SetUp: slices.ContainsFunc(setUp, func(name string) bool { return strings.EqualFold(name, h.Label) })}
+		if m.Reachable {
+			wg.Go(func() {
+				if status, err := (sh.Rex{Machine: local, Server: h.Label}).Status(); err == nil {
+					m.Rex = status.Version
+				}
+			})
 		}
 	}
-	tailnet.Lock()
-	defer tailnet.Unlock()
-	tailnet.peers = status.Peer
-}
-
-func relayed(ssh string) bool {
-	host := ssh[strings.LastIndex(ssh, "@")+1:]
-	tailnet.Lock()
-	defer tailnet.Unlock()
-	for _, p := range tailnet.peers {
-		if p.HostName == host || strings.HasPrefix(p.DNSName, host+".") || slices.Contains(p.TailscaleIPs, host) {
-			return p.Online && p.CurAddr == "" && p.Relay != ""
-		}
+	wg.Wait()
+	path, err := store.Dir("machines.json")
+	if err != nil {
+		return err
 	}
-	return false
+	return store.WriteJSON(path, file)
 }
 
 func (w *watcher) save() error {

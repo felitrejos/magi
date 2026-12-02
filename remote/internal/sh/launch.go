@@ -210,3 +210,49 @@ func (x Rex) Status() (RexStatus, error) {
 	var s RexStatus
 	return s, x.json(&s, "--autostart=false", "server", "status", "--json")
 }
+
+type RexHost struct {
+	Label     string   `json:"label"`
+	Endpoints []string `json:"endpoints"`
+}
+
+func (x Rex) Hosts() ([]RexHost, error) {
+	var listed struct {
+		Hosts []struct {
+			Host RexHost `json:"host"`
+		} `json:"hosts"`
+	}
+	if err := x.json(&listed, "--autostart=false", "hosts", "--json"); err != nil {
+		return nil, err
+	}
+	hosts := make([]RexHost, len(listed.Hosts))
+	for i, h := range listed.Hosts {
+		hosts[i] = h.Host
+	}
+	return hosts, nil
+}
+
+type HostCheck struct {
+	Label  string `json:"label"`
+	Status string `json:"status"`
+}
+
+func (x Rex) CheckHosts() ([]HostCheck, error) {
+	var checked struct {
+		Hosts []HostCheck `json:"hosts"`
+	}
+	if err := x.json(&checked, "--autostart=false", "hosts", "check", "--json"); err != nil {
+		return nil, err
+	}
+	return checked.Hosts, nil
+}
+
+func (x Rex) Install(dest, label string) error {
+	_, err := x.run("server", "install", "ssh://"+dest, "--label", label, "--yes")
+	return err
+}
+
+func (x Rex) SetUpClaude() error {
+	_, err := x.run("skill", "setup", "--agent", "claude")
+	return err
+}

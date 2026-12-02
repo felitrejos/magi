@@ -87,7 +87,7 @@ func TestAMovedSessionsPortsAreForwardedThroughRexAndShownInStatus(t *testing.T)
 	if err != nil || len(res.Notes) > 0 || !slices.Equal(res.Ports, []int{3000, 5173}) {
 		t.Fatalf("handoff: %v, notes %q, ports %v", err, res.Noted(), res.Ports)
 	}
-	want := "ssh://fakehost " + f.rexSession("acme") + " 3000:localhost:3000 5173:localhost:5173 active"
+	want := "server " + f.rexSession("acme") + " 3000:localhost:3000 5173:localhost:5173 active"
 	if got := f.waitForForwards(want); !slices.Equal(got, []string{want}) {
 		t.Fatalf("forwards = %q, want %q", got, want)
 	}
@@ -109,13 +109,13 @@ func TestTakingASessionBackClosesItsForwardsAndLeavesNoneBehind(t *testing.T) {
 	f.sessionLeftOnServer(f.home, id)
 	f.rex("new", "acme", "--", "sleep", "60")
 	session := f.rexSession("acme")
-	f.write(f.rexState("forwards", "left"), "forward", "ssh://fakehost\n"+session+"\n8080:localhost:8080\n")
+	f.write(f.rexState("forwards", "left"), "forward", "server\n"+session+"\n8080:localhost:8080\n")
 	f.write(f.rexState("forwards", "left"), "pid", "999999\n")
 	host := Host{SSH: "fakehost", Claude: "claude", Roots: []string{"~/developer"}, LocalRoots: []string{"~/laptop"}, Secrets: []string{".env"}}
-	if err := startForwards(f.machine(), forwardRecord{Session: id, Project: "api", Host: "server", Server: rexServer(host), RexSession: session, Ports: []int{3000}}); err != nil {
+	if err := startForwards(f.machine(), forwardRecord{Session: id, Project: "api", Host: "server", RexSession: session, Ports: []int{3000}}); err != nil {
 		t.Fatal(err)
 	}
-	f.waitForForwards("ssh://fakehost "+session+" 3000:localhost:3000 active", "ssh://fakehost "+session+" 8080:localhost:8080 orphaned")
+	f.waitForForwards("server "+session+" 3000:localhost:3000 active", "server "+session+" 8080:localhost:8080 orphaned")
 	if _, err := agreed(t, runMove, Move{Kind: "pull", HostName: "server", Host: host, Session: remoteSession{ID: id}, NoTab: true, Out: io.Discard}).Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -146,16 +146,16 @@ func TestTheWatcherReopensForwardsThatStoppedOrDidntSurviveARexRestart(t *testin
 	id := "0f0f0f0f-1111-2222-3333-999999999996"
 	legacy, _ := store.SessionPath("forwards", "0f0f0f0f-1111-2222-3333-999999999997", ".json")
 	f.write(filepath.Dir(legacy), filepath.Base(legacy), `{"session":"0f0f0f0f-1111-2222-3333-999999999997","host":"server","ssh":"fakehost","ports":[4000],"pid":1,"state":"connected"}`)
-	if err := startForwards(f.machine(), forwardRecord{Session: id, Project: "api", Host: "server", Server: "ssh://fakehost", RexSession: session, Ports: []int{3000}}); err != nil {
+	if err := startForwards(f.machine(), forwardRecord{Session: id, Project: "api", Host: "server", RexSession: session, Ports: []int{3000}}); err != nil {
 		t.Fatal(err)
 	}
-	active := "ssh://fakehost " + session + " 3000:localhost:3000 active"
-	away := "ssh://fakehost " + session + " 3000:localhost:3000 away"
+	active := "server " + session + " 3000:localhost:3000 active"
+	away := "server " + session + " 3000:localhost:3000 away"
 	f.waitForForwards(active)
 	if err := restoreForwards(); err != nil {
 		t.Fatal(err)
 	}
-	if calls := f.read(f.rexState(), "calls"); strings.Count(calls, "\n-S ssh://fakehost forward new") != 1 {
+	if calls := f.read(f.rexState(), "calls"); strings.Count(calls, "\n-S server forward new") != 1 {
 		t.Errorf("a forward that kept running was started again:\n%s", calls)
 	}
 	if f.read(filepath.Dir(legacy), filepath.Base(legacy)) != "<missing>" {

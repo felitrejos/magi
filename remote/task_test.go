@@ -22,7 +22,6 @@ func (f *fixture) taskHost() {
 	f.config(`local_roots = ["~/laptop"]
 exclude = ["node_modules"]
 [hosts.server]
-ssh = "fakehost"
 claude = "~/bin/claude"
 roots = ["~/developer"]
 secrets = [".env", "secret.txt"]
@@ -326,20 +325,25 @@ func TestAPlainFolderTaskBringsTheFolderBack(t *testing.T) {
 
 const threeHosts = `
 [hosts.homelab]
-ssh = "homelab"
 claude = "claude"
 roots = ["~/developer"]
 
 [hosts.small]
-ssh = "me@box"
 claude = "claude"
 roots = ["~/developer"]
 
 [hosts.gpu]
-ssh = "gpu"
 claude = "claude"
 roots = ["~/developer"]
 `
+
+func (f *fixture) threeHosts() {
+	f.t.Helper()
+	f.rexHost("homelab", "https://homelab.tail1.ts.net", "ssh://homelab")
+	f.rexHost("small", "ssh://me@box/run/rex.sock")
+	f.rexHost("gpu", "ssh://gpu")
+	f.config(threeHosts)
+}
 
 func (f *fixture) probesEach(outputs map[string]string, others string) {
 	f.t.Helper()
@@ -357,7 +361,7 @@ const quietLinux = "Ubuntu 24.04\nx86_64\ndocker\n4\n0.10 0.10 0.10\n8000000000 
 
 func TestTheFirstMachineInConfigOrderWithRoomIsChosen(t *testing.T) {
 	f := newFixture(t)
-	f.config(threeHosts)
+	f.threeHosts()
 	f.probesEach(map[string]string{"homelab": strings.Replace(quietLinux, "\n0\n", "\n1\n", 1)}, quietLinux)
 	picks, skipped, err := chooseHosts(context.Background(), "", true)
 	if err != nil {
@@ -385,7 +389,7 @@ func TestTheFirstMachineInConfigOrderWithRoomIsChosen(t *testing.T) {
 		t.Errorf("a command isn't an agent, so homelab still has room: %+v", picks)
 	}
 
-	cfg, _, _ := loadConfig()
+	cfg, _, _ := loadMachines()
 	text := describeMachines(surveyFleet(context.Background(), cfg, true), needsInput{})
 	for _, want := range []string{
 		"- homelab (ssh homelab): reachable; budget: at most 1 working agents; NO ROOM now: 1 agents are working there",
@@ -404,7 +408,7 @@ func TestTheFirstMachineInConfigOrderWithRoomIsChosen(t *testing.T) {
 
 func TestMachinesWhoseLoadIsUnknownAreTriedInConfigOrder(t *testing.T) {
 	f := newFixture(t)
-	f.config(threeHosts)
+	f.threeHosts()
 	f.probesEach(nil, "Ubuntu 24.04\nx86_64\n\n")
 	picks, _, err := chooseHosts(context.Background(), "", true)
 	if err != nil {
@@ -509,7 +513,7 @@ func TestADelegatedClaudeNeverBypassesPermissions(t *testing.T) {
 
 func TestTheToolServerOffersItsTools(t *testing.T) {
 	f := newFixture(t)
-	f.config(threeHosts)
+	f.threeHosts()
 	connect := func() *mcp.ClientSession {
 		serverSide, clientSide := mcp.NewInMemoryTransports()
 		if _, err := newMCPServer().Connect(context.Background(), serverSide, nil); err != nil {
