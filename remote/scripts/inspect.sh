@@ -38,8 +38,7 @@ emit branch "$(git symbolic-ref --short -q HEAD || :)"
 
 head=
 if git rev-parse -q --verify HEAD >/dev/null; then
-  git rev-list --max-parents=0 HEAD | sort > "$d/roots"
-  emit rootcommit "$(head -n 1 "$d/roots")"
+  emit rootcommit "$(git rev-list --max-parents=0 HEAD | sort | head -n 1)"
   head=$(git rev-parse HEAD)
   emit head "$head"
 fi

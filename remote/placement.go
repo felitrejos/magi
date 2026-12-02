@@ -59,16 +59,9 @@ func sameArch(want, arch string) bool {
 }
 
 func (n needsInput) native(m fleetMachine) bool {
-	if n.OS != "" && !sameOS(n.OS, m.OS) {
+	if n.OS != "" && !sameOS(n.OS, m.OS) || n.Arch != "" && !sameArch(n.Arch, m.Arch) {
 		return false
 	}
-	if n.Arch != "" && !sameArch(n.Arch, m.Arch) {
-		return false
-	}
-	return n.hasTools(m)
-}
-
-func (n needsInput) hasTools(m fleetMachine) bool {
 	for _, tool := range n.Tools {
 		if slices.Contains(checkedTools, tool) && !slices.Contains(m.Tools, tool) {
 			return false
@@ -117,12 +110,8 @@ func (p spot) String() string {
 func (view fleetView) places(needs needsInput) []spot {
 	var places []spot
 	consider := func(m fleetMachine, name string, here bool) {
-		how := ""
-		native := needs.native(m)
-		switch {
-		case native:
-			how = "natively (" + platform(m) + ")"
-		default:
+		native, how := needs.native(m), "natively ("+platform(m)+")"
+		if !native {
 			tool, ok := needs.container(m)
 			if !ok {
 				return
