@@ -19,7 +19,7 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_ENTITLEMENTS: magi.entitlements
         INFOPLIST_KEY_LSUIElement: YES
-        INFOPLIST_KEY_NSAppleEventsUsageDescription: magi brings the terminal window a session runs in to the front, or opens one.
+        INFOPLIST_KEY_NSAppleEventsUsageDescription: magi shows a session in Rex, or brings the terminal window a session runs in to the front.
     scheme:
       testTargets: [magiTests]
   magiTests:

@@ -90,11 +90,10 @@ the menu bar gets a badge when a session is waiting on you.
 
 - **Click the icon.** The panel lists the sessions on all your machines,
   the waiting ones first. Click a session to open it where it runs. A
-  session in Rex opens in Rex, on this Mac or another machine, which
-  needs Remote Control turned on in Rex's Settings, under General. For
-  a session outside Rex in a Ghostty or Terminal window, macOS asks
-  once whether magi may control that app. Allow it, then click again if
-  nothing came to the front.
+  session in Rex opens in Rex, on this Mac or another machine. The
+  first time, macOS asks whether magi may control Rex, or Ghostty or
+  Terminal for a session in one of their windows. Allow it, then click
+  again if nothing came to the front.
 - **Click a machine's tile** at the bottom for its CPU, memory,
   temperature and disk. Click it again to go back.
 - **Click a card** for its list: the busiest processes for CPU and

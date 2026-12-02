@@ -55,8 +55,10 @@ Changes:
   logs each one it ends.
 - Sessions that ended but weren't reaped no longer stay in the list.
 - In the menu bar app, a session in Rex opens in Rex, on this Mac or
-  another machine. If Remote Control is off in Rex, an alert says to
-  turn it on. A session in another terminal app on this Mac, such as
+  another machine, through Rex's AppleScript, so it doesn't need Rex's
+  Remote Control setting. If macOS doesn't let magi control the app,
+  an alert says where to allow it. A session in another terminal app
+  on this Mac, such as
   iTerm, gets "Open in" with the app's name.
 - Settings, General has a Machines section. It lists each Rex host as
   Reachable or Unreachable with its Rex version, and says how to set

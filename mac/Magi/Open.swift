@@ -1,5 +1,4 @@
 import AppKit
-import SystemConfiguration
 import os
 
 enum BundleID {
@@ -45,7 +44,7 @@ enum Host: Equatable {
 enum Route: Equatable {
     case link(URL)
     case remoteControl(URL)
-    case rex(label: String?, session: String, block: String)
+    case rex(label: String?, block: String)
     case app(String, tty: String?)
 }
 
@@ -69,8 +68,8 @@ extension Row {
         if remote == nil, let hostSession = session.hostSession, let url = Script.continuing(hostSession) {
             return .link(url)
         }
-        if rexInstalled, let rex = session.rex, rex.session.hasPrefix("session:"), rex.block.hasPrefix("block:") {
-            return .rex(label: remote == nil ? nil : machine, session: rex.session, block: rex.block)
+        if rexInstalled, let rex = session.rex, rex.block.hasPrefix("block:") {
+            return .rex(label: remote == nil ? nil : machine, block: rex.block)
         }
         if remote == nil, let app = session.app, app != BundleID.claude {
             return .app(app, tty: session.tty)
@@ -125,49 +124,41 @@ enum Script {
         (["tell application id \(scripted(app))"] + lines + ["end tell"]).flatMap { ["-e", $0] }
     }
 
-    static func showInRex(label: String?, app: String, session: String, block: String, seconds: Int) throws -> [String] {
-        let args = try JSONSerialization.data(withJSONObject: ["app": app, "session": session, "block": block, "seconds": seconds], options: .sortedKeys)
+    static func rexShow(session: String, tries: Int) -> [String] {
+        let found = "first session whose id ends with \(scripted("/" + session))"
+        return tell(BundleID.rex, [
+            "repeat \(tries) times",
+            "if exists (\(found)) then",
+            "show (\(found))",
+            "return",
+            "end if",
+            "delay 0.25",
+            "end repeat",
+            "error \(scripted("Rex doesn't list the session " + session))",
+        ])
+    }
+
+    static func focusInRex(label: String?, block: String) throws -> [String] {
+        let args = try JSONSerialization.data(withJSONObject: ["block": block], options: .sortedKeys)
         return (label.map { ["-S", $0] } ?? []) + ["do", "-", "--args", String(decoding: args, as: UTF8.self)]
     }
 
-    static let rexRefused: Int32 = 5
-
-    static let showInRexLua = """
+    static let focusInRexLua = """
         local a = rex.args
-        local deadline = os.time() + a.seconds
         local function must(v, err)
           if v ~= nil then
             return v
           end
           error(err, 0)
         end
-        local function show()
-          local client
-          for _, c in ipairs(must(rex.call("client.list", { kinds = { "app" } })).clients) do
-            if c.info.label == a.app and c.connection_state == "connected" then
-              client = c.client_id
-            end
-          end
-          if client == nil then
-            return "no Rex app named " .. a.app .. " is connected"
-          end
-          local _, err = rex.call("client.perform", { client_id = client, action = "session.select", args = { session_id = a.session } })
-          return err
+        local found = must(rex.call("target.resolve", { kinds = { "session" }, queries = { a.block } })).results[1]
+        if found.status ~= "resolved" then
+          error(found.reason, 0)
         end
-        local err = show()
-        while err do
-          if err:find("code=refused", 1, true) then
-            io.stderr:write(err, "\\n")
-            rex.stop(\(rexRefused))
-          end
-          if os.time() >= deadline then
-            error(err, 0)
-          end
-          rex.sleep(0.25)
-          err = show()
-        end
-        must(rex.call("session.attach", { session_id = a.session }))
-        must(rex.call("session.focus_block", { session_id = a.session, block_id = a.block }))
+        local session = found.target.session_id
+        must(rex.call("session.attach", { session_id = session }))
+        must(rex.call("session.focus_block", { session_id = session, block_id = a.block }))
+        return session
         """
 }
 
@@ -186,10 +177,10 @@ enum Opener {
                 try await perform(route, until: .now + .seconds(10))
             } catch {
                 log.error("Opening \(String(describing: route), privacy: .public) failed: \(String(describing: error), privacy: .public)")
-                guard (error as? Failure)?.refused == true else { return NSSound.beep() }
+                guard (error as? Failure)?.deniedAutomation == true else { return NSSound.beep() }
                 let alert = NSAlert()
-                alert.messageText = "Turn on Remote Control in Rex"
-                alert.informativeText = "magi needs it to show sessions in Rex. It's in Rex's Settings, under General."
+                alert.messageText = "Allow magi to control \(route.host.name)"
+                alert.informativeText = "magi needs it to show the session there. It's in System Settings, under Privacy & Security, then Automation."
                 NSApp.activate()
                 alert.runModal()
             }
@@ -203,12 +194,13 @@ enum Opener {
         case let .remoteControl(url):
             guard let url = route.host == .app(BundleID.claude) ? Script.inClaude(url) : url else { throw Failure.notFound("a claude link for \(url)") }
             try await NSWorkspace.shared.open(url, configuration: .init())
-        case let .rex(label, session, block):
+        case let .rex(label, block):
             let rex = try await rex(until: deadline)
-            guard let name = SCDynamicStoreCopyComputerName(nil, nil) as String? else { throw Failure.notFound("this Mac's name") }
+            let focused = try await run(rex, Script.focusInRex(label: label, block: block), input: Data(Script.focusInRexLua.utf8), until: deadline)
+            let session = try JSONDecoder().decode(String.self, from: focused)
             try await NSWorkspace.shared.openApplication(at: try required(BundleID.rex), configuration: .init())
-            let seconds = Int(((deadline - .now) / .seconds(1)).rounded(.up))
-            try await run(rex, Script.showInRex(label: label, app: name, session: session, block: block, seconds: seconds), input: Data(Script.showInRexLua.utf8), until: deadline)
+            let tries = Int(((deadline - .now - .seconds(1)) / .milliseconds(250)).rounded(.down))
+            try await run("/usr/bin/osascript", Script.rexShow(session: session, tries: max(tries, 1)), until: deadline)
         case let .app(bundle, tty):
             if let tty, let focus = Script.focus(tty: tty, in: bundle) {
                 try await run("/usr/bin/osascript", focus, until: deadline)
@@ -306,9 +298,9 @@ enum Opener {
         case exited(command: [String], status: Int32, stderr: String)
         case timedOut(command: [String])
 
-        var refused: Bool {
-            guard case let .exited(_, status, _) = self else { return false }
-            return status == Script.rexRefused
+        var deniedAutomation: Bool {
+            guard case let .exited(_, _, stderr) = self else { return false }
+            return stderr.contains("(-1743)")
         }
     }
 }

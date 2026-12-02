@@ -171,7 +171,8 @@ above.
 **`the Rex app connected to homelab didn't show it; it needs Remote Control turned on`**
 
 The session or task runs in its Rex tab, but your Rex app didn't switch
-to it. Open Rex's Settings, General, and turn on Remote Control. The tab
+to it. Open Rex's Settings, General, and turn on Remote Control, or
+click the session in the menu bar app, which opens it without. The tab
 is in the Rex session of its project group.
 
 **A session closed after you archived it in the Claude app**
@@ -224,19 +225,18 @@ quitting the app while it asks counts as a no. A Focus still holds
 notifications back. Sessions already waiting when the app starts get no
 notification.
 
-**`Turn on Remote Control in Rex`**
+**`Allow magi to control Rex`** (or Ghostty, or Terminal)
 
-The session runs in Rex, and Rex only lets magi show it when Remote
-Control is on. Open Rex's Settings, General, turn it on and click the
-session again.
+macOS asked whether magi may control that app, and the answer was no.
+Turn it on under System Settings, Privacy & Security, Automation, magi,
+then click the session again.
 
 **A click on a session does nothing, or beeps**
 
 A session in Rex needs `rex` on your `PATH` and the Rex app on this
-Mac. The first time a session opens in Ghostty or Terminal, macOS asks
-whether magi may control that app. Allow it and click again. If you
-said no, turn it on under System Settings, Privacy & Security,
-Automation, magi. A row with no app icon has nowhere to open: the
+Mac. The first time a session opens in Rex, Ghostty or Terminal, macOS
+asks whether magi may control that app. Allow it and click again. A row
+with no app icon has nowhere to open: the
 session isn't in a terminal the app can reach and has no Remote Control
 link. When a click beeps, Console shows the reason under the subsystem
 `io.github.felitrejos.magi`.

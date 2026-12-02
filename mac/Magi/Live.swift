@@ -85,7 +85,6 @@ struct Session: Decodable {
 }
 
 struct RexBlock: Decodable, Equatable {
-    let session: String
     let block: String
 }
 

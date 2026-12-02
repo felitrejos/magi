@@ -320,18 +320,19 @@ where it runs, it opens apps and links through macOS and runs
 
 - It runs your login shell with `command -v rex` to find `rex` on your
   `PATH`, once per launch, and again after a lookup that failed.
-- A session in Rex opens with `rex client ls --json` and
-  `rex -C <client> do session.select`, with `-S <label>` for another
-  machine. Rex refuses that unless Remote Control is on in its
-  settings, and the app then shows an alert that says so.
+- A session in Rex opens in two steps: `rex do`, with `-S <label>` for
+  another machine, runs a script that finds the Rex session holding the
+  session's block, attaches to it and focuses that block; then
+  `osascript` tells the Rex app to show that Rex session.
 - When opening a session fails, it writes the route (the link, Rex
   label, Rex ids or tty), the command, its exit status and its
   error output to the macOS system log, where they are not redacted.
 - A notification shows the session's title, machine, folder and the
   question it waits on, and macOS may show it on the lock screen.
-- `osascript` sends Apple Events to Terminal or Ghostty, which macOS
-  asks you to allow once per app: it brings the window holding the
-  session's terminal to the front. Another terminal app on this Mac
+- `osascript` sends Apple Events to Rex, Terminal or Ghostty, which
+  macOS asks you to allow once per app: it shows the session in Rex,
+  or brings the window holding the session's terminal to the front.
+  Another terminal app on this Mac
   comes to the front as an app, without `osascript`.
 - To move a session it writes a request file in `~/.magi/requests/`,
   and deletes that file to cancel. The next section says what the

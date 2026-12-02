@@ -18,7 +18,7 @@ struct LiveTests {
         #expect(laptop.history?.last.map { [$0.cpu, $0.thermal, $0.rx, $0.tx] } == [31, 1, 2_400_000, 310_000] && ghostty.cpuHistory?.map(\.cpu) == [4, 6])
         #expect(waiting.hostSession == "local_7cbf1d10" && waiting.app == "com.anthropic.claudefordesktop" && laptop.sessions.map(\.entrypoint) == ["claude-desktop", "cli"])
         #expect(ghostty.tty == "/dev/ttys007" && ghostty.app == "com.mitchellh.ghostty")
-        #expect(box.sessions[0].rex == RexBlock(session: "session:01a1", block: "block:01a2") && box.sessions[0].remoteControl?.absoluteString == "https://claude.ai/code/session_01AbCdEfGhIjKlMnOpQrStUv")
+        #expect(box.sessions[0].rex == RexBlock(block: "block:01a2") && box.sessions[0].remoteControl?.absoluteString == "https://claude.ai/code/session_01AbCdEfGhIjKlMnOpQrStUv")
     }
 
     @Test func stopsAnsweringWhenQuietForFortySecondsOrSaysSo() throws {

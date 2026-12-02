@@ -21,8 +21,8 @@ supported to the newest the nightly passed with.
 The menu bar app needs macOS 26 or later, on Apple silicon or Intel. It
 is built and tested on macOS 27, and hasn't run on macOS 26. It opens a
 session where it runs. A Claude desktop app session opens there. A
-session in Rex, on this Mac or another machine, opens in Rex, which
-needs Remote Control turned on in Rex's settings. A session in another
+session in Rex, on this Mac or another machine, opens in Rex. A
+session in another
 terminal app on this Mac gets "Open in" with the app's name: Ghostty
 and Terminal bring the session's window to the front, and other apps
 come to the front as an app. Any other session opens through its Remote
@@ -123,8 +123,9 @@ network, and before the lists. It hasn't been measured since.
   two real machines.
 - iTerm2 and other terminal apps get "Open in" with the app's name, and
   come to the front as an app, not at the session's window.
-- A session in Rex opens only when Remote Control is on in Rex's
-  settings.
+- A new tab from a move or task shows in your Rex app only when Remote
+  Control is on in Rex's settings. A click on the session in the menu
+  bar app opens it either way.
 - On a Mac, magi doesn't install Rex. You do.
 - The nightly depends on one Claude account, and only raises the newest
   tested version. The list of failing versions is edited by hand.
