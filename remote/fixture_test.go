@@ -104,7 +104,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Cleanup(f.endRex)
 	f.rexHost("server", "https://server.tail1.ts.net", "ssh://fakehost")
-	f.tool("launchctl", "#!/bin/sh\necho \"$*\" >> \"$HOME/service-calls\"\n")
+	f.tool("launchctl", launchctlFake)
 	f.tool("systemctl", "#!/bin/sh\necho \"$*\" >> \"$HOME/service-calls\"\n")
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -507,3 +507,22 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(runIsolated(m))
 }
+
+const launchctlFake = `#!/bin/sh
+echo "$*" >> "$HOME/service-calls"
+state="$HOME/launchd-state"
+case $1 in
+bootstrap)
+  if [ -f "$state" ]; then echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; fi
+  echo loaded > "$state" ;;
+bootout)
+  [ -f "$state" ] || exit 3
+  echo 3 > "$state" ;;
+print)
+  [ -f "$state" ] || exit 113
+  left=$(cat "$state")
+  [ "$left" = loaded ] && exit 0
+  if [ "$left" -le 0 ]; then rm "$state"; exit 113; fi
+  echo $((left - 1)) > "$state" ;;
+esac
+`

@@ -222,6 +222,20 @@ func TestTryRemovesOnlyItsOwnProject(t *testing.T) {
 	}
 }
 
+func TestReinstallingTheWatcherWaitsForTheOldOneToExit(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("launchd only")
+	}
+	newFixture(t)
+	if err := installWatch(io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", os.Getenv("PATH")+":/elsewhere")
+	if err := installWatch(io.Discard); err != nil {
+		t.Fatalf("reinstalling the watcher while the old one was still exiting: %v", err)
+	}
+}
+
 func TestUninstallStopsTheWatcherAndRemovesTheBinariesOnly(t *testing.T) {
 	f := newFixture(t)
 	f.config("local_roots = [\"~/laptop\"]\n")

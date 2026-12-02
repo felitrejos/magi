@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
@@ -37,6 +38,8 @@ func launchdDomain() string {
 func magiLink() (string, error) {
 	return store.Dir(filepath.Join("bin", "magi"))
 }
+
+const watchExitLimit = 25 * time.Second
 
 func installWatch(out io.Writer) error {
 	exe, err := magiLink()
@@ -68,6 +71,8 @@ func installWatch(out io.Writer) error {
 	}
 	if runtime.GOOS == "darwin" {
 		exec.Command("launchctl", "bootout", launchdDomain()+"/"+watchService).Run()
+		for deadline := time.Now().Add(watchExitLimit); watchRunning() && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		}
 		if msg, err := exec.Command("launchctl", "bootstrap", launchdDomain(), path).CombinedOutput(); err != nil {
 			return fmt.Errorf("launchctl bootstrap: %v: %s", err, strings.TrimSpace(string(msg)))
 		}

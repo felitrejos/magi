@@ -143,6 +143,9 @@ Changes:
   tested Claude Code versions on both machines, where it goes, and that
   a checkout already there accepts the changes. Before, the session was
   stopped first, so a failure magi could have predicted cost it a turn.
+- `setup_machine` waits for the old watcher to exit before it starts the
+  new one. Before, launchd could refuse the start and leave the watcher
+  stopped.
 
 ## 1.1.1, 2026-11-23
 
