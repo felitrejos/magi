@@ -2,10 +2,12 @@
 
 magi is one program, `magi`, that runs on your own machines. The Claude
 Code plugin runs it, and you ask Claude for what you need. It reaches your
-other machines only through your own `ssh`. Its other connections are
+other machines through your own `ssh` and through `rex`, the command of
+Rex, which must be installed on every machine. Its other connections are
 HTTPS downloads from GitHub: the release binary, the tested versions list
-and, on a Mac, the menu bar app. It opens no network listener except the
-ports you ask it to forward, which listen on `127.0.0.1`.
+and, on a Mac, the menu bar app. It opens no network listener itself. The
+ports you ask it to forward are opened by Rex's `forward`, and listen on
+`127.0.0.1`.
 
 ## What runs where
 
@@ -13,7 +15,7 @@ ports you ask it to forward, which listen on `127.0.0.1`.
   its MCP tools and its handoff skill, and as the `magi watch` background
   service once you set a machine up.
 - **The other machine** runs short shell scripts magi sends over SSH, and
-  the session or task in a tmux window. Setup installs the plugin there.
+  the session or task in a Rex tab. Setup installs the plugin there.
 - **Claude** runs three magi commands itself, `magi arm`, `magi wait` and
   `magi tasks wait`. Everything else is a tool call.
 
@@ -45,9 +47,19 @@ test suite passes on macOS, Ubuntu and Alpine.
 - It checks that `ssh` logs in. It never accepts a host key for you.
 - It saves the machine and the project folders it found in
   `~/.config/magi/config.toml` here.
+- On a Linux machine that isn't one of your Rex hosts yet, or whose Rex
+  is older than API revision 24, it runs
+  `rex server install ssh://HOST --label LABEL --yes` from here. That
+  installs Rex for your user in `~/.local/bin` there, with no `sudo`,
+  keeps its server running after you log out, and adds the machine to
+  your Rex hosts. On a Mac you install Rex yourself.
 - On the other machine it adds the marketplace `felitrejos/magi`, installs
   or updates the plugin with the `claude plugin` commands, and runs the
-  launcher once. It installs nothing else and uses no `sudo`.
+  launcher once.
+- On both machines it runs `rex skill setup --agent claude`, which
+  changes Claude Code's skills and hooks there, so a Claude session in
+  Rex comes back after Rex restarts.
+- It installs nothing else and uses no `sudo`.
 - Here it installs the watcher service described below and, on a Mac,
   the menu bar app.
 - It reads the tool versions and the claude.ai login on both machines.
@@ -55,13 +67,16 @@ test suite passes on macOS, Ubuntu and Alpine.
   then removes it on both machines. That is three Claude turns on your
   account.
 
-`uninstall` removes the watcher service here and `~/.magi/bin`. It keeps
-your config, the rest of `~/.magi` and the menu bar app, and changes
-nothing on other machines.
+`uninstall` removes the watcher service here and `~/.magi/bin`, and
+stops every forwarded port. It keeps your config, the rest of `~/.magi`
+and the menu bar app.
 
 ## SSH
 
-Every connection is `ssh` to a destination from your config with
+magi's scripts, copies, git and the watcher's stream travel over `ssh`.
+The destination comes from the `ssh://` endpoint of the machine's Rex
+host, and a `:port` there is passed to `ssh` as `-p`. A Rex host with no
+`ssh://` endpoint can't be used. Every connection has
 `BatchMode=yes`, so it never asks for a password. magi sets no host key
 options, so your SSH config and `known_hosts` decide which hosts are
 trusted, and an unknown host fails to connect. Git objects travel with
@@ -130,9 +145,10 @@ that one either:
 - The live copy is the one that took new prompts since the move started.
   If both did, it is the one still running. If neither did, it is the
   copy the session was leaving, unless the move had reached its last step.
-- Recovery stops the other copy's Claude process, closes the tmux window
+- Recovery stops the other copy's Claude process, closes the Rex window
   the move opened, and renames that copy's transcript so its turns are
-  kept. It never deletes a folder or a transcript.
+  kept. It ends the Rex session too when magi created it and that window
+  is its last. It never deletes a folder or a transcript.
 - If both copies took new prompts and both or neither is running, magi
   stops nothing and leaves the choice to you.
 - If the other machine doesn't answer, magi changes nothing there and
@@ -141,12 +157,14 @@ that one either:
 ## The watcher
 
 `magi watch` lets a laptop that takes no incoming SSH take sessions back.
-It also does the moves the menu bar app asks for.
+It also does the moves the menu bar app asks for, re-opens a forwarded
+port that stopped, and ends an idle session you archived or deleted in
+the Claude app.
 `setup_machine` installs it as a launchd agent on macOS or a systemd user
 unit on Linux. It runs as you, never as root, and starts at login.
 
-- It keeps one outgoing SSH connection to each machine in your config and
-  runs a small loop there. The loop refreshes
+- It keeps one outgoing SSH connection to each machine in your config
+  that is one of your Rex hosts, and runs a small loop there. The loop refreshes
   `~/.magi/watchers/<laptop name>`, which holds the laptop's `secrets` and
   `exclude` lists, and reports hand-back requests.
 - A request is the file `~/.magi/wanted/<session-id>.json` that `magi arm`
@@ -154,15 +172,25 @@ unit on Linux. It runs as you, never as root, and starts at login.
   from the machine the request is on.
 - Every 2 seconds the loop reads Claude Code's own record of each live
   session in `~/.claude/sessions`, on the laptop too. When that changes,
-  and every 30 seconds, it works out where each session runs: it asks
-  tmux for every pane and its tmux session, and every attached client
-  with its tty, process and last activity, and lists every process's
-  number and parent. On Linux it reads `REX_SESSION` and `REX_BLOCK` from
-  each session process's `/proc/<pid>/environ`. On macOS it lists every
-  process's tty, follows the parent chain of each session or its tmux
-  client with `ps`, and runs `plutil` on the `Info.plist` of the app
-  bundle at the top of that chain to read its bundle id. When a session
-  is waiting, it runs `claude agents --json` once to learn on what.
+  and every 30 seconds, it works out where each session runs: it lists
+  every process's number and parent, and when there are sessions and
+  `rex` is installed it runs `rex ls --json`, `rex block ls -s SESSION
+  --json` for each Rex session and `rex block call -s SESSION --block
+  BLOCK process` for each block, to learn which Rex pane holds which
+  process. On macOS it also lists every process's tty, follows the
+  parent chain of each session with `ps`, and runs `plutil` on the
+  `Info.plist` of the app bundle at the top of that chain to read its
+  bundle id. When a session is waiting, it runs `claude agents --json`
+  once to learn on what.
+- For an interactive session that is idle and has no Remote Control
+  link (`bridgeSessionId` is null), the loop reads the last 256 KiB of
+  its transcript. When the last conversational entry is Claude Code's
+  "Remote Control disconnected ... from another device or app (code
+  4090)" message, you archived or deleted the session in the Claude
+  app, and magi ends it. It closes the Rex window it opened for it. A
+  session in your own Rex pane is stopped, and the pane returns to its
+  shell. A session you typed into afterwards stays, and a busy one is
+  ended once it is idle. The transcript's text stays on that machine.
 - About every 30 seconds it reads load, memory, memory pressure, swap,
   the boot time, the disk your home folder is on, the battery's charge
   and whether the machine runs on it, and every process's number,
@@ -192,21 +220,24 @@ unit on Linux. It runs as you, never as root, and starts at login.
     comes from these. It also reads each zone's type in
     `/sys/class/thermal`, and when none of the sensors is the CPU's, the
     temperature of the zone it picks.
-- On the laptop, the watcher runs `tailscale status --json` for each
-  other machine about every 30 seconds, when Tailscale is installed, to
-  learn whether the connection goes through a Tailscale relay.
+- On the laptop, the watcher runs `rex hosts check --json` every
+  minute, and `rex -S <label> server status --json` for each host that
+  answers. It writes the result to `~/.magi/machines.json`: each Rex
+  host's label, whether it is reachable, its Rex version, and whether
+  magi is set up on it.
 - When a loop starts, it lists every process with its command line once,
   to stop older copies of itself that lost their connection.
 - The watcher writes what it hears to `~/.magi/live/<machine>.json` on the
   laptop, readable only by you. That is whether the machine answers, its
-  SSH destination, load, memory, memory pressure, swap, disk, boot time,
-  battery, whether it's reached through a relay, the last hour of CPU,
+  SSH destination (`ssh`, taken from the Rex host's endpoint), load,
+  memory, memory pressure, swap, disk, boot time,
+  battery, the last hour of CPU,
   temperature, thermal level and network traffic, and each session's id,
   title, folder, state, how Claude Code says it was started
   (`entrypoint`, `cli` for the `claude` command), what it waits on,
   CPU and its last hour, memory,
-  Remote Control link, Claude desktop session id (`hostSession`), tmux
-  pane, Rex session and block ids, and on macOS the bundle id of the app
+  Remote Control link, Claude desktop session id (`hostSession`), Rex
+  session and block ids (`rex`), and on macOS the bundle id of the app
   it runs in (`app`) and its terminal device (`tty`). For the monitor's
   lists it also holds the 8 processes that use the most CPU and the 8
   that use the most memory, each with its process number, name, CPU or
@@ -240,7 +271,11 @@ unit on Linux. It runs as you, never as root, and starts at login.
   file names, replies or prompts, except where an error quotes them.
   When it can't read a stats line it logs
   the whole line, which can hold process names, volume names and mount
-  points, interface names and sensor names.
+  points, interface names and sensor names. It logs when it ends a
+  session you archived, as `<machine>: ended session <id>: it was
+  archived in the Claude app and idle`, or that ending it failed, with
+  the error. It also logs when checking the Rex hosts fails and when
+  restoring forwarded ports fails.
 
 ## The menu bar app
 
@@ -274,34 +309,32 @@ magi's version when magi updates.
   pinned requirement, `setup_machine` leaves it as it is and only opens
   it if it isn't running.
 
-The macOS menu bar app reads `~/.magi/live` and `~/.magi/moves.json` and
-shows what is in them. To open a session where it runs, it opens apps
-and links through macOS and runs `osascript`, `rex` and `tmux` itself,
-never `ssh` or `magi`.
+The macOS menu bar app reads `~/.magi/live`, `~/.magi/moves.json` and
+`~/.magi/machines.json` and shows what is in them. To open a session
+where it runs, it opens apps and links through macOS and runs
+`osascript` and `rex` itself, never `ssh` or `magi`.
 
-- It runs your login shell with `command -v rex` or `command -v tmux` to
-  find those tools on your `PATH`, once per launch for each, and again
-  after a lookup that failed.
-- It reads `~/.claude.json` for the one setting that says which terminal
-  you last used (`deepLinkTerminal`); it reads nothing else there.
-- When opening a session fails, it writes the route (the link, SSH
-  destination, Rex ids or tty), the command, its exit status and its
+- It runs your login shell with `command -v rex` to find `rex` on your
+  `PATH`, once per launch, and again after a lookup that failed.
+- A session in Rex opens with `rex client ls --json` and
+  `rex -C <client> do session.select`, with `-S <label>` for another
+  machine. Rex refuses that unless Remote Control is on in its
+  settings, and the app then shows an alert that says so.
+- When opening a session fails, it writes the route (the link, Rex
+  label, Rex ids or tty), the command, its exit status and its
   error output to the macOS system log, where they are not redacted.
 - A notification shows the session's title, machine, folder and the
   question it waits on, and macOS may show it on the lock screen.
 - `osascript` sends Apple Events to Terminal or Ghostty, which macOS
   asks you to allow once per app: it brings the window holding the
-  session's terminal to the front, or opens a new Ghostty window.
-- A session in tmux with no terminal attached opens in a new window
-  running `tmux attach`, through `ssh -t` for another machine. In
-  Terminal that window runs a temporary `.command` file that deletes
-  itself first.
+  session's terminal to the front. Another terminal app on this Mac
+  comes to the front as an app, without `osascript`.
 - To move a session it writes a request file in `~/.magi/requests/`,
   and deletes that file to cancel. The next section says what the
   watcher does with it.
 - Apart from its own settings, and creating the `~/.magi/live` and
-  `~/.magi/requests` folders when they are missing, the `.command` file
-  and the request files are the only files the app writes.
+  `~/.magi/requests` folders when they are missing, the request files
+  are the only files the app writes.
 
 ## Moving from the menu bar app
 
@@ -352,7 +385,7 @@ code as `move_session`. If the app quits mid-move, the move goes on.
   app.
 - It checks again after the session has stopped, and a change found
   then fails the move. The session is already stopped, so magi reopens
-  it in a tmux window on the machine it was leaving. If that fails, the
+  it in a Rex tab on the machine it was leaving. If that fails, the
   error says where to resume it. The app then shows the new list, as
   for any changed list.
 - When the list holds no secret file, no untracked file and less than
@@ -396,10 +429,9 @@ files in `~/.magi`.
 The watcher writes `~/.magi/moves.json` for the app to read, in one
 rename, readable only by you.
 
-- Each entry holds the request id, the session id and title, the two
-  machines, the move's state and step, the time each step took, the
-  list of what goes, its fingerprint, where the session now runs, the
-  error if it failed, and when it finished.
+- Each entry holds the request id, the session id, the two machines,
+  the move's state and step, the list of what goes, its fingerprint,
+  the error if it failed, and when it finished.
 - The list holds file names, secret file names included, for the app to
   show. The error text can quote folder paths and file names. Both stay
   on this Mac.
@@ -456,8 +488,13 @@ rename, readable only by you.
 - The approval is the file's path and SHA-256 in `~/.magi/allowed`, so any
   edit needs a new one. A file with unknown keys, or control or format
   characters in a command, is refused.
-- `ports` are forwarded from the machine a session left with `ssh -N -L`,
-  bound to `127.0.0.1`, until the session comes back or moves on.
+- `ports` are forwarded from the machine a session left by Rex. A
+  window named `ports · <project>` in a Rex session named `magi` there
+  runs `rex -S <label> forward new`, which listens on `127.0.0.1` only,
+  until the session comes back or moves on. Rex reconnects a forward,
+  and the watcher re-opens one that stopped. Closing one sends Ctrl-C,
+  closes the window, then closes tunnel blocks left on the other
+  machine.
 
 ## Files magi writes
 
@@ -470,11 +507,12 @@ State is in `~/.magi`.
 | `armed/`, `wanted/` | A session set to move when its turn ends, and hand-back requests |
 | `watchers/`, `watch.lock`, `app.lock` | One file per laptop watching this machine, the watcher's lock, and the menu bar app's install lock |
 | `live/` | One file per machine, written by `magi watch` |
+| `machines.json` | Your Rex hosts, whether each is reachable, its Rex version and whether magi is set up on it, written by `magi watch` every minute |
 | `moved/`, `handoffs.jsonl` | Where each session went, and a log of handoffs and settled moves |
 | `moves/` | One journal per move in progress or cut off |
 | `requests/` | Move requests from the menu bar app, and in `taken/` the ones the watcher took |
 | `moves.json` | The state of the menu bar app's moves, written by `magi watch` |
-| `forwards/`, `tabs/`, `setup/` | Forwarded ports, and a moved session's tmux window and setup state |
+| `forwards/`, `forwards.lock`, `tabs/`, `setup/` | Forwarded ports with the Rex ids of their window, the lock for opening and closing them, and a moved session's Rex session and window ids and setup state |
 | `tasks/` | Task records and logs here, working tree copies on the other machine |
 | `allowed`, `folders` | Approved `.magi.toml` hashes, and folders copied here that aren't git repositories |
 | `ssh/`, `tested.json` | SSH control sockets, and the downloaded tested versions list |

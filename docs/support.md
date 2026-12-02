@@ -1,7 +1,7 @@
 # Support
 
-magi moves Claude Code sessions between machines that run macOS or Linux,
-over your own SSH.
+magi moves Claude Code sessions between machines that run macOS or Linux.
+The machines are your Rex hosts, and the copies travel over your own SSH.
 
 ## What works
 
@@ -20,14 +20,18 @@ supported to the newest the nightly passed with.
 
 The menu bar app needs macOS 26 or later, on Apple silicon or Intel. It
 is built and tested on macOS 27, and hasn't run on macOS 26. It opens a
-session in the Claude desktop app, Rex, Ghostty, Terminal or a tmux pane.
-A session in another terminal app opens through tmux or its Remote
+session where it runs. A Claude desktop app session opens there. A
+session in Rex, on this Mac or another machine, opens in Rex, which
+needs Remote Control turned on in Rex's settings. A session in another
+terminal app on this Mac gets "Open in" with the app's name: Ghostty
+and Terminal bring the session's window to the front, and other apps
+come to the front as an app. Any other session opens through its Remote
 Control link.
 
 - **The CI suite** runs magi's Go tests on every push to `main`, every
   pull request and before a release, on macOS, Ubuntu and Alpine with
   BusyBox tools. The tests move sessions between two home folders on one
-  machine with a stand-in for `ssh` and `claude`. They kill the hook at
+  machine with a stand-in for `ssh`, `claude` and `rex`. They kill the hook at
   each step of a move and cut the connection. A macOS job builds the
   menu bar app and runs its tests.
 - **The nightly** installs the newest Claude Code on an Ubuntu and a
@@ -43,6 +47,8 @@ Control link.
 
 These are real runs on the owner's Mac and Linux server on 20 November
 2026. They are one person's numbers on two machines, not a benchmark.
+Everything in this section was measured before magi moved to Rex, and
+none of it has been measured since.
 
 | What | Result |
 |---|---|
@@ -77,6 +83,12 @@ which is within noise. Each stats line grew from about 165 bytes to
 about 1 KB, once every 32 seconds or so. The table above is from before
 that change.
 
+Since the move to Rex the watch loop also runs `rex` on each scan, to
+map sessions to Rex panes, and reads the end of a transcript for an idle
+session with no Remote Control link. The watcher on the Mac runs two
+kinds of `rex` command every minute. None of that is in the numbers
+above.
+
 The watch loop on Linux used 0.24% of one core and 2.1 MB over ten
 minutes on 20 November 2026, before it read CPU, temperature and
 network, and before the lists. It hasn't been measured since.
@@ -108,8 +120,11 @@ network, and before the lists. It hasn't been measured since.
 - Moving from the app has run in the CI suite only. Nobody has dragged a
   session on a real Mac yet, and no move from the app has run between
   two real machines.
-- iTerm2 and other terminal apps come to the front as an app, not at
-  the session's window, and only for a session in tmux.
+- iTerm2 and other terminal apps get "Open in" with the app's name, and
+  come to the front as an app, not at the session's window.
+- A session in Rex opens only when Remote Control is on in Rex's
+  settings.
+- On a Mac, magi doesn't install Rex. You do.
 - The nightly depends on one Claude account, and only raises the newest
   tested version. The list of failing versions is edited by hand.
 - On macOS, per-session CPU misses a child process that started and
@@ -133,22 +148,29 @@ network, and before the lists. It hasn't been measured since.
 ## Versions
 
 The plugin's version is the version of everything, and a release tag
-must match it. Until 1.0, any release can change anything. From 1.0 on,
-breaking one of these needs 2.0.
+must match it. Until 1.0, any release can change anything. 1.x promised
+to keep the config key `ssh` and the live file's `tmux` and `relayed`
+fields, and the `ssh` input of `setup_machine` as it was. Those promises
+ended with the release that moved magi to Rex, and the
+[CHANGELOG](../CHANGELOG.md) lists what broke. A 2.x release keeps these
+the same, and breaking one needs the major version after it.
 
 - What you ask for. "Hand this off to" and "hand this back" move the
   session you are in, a failed move leaves it running where it was, and
   the copy it left refuses new messages. Claude still asks first as it
   does today, and a `.magi.toml` runs nothing until you approve it.
 - The tools' names and existing inputs. A delegated Claude keeps getting
-  only `machines`, `sessions`, `diff` and `task_status`.
-- The config keys `local_roots`, `exclude`, `ssh`, `claude`, `roots`,
+  only `machines`, `sessions`, `diff` and `task_status`. The `ssh` input
+  of `setup_machine` is only used for a machine that isn't one of your
+  Rex hosts yet.
+- The config keys `local_roots`, `exclude`, `claude`, `roots`,
   `secrets`, `max_agents`, `min_free_memory` and `quiet_hours`, and
-  `setup`, `services` and `ports` in `.magi.toml`. A key magi no longer
-  uses is ignored.
+  `setup`, `services` and `ports` in `.magi.toml`. Each `[hosts.<name>]`
+  is the label of a Rex host. A key magi no longer uses is ignored.
 - The fields of `~/.magi/live/<machine>.json`, which can gain new ones.
-  A session's `tmux` field is a tmux pane id such as `%3`, not a window
-  id. Its `entrypoint` field is how Claude Code says the session was
+  `ssh` is the SSH destination from the Rex host's endpoint. A
+  session's `rex` field holds its Rex `session` and `block` ids. Its
+  `entrypoint` field is how Claude Code says the session was
   started, such as `cli` for the `claude` command.
 - The lines of `~/.magi/handoffs.jsonl`, which can gain new fields.
 

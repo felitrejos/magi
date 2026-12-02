@@ -6,6 +6,60 @@ promises.
 
 ## Unreleased
 
+Breaking, against what 1.x promised to keep:
+
+- Rex is required on every machine, this Mac included, with API
+  revision 24 or newer (preview.25 or newer). tmux is no longer used.
+- The config key `ssh` is gone. Each `[hosts.<name>]` must be the label
+  of one of your Rex hosts, and magi reaches it at that host's `ssh://`
+  endpoint. An old `ssh` key is ignored and dropped the next time magi
+  writes the file.
+- Live files lose the `tmux` and `relayed` fields. `ssh` now holds the
+  SSH destination from the Rex endpoint.
+- The `ssh` input of `setup_machine` is only used for a machine that
+  isn't one of your Rex hosts yet.
+
+Changes:
+
+- magi runs on Rex. A moved session, a task and a project's services
+  open in Rex: one Rex session per project group, with a tab per session
+  or task named "<project> · claude" or "<project> · <kind> <id>".
+  Services are splits of that tab. magi shows a new tab in your Rex
+  app, which needs Remote Control turned on in Rex's Settings, under
+  General. magi closes only the tabs it opened, and ends a Rex session
+  it created only when that tab is its last.
+- Machines are your Rex hosts. magi's scripts, copies, git and the
+  watcher's stream still travel over key-based SSH, to the host's
+  `ssh://` endpoint. A `:port` in it is passed to ssh as `-p`. A host
+  without one can't be used, and magi points to `rex hosts edit`.
+- `setup_machine` installs or updates Rex on a Linux machine after your
+  yes, with `rex server install`: in `~/.local/bin`, with no sudo, kept
+  running after you log out. On both machines it runs
+  `rex skill setup --agent claude`, so a Claude session in Rex comes
+  back after Rex restarts. On a Mac you install Rex yourself.
+- Forwarded ports go through Rex. A tab "ports · <project>" in a `magi`
+  Rex session runs Rex's forward, which listens on 127.0.0.1 only. Rex
+  reconnects it, and the watcher re-opens one that stopped. `uninstall`
+  stops every forward.
+- magi no longer uses Tailscale. The "relayed" badge is gone.
+- A session you archive or delete in the Claude app is ended once it is
+  idle. Before, only its Remote Control link was dropped and the process
+  kept running. A session you typed into afterwards stays. The watcher
+  logs each one it ends.
+- Sessions that ended but weren't reaped no longer stay in the list.
+- In the menu bar app, a session in Rex opens in Rex, on this Mac or
+  another machine. If Remote Control is off in Rex, an alert says to
+  turn it on. A session in another terminal app on this Mac, such as
+  iTerm, gets "Open in" with the app's name.
+- Settings, General has a Machines section. It lists each Rex host as
+  Reachable or Unreachable with its Rex version, and says how to set
+  magi up on one that isn't. It reads `~/.magi/machines.json`, which the
+  watcher writes every minute.
+- The Settings window always opens in front.
+- In `~/.magi`, `machines.json` and `forwards.lock` are new,
+  `forwards/` and `tabs/` hold Rex ids, and forward records from 1.x
+  are deleted when read. `moves.json` entries no longer hold the title,
+  the step times or where the session runs.
 - The menu bar app moves a session. Drag its row onto another machine's
   tile, or right-click the row and pick "Move to", or press ⌘M on the
   highlighted row. VoiceOver has a "Move to" action per machine. A tile

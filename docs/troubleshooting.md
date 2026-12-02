@@ -18,9 +18,9 @@ Update Claude Code on that machine.
 
 **`ssh homelab failed: ... Permission denied`**
 
-magi can't type a password. Add your SSH key to that machine or use
-Tailscale SSH, check that `ssh homelab true` returns without a prompt,
-then ask Claude to set the machine up again.
+magi can't type a password. Add your SSH key to that machine, check
+that `ssh homelab true` returns without a prompt, then ask Claude to set
+the machine up again.
 
 **`ssh homelab failed: ... Host key verification failed`**
 
@@ -41,7 +41,7 @@ You never trusted that folder on the machine the session left, so its
 copy isn't trusted either. Open Claude Code in the folder on the receiving
 machine once and accept the dialog, then move again. If a move that
 worked says `marking ... trusted there failed`, accept the dialog in the
-session's tmux window.
+session's Rex tab.
 
 **`sync: homelab stopped answering`**
 
@@ -80,7 +80,7 @@ that ignored file away there.
 
 magi waits 45 seconds for the moved session to start. A handoff then
 stops the new copy and the session carries on where it was. A session
-brought to you has already moved, so it runs in its tmux window without
+brought to you has already moved, so it runs in its Rex tab without
 a link. On the receiving machine, check that Claude Code is logged in
 with a claude.ai account (`claude auth login`), that no trust dialog is
 waiting, and that it reaches the internet.
@@ -116,6 +116,71 @@ magi settles a move that was cut off by itself, and
 [SECURITY.md](../SECURITY.md#a-move-that-was-cut-off) says how. Here both
 copies were used after the cut, so magi stops neither. Claude tells you
 where each one is, and you choose.
+
+## Rex
+
+**`homelab isn't a machine magi can reach: it isn't one of your Rex hosts`**
+
+magi's machines are your Rex hosts, and `rex hosts` lists them. Say "set
+up magi with my homelab", which adds a Linux machine to them. If the
+name in `~/.config/magi/config.toml` differs from the Rex label, change
+it to the label.
+
+**`homelab has no ssh:// endpoint in Rex, only ...`**
+
+Rex reaches that host another way, and magi needs SSH for its copies,
+git and watcher. Run `rex hosts edit homelab` and give it every endpoint
+it has plus `ssh://USER@HOST`. Then ask again.
+
+**`Rex isn't answering on this machine`**
+
+Rex isn't installed on the machine you are on, or it isn't running.
+Install Rex or start it, check that `rex hosts` answers in a terminal,
+then ask Claude to set the machine up again. The same message with
+another machine's name means Rex there: on Linux, setting the machine up
+again installs it.
+
+**`Rex ... on homelab has API revision 23, and magi needs 24 or newer`**
+
+Rex on that machine is too old. On a Linux machine, ask Claude to set it
+up again, which updates Rex there. On a Mac, update Rex yourself to
+preview.25 or newer.
+
+**`rex server install ssh://homelab failed`**
+
+magi installs and updates Rex only on Linux, and this install failed, or
+the machine isn't Linux. The message holds Rex's error. On a Mac,
+install Rex there yourself and add the machine with
+`rex hosts add homelab ssh://USER@HOST`. Then ask Claude to set it up
+again.
+
+**`Rex's skill and hook for Claude Code weren't set up on homelab`**
+
+Setup went on without them. Sessions still move. After Rex restarts on
+that machine, a Claude session in a Rex tab may not come back by itself.
+Ask Claude to set the machine up again, and the note holds Rex's error
+if it repeats.
+
+**`homelab: CAN'T BE USED: ...`**
+
+This line is in Claude's list of machines. The machine is in your config
+but magi can't reach it, and the rest of the line says why: it isn't one
+of your Rex hosts, or it has no `ssh://` endpoint. See those entries
+above.
+
+**`the Rex app connected to homelab didn't show it; it needs Remote Control turned on`**
+
+The session or task runs in its Rex tab, but your Rex app didn't switch
+to it. Open Rex's Settings, General, and turn on Remote Control. The tab
+is in the Rex session of its project group.
+
+**A session closed after you archived it in the Claude app**
+
+That is magi. When you archive or delete a session in the Claude app,
+Claude Code only drops its Remote Control link and the process keeps
+running, so the watcher ends it once it is idle. Its log says
+`ended session ...: it was archived in the Claude app and idle`. A
+session you typed into after archiving stays.
 
 ## The menu bar app
 
@@ -159,9 +224,16 @@ quitting the app while it asks counts as a no. A Focus still holds
 notifications back. Sessions already waiting when the app starts get no
 notification.
 
+**`Turn on Remote Control in Rex`**
+
+The session runs in Rex, and Rex only lets magi show it when Remote
+Control is on. Open Rex's Settings, General, turn it on and click the
+session again.
+
 **A click on a session does nothing, or beeps**
 
-The first time a session opens in Ghostty or Terminal, macOS asks
+A session in Rex needs `rex` on your `PATH` and the Rex app on this
+Mac. The first time a session opens in Ghostty or Terminal, macOS asks
 whether magi may control that app. Allow it and click again. If you
 said no, turn it on under System Settings, Privacy & Security,
 Automation, magi. A row with no app icon has nowhere to open: the
@@ -174,6 +246,15 @@ link. When a click beeps, Console shows the reason under the subsystem
 Open Settings, General. If it says macOS needs your approval, click
 Open Login Items and allow magi. If the switch is on and it still
 doesn't start, turn it off and on again.
+
+**A machine is missing, or says Unreachable in Settings**
+
+Settings, General, Machines lists your Rex hosts, as the watcher last
+checked them within the minute. Unreachable means Rex on this Mac can't
+reach that host: check that the machine is on and that `rex hosts check`
+reaches it. A host with a line that says to ask Claude isn't set up
+with magi yet. The section is hidden when there are no Rex hosts to
+list.
 
 **A machine says `not answering`**
 

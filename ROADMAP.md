@@ -6,17 +6,21 @@
   Code and nothing else.
 - **Ask, don't type.** After you install the plugin, you ask Claude.
 - **Reliable before new.** A handoff should be boring.
-- **Suggest, don't act.** magi never moves or starts anything by itself,
-  except the watcher taking back a session you asked to hand back.
-- **Leave it to the tools.** What Claude Code, SSH and tmux already do
-  stays there.
+- **Suggest, don't act.** magi never moves or starts anything by itself.
+  The watcher does two things you already asked for: it takes back a
+  session you asked to hand back, and it ends an idle session you
+  archived or deleted in the Claude app.
+- **Leave it to the tools.** What Claude Code, Rex and the SSH under it
+  already do stays there.
 
 ## 1.0
 
 Done. magi moves sessions, sends work, and has a Mac menu bar app that
 shows every machine and session, says what is waiting on you and opens a
-session where it runs. [docs/support.md](docs/support.md) lists what a
-1.x release keeps the same.
+session where it runs. The move to Rex ended some of what 1.x promised
+to keep the same: the [CHANGELOG](CHANGELOG.md) lists what broke, and
+[docs/support.md](docs/support.md#versions) lists what stays the same
+from here.
 
 ## Moving from the menu bar
 

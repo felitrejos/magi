@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated 1 December 2026.
+Last updated 2 December 2026.
 
 magi is software you run on your own machines. It has no servers, no
 telemetry, no analytics, no accounts and no crash reports. Nobody
@@ -8,9 +8,9 @@ collects anything from it.
 
 ## What magi copies
 
-magi connects to machines you configured yourself, over SSH, with your own
-keys. To move a session or send work it copies these to the machine you
-chose, and nowhere else.
+magi connects to machines you configured yourself: your Rex hosts that
+you set magi up on, over SSH, with your own keys. To move a session or
+send work it copies these to the machine you chose, and nowhere else.
 
 - The session transcript and the project's memory files.
 - The project's working tree, with uncommitted and untracked files.
@@ -26,8 +26,12 @@ stays behind.
 
 To list machines and sessions, magi reads each configured machine's
 system, load, memory and disk, its process list, and its Claude Code
-sessions with their titles, folders and state. The answers go to the
-Claude session that asked and to files in `~/.magi` on your own machine.
+sessions with their titles, folders and state. For an idle session
+with no Remote Control link, the watcher reads the last 256 KiB of its
+transcript on that machine, to see whether you archived or deleted it in
+the Claude app. The check runs on that machine, and only its yes or no
+leaves it. The answers go to the Claude session that asked and to files
+in `~/.magi` on your own machine.
 
 magi keeps its settings in `~/.config/magi/config.toml` and its state in
 `~/.magi` on each machine. That includes a log of handoffs with session
@@ -40,7 +44,7 @@ in `~/.magi/requests` holds its id, its kind, the session id, the two
 machine names, the app's process id and a time, and a move request
 holds a fingerprint of the list. It holds no file names or text, and is
 removed after its move ends. `~/.magi/moves.json` holds the session's
-title, the list, which names untracked, left-out and secret files, and
+id, the list, which names untracked, left-out and secret files, and
 any error, which can quote paths and file names. It stays on this Mac.
 An old entry is removed when the file is next written, at least a
 minute after its move finished.
@@ -60,9 +64,10 @@ GitHub sees your IP address and a user agent.
 
 ## Other services
 
-Claude Code, Anthropic, GitHub and your SSH or VPN provider have their own
-privacy policies. A moved session runs with Remote Control, which is
-Anthropic's service and shows the session in the Claude apps on your
-account.
+Claude Code, Anthropic, GitHub, Rex (by Superlogical) and your SSH or
+VPN provider have their own privacy policies. magi relies on Rex for
+tabs, forwarded ports and opening sessions. A moved session runs with
+Remote Control, which is Anthropic's service and shows the session in
+the Claude apps on your account.
 
 Questions go to the [issues](https://github.com/felitrejos/magi/issues).

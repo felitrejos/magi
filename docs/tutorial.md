@@ -6,7 +6,9 @@ examples call them your Mac and `homelab`. You never type a magi command.
 
 You need two machines that run macOS or Linux, with the tools the
 [README](../README.md#install) lists, and `ssh homelab` from your Mac has
-to log in without a password prompt.
+to log in without a password prompt. Your Mac needs Rex, the app and its
+`rex` command. Setup installs Rex on a Linux `homelab`. On a Mac
+`homelab` you install it first.
 
 ## 1. Install and set up
 
@@ -18,8 +20,11 @@ Run these in Claude Code on your Mac.
 ```
 
 Then say "set up magi with my homelab". Claude tells you what it will
-install and waits for your yes. Setup installs the plugin on `homelab`,
-starts a background watcher on your Mac, installs the menu bar app there,
+install and waits for your yes. Setup installs or updates Rex on a Linux
+`homelab` and adds it to your Rex hosts, installs the plugin there, and
+runs `rex skill setup --agent claude` on both machines, so a Claude
+session in Rex comes back after Rex restarts. It starts a background
+watcher on your Mac, installs the menu bar app there,
 checks both machines, and moves a throwaway session there and back. That takes a minute or two and three
 short Claude turns on your account. When everything passes, the result
 ends with a line that starts "magi works with homelab".
@@ -37,8 +42,9 @@ that is running moves. It shows you what goes across and may ask first.
 
 The move starts when Claude's turn ends. The result gives each step's
 time and the session's Remote Control link. Open the link to continue in
-the Claude app, or attach to tmux on `homelab`. The copy on your Mac
-refuses new messages.
+the Claude app, or use the session's tab in Rex. magi shows that tab in
+your Rex app when Remote Control is on in Rex's Settings, under General.
+The copy on your Mac refuses new messages.
 
 ## 3. Hand it back
 
@@ -71,8 +77,8 @@ Say "let this project's setup run". Claude Code shows a dialog with the
 exact commands and ports, which Claude can't answer for you. Any edit to
 the file needs a new yes.
 
-After that, each move runs `setup` and each service in a tmux pane beside
-the session. After a handoff, `localhost:3000` on the machine you left
+After that, each move runs `setup` and each service in a Rex split of
+the session's tab: the first below it, the next ones to its right. After a handoff, `localhost:3000` on the machine you left
 reaches the session's server until the session comes back.
 
 ## 6. Use the menu bar app
@@ -83,9 +89,11 @@ offers to open magi at login. You can skip both steps. The app's icon in
 the menu bar gets a badge when a session is waiting on you.
 
 - **Click the icon.** The panel lists the sessions on all your machines,
-  the waiting ones first. Click a session to open it where it runs. The
-  first time that is a Ghostty or Terminal window, macOS asks once
-  whether magi may control that app. Allow it, then click again if
+  the waiting ones first. Click a session to open it where it runs. A
+  session in Rex opens in Rex, on this Mac or another machine, which
+  needs Remote Control turned on in Rex's Settings, under General. For
+  a session outside Rex in a Ghostty or Terminal window, macOS asks
+  once whether magi may control that app. Allow it, then click again if
   nothing came to the front.
 - **Click a machine's tile** at the bottom for its CPU, memory,
   temperature and disk. Click it again to go back.
@@ -111,7 +119,9 @@ the menu bar gets a badge when a session is waiting on you.
   whether magi may send notifications. After that you get one per wait,
   and a click on it opens the session.
 - **Settings.** Right-click the icon and choose Settings. General has
-  Open at Login, which is off until you turn it on.
+  Open at Login, which is off until you turn it on. Its Machines
+  section lists your Rex hosts, each as Reachable or Unreachable with
+  its Rex version, and says how to set magi up on one that isn't.
 
 The app updates by itself when the plugin does.
 
@@ -119,7 +129,9 @@ The app updates by itself when the plugin does.
 
 Setup wrote `~/.config/magi/config.toml` on the machine that sends the
 work. Each machine is a table there, such as `[hosts.homelab]`, and
-already has the lines setup wrote. Add the limits below them. `exclude`
+already has the lines setup wrote. The name must be the label of one of
+your Rex hosts, in any letter case. There is no `ssh` key: magi takes
+the SSH destination from the Rex host. Add the limits below them. `exclude`
 goes at the top, before the first table.
 
 ```toml

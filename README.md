@@ -13,16 +13,17 @@
 </p>
 
 magi is a Claude Code plugin. You ask Claude, and there are no magi
-commands to type. It talks to your machines only over your own SSH,
-between macOS and Linux.
+commands to type. Your machines are your [Rex](https://superlogical.com/rex)
+hosts, between macOS and Linux. Rex runs the tabs, forwards the ports
+and opens sessions. magi's copies and git travel over your own SSH.
 
 ## The handoff
 
 Say **"hand this off to my homelab"**. When the turn ends, the session
 moves there with its conversation, its branch and your uncommitted work.
-It keeps going in a tmux window on the homelab, and in the Claude app
-through Remote Control. Say **"hand this back to my Mac"** and it
-returns.
+It keeps going in a Rex tab on the homelab, in the Rex session of its
+project group, and in the Claude app through Remote Control. Say
+**"hand this back to my Mac"** and it returns.
 
 Claude asks first when secret files, untracked files or 50 MB or more
 would go. Nothing that is running moves, and a handoff that fails leaves
@@ -53,8 +54,8 @@ On a Mac with macOS 26 or later, magi adds a menu bar app.
   busy session moves when its turn ends.
 
 To move a session, the app runs neither ssh nor magi: magi's watcher on
-this Mac does the move. The app never starts a session, and never types
-into one.
+this Mac does the move. To open a session in Rex it runs `rex`. The app
+never starts a session, and never types into one.
 
 ## Install
 
@@ -69,9 +70,14 @@ Then say **"set up magi with my homelab"**. Claude says what it will
 install and waits for your yes. On a Mac, setup also installs the menu
 bar app.
 
-Each machine needs `curl`, git 2.31 or newer, `tar`, tmux and Claude Code
-signed in with a claude.ai account. Your laptop needs SSH to the other
-machine without a password prompt.
+Each machine needs `curl`, git 2.31 or newer, `tar`, Rex and Claude Code
+signed in with a claude.ai account. Rex needs API revision 24 or newer
+(preview.25 or newer) on every machine, your laptop included. Setup
+installs it on a Linux machine after your yes. On a Mac you install it
+yourself.
+
+Each machine is a Rex host with an `ssh://` endpoint, and your laptop
+needs SSH to it without a password prompt.
 
 ## More
 
