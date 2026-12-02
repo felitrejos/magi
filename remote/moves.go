@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -38,7 +39,33 @@ type moveJournal struct {
 	Where          Placement `json:"where"`
 	Tab            *sh.Tab   `json:"tab,omitempty"`
 	Retirer        int       `json:"retirer,omitempty"`
-	Here           string    `json:"here,omitempty"`
+	released       *releasedJournal
+}
+
+type releasedJournal struct {
+	Host             string `json:"host"`
+	LocalTranscript  string `json:"local_transcript"`
+	RemoteTranscript string `json:"remote_transcript"`
+}
+
+func (j *moveJournal) UnmarshalJSON(data []byte) error {
+	type journal moveJournal
+	if err := json.Unmarshal(data, (*journal)(j)); err != nil || j.From != "" {
+		return err
+	}
+	j.released = &releasedJournal{}
+	return json.Unmarshal(data, j.released)
+}
+
+func (j *moveJournal) fromRelease(here string) {
+	old := j.released
+	switch {
+	case old == nil:
+	case j.Kind == "push":
+		j.From, j.To, j.FromTranscript, j.ToTranscript = here, old.Host, old.LocalTranscript, old.RemoteTranscript
+	case j.Kind == "pull":
+		j.From, j.To, j.FromTranscript, j.ToTranscript = old.Host, here, old.RemoteTranscript, old.LocalTranscript
+	}
 }
 
 func movePath(id string) (string, error) {
@@ -153,8 +180,8 @@ type recovery struct {
 
 func (j *moveJournal) recovery(local, from, to sh.Machine, exclude []string, agent bool) *recovery {
 	return &recovery{j: j, local: local, exclude: exclude, agent: agent,
-		from: &sessionCopy{m: from, here: j.Here == "from", name: j.From, transcript: j.FromTranscript, dir: filepath.Join(j.Workspace.Root, j.Workspace.Subdir)},
-		to:   &sessionCopy{m: to, here: j.Here == "to", name: j.To, transcript: j.ToTranscript, dir: filepath.Join(j.Where.Root, j.Workspace.Subdir)},
+		from: &sessionCopy{m: from, here: j.Kind == "push", name: j.From, transcript: j.FromTranscript, dir: filepath.Join(j.Workspace.Root, j.Workspace.Subdir)},
+		to:   &sessionCopy{m: to, here: j.Kind == "pull", name: j.To, transcript: j.ToTranscript, dir: filepath.Join(j.Where.Root, j.Workspace.Subdir)},
 	}
 }
 
@@ -225,6 +252,11 @@ func recoverMove(id string) recovered {
 	if err != nil {
 		return recovered{report: fmt.Sprintf("The record of an interrupted move of session %s can't be read (%v); remove %s.", store.ShortID(id), err, path)}
 	}
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		return recovered{report: fmt.Sprintf("Checking the interrupted move of session %s failed: %v. magi tries again on its own.", store.ShortID(id), err)}
+	}
+	j.fromRelease(local.Name())
 	if j.Retirer > 0 {
 		if args, _ := exec.Command("ps", "-ww", "-o", "args=", "-p", strconv.Itoa(j.Retirer)).Output(); strings.Contains(string(args), path) {
 			return recovered{report: fmt.Sprintf("Session %s is still being closed here after its move to %s; magi finishes that on its own.", store.ShortID(id), j.To)}
@@ -233,10 +265,6 @@ func recoverMove(id string) recovered {
 	what := j.what()
 	failed := func(err error) recovered {
 		return recovered{report: fmt.Sprintf("%s, and checking it failed: %v. magi tries again on its own.", what, err)}
-	}
-	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		return failed(err)
 	}
 	cfg, cfgPath, err := loadMachines()
 	if err != nil {
@@ -341,8 +369,15 @@ func (r *recovery) follow() string {
 	ctx, cancel := context.WithTimeout(context.Background(), finishBudget)
 	defer cancel()
 	var ports []int
-	if project, approved, err := readApproved(j.Workspace.Root); err == nil && approved {
-		ports = project.Ports
+	switch j.Kind {
+	case "push":
+		if project, approved, err := readApproved(j.Workspace.Root); err == nil && approved {
+			ports = project.Ports
+		}
+	case "relay":
+		if f := currentForward(j.Session); f != nil {
+			ports = f.Ports
+		}
 	}
 	_, notes := followMoved(r.local.With(ctx), forwardRecord{Session: j.Session, Project: baseName(j.Where.Root), Host: j.To, RexSession: j.Tab.Session, Window: j.Tab.Window, Ports: ports}, j.Where.Group, r.agent)
 	return strings.Join(notes, "; ")
@@ -415,7 +450,7 @@ func (r *recovery) next(c *sessionCopy) string {
 	case !c.running() && c.here:
 		return "it isn't running; the user can resume it in " + c.dir
 	case !c.running():
-		return fmt.Sprintf("it isn't running; move_session with session %s brings it here", r.j.Session)
+		return fmt.Sprintf("it isn't running; move_session with session %s moves it here or to another machine", r.j.Session)
 	case c.here || c != r.to || r.j.Tab == nil:
 		return "it's still open, in " + c.dir
 	}

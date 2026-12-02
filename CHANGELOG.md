@@ -124,8 +124,10 @@ Changes:
   other, git objects and files pass through this Mac, and this Mac's
   checkout isn't touched. Such a move doesn't run the project's
   `.magi.toml` setup, since that is allowed per checkout on this Mac,
-  and it copies only the secret files whose pattern both machines list
-  in `secrets`.
+  but its forwarded ports follow it. From a git repository it copies
+  only the secret files whose pattern both machines list in `secrets`.
+  A folder that isn't a git repository goes whole, and the list names
+  every file either machine's patterns match.
 - `move_session` and the handoff skill refuse a session that isn't a
   terminal `claude` session, such as one in the Claude desktop app or a
   child of `claude rc`. Before, they moved it as a terminal session and

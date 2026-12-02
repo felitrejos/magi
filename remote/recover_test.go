@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -239,31 +240,71 @@ func TestAMoveCutOffAtTheStopIsSettledHere(t *testing.T) {
 	}
 }
 
-func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatus(t *testing.T) {
+func TestAMoveCutOffByMagi111IsStillSettledHere(t *testing.T) {
 	f := newFixture(t)
-	server := f.serverHome()
-	f.moveHost(fakeClaude)
-	f.git(f.home, "clone", "-q", f.local, f.remote)
-	f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
-	id := "0f0f0f0f-1111-2222-3333-123456789011"
-	there := f.sessionLeftOnServer(server, id)
-	yes := agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}})
-	f.cutOff(id, "retire", "", "pull", "server", id, yes.Digest)
-	os.Remove(filepath.Join(f.home, ".magi", "handoffs.jsonl"))
-	out := f.status()
-	if journaled(id) || !strings.Contains(out, "The copy here is the live one") || !strings.Contains(out, "pull  0f0f0f0f") {
+	f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	id := "0f0f0f0f-1111-2222-3333-123456789015"
+	f.localSession(id, "idle")
+	f.cutOff(id, "stop", "", "move", id, "server")
+	f.asWrittenByMagi111(id)
+	if out := f.status(); journaled(id) || !strings.Contains(out, "The copy here is the live one") {
 		t.Errorf("status:\n%s", out)
 	}
-	if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" || f.read(filepath.Join(server, ".magi", "moved"), id) != f.machine().Name()+"\n" {
-		t.Error("the copy on the server still takes prompts")
+}
+
+func (f *fixture) asWrittenByMagi111(id string) {
+	f.t.Helper()
+	path, _ := movePath(id)
+	var j map[string]any
+	if err := store.ReadJSON(path, &j); err != nil {
+		f.t.Fatal(err)
 	}
-	here := f.transcript(f.home, f.local, id)
-	if f.read(filepath.Dir(here), filepath.Base(here)) == "<missing>" {
-		t.Error("the transcript here is gone")
+	here, there := "from", "to"
+	if j["kind"] == "pull" {
+		here, there = "to", "from"
 	}
-	entries, _ := readLog()
-	if pulls := slices.DeleteFunc(entries, func(e logEntry) bool { return e.Kind != "pull" }); len(pulls) != 1 {
-		t.Errorf("pull log entries = %+v", pulls)
+	j["host"], j["local_transcript"], j["remote_transcript"] = j[there], j[here+"_transcript"], j[there+"_transcript"]
+	for _, key := range []string{"from", "to", "from_transcript", "to_transcript"} {
+		delete(j, key)
+	}
+	if err := store.WriteJSON(path, j); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatus(t *testing.T) {
+	for _, byMagi111 := range []bool{false, true} {
+		t.Run(fmt.Sprint("written by magi 1.1.1: ", byMagi111), func(t *testing.T) {
+			f := newFixture(t)
+			server := f.serverHome()
+			f.moveHost(fakeClaude)
+			f.git(f.home, "clone", "-q", f.local, f.remote)
+			f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
+			id := "0f0f0f0f-1111-2222-3333-123456789011"
+			there := f.sessionLeftOnServer(server, id)
+			yes := agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}})
+			f.cutOff(id, "retire", "", "pull", "server", id, yes.Digest)
+			if byMagi111 {
+				f.asWrittenByMagi111(id)
+			}
+			os.Remove(filepath.Join(f.home, ".magi", "handoffs.jsonl"))
+			out := f.status()
+			if journaled(id) || !strings.Contains(out, "The copy here is the live one") || !strings.Contains(out, "pull   0f0f0f0f") {
+				t.Errorf("status:\n%s", out)
+			}
+			if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" || f.read(filepath.Join(server, ".magi", "moved"), id) != f.machine().Name()+"\n" {
+				t.Error("the copy on the server still takes prompts")
+			}
+			here := f.transcript(f.home, f.local, id)
+			if f.read(filepath.Dir(here), filepath.Base(here)) == "<missing>" {
+				t.Error("the transcript here is gone")
+			}
+			entries, _ := readLog()
+			if pulls := slices.DeleteFunc(entries, func(e logEntry) bool { return e.Kind != "pull" }); len(pulls) != 1 {
+				t.Errorf("pull log entries = %+v", pulls)
+			}
+		})
 	}
 }
 

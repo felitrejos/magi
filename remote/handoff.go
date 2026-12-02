@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -177,6 +178,7 @@ type moveRun struct {
 	where      Placement
 	toDir      string
 	project    *Project
+	followed   *forwardRecord
 	status     string
 	tab        sh.Tab
 	list       Copy
@@ -277,12 +279,6 @@ func (r *moveRun) run() error {
 		return err
 	}
 	r.j = &moveJournal{Session: r.Session.ID, Kind: r.Kind, From: r.res.From, To: r.res.To, Started: time.Now(), FromTranscript: r.Session.Transcript, ToTranscript: toTranscript, Workspace: r.ws, Where: r.where}
-	switch r.Kind {
-	case "push":
-		r.j.Here = "from"
-	case "pull":
-		r.j.Here = "to"
-	}
 	if r.StillWanted != nil {
 		if err := r.StillWanted(); err != nil {
 			return err
@@ -365,6 +361,7 @@ func (r *moveRun) inspectPull(ctx context.Context) error {
 	if err := r.connect(ctx); err != nil {
 		return err
 	}
+	r.followed = currentForward(r.Session.ID)
 	if len(r.toRoots) == 0 {
 		return errors.New("local_roots isn't set in magi's config, so magi doesn't know where projects go on this machine; call setup_machine with local_roots")
 	}
@@ -384,6 +381,7 @@ func (r *moveRun) inspectRelay(ctx context.Context) error {
 	if err := r.connect(ctx); err != nil {
 		return err
 	}
+	r.followed = currentForward(r.Session.ID)
 	var err error
 	if r.Session, err = findSession(r.from, r.Session.ID); err != nil {
 		return err
@@ -431,9 +429,16 @@ func (r *moveRun) refuseNonTerminal() error {
 	return nil
 }
 
+func (r *moveRun) secretPatterns() []string {
+	if r.Kind != "relay" {
+		return r.Host.Secrets
+	}
+	return slices.DeleteFunc(slices.Clone(r.Host.Secrets), func(pattern string) bool { return !slices.Contains(r.TargetHost.Secrets, pattern) })
+}
+
 func (r *moveRun) plan() error {
 	var err error
-	if r.ws, err = sourceWorkspace(r.from, r.res.From, r.Session.Cwd, r.Host.Secrets, r.Host.Exclude); err != nil {
+	if r.ws, err = sourceWorkspace(r.from, r.res.From, r.Session.Cwd, r.secretPatterns(), r.Host.Exclude); err != nil {
 		return err
 	}
 	if err := refuseUntested(r.from, r.to); err != nil {
@@ -452,7 +457,11 @@ func (r *moveRun) plan() error {
 }
 
 func (r *moveRun) confirm() error {
-	c, err := describeCopy(r.from, r.res.To, r.Session.ID, r.Host, r.ws, !r.back)
+	listed := r.Host
+	if r.Kind == "relay" {
+		listed.Secrets = slices.Concat(r.Host.Secrets, r.TargetHost.Secrets)
+	}
+	c, err := describeCopy(r.from, r.res.To, r.Session.ID, listed, r.ws, !r.back)
 	if err != nil {
 		return err
 	}
@@ -489,7 +498,7 @@ func (r *moveRun) stopHere() error {
 
 func (r *moveRun) recheck() error {
 	var err error
-	if r.ws, err = readWorkspace(r.from, r.Session.Cwd, r.Host.Secrets, r.Host.Exclude); err != nil {
+	if r.ws, err = readWorkspace(r.from, r.Session.Cwd, r.secretPatterns(), r.Host.Exclude); err != nil {
 		return err
 	}
 	r.j.Workspace = r.ws
@@ -648,6 +657,13 @@ func (r *moveRun) launch(launcher sh.Rex, sidecar string) error {
 func (r *moveRun) finish() {
 	finish, cancel := context.WithTimeout(context.Background(), finishBudget)
 	defer cancel()
+	var ports []int
+	switch {
+	case r.project != nil:
+		ports = r.project.Ports
+	case r.followed != nil:
+		ports = r.followed.Ports
+	}
 	if r.Kind == "push" {
 		if err := settle(r.local.With(finish), r.ws, r.Host.Exclude); err != nil {
 			r.res.note(fmt.Errorf("marking this checkout as handed off failed, so handing the session back here will need a clean checkout: %w", err))
@@ -656,10 +672,6 @@ func (r *moveRun) finish() {
 		r.res.note(closeSessionForwards(r.local.With(finish), r.Session.ID))
 	}
 	r.res.note(closeForwardsOn(r.to.With(finish), r.Session.ID))
-	var ports []int
-	if r.project != nil {
-		ports = r.project.Ports
-	}
 	var (
 		followed bool
 		notes    []string
@@ -702,8 +714,15 @@ func (r *moveRun) reopen(err error) error {
 	name := baseName(r.Session.Cwd)
 	command := resumeCommand(r.from.Claude(), r.Session.ID, name, fmt.Sprintf("[magi] %s this session to %s failed (%v), so this session carries on here.", r.verb, r.res.To, err))
 	group := groupOf(r.Session.Cwd, r.fromRoots, r.from.Home())
-	if _, openErr := (sh.Rex{Machine: r.from.With(ctx)}).Start(group, tabLabel(name), r.Session.Cwd, command, false); openErr != nil {
+	tab, openErr := (sh.Rex{Machine: r.from.With(ctx)}).Start(group, tabLabel(name), r.Session.Cwd, command, false)
+	if openErr != nil {
 		return fmt.Errorf("%w. The session is stopped %s, and reopening it failed (%v); the user can resume it in %s", err, where, openErr, r.Session.Cwd)
+	}
+	if f := r.followed; f != nil {
+		f.RexSession, f.Window = tab.Session, tab.Window
+		if _, notes := followMoved(r.local.With(ctx), *f, group, r.Host.ForwardAgent); len(notes) > 0 {
+			return fmt.Errorf("%w. The session was stopped for the move, so magi reopened it %s in a Rex tab, but %s", err, where, strings.Join(notes, "; "))
+		}
 	}
 	return fmt.Errorf("%w. The session was stopped for the move, so magi reopened it %s in a Rex tab", err, where)
 }

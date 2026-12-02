@@ -64,6 +64,18 @@ func readForward(path string) (forwardRecord, error) {
 	return f, nil
 }
 
+func currentForward(session string) *forwardRecord {
+	path, err := forwardPath(session)
+	if err != nil {
+		return nil
+	}
+	f, err := readForward(path)
+	if err != nil {
+		return nil
+	}
+	return &f
+}
+
 func startForwards(m sh.Machine, f forwardRecord) error {
 	return store.Hold(m.Context(), "forwards.lock", func() error {
 		if err := stopForwards(m, f.Session); err != nil {

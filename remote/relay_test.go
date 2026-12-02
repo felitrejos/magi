@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -58,6 +59,10 @@ func TestMoveSessionMovesASessionFromOneHostToAnotherThroughThisMachine(t *testi
 	id := "5e5e5e5e-1111-2222-3333-444444444444"
 	exited := f.sessionRunningOnServer(server, id)
 	there := f.transcript(server, f.remote, id)
+	path, _ := forwardPath(id)
+	if err := store.WriteJSON(path, forwardRecord{Session: id, Project: "api", Host: "server", RexSession: "session:1", Window: "window:1", Ports: []int{3000}}); err != nil {
+		t.Fatal(err)
+	}
 	laptop := f.git(f.local, "status", "--porcelain") + f.read(f.local, "edited.txt")
 
 	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "box", "digest": f.yes(id[:8], "box")})
@@ -98,9 +103,31 @@ func TestMoveSessionMovesASessionFromOneHostToAnotherThroughThisMachine(t *testi
 	if journaled(id) {
 		t.Error("the move's journal was left behind")
 	}
-	path, _ := forwardPath(id)
-	if record, err := readForward(path); err != nil || record.Host != "box" {
-		t.Errorf("this machine follows %+v (%v), want the session's ports on box", record, err)
+	if record, err := readForward(path); err != nil || record.Host != "box" || !slices.Equal(record.Ports, []int{3000}) {
+		t.Errorf("this machine follows %+v (%v), want the session's port 3000 on box", record, err)
+	}
+}
+
+func TestARelayArrivesWhenTheTargetAlreadyHasTheSessionsCommit(t *testing.T) {
+	f := newFixture(t)
+	server := f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	_, repo := f.boxHome(`".env"`)
+	f.git(f.home, "clone", "-q", f.local, repo)
+	f.git(repo, "remote", "set-url", "origin", "git@github.com:acme/api.git")
+	id := "5e5e5e5e-1111-2222-3333-999999999999"
+	f.sessionRunningOnServer(server, id)
+	f.git(repo, "fetch", "-q", f.remote, "HEAD:refs/remotes/origin/pushed")
+
+	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "box", "digest": f.yes(id[:8], "box")})
+	if failed || !strings.Contains(text, "Moved session 5e5e5e5e from server to box") {
+		t.Fatalf("move_session:\n%s", text)
+	}
+	if got, want := f.git(repo, "rev-parse", "HEAD"), f.git(f.remote, "rev-parse", "HEAD"); got != want {
+		t.Errorf("box is at %s, the server at %s", got, want)
+	}
+	if got := f.read(repo, "edited.txt"); got != "finished on the server" {
+		t.Errorf("edited.txt on box = %q", got)
 	}
 }
 
@@ -123,6 +150,31 @@ func TestARelayedSessionStartsAFolderOnAHostWithoutTheProjectAndCopiesOnlySecret
 	}
 	if got := f.read(repo, "edited.txt") + "|" + f.read(repo, ".env") + "|" + f.read(repo, "key.pem"); got != "finished on the server|<missing>|<missing>" {
 		t.Errorf("files on box = %q", got)
+	}
+}
+
+func TestARelayedFolderThatIsntAGitRepoListsEverySecretFileItCopies(t *testing.T) {
+	f := newFixture(t)
+	server := f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	_, repo := f.boxHome(`"*.pem"`)
+	notes := filepath.Join(filepath.Dir(f.remote), "notes")
+	f.write(notes, "todo.txt", "write the docs")
+	f.write(notes, "key.pem", "only box lists these")
+	id := "5e5e5e5e-1111-2222-3333-aaaaaaaaaaaa"
+	transcript := f.transcript(server, notes, id)
+	f.write(filepath.Dir(transcript), filepath.Base(transcript), `{"cwd":"`+notes+`","entrypoint":"cli"}`+"\n")
+
+	text, _ := f.call("move_session", map[string]any{"session": id, "to": "box"})
+	if !strings.Contains(text, "secret files, by name only: key.pem") {
+		t.Fatalf("the list for the yes:\n%s", text)
+	}
+	text, failed := f.call("move_session", map[string]any{"session": id, "to": "box", "digest": digestIn(t, text)})
+	if failed {
+		t.Fatalf("move_session:\n%s", text)
+	}
+	if got := f.read(filepath.Join(filepath.Dir(repo), "notes"), "key.pem"); got != "only box lists these" {
+		t.Errorf("key.pem on box = %q", got)
 	}
 }
 
@@ -207,7 +259,7 @@ func TestARelayThatFailsAfterStoppingTheSessionReopensItOnTheSourceAndKeepsItsFo
 	id := "5e5e5e5e-1111-2222-3333-888888888888"
 	f.sessionRunningOnServer(server, id)
 	path, _ := forwardPath(id)
-	if err := store.WriteJSON(path, forwardRecord{Session: id, Project: "api", Host: "server", RexSession: "session:1", Window: "window:1"}); err != nil {
+	if err := store.WriteJSON(path, forwardRecord{Session: id, Project: "api", Host: "server", RexSession: "session:1", Window: "window:1", Ports: []int{3000}}); err != nil {
 		t.Fatal(err)
 	}
 	yes := digestIn(t, func() string {
@@ -228,7 +280,7 @@ func TestARelayThatFailsAfterStoppingTheSessionReopensItOnTheSourceAndKeepsItsFo
 	if journaled(id) {
 		t.Error("the failed relay's journal was left behind")
 	}
-	if record, err := readForward(path); err != nil || record.Host != "server" {
-		t.Errorf("this machine follows %+v (%v), want the session's ports on server still", record, err)
+	if record, err := readForward(path); err != nil || record.Host != "server" || record.Window == "window:1" || !slices.Equal(record.Ports, []int{3000}) {
+		t.Errorf("this machine follows %+v (%v), want port 3000 on server, in the tab the session reopened in", record, err)
 	}
 }

@@ -38,7 +38,7 @@ func status() (string, error) {
 			fmt.Fprintf(&w, "  %s  %s\n", e.Time.Local().Format("2006-01-02 15:04"), e.Note)
 			continue
 		}
-		fmt.Fprintf(&w, "  %s  %-4s  %s  %s:%s → %s:%s\n", e.Time.Local().Format("2006-01-02 15:04"), e.Kind, e.Session, e.From, e.FromDir, e.To, e.ToDir)
+		fmt.Fprintf(&w, "  %s  %-5s  %s  %s:%s → %s:%s\n", e.Time.Local().Format("2006-01-02 15:04"), e.Kind, e.Session, e.From, e.FromDir, e.To, e.ToDir)
 	}
 	checked := map[string]bool{}
 	var parked []string

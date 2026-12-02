@@ -80,7 +80,6 @@ func relayHere(m Move) (Result, error) {
 	if err := recoverBefore(m.Session.ID, m.HostName); err != nil {
 		return Result{}, err
 	}
-	host.Secrets = slices.DeleteFunc(host.Secrets, func(pattern string) bool { return !slices.Contains(target.Secrets, pattern) })
 	m.Kind, m.Host, m.TargetHost = "relay", host, target
 	return m.Run(context.Background())
 }

@@ -116,8 +116,10 @@ network, and before the lists. It hasn't been measured since.
   `claude rc`, which reports `sdk-cli`, and it won't move them later
   either.
 - A move between two other machines goes through this Mac. It doesn't
-  run the project's `.magi.toml` setup, and copies only the secret files
-  whose pattern both machines list.
+  run the project's `.magi.toml` setup. From a git repository it copies
+  only the secret files whose pattern both machines list. A folder that
+  isn't a git repository goes whole, and the list names every file
+  either machine's patterns match.
 - For a busy session moved from the app, the watcher waits up to 30
   minutes for its turn to end.
 - If the session on the other machine starts a turn just before a move

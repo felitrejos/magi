@@ -89,7 +89,10 @@ host, and a `:port` there is passed to `ssh` as `-p`. A Rex host with no
 `BatchMode=yes`, so it never asks for a password. magi sets no host key
 options, so your SSH config and `known_hosts` decide which hosts are
 trusted, and an unknown host fails to connect. Git objects travel with
-`git push` and `git fetch`, files as a `tar` stream.
+`git push` and `git fetch`, files as a `tar` stream. A move between two
+other machines passes through this Mac: the git objects go as a git
+bundle and the files as the same `tar` stream, piped from one
+machine's `ssh` into the other's without being written to disk here.
 
 magi never forwards your SSH agent unless you set `forward_ssh_agent`
 for a machine. Then, while a task or moved session magi started there
@@ -120,9 +123,12 @@ project group replace each other's.
   `node_modules`, `.venv`, `dist`, `build` and `target`.
 - Of the files git ignores, only those matching your `secrets` patterns,
   which are `.env` and `.env.*` unless you set others. magi doesn't print
-  their contents. Logins, SSH keys and credential stores never move.
+  their contents. Logins, SSH keys and credential stores never move. A
+  move between two other machines copies only those matching a pattern
+  both machines list.
 - A folder that isn't a git repository, whole, without the names in
-  `exclude`.
+  `exclude`. Between two other machines, the list you say yes to names
+  every file either machine's `secrets` patterns match.
 
 Nothing that is running moves. The receiving machine refuses the move if
 its checkout has work or commits of its own. A move that fails stops the
@@ -410,7 +416,7 @@ code as `move_session`. If the app quits mid-move, the move goes on.
     `move`.
   - `session` has the form of a session id.
   - `from` and `to` are machines in your config or this machine, and
-    exactly one of them is this machine.
+    aren't the same machine.
   - `created` is at most 2 minutes old and not in the future.
   - `pid` is a running process.
   - A move carries a `digest` of 64 hex characters, and a preview
