@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -93,6 +94,27 @@ func TestTheRexLauncherOpensShowsAndClosesOnlyItsOwnTabs(t *testing.T) {
 	}
 	if got := f.rexWindows(); got != "Acme shell\nmy.group \"x\" notes" {
 		t.Errorf("windows = %q, want only the user's own tabs left", got)
+	}
+}
+
+func TestTabsOpenedAtOnceInANewGroupShareOneRexSession(t *testing.T) {
+	f := newFixture(t)
+	f.write(f.rexState(), "slow-start", "")
+	rex := sh.Rex{Machine: f.remoteHost()}
+	tabs := make(chan sh.Tab, 2)
+	var wg sync.WaitGroup
+	for _, label := range []string{"web · claude", "docs · claude"} {
+		wg.Go(func() {
+			tab, err := rex.Start("acme", label, f.remote, []string{"sleep", "60"}, false)
+			if err != nil {
+				t.Error(err)
+			}
+			tabs <- tab
+		})
+	}
+	wg.Wait()
+	if first, second := <-tabs, <-tabs; first.Session != second.Session || len(f.rexFake().Sessions) != 1 {
+		t.Errorf("two tabs opened at once went into the sessions %s and %s, of %d, want one acme session for both", first.Session, second.Session, len(f.rexFake().Sessions))
 	}
 }
 

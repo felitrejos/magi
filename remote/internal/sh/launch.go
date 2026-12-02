@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/felitrejos/magi/remote/internal/store"
 )
 
 type Tab struct {
@@ -63,12 +66,25 @@ func (x Rex) do(v any, autostart bool, op string, args map[string]any) error {
 }
 
 func (x Rex) Start(group, label, dir string, command []string, focus bool) (Tab, error) {
+	unlock, err := holdStarts(x.Machine.Name())
+	if err != nil {
+		return Tab{}, err
+	}
+	defer unlock()
 	var t struct {
 		Session, Window, Block string
 		Created                bool
 	}
-	err := x.do(&t, true, "start", map[string]any{"group": group, "label": label, "cwd": dir, "command": WithLocalBin(command...), "focus": focus})
+	err = x.do(&t, true, "start", map[string]any{"group": group, "label": label, "cwd": dir, "command": WithLocalBin(command...), "focus": focus})
 	return Tab{Session: t.Session, Window: t.Window, Block: t.Block, SessionCreated: t.Created}, err
+}
+
+func holdStarts(machine string) (func(), error) {
+	path, err := store.Dir(filepath.Join("starts", machine+".lock"))
+	if err != nil {
+		return nil, err
+	}
+	return store.Wait(path)
 }
 
 func (x Rex) Split(session, anchor, dir string, commands [][]string) error {
