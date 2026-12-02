@@ -82,7 +82,7 @@ var (
 func followForwards(session string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	path, err := store.SessionPath("forwards", session, ".json")
+	path, err := forwardPath(session)
 	if err != nil {
 		return err
 	}
@@ -96,31 +96,22 @@ func followForwards(session string) error {
 	}
 	w := &follower{record: record, rex: sh.Rex{Machine: local}, detected: map[string]map[int]string{}, forwards: map[int]*portForward{}, ended: make(chan forwardEnded, 64)}
 	defer w.stopAll()
-	for wait := time.Second; ; wait = min(2*wait, 30*time.Second) {
-		started := time.Now()
-		err := w.follow(ctx)
-		switch {
-		case ctx.Err() != nil:
-			return nil
-		case errors.Is(err, errSessionEnded):
+	var ended error
+	retrying(ctx, func() error { return w.follow(ctx) }, func(err error, wait time.Duration) bool {
+		if errors.Is(err, errSessionEnded) {
 			w.stopAll()
 			fmt.Printf("%s on %s ended there, so its ports aren't forwarded any more\n", record.Project, record.Host)
-			return w.forget(local)
-		}
-		if time.Since(started) > time.Minute {
-			wait = time.Second
+			ended = w.forget(ctx, local)
+			return false
 		}
 		fmt.Printf("lost touch with %s (%v); trying again in %s\n", record.Host, err, wait)
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(wait):
-		}
-	}
+		return true
+	})
+	return ended
 }
 
-func (w *follower) forget(local sh.Machine) error {
-	return store.Hold(context.Background(), "forwards.lock", func() error {
+func (w *follower) forget(stopped context.Context, local sh.Machine) error {
+	return store.Hold(stopped, "forwards.lock", func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), forwardsBudget)
 		defer cancel()
 		current, err := readForward(w.record.path)
@@ -155,9 +146,10 @@ func (w *follower) follow(ctx context.Context) error {
 		return err
 	}
 	lines := make(chan rexEvent)
+	var unreadable error
 	go func() {
 		defer close(lines)
-		readEvents(out, func(e rexEvent) { lines <- e })
+		unreadable = readEvents(out, func(e rexEvent) { lines <- e })
 	}()
 	defer func() {
 		events.Process.Kill()
@@ -172,11 +164,19 @@ func (w *follower) follow(ctx context.Context) error {
 	recheck := time.NewTimer(forwardSubscribing)
 	defer recheck.Stop()
 	pending := true
+	recheckSoon := func() {
+		if !pending {
+			pending = true
+			recheck.Reset(forwardRecheck)
+		}
+	}
 	for {
 		select {
 		case e, open := <-lines:
+			if !open && unreadable != nil {
+				return fmt.Errorf("reading rex events: %w", unreadable)
+			}
 			if !open {
-				events.Process.Kill()
 				err := events.Wait()
 				if sh.ExitCode(err) == sh.RexNotFound {
 					return errSessionEnded
@@ -188,6 +188,9 @@ func (w *follower) follow(ctx context.Context) error {
 			}
 			if err := w.heard(e); err != nil {
 				return err
+			}
+			if len(w.busy) > 0 {
+				recheckSoon()
 			}
 		case ended := <-w.ended:
 			if w.forwards[ended.port] != ended.forward {
@@ -202,10 +205,7 @@ func (w *follower) follow(ctx context.Context) error {
 			}
 			fmt.Printf("the forward of localhost:%d stopped (%v); trying it again within %s\n", ended.port, ended.err, forwardRecheck)
 			w.write()
-			if !pending {
-				pending = true
-				recheck.Reset(forwardRecheck)
-			}
+			recheckSoon()
 		case <-recheck.C:
 			pending = false
 			if err := w.look(); err != nil {
@@ -213,8 +213,7 @@ func (w *follower) follow(ctx context.Context) error {
 			}
 			w.apply()
 			if len(w.busy) > 0 {
-				pending = true
-				recheck.Reset(forwardRecheck)
+				recheckSoon()
 			}
 		}
 	}

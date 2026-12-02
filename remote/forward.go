@@ -37,12 +37,16 @@ type forwardState struct {
 }
 
 func forwarded(session string) bool {
-	path, err := store.SessionPath("forwards", session, ".json")
+	path, err := forwardPath(session)
 	if err != nil {
 		return false
 	}
 	_, err = os.Stat(path)
 	return err == nil
+}
+
+func forwardPath(session string) (string, error) {
+	return store.SessionPath("forwards", session, ".json")
 }
 
 func forwardStatePath(session string) (string, error) {
@@ -65,7 +69,7 @@ func startForwards(m sh.Machine, f forwardRecord) error {
 		if err := stopForwards(m, f.Session); err != nil {
 			return err
 		}
-		path, err := store.SessionPath("forwards", f.Session, ".json")
+		path, err := forwardPath(f.Session)
 		if err != nil {
 			return err
 		}
@@ -96,7 +100,7 @@ func closeForwards(m sh.Machine, session string) error {
 }
 
 func stopForwards(m sh.Machine, session string) error {
-	path, err := store.SessionPath("forwards", session, ".json")
+	path, err := forwardPath(session)
 	if err != nil {
 		return err
 	}
@@ -166,22 +170,34 @@ func keepForwards(ctx context.Context, logger *log.Logger) {
 		logger.Print(err)
 		return
 	}
-	said := ""
-	for wait := time.Second; ; {
-		started := time.Now()
-		if err := followClosings(sh.Rex{Machine: local}, logger); err != nil && ctx.Err() == nil && err.Error() != said {
+	rex, said := sh.Rex{Machine: local}, ""
+	retrying(ctx, func() error { return followClosings(rex, logger) }, func(err error, _ time.Duration) bool {
+		if err != nil && err.Error() != said {
 			said = err.Error()
 			logger.Printf("following Rex's events for port forwards stopped: %v", err)
 		}
+		return true
+	})
+}
+
+func retrying(ctx context.Context, try func() error, again func(err error, wait time.Duration) bool) {
+	for wait := time.Second; ; wait = min(2*wait, 30*time.Second) {
+		started := time.Now()
+		err := try()
+		if ctx.Err() != nil {
+			return
+		}
 		if time.Since(started) > time.Minute {
 			wait = time.Second
+		}
+		if !again(err, wait) {
+			return
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
 		}
-		wait = min(2*wait, 30*time.Second)
 	}
 }
 

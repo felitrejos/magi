@@ -84,13 +84,12 @@ which is within noise. Each stats line grew from about 165 bytes to
 about 1 KB, once every 32 seconds or so. The table above is from before
 that change.
 
-Since the move to Rex the watch loop also runs `rex` on each scan, to
-map sessions to Rex panes, and reads the end of a transcript for an idle
-session with no Remote Control link. The watcher on the Mac runs two
-kinds of `rex` command every minute, and keeps one `rex events --all`
-running to re-open port forwards. Each moved session's ports follower
-keeps one `rex events` for its session. None of that is in the numbers
-above.
+Since the move to Rex the watch loop also reads the end of a transcript
+for an idle session with no Remote Control link. The watcher on the Mac
+runs two kinds of `rex` command every minute, and keeps one
+`rex events --all` running to re-open port forwards. Each moved
+session's ports follower keeps one `rex events` for its session. None
+of that is in the numbers above.
 
 The watch loop on Linux used 0.24% of one core and 2.1 MB over ten
 minutes on 20 November 2026, before it read CPU, temperature and

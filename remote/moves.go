@@ -322,7 +322,7 @@ func (r *recovery) follow() string {
 
 func followMoved(here sh.Machine, f forwardRecord, group string, agent bool) (followed bool, notes []string) {
 	followed = true
-	if path, err := store.SessionPath("forwards", f.Session, ".json"); err != nil {
+	if path, err := forwardPath(f.Session); err != nil {
 		return false, []string{err.Error()}
 	} else if current, err := readForward(path); err != nil || current.RexSession != f.RexSession || current.Window != f.Window {
 		if err := startForwards(here, f); err != nil {
