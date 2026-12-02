@@ -97,7 +97,7 @@ func TestWatchTakesBackASessionTheServerAsksItTo(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	var logged strings.Builder
+	var logged logged
 	remote, err := newRemote(ctx, host)
 	if err != nil {
 		t.Fatal(err)
