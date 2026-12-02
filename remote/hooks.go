@@ -68,7 +68,7 @@ func arm(hostName, sessionID, note, digest string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	list, err := describeSession(local, to, host, sessionID, true)
+	list, err := describeSession(local, to, host, sessionID)
 	if err != nil {
 		return fmt.Errorf("what goes to %s couldn't be read, so nothing was armed: %w", to, err)
 	}

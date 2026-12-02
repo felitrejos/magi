@@ -146,7 +146,7 @@ func (c Copy) String() string {
 	return strings.Join(append(lines, closing), "\n")
 }
 
-func describeSession(m sh.Machine, hostName string, host Host, sessionID string, here bool) (Copy, error) {
+func describeSession(m sh.Machine, hostName string, host Host, sessionID string) (Copy, error) {
 	s, err := findSession(m, sessionID)
 	if err != nil {
 		return Copy{}, err
@@ -155,7 +155,7 @@ func describeSession(m sh.Machine, hostName string, host Host, sessionID string,
 	if err != nil {
 		return Copy{}, err
 	}
-	return describeCopy(m, hostName, sessionID, host, ws, here)
+	return describeCopy(m, hostName, sessionID, host, ws, true)
 }
 
 func nested(ws Workspace, list func(Workspace) []string) []string {

@@ -378,7 +378,7 @@ struct MoveTests {
     }
 
     private func entry(_ request: String, _ state: String, step: String? = nil, list: Bool = false, error: String? = nil, session: String? = nil) -> [String: Any] {
-        var entry: [String: Any] = ["request": request, "session": session ?? blog, "title": "Blog drafts", "from": "laptop", "to": "homelab", "state": state]
+        var entry: [String: Any] = ["request": request, "session": session ?? blog, "from": "laptop", "to": "homelab", "state": state]
         entry["step"] = step
         entry["error"] = error
         if ["confirm", "moved", "failed", "cancelled"].contains(state) {

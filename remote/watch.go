@@ -142,7 +142,7 @@ func handBackList(sessionID, to string) (Copy, error) {
 	if err != nil {
 		return Copy{}, err
 	}
-	return describeSession(local, to, host, sessionID, true)
+	return describeSession(local, to, host, sessionID)
 }
 
 func reportWanted(w io.Writer) error {
