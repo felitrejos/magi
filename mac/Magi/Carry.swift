@@ -118,6 +118,10 @@ final class Carry {
     @ObservationIgnored private var spots: [Spot] = []
     @ObservationIgnored private var settle: Task<Void, Never>?
 
+    func lifts(_ row: Row) -> Bool {
+        raised && self.row?.id == row.id
+    }
+
     func lift(_ row: Row, grip: Grip, home: CGPoint, reduced: Bool) {
         guard self.row == nil, !dropped else { return }
         self.row = row
@@ -213,7 +217,7 @@ final class Carry {
     }
 
     private func back() {
-        withAnimation(Carry.back, completionCriteria: .removed) {
+        withAnimation(Carry.back) {
             motion = .returning
             raised = false
             place(Pose(origin: home, angle: 0, scale: 1))

@@ -323,8 +323,8 @@ struct SessionList: View {
                 let focused = CardButton.focused(highlight, on: row.id)
                 VStack(spacing: 0) {
                     SessionRow(row: row, showsMachine: showsMachine, highlighted: transfer == nil && focused, usage: scope != nil, now: now, movable: store.movable(row), targets: { store.targets(row) }, open: open) { store.move(row, to: $0) }
-                        .opacity(carry.row?.id == row.id ? 0.4 : 1)
-                        .animation(Carry.fade, value: carry.row?.id == row.id)
+                        .opacity(carry.lifts(row) ? 0.4 : 1)
+                        .animation(Carry.fade, value: carry.lifts(row))
                         .gesture(lifting(row), isEnabled: store.movable(row))
                     if let transfer {
                         MoveCard(transfer: transfer, highlight: highlight) { store.press($0, on: row.id) }

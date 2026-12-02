@@ -86,10 +86,12 @@ struct CarryTests {
         for pointer in [CGPoint(x: 180, y: 320), CGPoint(x: 60, y: 120)] {
             let carry = carried(to: pointer)
             #expect(carry.over == nil)
+            #expect(carry.lifts(row))
             var moved = 0
             carry.release { _, _ in moved += 1 }
             #expect(moved == 0)
             #expect(carry.row == nil)
+            #expect(!carry.lifts(row))
             #expect(carry.landings.isEmpty)
         }
     }
