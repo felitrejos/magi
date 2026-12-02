@@ -144,16 +144,18 @@ func TestAHandoffMovesTheSessionAndOpensItInItsOwnTab(t *testing.T) {
 	if ref := f.git(f.local, "rev-parse", "-q", "--verify", parkedRef); ref == "" {
 		t.Error("the laptop checkout wasn't marked as handed off")
 	}
-	if windows := f.rexWindows(); windows != "acme api · claude" {
-		t.Errorf("Rex windows = %q, want the session's own tab in the acme session", windows)
+	if windows := f.rexWindows(); windows != "acme api · claude\nmagi ports · api" {
+		t.Errorf("Rex windows = %q, want the session's own tab in the acme session and its ports followed in magi's", windows)
 	}
 	for range 2 {
 		if err := closeRecordedTab(f.remoteHost(), id); err != nil {
 			t.Fatal(err)
 		}
 	}
+	for deadline := time.Now().Add(5 * time.Second); f.rexWindows() != "" && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	}
 	if windows := f.rexWindows(); windows != "" {
-		t.Errorf("pulling the session back left its tab open: %s", windows)
+		t.Errorf("closing the session's tab there left %q, want nothing, since its ports follower ends with it", windows)
 	}
 }
 

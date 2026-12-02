@@ -26,6 +26,8 @@ func main() {
 		err = promptHook(os.Stdin, os.Stdout)
 	case len(args) == 3 && args[0] == "forwards" && args[1] == "close":
 		err = closeLocalForwards(args[2])
+	case len(args) == 3 && args[0] == "forwards" && args[1] == "follow":
+		err = followForwards(args[2])
 	case len(args) == 1 && args[0] == "mcp":
 		err = serveMCP(context.Background(), &mcp.StdioTransport{})
 	case len(args) == 2 && args[0] == "wait":

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -762,7 +763,7 @@ func TestTheWatcherRestartsForAnUpdateOnlyOnceNoSessionIsBeingTakenBack(t *testi
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink("magi-1", link); err != nil {
+	if err := errors.Join(os.Remove(link), os.Symlink("magi-1", link)); err != nil {
 		t.Fatal(err)
 	}
 	taking.RLock()

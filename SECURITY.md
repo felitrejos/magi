@@ -6,8 +6,8 @@ other machines through your own `ssh` and through `rex`, the command of
 Rex, which must be installed on every machine. Its other connections are
 HTTPS downloads from GitHub: the release binary, the tested versions list
 and, on a Mac, the menu bar app. It opens no network listener itself. The
-ports you ask it to forward are opened by Rex's `forward`, and listen on
-`127.0.0.1`.
+ports it forwards for a moved session are opened by Rex's `forward`, and
+listen on `127.0.0.1`.
 
 ## What runs where
 
@@ -161,8 +161,10 @@ that one either:
 ## The watcher
 
 `magi watch` lets a laptop that takes no incoming SSH take sessions back.
-It also does the moves the menu bar app asks for, re-opens a forwarded
-port that stopped, and ends an idle session you archived or deleted in
+It also does the moves the menu bar app asks for, re-opens a port
+forward as soon as Rex says its tab closed, or within 30 seconds of Rex
+coming back after a restart (it follows `rex events --all --json` for
+that), and ends an idle session you archived or deleted in
 the Claude app.
 `setup_machine` installs it as a launchd agent on macOS or a systemd user
 unit on Linux. It runs as you, never as root, and starts at login.
@@ -497,13 +499,24 @@ rename, readable only by you.
 - The approval is the file's path and SHA-256 in `~/.magi/allowed`, so any
   edit needs a new one. A file with unknown keys, or control or format
   characters in a command, is refused.
-- `ports` are forwarded from the machine a session left by Rex. A
-  window named `ports · <project>` in a Rex session named `magi` there
-  runs `rex -S <label> forward new`, which listens on `127.0.0.1` only,
-  until the session comes back or moves on. Rex reconnects a forward,
-  and the watcher re-opens one that stopped. Closing one sends Ctrl-C,
-  closes the window, then closes tunnel blocks left on the other
-  machine.
+- Ports are forwarded to the machine a session left by Rex: the
+  `ports` in `.magi.toml`, and every port a program in the session's
+  tab listens on, which needs no approval. That includes programs
+  Claude's tools start, such as a test server or a debugger port.
+  While the session is away, any program on that machine can reach
+  those ports on `127.0.0.1`. A window named `ports · <project>` in a
+  Rex session named `magi` there runs `magi forwards follow`. It asks
+  Rex which ports the tab's programs listen on
+  (`rex block call … ports`), follows `rex -S <label> events -s
+  <session>` for changes, and runs one `rex -S <label> forward new`
+  per port, which listens on `127.0.0.1` only. It skips a port that
+  something there already accepts connections on at `127.0.0.1` or
+  `::1`, so a local server listening on every address isn't shadowed.
+  It ends when the session's tab on the other machine closes or the
+  session comes back. Rex reconnects a forward, the follower restarts
+  one that stopped, and the watcher re-opens the window as soon as Rex
+  says it closed. Closing one sends Ctrl-C, closes the window, then
+  closes tunnel blocks left on the other machine.
 
 ## Files magi writes
 
@@ -521,7 +534,7 @@ State is in `~/.magi`.
 | `moves/` | One journal per move in progress or cut off |
 | `requests/` | Move requests from the menu bar app, and in `taken/` the ones the watcher took |
 | `moves.json` | The state of the menu bar app's moves, written by `magi watch` |
-| `forwards/`, `forwards.lock`, `tabs/`, `setup/` | Forwarded ports with the Rex ids of their window, the lock for opening and closing them, and a moved session's Rex session and window ids and setup state |
+| `forwards/`, `forwards.lock`, `tabs/`, `setup/` | Forwarded sessions with the Rex ids of their window and the ports forwarded or busy, the lock for opening and closing them, and a moved session's Rex session and window ids and setup state |
 | `tasks/` | Task records and logs here, working tree copies on the other machine |
 | `allowed`, `folders` | Approved `.magi.toml` hashes, and folders copied here that aren't git repositories |
 | `ssh/`, `tested.json` | SSH control sockets, and the downloaded tested versions list |

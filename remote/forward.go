@@ -1,14 +1,18 @@
 package main
 
 import (
+	"bufio"
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -22,19 +26,26 @@ type forwardRecord struct {
 	Project    string    `json:"project"`
 	Host       string    `json:"host"`
 	RexSession string    `json:"rex_session"`
+	Window     string    `json:"window,omitempty"`
 	Ports      []int     `json:"ports"`
 	Tab        sh.Tab    `json:"tab"`
 	Instance   string    `json:"instance"`
 	Started    time.Time `json:"started"`
 }
 
-func (f forwardRecord) command() []string {
-	args := []string{"rex", "-S", f.Host, "forward", "new", "-s", f.RexSession}
-	for _, port := range f.Ports {
-		p := strconv.Itoa(port)
-		args = append(args, "-L", p+":localhost:"+p)
-	}
-	return args
+type forwardState struct {
+	Forwarded []int `json:"forwarded"`
+	Busy      []int `json:"busy,omitempty"`
+}
+
+func forwarded(session string) bool {
+	path, err := store.SessionPath("forwards", session, ".json")
+	_, statErr := os.Stat(path)
+	return err == nil && statErr == nil
+}
+
+func forwardStatePath(session string) (string, error) {
+	return store.SessionPath("forwards", session, ".ports")
 }
 
 func holdForwards(fn func() error) error {
@@ -71,14 +82,23 @@ func startForwards(m sh.Machine, f forwardRecord) error {
 			return err
 		}
 		f.path, f.Started = path, time.Now()
-		return openForwards(m, f)
+		if err := openForwards(m, f); err != nil {
+			return errors.Join(err, ignoreMissing(os.Remove(path)))
+		}
+		return nil
 	})
 }
 
 func openForwards(m sh.Machine, f forwardRecord) error {
+	magi, err := magiLink()
+	if err != nil {
+		return err
+	}
+	if err := store.WriteJSON(f.path, f); err != nil {
+		return err
+	}
 	rex := sh.Rex{Machine: m}
-	var err error
-	if f.Tab, err = rex.Start("magi", "ports · "+f.Project, m.Home(), f.command(), false); err != nil {
+	if f.Tab, err = rex.Start("magi", "ports · "+f.Project, m.Home(), []string{magi, "forwards", "follow", f.Session}, false); err != nil {
 		return err
 	}
 	status, err := rex.Status()
@@ -111,7 +131,11 @@ func stopForwards(m sh.Machine, session string) error {
 	if err := (sh.Rex{Machine: m}).Stop(f.Tab); err != nil {
 		return fmt.Errorf("stopping the forward for session %s: %w", store.ShortID(session), err)
 	}
-	if err := os.Remove(path); err != nil {
+	state, err := forwardStatePath(session)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(ignoreMissing(os.Remove(path)), ignoreMissing(os.Remove(state))); err != nil {
 		return err
 	}
 	if err := (sh.Rex{Machine: m}).CloseOrphanedForwards(f.Host, f.RexSession); err != nil {
@@ -139,6 +163,9 @@ func restoreForwards() error {
 			return err
 		}
 		rex := sh.Rex{Machine: m}
+		if _, err := rex.Status(); sh.ExitCode(err) == 4 {
+			return nil
+		}
 		var errs []error
 		for _, f := range records {
 			up, err := forwarding(rex, f)
@@ -149,6 +176,78 @@ func restoreForwards() error {
 			errs = append(errs, rex.Discard(f.Tab), openForwards(m, f))
 		}
 		return errors.Join(errs...)
+	})
+}
+
+func keepForwards(ctx context.Context, logger *log.Logger) {
+	local, err := sh.NewLocal(ctx)
+	if err != nil {
+		logger.Print(err)
+		return
+	}
+	said := ""
+	for wait := time.Second; ; {
+		started := time.Now()
+		if err := followClosings(sh.Rex{Machine: local}, logger); err != nil && ctx.Err() == nil && err.Error() != said {
+			said = err.Error()
+			logger.Printf("following Rex's events for port forwards stopped: %v", err)
+		}
+		if time.Since(started) > time.Minute {
+			wait = time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, 30*time.Second)
+	}
+}
+
+func followClosings(rex sh.Rex, logger *log.Logger) error {
+	events := rex.Events("--all", "--json")
+	out, err := events.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := events.Start(); err != nil {
+		return err
+	}
+	defer func() {
+		events.Process.Kill()
+		events.Wait()
+	}()
+	restore := func() {
+		if err := restoreForwards(); err != nil {
+			logger.Printf("restoring port forwards failed: %v", err)
+		}
+	}
+	restore()
+	catchUp := time.AfterFunc(forwardSubscribing, restore)
+	defer catchUp.Stop()
+	scanner := bufio.NewScanner(out)
+	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	for scanner.Scan() {
+		var e rexEvent
+		if json.Unmarshal(scanner.Bytes(), &e) == nil && closesAForward(e) {
+			restore()
+		}
+	}
+	return cmp.Or(scanner.Err(), errors.New("rex events stopped"))
+}
+
+func closesAForward(e rexEvent) bool {
+	event := e.Payload.Event
+	closed := e.Type == "session_destroyed" || e.Type == "session_event" && (event.Type == "block_closed" || event.Type == "window_closed")
+	if !closed {
+		return false
+	}
+	records, err := listForwards()
+	if err != nil {
+		return true
+	}
+	return slices.ContainsFunc(records, func(f forwardRecord) bool {
+		return f.Tab.Session == e.Payload.SessionID && (e.Type == "session_destroyed" || event.Payload.BlockID == f.Tab.Block || event.Payload.WindowID == f.Tab.Window)
 	})
 }
 
@@ -180,6 +279,14 @@ func listForwards() ([]forwardRecord, error) {
 	return records, nil
 }
 
+func localhosts(ports []int) []string {
+	listed := make([]string, len(ports))
+	for i, port := range ports {
+		listed[i] = fmt.Sprintf("localhost:%d", port)
+	}
+	return listed
+}
+
 func closeForwardsOn(m sh.Machine, session string) error {
 	if _, err := sh.Run(m, closeForwardsScript, session); err != nil {
 		return fmt.Errorf("%s was forwarding this session's ports and still is: %w", m.Name(), err)
@@ -199,15 +306,24 @@ func reportForwards(w io.Writer, m sh.Machine) error {
 		if err != nil {
 			return err
 		}
-		state := "stopped"
-		if up {
-			state = "forwarding"
+		var state forwardState
+		if path, err := forwardStatePath(f.Session); err == nil {
+			store.ReadJSON(path, &state)
 		}
-		ports := make([]string, len(f.Ports))
-		for i, port := range f.Ports {
-			ports[i] = fmt.Sprintf("localhost:%d", port)
+		ports := localhosts(state.Forwarded)
+		switch {
+		case !up:
+			fmt.Fprintf(w, "  %s on %s  stopped\n", store.ShortID(f.Session), f.Host)
+		case len(ports) > 0:
+			fmt.Fprintf(w, "  %s on %s  %s  forwarding\n", store.ShortID(f.Session), f.Host, strings.Join(ports, ", "))
+		case len(state.Busy) > 0:
+			fmt.Fprintf(w, "  %s on %s  nothing forwarded\n", store.ShortID(f.Session), f.Host)
+		default:
+			fmt.Fprintf(w, "  %s on %s  waiting for a program there to listen on a port\n", store.ShortID(f.Session), f.Host)
 		}
-		fmt.Fprintf(w, "  %s on %s  %s  %s\n", store.ShortID(f.Session), f.Host, strings.Join(ports, ", "), state)
+		for _, port := range localhosts(state.Busy) {
+			fmt.Fprintf(w, "      %s is busy here, so it isn't forwarded\n", port)
+		}
 	}
 	fmt.Fprintln(w)
 	return nil

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -140,6 +141,61 @@ func (x Rex) Running(tab Tab) (bool, error) {
 		return false, gone(err)
 	}
 	return slices.Contains(strings.Fields(string(out)), tab.Block), nil
+}
+
+type Ports struct {
+	Status string `json:"status"`
+	Ports  []struct {
+		Port     int    `json:"port"`
+		Address  string `json:"address"`
+		Protocol string `json:"protocol"`
+	} `json:"ports"`
+	Truncated bool `json:"truncated"`
+}
+
+func (p Ports) Complete() bool {
+	return p.Status == "ok" && !p.Truncated
+}
+
+func (p Ports) Listening() map[int]string {
+	listening := map[int]string{}
+	for _, port := range p.Ports {
+		if port.Protocol != "tcp" {
+			continue
+		}
+		switch address := port.Address; {
+		case address == "" || address == "0.0.0.0" || address == "::" || address == "127.0.0.1" || address == "::1":
+			listening[port.Port] = "localhost"
+		case listening[port.Port] == "":
+			listening[port.Port] = address
+		}
+	}
+	return listening
+}
+
+func (x Rex) Blocks(host, session, window string) ([]string, error) {
+	var listed struct {
+		Blocks []struct {
+			ID string `json:"block_id"`
+		} `json:"blocks"`
+	}
+	if err := x.json(&listed, "--autostart=false", "-S", host, "block", "ls", "-s", session, "-w", window, "--json"); err != nil {
+		return nil, err
+	}
+	blocks := make([]string, len(listed.Blocks))
+	for i, b := range listed.Blocks {
+		blocks[i] = b.ID
+	}
+	return blocks, nil
+}
+
+func (x Rex) Ports(host, session, block string) (Ports, error) {
+	var p Ports
+	return p, x.json(&p, "--autostart=false", "-S", host, "block", "call", "-s", session, "-b", block, "ports")
+}
+
+func (x Rex) Events(args ...string) *exec.Cmd {
+	return x.Machine.Command(rexScript, append([]string{"--autostart=false", "events"}, args...)...)
 }
 
 func (x Rex) CloseOrphanedForwards(host, session string) error {

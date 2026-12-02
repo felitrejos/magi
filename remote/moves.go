@@ -292,8 +292,12 @@ func (r *recovery) finish() error {
 	errs := retireCopy(from.m, to.m, to.name, j.Session, from.transcript, j.Workspace, r.host.Exclude)
 	if j.Kind == "push" {
 		errs = append(errs, closeForwardsOn(r.remote, j.Session))
-		if j.Tab != nil {
-			errs = append(errs, recordTab(r.remote, j.Session, *j.Tab))
+		if j.Tab != nil && !forwarded(j.Session) {
+			var ports []int
+			if project, approved, err := readApproved(j.Workspace.Root); err == nil && approved {
+				ports = project.Ports
+			}
+			errs = append(errs, recordTab(r.remote, j.Session, *j.Tab), startForwards(r.here.m, forwardRecord{Session: j.Session, Project: baseName(j.Where.Root), Host: j.Host, RexSession: j.Tab.Session, Window: j.Tab.Window, Ports: ports}))
 		}
 	} else {
 		errs = append(errs, closeRecordedTab(r.remote, j.Session), closeForwards(r.here.m, j.Session))

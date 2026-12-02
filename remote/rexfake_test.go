@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -19,6 +21,7 @@ import (
 
 type fakeRex struct {
 	dir      string
+	events   []map[string]any
 	N        int
 	Sessions []*fakeSession
 	Windows  []*fakeWindow
@@ -43,8 +46,9 @@ type fakeForward struct {
 }
 
 type rexCall struct {
-	server, session, label, args string
-	listens, words               []string
+	server, session, label, args, block, window string
+	json                                        bool
+	listens, words                              []string
 }
 
 type rexArgs struct {
@@ -83,9 +87,11 @@ func runFakeRex(args []string) int {
 
 func parseRexCall(args []string) rexCall {
 	var c rexCall
-	values := map[string]*string{"-S": &c.server, "-s": &c.session, "--label": &c.label, "--args": &c.args, "--agent": new(string)}
+	values := map[string]*string{"-S": &c.server, "-s": &c.session, "-b": &c.block, "-w": &c.window, "--label": &c.label, "--args": &c.args, "--agent": new(string)}
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
+		case a == "--json":
+			c.json = true
 		case a == "-L":
 			i++
 			c.listens = append(c.listens, args[i])
@@ -126,13 +132,40 @@ func rexCommand(dir string, c rexCall) error {
 			if err != nil {
 				return err
 			}
+			if c.window != "" {
+				if _, err := r.window(s.ID, c.window); err != nil {
+					return err
+				}
+			}
+			listed := []map[string]string{}
 			for _, b := range r.Blocks {
-				if b.Session == s.ID {
+				if b.Session != s.ID || c.window != "" && b.Window != c.window {
+					continue
+				}
+				if !c.json {
 					fmt.Println(b.ID)
 				}
+				listed = append(listed, map[string]string{"block_id": b.ID, "window_id": b.Window, "flavor": "com.superlogical.terminal.shell"})
+			}
+			if c.json {
+				return json.NewEncoder(os.Stdout).Encode(map[string]any{"blocks": listed})
 			}
 			return nil
 		})
+	case "block call":
+		if len(c.words) < 3 || c.words[2] != "ports" {
+			return fmt.Errorf("unknown block method %q", c.words[2:])
+		}
+		return withFakeRex(func(r *fakeRex) error {
+			b, err := r.block(c.session, c.block)
+			if err != nil {
+				return err
+			}
+			_, err = os.Stdout.WriteString(readOr(filepath.Join(dir, "blocks", b.ID, "ports.json"), `{"status":"ok","ports":[],"processes":[]}`) + "\n")
+			return err
+		})
+	case "events":
+		return eventsFake(dir, c.session)
 	case "block close":
 		return withFakeRex(func(r *fakeRex) error {
 			b, err := r.block("", c.words[2])
@@ -369,7 +402,90 @@ func withFakeRex(fn func(*fakeRex) error) error {
 	if err := fn(r); err != nil {
 		return err
 	}
-	return store.WriteJSON(filepath.Join(dir, "state.json"), r)
+	if err := store.WriteJSON(filepath.Join(dir, "state.json"), r); err != nil {
+		return err
+	}
+	return r.flushEvents()
+}
+
+func (r *fakeRex) emit(session, kind string, payload map[string]any) {
+	if session == "" {
+		r.events = append(r.events, map[string]any{"type": kind, "payload": payload})
+		return
+	}
+	r.events = append(r.events, map[string]any{"type": "session_event", "payload": map[string]any{"session_id": session, "event": map[string]any{"type": kind, "payload": payload}}})
+}
+
+func (r *fakeRex) flushEvents() error {
+	if len(r.events) == 0 {
+		return nil
+	}
+	log, err := os.OpenFile(filepath.Join(r.dir, "events.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	for _, e := range r.events {
+		line, err := json.Marshal(e)
+		if err != nil {
+			return err
+		}
+		if _, err := log.Write(append(line, '\n')); err != nil {
+			return err
+		}
+	}
+	r.events = nil
+	return nil
+}
+
+func eventsFake(dir, session string) error {
+	log, err := os.OpenFile(filepath.Join(dir, "events.jsonl"), os.O_CREATE|os.O_RDONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	if _, err := log.Seek(0, io.SeekEnd); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "subscribed"), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "subscribed", cmp.Or(session, "all")+"-"+strconv.Itoa(os.Getpid())), nil, 0o644); err != nil {
+		return err
+	}
+	pending := ""
+	for buf := make([]byte, 4096); ; time.Sleep(20 * time.Millisecond) {
+		if exists(dir, "down") {
+			return rexExit{4, "the Rex server could not be reached"}
+		}
+		for n, _ := log.Read(buf); n > 0; n, _ = log.Read(buf) {
+			pending += string(buf[:n])
+		}
+		for {
+			line, rest, found := strings.Cut(pending, "\n")
+			if !found {
+				break
+			}
+			pending = rest
+			var e struct {
+				Payload struct {
+					SessionID string `json:"session_id"`
+				} `json:"payload"`
+			}
+			if json.Unmarshal([]byte(line), &e) == nil && (session == "" || e.Payload.SessionID == session) {
+				fmt.Println(line)
+			}
+		}
+		if session != "" {
+			r, err := loadFakeRex(dir)
+			if err != nil {
+				return err
+			}
+			if _, err := r.session(session); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 func loadFakeRex(dir string) (*fakeRex, error) {
@@ -377,9 +493,19 @@ func loadFakeRex(dir string) (*fakeRex, error) {
 	if err := store.ReadJSON(filepath.Join(dir, "state.json"), r); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	r.Blocks = slices.DeleteFunc(r.Blocks, func(b *fakeBlock) bool { return exists(dir, filepath.Join("blocks", b.ID, "exited")) })
+	r.Blocks = slices.DeleteFunc(r.Blocks, func(b *fakeBlock) bool {
+		if !exists(dir, filepath.Join("blocks", b.ID, "exited")) {
+			return false
+		}
+		r.emit(b.Session, "block_closed", map[string]any{"block_id": b.ID})
+		return true
+	})
 	r.Windows = slices.DeleteFunc(r.Windows, func(w *fakeWindow) bool {
-		return !slices.ContainsFunc(r.Blocks, func(b *fakeBlock) bool { return b.Window == w.ID })
+		if slices.ContainsFunc(r.Blocks, func(b *fakeBlock) bool { return b.Window == w.ID }) {
+			return false
+		}
+		r.emit(w.Session, "window_closed", map[string]any{"window_id": w.ID})
+		return true
 	})
 	return r, nil
 }
@@ -440,6 +566,7 @@ func (r *fakeRex) start(session, window, cwd string, command []string) (string, 
 func (r *fakeRex) end(b *fakeBlock) {
 	syscall.Kill(-b.PID, syscall.SIGHUP)
 	r.Blocks = slices.DeleteFunc(r.Blocks, func(o *fakeBlock) bool { return o == b })
+	r.emit(b.Session, "block_closed", map[string]any{"block_id": b.ID})
 }
 
 func (r *fakeRex) closeWindow(w *fakeWindow) {
@@ -449,6 +576,7 @@ func (r *fakeRex) closeWindow(w *fakeWindow) {
 		}
 	}
 	r.Windows = slices.DeleteFunc(r.Windows, func(o *fakeWindow) bool { return o == w })
+	r.emit(w.Session, "window_closed", map[string]any{"window_id": w.ID})
 }
 
 func (r *fakeRex) discard(a rexArgs) error {
@@ -463,6 +591,7 @@ func (r *fakeRex) discard(a rexArgs) error {
 			}
 		}
 		r.Sessions = slices.DeleteFunc(r.Sessions, func(o *fakeSession) bool { return o == s })
+		r.emit("", "session_destroyed", map[string]any{"session_id": s.ID})
 		return nil
 	}
 	w, err := r.window(s.ID, a.Window)

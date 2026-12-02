@@ -119,7 +119,7 @@ func TestServicesStartOnlyAfterSetupSucceeds(t *testing.T) {
 	if got := strings.TrimSpace(f.read(filepath.Join(f.home, ".magi", "setup"), id)); got != "ok" {
 		t.Errorf("setup status = %q", got)
 	}
-	if windows, blocks := f.rexWindows(), f.rexBlocks("acme"); windows != "acme api · claude" || len(blocks) != 3 {
+	if windows, blocks := f.rexWindows(), f.rexBlocks("acme"); windows != "acme api · claude\nmagi ports · api" || len(blocks) != 3 {
 		t.Errorf("Rex has the windows %q with the blocks %q, want Claude, setup and the service in one tab", windows, blocks)
 	}
 }

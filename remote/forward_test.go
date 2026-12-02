@@ -2,7 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
+	"log"
+	"net"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -38,25 +44,6 @@ func (f *fixture) waitForForwards(want ...string) []string {
 	return f.forwards()
 }
 
-func (f *fixture) restoredAsShell(id string) {
-	f.t.Helper()
-	path, err := store.SessionPath("forwards", id, ".json")
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	var record forwardRecord
-	if err := store.ReadJSON(path, &record); err != nil {
-		f.t.Fatal(err)
-	}
-	for deadline := time.Now().Add(5 * time.Second); strings.Contains(f.rexWindows(), "magi") && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-	}
-	shell := f.rexStart("magi", "ports · api", "sleep", "60")
-	record.Tab.Window, record.Tab.Block = shell.Window, shell.Block
-	if err := store.WriteJSON(path, record); err != nil {
-		f.t.Fatal(err)
-	}
-}
-
 func (f *fixture) rexSession(label string) string {
 	f.t.Helper()
 	s, err := f.rexFake().session(label)
@@ -64,6 +51,151 @@ func (f *fixture) rexSession(label string) string {
 		f.t.Fatal(err)
 	}
 	return s.ID
+}
+
+func (f *fixture) portsChanged(session, block, status string, ports ...int) {
+	f.t.Helper()
+	listed := make([]map[string]any, len(ports))
+	for i, p := range ports {
+		listed[i] = map[string]any{"port": p, "address": "127.0.0.1", "protocol": "tcp"}
+	}
+	payload := map[string]any{"status": status, "ports": listed, "processes": []any{}}
+	current, err := json.Marshal(payload)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.write(f.rexState("blocks", block), "ports.json", string(current))
+	if err := withFakeRex(func(r *fakeRex) error {
+		r.emit(session, "block_event", map[string]any{"block_id": block, "creator_name": "com.superlogical.terminal", "name": "ports_changed", "payload": payload})
+		return nil
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) blockIn(group, label string) (string, string) {
+	f.t.Helper()
+	r := f.rexFake()
+	s, err := r.session(group)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for _, w := range r.Windows {
+		if w.Session == s.ID && w.Label == label {
+			for _, b := range r.Blocks {
+				if b.Window == w.ID {
+					return s.ID, b.ID
+				}
+			}
+		}
+	}
+	f.t.Fatalf("no %q window in %s: %q", label, group, f.rexWindows())
+	return "", ""
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func (f *fixture) waitForStatus(want string) string {
+	f.t.Helper()
+	text := ""
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if text, _ = f.call("status", nil); strings.Contains(text, want) {
+			break
+		}
+	}
+	return text
+}
+
+func (f *fixture) subscribed(scope string) {
+	f.t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if found, _ := filepath.Glob(f.rexState("subscribed", scope+"-*")); len(found) > 0 {
+			return
+		}
+	}
+	f.t.Fatalf("nothing subscribed to Rex's events for %s", scope)
+}
+
+func listen(t *testing.T, address string) int {
+	t.Helper()
+	l, err := net.Listen("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func TestAMovedSessionsPortsAreForwardedAsItsProgramsOpenAndCloseThem(t *testing.T) {
+	f := newFixture(t)
+	id := "0f0f0f0f-1111-2222-3333-999999999998"
+	if _, err := agreed(t, runMove, f.handoffToServer(id)).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if windows := f.rexWindows(); !strings.Contains(windows, "magi ports · api") {
+		t.Fatalf("Rex has the windows %q, want the moved session's ports followed in magi's own session", windows)
+	}
+	session, claude := f.blockIn("acme", "api · claude")
+	f.subscribed(session)
+	open, taken, wide, six := freePort(t), listen(t, "127.0.0.1:0"), listen(t, ":0"), listen(t, "[::1]:0")
+	f.portsChanged(session, claude, "ok", open, taken, wide, six)
+	forwarding := fmt.Sprintf("server %s %d:localhost:%d active", session, open, open)
+	if got := f.waitForForwards(forwarding); !slices.Equal(got, []string{forwarding}) {
+		t.Fatalf("after the session's program opened ports, forwards = %q, want %q", got, forwarding)
+	}
+	text := f.waitForStatus(fmt.Sprintf("localhost:%d is busy here", six))
+	for _, port := range []int{taken, wide, six} {
+		if !strings.Contains(text, fmt.Sprintf("localhost:%d is busy here", port)) {
+			t.Errorf("status, with ports taken here on 127.0.0.1, on every address and on ::1:\n%s", text)
+		}
+	}
+	if !strings.Contains(text, fmt.Sprintf("localhost:%d  forwarding", open)) {
+		t.Errorf("status:\n%s", text)
+	}
+	for _, fw := range f.rexFake().Forwards {
+		syscall.Kill(fw.PID, syscall.SIGTERM)
+	}
+	for deadline := time.Now().Add(5 * time.Second); strings.Count(f.read(f.rexState(), "calls"), fmt.Sprintf("forward new -s %s -L %d:", session, open)) < 2 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	}
+	if got := f.waitForForwards(forwarding); !slices.Equal(got, []string{forwarding}) {
+		t.Errorf("after its forward stopped, forwards = %q, want it started again", got)
+	}
+	f.portsChanged(session, claude, "partial")
+	time.Sleep(300 * time.Millisecond)
+	if got := f.forwards(); !slices.Equal(got, []string{forwarding}) {
+		t.Errorf("after a partial look found no ports, forwards = %q, want the open port kept", got)
+	}
+	f.portsChanged(session, claude, "ok")
+	if got := f.waitForForwards(); len(got) > 0 {
+		t.Errorf("after the program closed its ports, forwards = %q, want none", got)
+	}
+	f.portsChanged(session, claude, "ok", open)
+	f.waitForForwards(forwarding)
+	if err := withFakeRex(func(r *fakeRex) error {
+		r.emit(session, "block_closed", map[string]any{"block_id": claude})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.waitForForwards(); len(got) > 0 {
+		t.Errorf("after the pane listening on it closed, forwards = %q, want none", got)
+	}
+	if _, err := sh.Run(f.machine(), `PATH="$HOME/bin:$PATH" exec rex window close -s "$1" "$2"`, session, f.rexFake().Blocks[slices.IndexFunc(f.rexFake().Blocks, func(b *fakeBlock) bool { return b.ID == claude })].Window); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); strings.Contains(f.rexWindows(), "magi ports · api") && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	}
+	if windows, text := f.rexWindows(), f.waitForStatus(""); strings.Contains(windows, "magi ports · api") || strings.Contains(text, "0f0f0f0f on server") {
+		t.Errorf("after the moved session's tab closed there, Rex has %q and status says\n%s\nwant the follower gone", windows, text)
+	}
 }
 
 func TestAMovedSessionsPortsAreForwardedThroughRexAndShownInStatus(t *testing.T) {
@@ -75,18 +207,18 @@ func TestAMovedSessionsPortsAreForwardedThroughRexAndShownInStatus(t *testing.T)
 	if err != nil || len(res.Notes) > 0 || !slices.Equal(res.Ports, []int{3000, 5173}) {
 		t.Fatalf("handoff: %v, notes %q, ports %v", err, res.Noted(), res.Ports)
 	}
-	want := "server " + f.rexSession("acme") + " 3000:localhost:3000 5173:localhost:5173 active"
-	if got := f.waitForForwards(want); !slices.Equal(got, []string{want}) {
+	want := []string{"server " + f.rexSession("acme") + " 3000:localhost:3000 active", "server " + f.rexSession("acme") + " 5173:localhost:5173 active"}
+	if got := f.waitForForwards(want...); !slices.Equal(got, want) {
 		t.Fatalf("forwards = %q, want %q", got, want)
 	}
 	if windows := f.rexWindows(); !strings.Contains(windows, "magi ports · api") {
 		t.Errorf("Rex has the windows %q, want the forward in magi's own session", windows)
 	}
-	if text, failed := f.call("status", nil); failed || !strings.Contains(text, "0f0f0f0f on server  localhost:3000, localhost:5173  forwarding") {
+	if text := f.waitForStatus("0f0f0f0f on server  localhost:3000, localhost:5173  forwarding"); !strings.Contains(text, "0f0f0f0f on server  localhost:3000, localhost:5173  forwarding") {
 		t.Fatalf("status:\n%s", text)
 	}
 	f.write(f.rexState(), "down", "")
-	if text, failed := f.call("status", nil); failed || !strings.Contains(text, "localhost:5173  stopped") {
+	if text, failed := f.call("status", nil); failed || !strings.Contains(text, "0f0f0f0f on server  stopped") {
 		t.Errorf("status while Rex is down here:\n%s", text)
 	}
 }
@@ -140,14 +272,7 @@ func TestTakingASessionBackClosesItsForwardsAndLeavesNoneBehind(t *testing.T) {
 	}
 }
 
-func (f *fixture) hangUpForwards() {
-	f.t.Helper()
-	for _, fw := range f.rexFake().Forwards {
-		syscall.Kill(fw.PID, syscall.SIGHUP)
-	}
-}
-
-func TestTheWatcherReopensForwardsThatStoppedOrDidntSurviveARexRestart(t *testing.T) {
+func TestTheWatcherReopensForwardsAsSoonAsRexSaysTheyClosedOrRexRestarted(t *testing.T) {
 	f := newFixture(t)
 	session := f.rexStart("acme", "shell", "sleep", "60").Session
 	id := "0f0f0f0f-1111-2222-3333-999999999996"
@@ -157,42 +282,41 @@ func TestTheWatcherReopensForwardsThatStoppedOrDidntSurviveARexRestart(t *testin
 		t.Fatal(err)
 	}
 	active := "server " + session + " 3000:localhost:3000 active"
-	away := "server " + session + " 3000:localhost:3000 away"
 	f.waitForForwards(active)
-	if err := restoreForwards(); err != nil {
-		t.Fatal(err)
-	}
-	if calls := f.read(f.rexState(), "calls"); strings.Count(calls, "\n-S server forward new") != 1 {
-		t.Errorf("a forward that kept running was started again:\n%s", calls)
+	ctx, cancel := context.WithCancel(context.Background())
+	kept := make(chan struct{})
+	go func() { keepForwards(ctx, log.New(io.Discard, "", 0)); close(kept) }()
+	t.Cleanup(func() { cancel(); <-kept })
+	for deadline := time.Now().Add(5 * time.Second); f.read(filepath.Dir(legacy), filepath.Base(legacy)) != "<missing>" && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 	}
 	if f.read(filepath.Dir(legacy), filepath.Base(legacy)) != "<missing>" {
 		t.Error("a record from magi 1 is still there")
 	}
-	f.hangUpForwards()
-	f.waitForForwards(away)
-	if err := restoreForwards(); err != nil {
+	if calls := f.read(f.rexState(), "calls"); strings.Count(calls, "-S server forward new") != 1 {
+		t.Errorf("a forward that kept running was started again:\n%s", calls)
+	}
+	f.subscribed("all")
+	ports, follower := f.blockIn("magi", "ports · api")
+	if _, err := sh.Run(f.machine(), `PATH="$HOME/bin:$PATH" exec rex window close -s "$1" "$2"`, ports, f.rexFake().Blocks[slices.IndexFunc(f.rexFake().Blocks, func(b *fakeBlock) bool { return b.ID == follower })].Window); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.waitForForwards(active); !slices.Equal(got, []string{active}) {
-		t.Fatalf("after the forward stopped, forwards = %q, want %q", got, active)
+	if got := f.waitForForwards(active); !slices.Equal(got, []string{active}) || strings.Count(f.rexWindows(), "magi ports · api") != 1 {
+		t.Fatalf("after its window closed, forwards = %q and windows %q, want %q reopened once", got, f.rexWindows(), active)
 	}
+	_, follower = f.blockIn("magi", "ports · api")
+	f.write(f.rexState(), "down", "")
 	f.write(f.rexState(), "instance", "second")
-	f.hangUpForwards()
-	f.waitForForwards(away)
-	f.restoredAsShell(id)
-	if text, _ := f.call("status", nil); !strings.Contains(text, "localhost:3000  stopped") || strings.Contains(text, "localhost:4000") {
-		t.Errorf("status after the restart:\n%s", text)
+	for _, b := range f.rexFake().Blocks {
+		if b.ID == follower {
+			syscall.Kill(-b.PID, syscall.SIGKILL)
+		}
 	}
-	if err := restoreForwards(); err != nil {
-		t.Fatal(err)
-	}
+	time.Sleep(300 * time.Millisecond)
+	os.Remove(f.rexState("down"))
 	if got := f.waitForForwards(active); !slices.Equal(got, []string{active}) {
-		t.Errorf("after the restart, forwards = %q, want %q", got, active)
+		t.Errorf("after Rex restarted, forwards = %q, want %q", got, active)
 	}
-	if windows := f.rexWindows(); strings.Count(windows, "magi ports · api") != 1 {
-		t.Errorf("Rex has the windows %q, want the forward's stale window replaced", windows)
-	}
-	if text, _ := f.call("status", nil); !strings.Contains(text, "localhost:3000  forwarding") {
+	if text := f.waitForStatus("localhost:3000  forwarding"); !strings.Contains(text, "localhost:3000  forwarding") {
 		t.Errorf("status after restoring:\n%s", text)
 	}
 }

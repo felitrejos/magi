@@ -98,11 +98,7 @@ func (r Result) Report() string {
 		msg += fmt.Sprintf(". %s didn't have the project yet, so it now lives at %s", r.To, r.NewFolder)
 	}
 	if len(r.Ports) > 0 {
-		ports := make([]string, len(r.Ports))
-		for i, port := range r.Ports {
-			ports[i] = fmt.Sprintf("localhost:%d", port)
-		}
-		msg += fmt.Sprintf(". %s here now reaches it there", strings.Join(ports, ", "))
+		msg += fmt.Sprintf(". %s here now reaches it there", strings.Join(localhosts(r.Ports), ", "))
 	}
 	if len(r.Notes) > 0 {
 		msg += ". Notes: " + r.Noted()
@@ -556,15 +552,16 @@ func (r *moveRun) finish() {
 		r.res.note(fmt.Errorf("marking this checkout as handed off failed, so handing the session back here will need a clean checkout: %w", err))
 	}
 	r.res.note(closeForwardsOn(r.remote.With(finish), r.Session.ID))
-	if r.project == nil || len(r.project.Ports) == 0 {
-		return
+	var ports []int
+	if r.project != nil {
+		ports = r.project.Ports
 	}
 	if err := r.st.run("ports", func() error {
-		return startForwards(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.HostName, RexSession: r.tab.Session, Ports: r.project.Ports})
+		return startForwards(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.HostName, RexSession: r.tab.Session, Window: r.tab.Window, Ports: ports})
 	}); err != nil {
 		r.res.note(fmt.Errorf("forwarding its ports failed: %w", errors.Unwrap(err)))
 	} else {
-		r.res.Ports = r.project.Ports
+		r.res.Ports = ports
 	}
 }
 

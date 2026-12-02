@@ -500,7 +500,7 @@ func tryCleanup(local *sh.Local, host Host, project, sessionID string) error {
 		errs = append(errs, err)
 	} else {
 		if sessionID != "" {
-			errs = append(errs, closeRecordedTab(remote, sessionID))
+			errs = append(errs, closeRecordedTab(remote, sessionID), closeForwards(local, sessionID))
 		}
 		_, err := sh.Run(remote, tryScript, append([]string{"cleanup", project, sessionID}, host.Roots...)...)
 		errs = append(errs, err)

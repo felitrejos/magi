@@ -38,10 +38,22 @@ Changes:
   running after you log out. On both machines it runs
   `rex skill setup --agent claude`, so a Claude session in Rex comes
   back after Rex restarts. On a Mac you install Rex yourself.
-- Forwarded ports go through Rex. A tab "ports · <project>" in a `magi`
-  Rex session runs Rex's forward, which listens on 127.0.0.1 only. Rex
-  reconnects it, and the watcher re-opens one that stopped. `uninstall`
-  stops every forward.
+- Forwarded ports go through Rex. A session that moves away gets a tab
+  "ports · <project>" in a `magi` Rex session on the machine it left.
+  It forwards the ports in `.magi.toml` plus every port a program in
+  the session's tab listens on, including Claude's own tools, as Rex
+  reports them: usually within seconds, up to a few minutes in an idle
+  tab. Each port has its own Rex forward, listening on 127.0.0.1 only,
+  so a new port doesn't interrupt the others. A port something here
+  already accepts connections on at 127.0.0.1 or ::1, including a
+  server listening on every address, is skipped and checked again
+  every 30 seconds. Rex only reports ports for programs it can see in
+  the tab; a pane with no program reports none. The tab ends when the
+  session's tab there closes or the session comes back. The watcher
+  re-opens it as soon as Rex says it closed, and within 30 seconds of
+  Rex coming back after a restart, instead of checking every minute.
+  It leaves it alone while Rex is quit here. `uninstall` stops every
+  forward.
 - magi no longer uses Tailscale. The "relayed" badge is gone.
 - A new session start hook records the Rex block a Claude session runs
   in, in `~/.magi/rex/<pid>`, and the watcher reads it instead of

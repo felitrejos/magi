@@ -95,6 +95,10 @@ func newFixture(t *testing.T) *fixture {
 	if err := os.Symlink(self, filepath.Join(bin, "rex")); err != nil {
 		t.Fatal(err)
 	}
+	f.write(filepath.Join(home, ".magi", "bin"), "magi", "#!/bin/sh\nMAGI_TEST_RUN=\"$*\" exec "+sh.Quote(self)+"\n")
+	if err := os.Chmod(filepath.Join(home, ".magi", "bin", "magi"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(f.rexState("hosts"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -485,6 +489,7 @@ func TestMain(m *testing.M) {
 		os.Exit(runFakeRex(os.Args[1:]))
 	}
 	retireDelay = 0
+	forwardSubscribing, forwardRecheck = 200*time.Millisecond, 300*time.Millisecond
 	if args := os.Getenv("MAGI_TEST_RUN"); args != "" {
 		os.Args = append([]string{"magi"}, strings.Fields(args)...)
 		switch os.Args[1] {

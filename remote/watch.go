@@ -185,7 +185,11 @@ func watch() error {
 		return err
 	}
 	logger := log.New(os.Stderr, "", log.LstdFlags)
-	quit := func() { stopWatching(append([]string{local.Name()}, cfg.Order...), logger) }
+	forwards, stopForwarding := context.WithCancel(context.Background())
+	quit := func() {
+		stopForwarding()
+		stopWatching(append([]string{local.Name()}, cfg.Order...), logger)
+	}
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
 	go func() {
@@ -194,6 +198,7 @@ func watch() error {
 	}()
 	app := &requests{here: local.Name(), machines: append([]string{local.Name()}, cfg.Order...), logger: logger, claims: map[string]*claim{}}
 	go heartbeat(logger, cfg.seen(), quit, app.settle)
+	go keepForwards(forwards, logger)
 	go followRequests(app)
 	go followHosts(cfg.Order, logger)
 	var wg sync.WaitGroup
@@ -240,9 +245,6 @@ func heartbeat(logger *log.Logger, machines string, restart func(), settled func
 			}
 		}
 		settled(moves)
-		if err := restoreForwards(); err != nil {
-			logger.Printf("restoring port forwards failed: %v", err)
-		}
 		changed := ""
 		if now, err := filepath.EvalSymlinks(link); err == nil && now != self {
 			changed = "magi was updated to " + now
