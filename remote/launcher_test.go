@@ -47,7 +47,7 @@ func TestThePluginFetchesAndChecksItsBinary(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(filepath.Join(dir, "plugin", "bin", "magi"), "version")
-		cmd.Env = append(os.Environ(), "HOME="+home, "MAGI_RELEASE_URL=file://"+release)
+		cmd.Env = append(os.Environ(), "HOME="+home, "MAGI_RELEASE_URL=file://"+release, "MAGI_VERSION=")
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}

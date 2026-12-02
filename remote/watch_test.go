@@ -609,13 +609,7 @@ func sessionsOnce(t *testing.T, m sh.Machine, w *watcher) []string {
 }
 
 func (f *fixture) sleeper() int {
-	f.t.Helper()
-	cmd := exec.Command("sleep", "60")
-	if err := cmd.Start(); err != nil {
-		f.t.Fatal(err)
-	}
-	f.t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
-	return cmd.Process.Pid
+	return startFakeClaude(f.t, "60").Process.Pid
 }
 
 func TestAMacSessionSaysWhichAppAndTerminalItRunsIn(t *testing.T) {
@@ -1002,9 +996,12 @@ func TestAnIdleProcessWithDaysOfCPUTimeUsesNone(t *testing.T) {
 }
 
 func TestATemperatureBelowZeroIsRead(t *testing.T) {
-	s := sampleLinux(t, map[string]string{"hwmon": "/sys/class/hwmon/hwmon0/name:outdoor\n/sys/class/hwmon/hwmon0/temp1_input:-5500\n/sys/class/hwmon/hwmon0/temp1_label:Ambient\n/sys/class/hwmon/hwmon0/temp1_crit:-1500\n"})
-	if got := s.live.Sensors; len(got) != 1 || got[0].Name != "Ambient" || got[0].Temp != -5.5 || got[0].Critical == nil || *got[0].Critical != -1.5 {
-		t.Errorf("sensors %+v from stats line %q, want Ambient at -5.5 °C, critical at -1.5 °C", got, s.stats[1])
+	s := sampleLinux(t, map[string]string{"hwmon": "/sys/class/hwmon/hwmon0/name:coretemp\n/sys/class/hwmon/hwmon0/temp1_input:-5500\n/sys/class/hwmon/hwmon0/temp1_label:Package id 0\n/sys/class/hwmon/hwmon0/temp1_crit:-1500\n"})
+	if got := s.live.Sensors; len(got) != 1 || got[0].Name != "Package id 0" || got[0].Temp != -5.5 || got[0].Critical == nil || *got[0].Critical != -1.5 {
+		t.Errorf("sensors %+v from stats line %q, want Package id 0 at -5.5 °C, critical at -1.5 °C", got, s.stats[1])
+	}
+	if last := s.live.History[len(s.live.History)-1]; last.Temp == nil || *last.Temp != -5.5 || s.live.Critical == nil || *s.live.Critical != -1.5 {
+		t.Errorf("temperature %s, critical %s from stats line %q, want -5.5 °C and -1.5 °C", value(last.Temp), value(s.live.Critical), s.stats[1])
 	}
 }
 
@@ -1051,13 +1048,6 @@ func TestEachSensorHasANameOfItsOwn(t *testing.T) {
 	}
 	if got := listed(s.live); !reflect.DeepEqual(got[len(got)-8:], want) {
 		t.Errorf("the live file lists %q, want %q", got, want)
-	}
-}
-
-func TestTheHeadlineTemperatureCanBeBelowZero(t *testing.T) {
-	s := sampleLinux(t, map[string]string{"hwmon": "/sys/class/hwmon/hwmon0/name:coretemp\n/sys/class/hwmon/hwmon0/temp1_input:-5500\n/sys/class/hwmon/hwmon0/temp1_label:Package id 0\n/sys/class/hwmon/hwmon0/temp1_crit:100000\n"})
-	if last := s.live.History[len(s.live.History)-1]; last.Temp == nil || *last.Temp != -5.5 || s.live.Critical == nil || *s.live.Critical != 100 {
-		t.Errorf("temperature %s, critical %s from stats line %q, want -5.5 °C and 100 °C", value(last.Temp), value(s.live.Critical), s.stats[1])
 	}
 }
 

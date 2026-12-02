@@ -71,7 +71,7 @@ case $command in
   hosts) case $2 in -* | '') ;; *) command="$1 $2"; shift ;; esac ;;
 esac
 shift
-session= window= block= cwd=$PWD split= focus=true pos= quiet= limit= listens= label=
+session= window= block= cwd=$PWD focus=true pos= quiet= limit= listens= label=
 while [ $# -gt 0 ]; do
   case $1 in
     --) shift; break ;;
@@ -79,8 +79,7 @@ while [ $# -gt 0 ]; do
     -w | --window) window=$2; shift 2 ;;
     -b | --block) block=$2; shift 2 ;;
     -c | --cwd) cwd=$2; shift 2 ;;
-    --split) split=$2; shift 2 ;;
-    --ratio | --agent) shift 2 ;;
+    --split | --ratio | --agent) shift 2 ;;
     --label) label=$2; shift 2 ;;
     --focus=*) focus=${1#--focus=}; shift ;;
     -q) quiet=1; shift ;;
@@ -185,7 +184,6 @@ case $command in
     w=$(cat "$state/blocks/$block/window")
     b=$(next block)
     start "$b" "$(cat "$state/blocks/$block/session")" "$w" "$@"
-    printf '%s\n' "$split" > "$state/blocks/$b/split"
     printf '{\n  "anchor_id": "%s",\n  "block_ids": [\n    "%s"\n  ],\n  "split_ids": [\n    "%s"\n  ],\n  "revision": 3\n}\n' "$block" "$b" "$(next split)"
     ;;
   "window ls")
@@ -287,7 +285,7 @@ $scope" ] && [ ! -e "$f/away" ] && ! kill -0 "$(cat "$f/pid")" 2>/dev/null; then
   "server status")
     printf '{\n  "rex_version": "0.1.0-preview.25",\n  "api_revision": %s,\n  "instance_id": "%s"\n}\n' "$(cat "$HOME/rex-api" 2>/dev/null || echo 24)" "$(cat "$state/instance" 2>/dev/null || echo first)"
     ;;
-  hosts | "hosts list")
+  hosts)
     printf '{\n  "home": {\n    "label": "",\n    "endpoint": "unix:///fake/server.sock",\n    "this_machine": true,\n    "reached": true\n  },\n  "hosts": ['
     sep=
     for h in "$state"/hosts/*; do
@@ -310,7 +308,6 @@ $scope" ] && [ ! -e "$f/away" ] && ! kill -0 "$(cat "$f/pid")" 2>/dev/null; then
     printf '\n  ]\n}\n'
     ;;
   "server install")
-    if [ -s "$state/install-fails" ]; then cat "$state/install-fails" >&2; exit 1; fi
     printf '%s\n' "$first" > "$state/hosts/$label"
     ;;
   "skill setup")
