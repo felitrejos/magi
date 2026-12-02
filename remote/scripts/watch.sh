@@ -9,7 +9,7 @@ if [ -n "$name" ]; then
     index($0, ENVIRON["loop"]) && index($0, ".magi/watchers") { parent[$1] = $2 }
     END { for (p in parent) { top = p; while (parent[top] in parent) top = parent[top]; if (parent[top] == 1) print p } }' | while read -r pid; do kill "$pid"; done
 fi
-tick=0 registry=- placed='' was='' os=$(uname -s) nl='
+tick=0 registry=- placed='' was='' listed='' living='' os=$(uname -s) nl='
 '
 battery() {
   if [ "$os" = Darwin ]; then
@@ -35,6 +35,16 @@ rexpanes() {
       if [ -n "$pid" ]; then printf 'rex %s %s %s\n' "$pid" "$session" "$block"; fi
     done
   done
+}
+archived() {
+  case $1 in *'"bridgeSessionId":null'*) ;; *) return 1 ;; esac
+  case $1 in *'"status":"idle"'*) ;; *) return 1 ;; esac
+  case $1 in *'"kind":"interactive"'*) ;; *) return 1 ;; esac
+  id=${1#*'"sessionId":"'}
+  transcript=$(newest_transcript "${id%%'"'*}")
+  [ -n "$transcript" ] && tail -c 262144 "$transcript" | awk '
+    index($0, "\"parentUuid\":") { last = $0 }
+    END { exit !(last ~ /"type":"system","subtype":"informational","content":"Remote Control disconnected[^"]* from another device or app [(]code 4090[)]"/) }'
 }
 places() {
   if [ "$os" = Darwin ]; then
@@ -224,7 +234,7 @@ while :; do
       [ -f "$f" ] || continue
       grep -qF "\"to\":\"$name\"" "$f" || continue
       pid=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$f")
-      if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      if [ -n "$(alive "$pid")" ]; then
         id=${f##*/}
         printf '%s\n' "${id%.json}"
       else
@@ -232,18 +242,27 @@ while :; do
       fi
     done
   fi
-  live='' pids=''
+  set --
   for f in "$HOME"/.claude/sessions/*.json; do
     pid=${f##*/}
     pid=${pid%.json}
-    kill -0 "$pid" 2>/dev/null || continue
+    if kill -0 "$pid" 2>/dev/null; then set -- "$@" "$pid"; fi
+  done
+  if [ "$*" != "$listed" ] || [ $((tick % 15)) -eq 0 ]; then
+    listed=$* living=$(alive "$@")
+  fi
+  live='' pids=''
+  for pid in $living; do
     entry=
-    IFS= read -r entry < "$f"
+    IFS= read -r entry < "$HOME/.claude/sessions/$pid.json"
     live="${live}claude $entry
 "
     pids="$pids $pid"
   done
   if [ "$live" != "$registry" ] || [ $((tick % 15)) -eq 0 ]; then
+    printf '%s' "$live" | while IFS= read -r entry; do
+      if archived "${entry#claude }"; then printf 'archived %s\n' "${entry#claude }"; fi
+    done
     found=$(places "$pids")
     if [ "$live$found" != "$registry$placed" ]; then
       registry=$live placed=$found

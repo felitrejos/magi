@@ -32,7 +32,7 @@ render() {
   fi
 }
 
-alive() {
+running() {
   [ -f "$dir/pid" ] || return 1
   { read -r pid; read -r since; } < "$dir/pid"
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && [ "$(started "$pid")" = "$since" ]
@@ -104,7 +104,7 @@ case $command in
   status)
     if [ -f "$dir/exit" ]; then
       printf 'done\n%s\n' "$(cat "$dir/exit")"
-    elif alive; then
+    elif running; then
       printf 'running\n\n'
     elif [ -d "$dir" ]; then
       printf 'lost\n\n'
@@ -122,7 +122,7 @@ case $command in
     if [ -f "$dir/log" ]; then cat "$dir/log"; fi
     ;;
   cancel)
-    if [ ! -f "$dir/exit" ] && alive; then
+    if [ ! -f "$dir/exit" ] && running; then
       kill -TERM -- "-$pid" 2>/dev/null || kill_tree "$pid"
     fi
     true

@@ -485,19 +485,31 @@ func (w *watcher) follow(me string) error {
 		return err
 	}
 	tried := map[string]time.Time{}
+	due := func(key string) bool {
+		if time.Since(tried[key]) < watchRetry {
+			return false
+		}
+		tried[key] = time.Now()
+		return true
+	}
 	lines := bufio.NewScanner(stdout)
 	lines.Buffer(nil, math.MaxInt)
 	for lines.Scan() {
 		line := lines.Text()
-		if !store.SessionIDPattern.MatchString(line) {
+		kind, rest, _ := strings.Cut(line, " ")
+		switch {
+		case store.SessionIDPattern.MatchString(line):
+			if due(line) {
+				go take(w.name, w.m, line, w.logger)
+			}
+		case kind == "archived":
+			var s liveSession
+			if json.Unmarshal([]byte(rest), &s) == nil && due(kind+" "+s.SessionID) {
+				go endArchived(w.name, w.m, s, w.logger)
+			}
+		default:
 			w.hear(line, time.Now())
-			continue
 		}
-		if time.Since(tried[line]) < watchRetry {
-			continue
-		}
-		tried[line] = time.Now()
-		go take(w.name, w.m, line, w.logger)
 	}
 	err = cmd.Wait()
 	w.live.Answering = false
@@ -883,6 +895,23 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 		return
 	}
 	logger.Print(flatten(res.Report()))
+}
+
+func endArchived(name string, m sh.Machine, s liveSession, logger *log.Logger) {
+	taking.RLock()
+	defer taking.RUnlock()
+	out, err := sh.Run(m, sessionScript, "stop", strconv.Itoa(s.PID), s.SessionID, s.since(), m.Claude())
+	if sh.ExitCode(err) == sh.ExitBusy || err == nil && string(out) != "stopped\n" {
+		return
+	}
+	if err == nil {
+		err = closeRecordedTab(m, s.SessionID)
+	}
+	if err != nil {
+		logger.Printf("%s: ending session %s, archived in the Claude app, failed: %s", name, store.ShortID(s.SessionID), flatten(err.Error()))
+		return
+	}
+	logger.Printf("%s: ended session %s: it was archived in the Claude app and idle", name, store.ShortID(s.SessionID))
 }
 
 func flatten(s string) string {

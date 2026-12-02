@@ -39,20 +39,11 @@ ours() {
   case $(args_of "$1") in *claude*) same "$1" "$2" ;; *) return 1 ;; esac
 }
 
-alive() {
-  if [ -r "/proc/$1/stat" ]; then
-    state=$(sed 's/.*) //' "/proc/$1/stat" 2>/dev/null)
-  else
-    state=$(ps -o stat= -p "$1" 2>/dev/null)
-  fi
-  case $state in '' | Z*) return 1 ;; esac
-}
-
 end() {
   kill -TERM "$1" 2>/dev/null
   i=0
-  while alive "$1" && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
-  if alive "$1"; then
+  while [ -n "$(alive "$1")" ] && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
+  if [ -n "$(alive "$1")" ]; then
     echo "the session on this machine didn't stop" >&2
     return 1
   fi
@@ -93,11 +84,7 @@ case $command in
     if [ -d "$sidecar/subagents" ]; then echo subagents; fi
     ;;
   find)
-    newest=
-    for f in "$HOME"/.claude/projects/*/"$1.jsonl"; do
-      if [ -f "$f" ] && { [ -z "$newest" ] || [ -n "$(find "$f" -prune -newer "$newest")" ]; }; then newest=$f; fi
-    done
-    printf '%s\n' "$newest"
+    newest_transcript "$1"
     ;;
   cwd)
     grep -F '"cwd":"' "$1" | tail -n 20
@@ -113,6 +100,7 @@ case $command in
       echo "another process is still running this session" >&2
       exit 1
     fi
+    echo stopped
     ;;
   kill)
     for pid in $(resuming "$1"); do kill -TERM "$pid"; done

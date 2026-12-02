@@ -15,11 +15,13 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/sh"
+	"github.com/felitrejos/magi/remote/internal/store"
 )
 
 func readLive(t *testing.T, name string) liveMachine {
@@ -583,7 +585,7 @@ func TestTheLiveFileSaysHowToOpenASession(t *testing.T) {
 	}
 }
 
-func sessionsOnce(t *testing.T, m sh.Machine, w *watcher) {
+func sessionsOnce(t *testing.T, m sh.Machine, w *watcher) []string {
 	t.Helper()
 	cmd := m.Command(watchScript, "", "claude")
 	stdout, err := cmd.StdoutPipe()
@@ -594,14 +596,17 @@ func sessionsOnce(t *testing.T, m sh.Machine, w *watcher) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	var heard []string
 	for lines := bufio.NewScanner(stdout); lines.Scan(); {
+		heard = append(heard, lines.Text())
 		w.hear(lines.Text(), time.Now())
 		if lines.Text() == "sessions" {
 			w.hear("stats 10 1 100 200 300 400 0 0 1794928938", time.Now())
-			return
+			return heard
 		}
 	}
 	t.Fatal("the watcher never reported its sessions")
+	return nil
 }
 
 func (f *fixture) sleeper() int {
@@ -632,6 +637,7 @@ func TestAMacSessionSaysWhichAppAndTerminalItRunsIn(t *testing.T) {
 case "$*" in
 "-A -o pid= -o ppid= -o tty=") cat "$HOME/ps-table" ;;
 "-o pid= -o comm= -p "*) awk -v want=",$6," 'index(want, "," $1 ",")' "$HOME/ps-comm" ;;
+"-o pid= -o stat= -p "*) PATH=${PATH#*:} exec ps "$@" ;;
 esac
 `)
 	f.tool("plutil", `#!/bin/sh
@@ -845,6 +851,7 @@ func TestAMacListsItsBusiestProcessesMemoryPartsVolumesAndInterfaces(t *testing.
 case "$*" in
 "-A -o pid= -o ppid= -o time= -o time= -o rss= -o ucomm=") if [ -f "$HOME/ps-1" ]; then /bin/cat "$HOME/ps-1"; rm "$HOME/ps-1"; else /bin/cat "$HOME/ps-2"; fi ;;
 "-o pid= -o comm= -p "*) awk -v want=",$6," 'index(want, "," $1 ",")' "$HOME/comm" ;;
+"-o pid= -o stat= -p "*) PATH=${PATH#*:} exec ps "$@" ;;
 esac
 `)
 	f.tool("uname", "#!/bin/sh\necho Darwin\n")
@@ -940,7 +947,7 @@ esac
 	f.tool("getconf", "#!/bin/sh\ncase $1 in CLK_TCK) echo 100 ;; PAGESIZE) echo 4096 ;; *) echo 8 ;; esac\n")
 	f.tool("cut", "#!/bin/sh\necho '0.52 0.58 0.59'\n")
 	f.tool("sleep", "#!/bin/sh\n")
-	f.tool("ps", "#!/bin/sh\n")
+	f.tool("ps", "#!/bin/sh\ncase \"$*\" in \"-o pid= -o stat= -p \"*) PATH=${PATH#*:} exec ps \"$@\" ;; esac\n")
 	f.df(filepath.Join(data, "df"))
 	s.stats = heardStats(t, f.machine(), newWatcher("linux", "", nil, log.New(io.Discard, "", 0), ""), 2, 30*time.Second)
 	s.live = readLive(t, "linux")
@@ -1081,5 +1088,189 @@ func TestADisksDrivetempSensorIsNeverRead(t *testing.T) {
 func TestALogLineHoldsNoLineBreakOrControlCharacter(t *testing.T) {
 	if got := flatten("sync: failed\nhere\r\x1b[31m red\x07"); got != "sync: failed; here[31m red" {
 		t.Errorf("flatten = %q", got)
+	}
+}
+
+func disconnected(reason string) string {
+	return `{"parentUuid":"p","isSidechain":false,"type":"system","subtype":"informational","content":"Remote Control disconnected — ` + reason + `","level":"warning"}`
+}
+
+const afterRemoteControl = `{"type":"data-flow-records","v":1,"records":[]}
+{"type":"bridge-session","bridgeSessionId":"cse_1","lastSequenceNum":3}
+{"type":"cost-state","totalCostUSD":0}
+{"type":"last-prompt","lastPrompt":"what does (code 4090) mean?","leafUuid":"p"}`
+
+var (
+	archivedEntry = disconnected("this session was ended or archived from another device or app (code 4090)")
+	droppedEntry  = disconnected("connection dropped — no close reason from server (code 4092) — run /remote-control to reconnect")
+)
+
+func (f *fixture) claudeSession(home string, pid int, id, cwd, registry string, transcript ...string) {
+	f.t.Helper()
+	f.write(filepath.Join(home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"%s","cwd":"%s",%s}`, pid, id, cwd, registry))
+	f.writeTranscript(home, id, cwd, transcript...)
+}
+
+func (f *fixture) writeTranscript(home, id, cwd string, lines ...string) string {
+	f.t.Helper()
+	path := f.transcript(home, cwd, id)
+	f.write(filepath.Dir(path), filepath.Base(path), `{"parentUuid":null,"type":"assistant","message":{"content":"done"}}`+"\n"+strings.Join(lines, "\n")+"\n")
+	return path
+}
+
+func TestTheScanReportsOnlyIdleSessionsWhoseRemoteControlTheAppEnded(t *testing.T) {
+	f := newFixture(t)
+	idle, busy := `"kind":"interactive","status":"idle","bridgeSessionId":null`, `"kind":"interactive","status":"busy","bridgeSessionId":null`
+	carriedOn := `{"parentUuid":"p","type":"user","message":{"role":"user","content":"carry on here"}}`
+	sessions := []struct {
+		name, registry string
+		transcript     []string
+		reported       bool
+	}{
+		{"archived", idle, []string{archivedEntry, afterRemoteControl}, true},
+		{"deleted", idle, []string{disconnected("the server no longer reports this session — it may have been deleted from another device or app (code 4090)")}, true},
+		{"taken over", idle, []string{disconnected("another connection took over this session (usually another device or Claude Code session) — this device is standing down (code 4090)")}, false},
+		{"moved region", idle, []string{disconnected("this session moved to another region with its organization (code 4090)")}, false},
+		{"dropped", idle, []string{droppedEntry, afterRemoteControl}, false},
+		{"busy", busy, []string{archivedEntry}, false},
+		{"continued", idle, []string{archivedEntry, carriedOn}, false},
+		{"relinked", `"kind":"interactive","status":"idle","bridgeSessionId":"cse_2"`, []string{archivedEntry}, false},
+		{"never linked", `"kind":"interactive","status":"idle"`, []string{archivedEntry}, false},
+		{"in the background", `"kind":"bg","status":"idle","bridgeSessionId":null`, []string{archivedEntry}, false},
+		{"archived in an older copy", idle, []string{carriedOn}, false},
+	}
+	id := func(i int) string { return fmt.Sprintf("0f0f0f0f-1111-2222-3333-%012d", i) }
+	for i, s := range sessions {
+		f.claudeSession(f.home, f.sleeper(), id(i), "/srv/"+s.name, s.registry, s.transcript...)
+	}
+	older := f.writeTranscript(f.home, id(len(sessions)-1), "/srv/before", archivedEntry)
+	if err := os.Chtimes(older, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	reported := map[string]bool{}
+	for _, line := range sessionsOnce(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")) {
+		if entry, ok := strings.CutPrefix(line, "archived "); ok {
+			var s liveSession
+			if err := json.Unmarshal([]byte(entry), &s); err != nil {
+				t.Fatalf("unreadable report %q: %v", line, err)
+			}
+			reported[s.SessionID] = true
+		}
+	}
+	for i, s := range sessions {
+		if reported[id(i)] != s.reported {
+			t.Errorf("the %s session reported as archived = %v, want %v", s.name, reported[id(i)], s.reported)
+		}
+	}
+}
+
+type logged struct {
+	sync.Mutex
+	lines strings.Builder
+}
+
+func (l *logged) Write(p []byte) (int, error) {
+	l.Lock()
+	defer l.Unlock()
+	return l.lines.Write(p)
+}
+
+func (l *logged) String() string {
+	l.Lock()
+	defer l.Unlock()
+	return l.lines.String()
+}
+
+func TestTheWatcherEndsASessionArchivedInTheAppOnceItIsIdleAndClosesItsTab(t *testing.T) {
+	f := newFixture(t)
+	server := f.serverHome()
+	r := f.remoteHost()
+	type session struct {
+		id, folder string
+		pid        int
+		tab        sh.Tab
+	}
+	claude := `echo $$ > "$0"; trap "kill \$!; exit" TERM; sleep 60 & wait; : claude`
+	idle := `"kind":"interactive","status":"idle","bridgeSessionId":null`
+	start := func(n int, program, registry string, transcript ...string) session {
+		t.Helper()
+		s := session{id: fmt.Sprintf("%08d-1111-2222-3333-555555555555", n), folder: fmt.Sprint("/srv/s", n)}
+		started := filepath.Join(t.TempDir(), "pid")
+		var err error
+		s.tab, err = sh.Rex{Machine: r}.Start("work", s.folder, t.TempDir(), []string{"sh", "-c", `sh -c "$1" "$0"; sleep 60`, started, program}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := recordTab(r, s.id, s.tab); err != nil {
+			t.Fatal(err)
+		}
+		if !waitForFile(t, started, 10*time.Second) {
+			t.Fatal("the session process never started")
+		}
+		data, _ := os.ReadFile(started)
+		s.pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		f.claudeSession(server, s.pid, s.id, s.folder, registry, transcript...)
+		return s
+	}
+	archived := start(1, claude, idle, archivedEntry, afterRemoteControl)
+	busy := start(2, claude, `"kind":"interactive","status":"busy","bridgeSessionId":null`, archivedEntry)
+	dropped := start(3, claude, idle, droppedEntry)
+	reused := start(4, `echo $$ > "$0"; exec sleep 60`, idle, archivedEntry)
+	var logs logged
+	go newWatcher("server", "", r, log.New(&logs, "", 0), "").follow("")
+	runs := func(s session) bool { return running(strconv.Itoa(s.pid)) }
+	tabbed := func(s session) bool {
+		return f.read(filepath.Join(server, ".magi", "tabs"), s.id) != "<missing>" || strings.Contains(f.rex("window", "ls", "-s", s.tab.Session), s.tab.Window)
+	}
+	ended := func(s session) {
+		t.Helper()
+		for deadline := time.Now().Add(15 * time.Second); runs(s) || tabbed(s); time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("session %s, archived and idle, still runs (%v) or keeps its tab; the watcher logged %q", s.folder, runs(s), logs.String())
+			}
+		}
+	}
+	ended(archived)
+	if !runs(busy) || !runs(dropped) {
+		t.Fatal("the watcher stopped a busy session or one whose Remote Control dropped")
+	}
+	f.claudeSession(server, busy.pid, busy.id, busy.folder, idle, archivedEntry)
+	ended(busy)
+	if !runs(dropped) || !tabbed(dropped) {
+		t.Error("the session whose Remote Control dropped was stopped or lost its tab")
+	}
+	if !runs(reused) || !tabbed(reused) {
+		t.Error("a process that isn't Claude, under an archived session's old pid, was stopped or lost its tab")
+	}
+	line := "server: ended session %s: it was archived in the Claude app and idle\n"
+	if got, want := logs.String(), fmt.Sprintf(line+line, store.ShortID(archived.id), store.ShortID(busy.id)); got != want {
+		t.Errorf("the watcher logged %q, want %q", got, want)
+	}
+}
+
+func TestAZombieSessionIsNotListed(t *testing.T) {
+	f := newFixture(t)
+	parent := exec.Command("sh", "-c", `true & echo $!; exec sleep 60`)
+	stdout, err := parent.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := parent.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { parent.Process.Kill(); parent.Wait() })
+	var zombie int
+	if _, err := fmt.Fscan(stdout, &zombie); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); running(strconv.Itoa(zombie)); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the child never became a zombie")
+		}
+	}
+	f.session(zombie, "0f0f0f0f-1111-2222-3333-555555555570")
+	sessionsOnce(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), ""))
+	if s := readLive(t, "box").Sessions; len(s) != 0 {
+		t.Errorf("live sessions = %+v, want none for a process that exited unreaped", s)
 	}
 }

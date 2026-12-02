@@ -21,8 +21,8 @@ var (
 	clonesScript string
 	//go:embed scripts/hosts.sh
 	hostsScript string
-	//go:embed scripts/started.sh
-	startedScript string
+	//go:embed scripts/shared.sh
+	sharedScript string
 	//go:embed scripts/session.sh
 	sessionBody string
 	//go:embed scripts/memory.sh
@@ -46,8 +46,8 @@ var (
 	//go:embed scripts/try.sh
 	tryScript string
 
-	sessionScript  = startedScript + sessionBody
-	taskScript     = startedScript + loadScript + taskBody
-	watchScript    = loadScript + watchBody
+	sessionScript  = sharedScript + sessionBody
+	taskScript     = sharedScript + loadScript + taskBody
+	watchScript    = sharedScript + loadScript + watchBody
 	platformScript = loadScript + platformBody
 )
