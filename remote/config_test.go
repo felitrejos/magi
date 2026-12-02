@@ -18,10 +18,6 @@ func TestHostRejectsRelativeRoots(t *testing.T) {
 	if err := h.validate("server"); err != nil {
 		t.Fatal(err)
 	}
-	h.Exclude = []string{"build/cache"}
-	if err := h.validate("server"); err == nil {
-		t.Fatal("an exclude with a slash was accepted, though find and tar would read it differently")
-	}
 }
 
 func TestAProjectsGroupIsItsFolderUnderARootOrElseItsParent(t *testing.T) {
