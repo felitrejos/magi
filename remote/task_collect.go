@@ -40,7 +40,7 @@ func taskStatus(id string) (*taskReport, error) {
 		return nil, err
 	}
 	if t.Outcome != nil {
-		return &taskReport{Task: t, State: taskState{State: "collected", Exit: t.Outcome.Exit, Tail: t.Outcome.Tail}}, nil
+		return t.collected(), nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -98,7 +98,7 @@ func collectTask(id string, cancelIt bool) (*taskReport, error) {
 				return nil, err
 			}
 		}
-		return &taskReport{Task: t, State: taskState{State: "collected", Exit: t.Outcome.Exit, Tail: t.Outcome.Tail}}, nil
+		return t.collected(), nil
 	}
 	if t.Starting && time.Since(t.Created) < startBudget {
 		return &taskReport{Task: t, State: taskState{State: "starting"}}, nil
@@ -172,7 +172,11 @@ func collectTask(id string, cancelIt bool) (*taskReport, error) {
 	if err := t.save(); err != nil {
 		return nil, err
 	}
-	return &taskReport{Task: t, State: taskState{State: "collected", Exit: o.Exit, Tail: o.Tail}}, nil
+	return t.collected(), nil
+}
+
+func (t *Task) collected() *taskReport {
+	return &taskReport{Task: t, State: taskState{State: "collected", Exit: t.Outcome.Exit, Tail: t.Outcome.Tail}}
 }
 
 func fetchLog(r *sh.Remote, t *Task) (string, error) {
