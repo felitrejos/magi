@@ -46,7 +46,7 @@ const rexClients = `{
 
 func TestTheRexLauncherOpensShowsAndClosesOnlyItsOwnTabs(t *testing.T) {
 	f := newFixture(t)
-	t.Setenv("REX_BLOCK", f.rexStart("Acme", "shell", "sleep", "60").Block)
+	f.rexStart("Acme", "shell", "sleep", "60")
 	rex := sh.Rex{Machine: f.remoteHost()}
 
 	joined, err := rex.Start("acme", "api · claude", f.remote, []string{"sh", "-c", `printf %s "${LC_ALL-}" > "$HOME/lc"; exec sleep 60`}, true)

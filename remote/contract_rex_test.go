@@ -114,7 +114,12 @@ func TestContractRexScripts(t *testing.T) {
 	rex := rexServer(t)
 	dir := t.TempDir()
 	started := filepath.Join(dir, "started")
-	one, err := rex.Start("magi-contract", "one", dir, []string{"sh", "-c", `touch "$0"; exec sleep 60`, started}, true)
+	for _, profile := range []string{".profile", ".bash_profile", ".zprofile"} {
+		if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), profile), []byte("export MAGI_PROFILE=login\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	one, err := rex.Start("magi-contract", "one", dir, []string{"sh", "-c", `echo "$MAGI_PROFILE" > "$0.new"; mv "$0.new" "$0"; exec sleep 60`, started}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,8 +144,8 @@ func TestContractRexScripts(t *testing.T) {
 	if session, err := rex.SessionOf(one.Block); err != nil || session != one.Session {
 		t.Errorf("the block's session = %q, %v, want %s", session, err, one.Session)
 	}
-	if _, err := rex.SessionOf("block:01a234af-c782-78ca-8537-da173ee60000"); sh.ExitCode(err) != 3 {
-		t.Errorf("a block Rex doesn't know gave %v, want exit 3", err)
+	if session, err := rex.SessionOf("block:01a234af-c782-78ca-8537-da173ee60000"); session != "" || err != nil {
+		t.Errorf("a block Rex doesn't know is in %q, %v, want none", session, err)
 	}
 
 	if shown, err := rex.Show(one); shown != nil || err != nil {
@@ -159,9 +164,15 @@ func TestContractRexScripts(t *testing.T) {
 	if versions, err := rex.Versions([]string{"self", "gone"}); err != nil || len(versions) != 1 || versions["self"] != status.Version {
 		t.Errorf("versions = %v, %v, want only self's %s", versions, err, status.Version)
 	}
+	if versions, err := rex.Versions([]string{"gone"}); err != nil || len(versions) != 0 {
+		t.Errorf("versions with no host answering = %v, %v, want none", versions, err)
+	}
 
 	if !waitForFile(t, started, 10*time.Second) {
 		t.Fatal("the first tab's command never started")
+	}
+	if got, _ := os.ReadFile(started); string(got) != "login\n" {
+		t.Errorf("the tab's command saw %q from the login profile, want it run with the user's login environment", got)
 	}
 	time.Sleep(time.Second)
 	stopping := time.Now()
@@ -200,10 +211,13 @@ func TestContractRexScripts(t *testing.T) {
 	down := shortDir(t)
 	t.Setenv("REX_RUNTIME_DIR", down)
 	t.Setenv("XDG_RUNTIME_DIR", down)
-	if _, err := rex.SessionOf(one.Block); sh.ExitCode(err) != 4 {
-		t.Errorf("with the server down, a script gave %v, want exit 4", err)
+	if session, err := rex.SessionOf(one.Block); session != "" || err != nil {
+		t.Errorf("with the server down, the block is in %q, %v, want none", session, err)
 	}
 	if err := errors.Join(rex.Discard(two), rex.Stop(two)); err != nil {
 		t.Errorf("with the server down, closing tabs gave %v", err)
+	}
+	if versions, err := rex.Versions([]string{"self"}); sh.ExitCode(err) != 4 {
+		t.Errorf("with the server down, a script gave %v, %v, want exit 4", versions, err)
 	}
 }

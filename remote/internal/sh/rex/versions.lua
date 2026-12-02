@@ -5,4 +5,4 @@ for _, label in ipairs(a.hosts) do
     versions[label] = version.rex_version
   end
 end
-return next(versions) and versions or nil
+return versions

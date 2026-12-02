@@ -205,7 +205,7 @@ func startHook(in io.Reader) error {
 		return err
 	}
 	session, err := sh.Rex{Machine: local}.SessionOf(block)
-	if err != nil {
+	if err != nil || session == "" {
 		return errors.Join(err, ignoreMissing(os.Remove(path)))
 	}
 	return store.WriteAtomic(path, []byte(input.SessionID+" "+session+" "+block+"\n"))

@@ -47,8 +47,8 @@ Changes:
   asking Rex about every pane every 30 seconds. A session started before
   this version shows without its Rex tab until it is restarted.
 - Opening, splitting, showing and closing Rex tabs each take one `rex`
-  process instead of two to four. Two tabs opened at once in a new
-  project group share one Rex session.
+  process instead of two to four. Two tabs this machine opens at once
+  in a new project group share one Rex session.
 - A session you archive or delete in the Claude app is ended once it is
   idle. Before, only its Remote Control link was dropped and the process
   kept running. A session you typed into afterwards stays. The watcher

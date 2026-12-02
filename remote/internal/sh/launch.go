@@ -137,7 +137,7 @@ func (x Rex) Versions(hosts []string) (map[string]string, error) {
 func (x Rex) SessionOf(block string) (string, error) {
 	var session string
 	err := x.do(&session, false, "block", map[string]any{"block": block})
-	return session, err
+	return session, gone(err)
 }
 
 func (x Rex) Running(tab Tab) (bool, error) {

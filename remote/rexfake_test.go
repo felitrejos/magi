@@ -83,7 +83,7 @@ func runFakeRex(args []string) int {
 
 func parseRexCall(args []string) rexCall {
 	var c rexCall
-	values := map[string]*string{"-S": &c.server, "-s": &c.session, "--label": &c.label, "--args": &c.args, "-C": new(string), "--timeout": new(string), "--agent": new(string)}
+	values := map[string]*string{"-S": &c.server, "-s": &c.session, "--label": &c.label, "--args": &c.args, "--agent": new(string)}
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == "-L":
@@ -111,8 +111,9 @@ func rexCommand(dir string, c rexCall) error {
 		if err := json.Unmarshal([]byte(c.args), &a); err != nil {
 			return err
 		}
-		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
-			return err
+		script, err := io.ReadAll(os.Stdin)
+		if err != nil || !strings.HasPrefix(string(script), "local a = rex.args\n") {
+			return errors.Join(err, fmt.Errorf("rex do - read no magi script for %q", a.Op))
 		}
 		result, err := rexOp(dir, a)
 		if err != nil || result == nil {
@@ -173,9 +174,9 @@ func rexCommand(dir string, c rexCall) error {
 		return nil
 	case "hosts", "hosts check":
 		listed := []map[string]any{}
-		for label, endpoints := range fakeHosts(dir) {
+		for _, label := range fakeHosts(dir) {
 			if command == "hosts" {
-				listed = append(listed, map[string]any{"host": map[string]any{"label": label, "endpoints": endpoints}})
+				listed = append(listed, map[string]any{"host": map[string]any{"label": label, "endpoints": strings.Fields(readOr(filepath.Join(dir, "hosts", label), ""))}})
 			} else if exists(dir, filepath.Join("unreachable", label)) {
 				listed = append(listed, map[string]any{"label": label, "status": "unreachable"})
 			} else {
@@ -238,13 +239,10 @@ func rexOp(dir string, a rexArgs) (any, error) {
 		return nil, withFakeRex(func(r *fakeRex) error { return r.discard(a) })
 	case "versions":
 		versions := map[string]string{}
-		for label := range fakeHosts(dir) {
+		for _, label := range fakeHosts(dir) {
 			if slices.Contains(a.Hosts, label) && !exists(dir, filepath.Join("unreachable", label)) {
 				versions[label] = "0.1.0-preview.25"
 			}
-		}
-		if len(versions) == 0 {
-			return nil, nil
 		}
 		return versions, nil
 	case "block":
@@ -357,13 +355,13 @@ func forwardFake(c rexCall) error {
 	return rexExit{1, "hung up"}
 }
 
-func fakeHosts(dir string) map[string][]string {
+func fakeHosts(dir string) []string {
 	paths, _ := filepath.Glob(filepath.Join(dir, "hosts", "*"))
-	hosts := map[string][]string{}
-	for _, path := range paths {
-		hosts[filepath.Base(path)] = strings.Fields(readOr(path, ""))
+	labels := make([]string, len(paths))
+	for i, path := range paths {
+		labels[i] = filepath.Base(path)
 	}
-	return hosts
+	return labels
 }
 
 func withFakeRex(fn func(*fakeRex) error) error {

@@ -105,8 +105,8 @@ input in the copy a session left, and contacts nothing. The session
 start hook runs on every machine with the plugin. In a Rex terminal it
 asks the local Rex server which session holds `$REX_BLOCK` and writes
 the Claude session's id, that Rex session and the block to
-`~/.magi/rex/<Claude's pid>`; elsewhere it only removes that file. It
-contacts nothing else.
+`~/.magi/rex/<Claude's pid>`. Outside Rex, or when that Rex server
+doesn't know the block or doesn't answer, it only removes that file.
 
 ## When Claude asks you first
 
@@ -525,6 +525,7 @@ State is in `~/.magi`.
 | `tasks/` | Task records and logs here, working tree copies on the other machine |
 | `allowed`, `folders` | Approved `.magi.toml` hashes, and folders copied here that aren't git repositories |
 | `ssh/`, `tested.json` | SSH control sockets, and the downloaded tested versions list |
+| `rex/`, `starts/` | Each Claude session's Rex session and block, by Claude's pid, written by the session start hook, and one lock per machine for opening Rex tabs |
 
 Outside those, magi writes the project and session files it moves, the
 trust entry in `~/.claude.json`, the watcher's service file and log, and

@@ -694,9 +694,17 @@ func TestTheSessionStartHookRecordsTheRexBlockASessionRunsIn(t *testing.T) {
 	if err := hook(tab.Block); err != nil || f.read(records, "4242") != id+" "+tab.Session+" "+tab.Block+"\n" {
 		t.Errorf("in Rex the hook recorded %q, %v", f.read(records, "4242"), err)
 	}
-	if err := hook("block:fake-999999"); err == nil || f.read(records, "4242") != "<missing>" {
+	if err := hook("block:fake-999999"); err != nil || f.read(records, "4242") != "<missing>" {
 		t.Errorf("for a block Rex doesn't know the hook gave %v and kept %q", err, f.read(records, "4242"))
 	}
+	if err := hook(tab.Block); err != nil {
+		t.Fatal(err)
+	}
+	f.write(f.rexState(), "down", "")
+	if err := hook(tab.Block); err != nil || f.read(records, "4242") != "<missing>" {
+		t.Errorf("with Rex down the hook gave %v and kept %q", err, f.read(records, "4242"))
+	}
+	os.Remove(f.rexState("down"))
 	if err := hook(tab.Block); err != nil {
 		t.Fatal(err)
 	}
