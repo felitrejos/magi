@@ -316,20 +316,26 @@ func (r *recovery) follow() string {
 	if project, approved, err := readApproved(j.Workspace.Root); err == nil && approved {
 		ports = project.Ports
 	}
-	return strings.Join(followMoved(r.here.m.With(ctx), forwardRecord{Session: j.Session, Project: baseName(j.Where.Root), Host: j.Host, RexSession: j.Tab.Session, Window: j.Tab.Window, Ports: ports}, j.Where.Group, r.host.ForwardAgent), "; ")
+	_, notes := followMoved(r.here.m.With(ctx), forwardRecord{Session: j.Session, Project: baseName(j.Where.Root), Host: j.Host, RexSession: j.Tab.Session, Window: j.Tab.Window, Ports: ports}, j.Where.Group, r.host.ForwardAgent)
+	return strings.Join(notes, "; ")
 }
 
-func followMoved(here sh.Machine, f forwardRecord, group string, agent bool) []string {
-	var notes []string
-	if err := startForwards(here, f); err != nil {
-		notes = append(notes, fmt.Sprintf("forwarding its ports failed: %v", err))
+func followMoved(here sh.Machine, f forwardRecord, group string, agent bool) (followed bool, notes []string) {
+	followed = true
+	if path, err := store.SessionPath("forwards", f.Session, ".json"); err != nil {
+		return false, []string{err.Error()}
+	} else if current, err := readForward(path); err != nil || current.RexSession != f.RexSession || current.Window != f.Window {
+		if err := startForwards(here, f); err != nil {
+			followed = false
+			notes = append(notes, fmt.Sprintf("forwarding its ports failed: %v", err))
+		}
 	}
 	if agent {
 		if note := agentWhileFollowed(here, f.Host, f.RexSession, group, f.Session); note != "" {
 			notes = append(notes, note)
 		}
 	}
-	return notes
+	return followed, notes
 }
 
 func (r *recovery) undo() (string, error) {

@@ -558,15 +558,18 @@ func (r *moveRun) finish() {
 	if r.project != nil {
 		ports = r.project.Ports
 	}
-	var notes []string
+	var (
+		followed bool
+		notes    []string
+	)
 	r.st.run("ports", func() error {
-		notes = followMoved(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.HostName, RexSession: r.tab.Session, Window: r.tab.Window, Ports: ports}, r.where.Group, r.Host.ForwardAgent)
+		followed, notes = followMoved(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.HostName, RexSession: r.tab.Session, Window: r.tab.Window, Ports: ports}, r.where.Group, r.Host.ForwardAgent)
 		return nil
 	})
 	for _, note := range notes {
 		r.res.note(errors.New(note))
 	}
-	if forwarded(r.Session.ID) {
+	if followed {
 		r.res.Ports = ports
 	}
 }

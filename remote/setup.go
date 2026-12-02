@@ -385,7 +385,7 @@ func (c *checks) login(where, statusJSON string, runErr error, tab *loginTab) {
 func (l *loginTab) open() string {
 	var fix string
 	err := l.hold(func(path string, rex sh.Rex) error {
-		var rec sh.Recorded
+		var rec sh.KeptTab
 		if err := store.ReadJSON(path, &rec); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -416,7 +416,7 @@ func (l *loginTab) open() string {
 
 func (l *loginTab) close() error {
 	return l.hold(func(path string, rex sh.Rex) error {
-		var rec sh.Recorded
+		var rec sh.KeptTab
 		if err := store.ReadJSON(path, &rec); err != nil {
 			return ignoreMissing(err)
 		}

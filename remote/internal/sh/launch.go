@@ -116,12 +116,12 @@ func (x Rex) Show(tab Tab) ([]string, error) {
 	return []string{fmt.Sprintf("Rex on %s (%d connected)", x.Machine.Name(), r.Shown)}, errors.Join(errs...)
 }
 
-type Recorded struct {
+type KeptTab struct {
 	Tab      Tab    `json:"tab"`
 	Instance string `json:"instance"`
 }
 
-func (x Rex) Keep(r *Recorded, group, label, dir string, command []string, focus bool, save func() error) (opened bool, err error) {
+func (x Rex) Keep(r *KeptTab, group, label, dir string, command []string, focus bool, save func() error) (opened bool, err error) {
 	if up, err := x.Alive(*r); err != nil || up {
 		return false, err
 	}
@@ -167,7 +167,7 @@ func (x Rex) Versions(hosts []string) (map[string]string, error) {
 	return versions, err
 }
 
-func (x Rex) Alive(r Recorded) (bool, error) {
+func (x Rex) Alive(r KeptTab) (bool, error) {
 	if r.Tab.Block == "" {
 		return false, nil
 	}

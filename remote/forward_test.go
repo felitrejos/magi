@@ -432,3 +432,23 @@ func TestTheWatcherReopensAFollowerThatKeepsExitingAtMostOncePerRecheck(t *testi
 		t.Errorf("a follower that exits at once was started %d times in %s, want at most one reopen per %s", starts, 3*forwardRecheck, forwardRecheck)
 	}
 }
+
+func TestFollowingAMovedSessionAgainKeepsItsFollowerUnlessItsTabChanged(t *testing.T) {
+	f := newFixture(t)
+	shell := f.rexStart("acme", "shell", "sleep", "60")
+	record := forwardRecord{Session: "0f0f0f0f-1111-2222-3333-999999999993", Project: "api", Host: "server", RexSession: shell.Session, Window: shell.Window, Ports: []int{3000}}
+	starts := func() int { return strings.Count(f.read(f.rexState(), "calls"), `"label":"ports · api"`) }
+	for range 2 {
+		if followed, notes := followMoved(f.machine(), record, "acme", false); !followed || len(notes) > 0 {
+			t.Fatalf("followed %v, notes %q", followed, notes)
+		}
+	}
+	if n := starts(); n != 1 {
+		t.Errorf("following the same tab twice started %d followers, want 1", n)
+	}
+	other := f.rexStart("acme", "other", "sleep", "60")
+	record.Window = other.Window
+	if followed, notes := followMoved(f.machine(), record, "acme", false); !followed || len(notes) > 0 || starts() != 2 {
+		t.Errorf("following a new tab: followed %v, notes %q, %d followers started, want 2", followed, notes, starts())
+	}
+}

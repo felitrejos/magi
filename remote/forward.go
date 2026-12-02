@@ -28,7 +28,7 @@ type forwardRecord struct {
 	Window     string    `json:"window"`
 	Ports      []int     `json:"ports"`
 	Started    time.Time `json:"started"`
-	sh.Recorded
+	sh.KeptTab
 }
 
 type forwardState struct {
@@ -70,6 +70,9 @@ func startForwards(m sh.Machine, f forwardRecord) error {
 			return err
 		}
 		f.path, f.Started = path, time.Now()
+		if err := store.WriteJSON(path, f); err != nil {
+			return err
+		}
 		if err := openForwards(m, f); err != nil {
 			return errors.Join(err, ignoreMissing(os.Remove(path)))
 		}
@@ -82,10 +85,7 @@ func openForwards(m sh.Machine, f forwardRecord) error {
 	if err != nil {
 		return err
 	}
-	if err := store.WriteJSON(f.path, f); err != nil {
-		return err
-	}
-	_, err = sh.Rex{Machine: m}.Keep(&f.Recorded, "magi", "ports · "+f.Project, m.Home(), []string{magi, "forwards", "follow", f.Session}, false, func() error {
+	_, err = sh.Rex{Machine: m}.Keep(&f.KeptTab, "magi", "ports · "+f.Project, m.Home(), []string{magi, "forwards", "follow", f.Session}, false, func() error {
 		return store.WriteJSON(f.path, f)
 	})
 	return err
@@ -312,7 +312,7 @@ func reportForwards(w io.Writer, m sh.Machine) error {
 	rex := sh.Rex{Machine: m}
 	fmt.Fprintln(w, "Ports forwarded to sessions that moved away; each closes when its session moves on:")
 	for _, f := range records {
-		up, err := rex.Alive(f.Recorded)
+		up, err := rex.Alive(f.KeptTab)
 		if err != nil {
 			return err
 		}
