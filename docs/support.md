@@ -37,9 +37,10 @@ Control link.
 - **The nightly** installs the newest Claude Code on an Ubuntu and a
   macOS runner and runs three contract tests against it. They check that
   Claude Code records a live session where magi reads it, resumes a
-  transcript magi moved, and runs its hooks as magi expects. When both
-  pass, it raises the newest tested version. When one fails, it opens an
-  issue.
+  transcript magi moved, and runs its hooks as magi expects. On Ubuntu
+  it also installs the newest Rex preview and runs magi's Rex scripts
+  against a throwaway Rex server. When both runners pass, it raises the
+  newest tested version. When one fails, it opens an issue.
 - **The manual round trip** is "check magi on my homelab" from a Mac
   before a release. It moves a real session to a Linux server and back.
 

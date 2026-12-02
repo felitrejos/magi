@@ -54,10 +54,18 @@ jobs:
         run: |
           mkdir -p ~/.claude
           jq -n --arg t "$CLAUDE_CODE_OAUTH_TOKEN" '{env: {CLAUDE_CODE_OAUTH_TOKEN: $t, DISABLE_AUTOUPDATER: "1"}}' > ~/.claude/settings.json
+      - name: Install Rex
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL https://pkgs.superlogical.com/rex/install.sh -o "$RUNNER_TEMP/rex-install.sh"
+          sudo sh "$RUNNER_TEMP/rex-install.sh" --tarball --channel preview
+          rex version
       - name: Run the contract tests
         working-directory: remote
         run: |
-          go test -count=1 -tags contract -run '^TestContract' -v ./... | tee "$RUNNER_TEMP/contract.log"
+          skip=
+          if [ "$RUNNER_OS" = macOS ]; then skip=-skip=^TestContractRex; fi
+          go test -count=1 -tags contract -run '^TestContract' $skip -v ./... | tee "$RUNNER_TEMP/contract.log"
           ! grep -q -- '--- SKIP' "$RUNNER_TEMP/contract.log"
 
   raise:

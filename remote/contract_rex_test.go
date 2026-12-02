@@ -1,0 +1,209 @@
+//go:build contract
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/felitrejos/magi/remote/internal/sh"
+)
+
+func rexServer(t *testing.T) sh.Rex {
+	t.Helper()
+	if _, err := exec.LookPath("rex"); err != nil {
+		t.Skip("rex isn't installed")
+	}
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := shortDir(t)
+	for key, value := range map[string]string{
+		"HOME":            home,
+		"XDG_CONFIG_HOME": filepath.Join(home, ".config"),
+		"XDG_STATE_HOME":  filepath.Join(home, ".state"),
+		"XDG_DATA_HOME":   filepath.Join(home, ".data"),
+		"XDG_RUNTIME_DIR": runtime,
+		"REX_RUNTIME_DIR": runtime,
+	} {
+		t.Setenv(key, value)
+	}
+	for _, key := range []string{"REX_BLOCK", "REX_SERVER", "REX_CLIENT"} {
+		t.Setenv(key, "")
+		os.Unsetenv(key)
+	}
+	var log strings.Builder
+	server := exec.Command("rex", "server", "run", "--restore=false", "--state-dir", filepath.Join(home, "state"))
+	server.Stdout, server.Stderr = &log, &log
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		server.Process.Signal(os.Interrupt)
+		server.Wait()
+	})
+	for deadline := time.Now().Add(10 * time.Second); exec.Command("rex", "--autostart=false", "server", "status").Run() != nil; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the Rex server never answered:\n%s", log.String())
+		}
+	}
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sh.Rex{Machine: local}
+}
+
+func shortDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "rx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
+type rexView struct {
+	Active  string `json:"active_window_id"`
+	Windows []struct {
+		ID     string `json:"window_id"`
+		Layers []struct {
+			Blocks []struct {
+				ID string `json:"block_id"`
+			} `json:"blocks"`
+		} `json:"layers"`
+	} `json:"windows"`
+}
+
+func viewRex(t *testing.T, session string) rexView {
+	t.Helper()
+	out, err := exec.Command("rex", "--autostart=false", "api", "call", "-s", session, "session.view").Output()
+	if err != nil {
+		t.Fatalf("viewing %s: %v", session, err)
+	}
+	var v rexView
+	if err := json.Unmarshal(out, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func rexLabels(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command("rex", "--autostart=false", "do", "-e", `local l = {} for _, s in ipairs(rex.call("session.list").sessions or {}) do l[#l + 1] = s.label end return table.concat(l, " ")`).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var labels string
+	if err := json.Unmarshal(out, &labels); err != nil {
+		t.Fatal(err)
+	}
+	return labels
+}
+
+func TestContractRexScripts(t *testing.T) {
+	rex := rexServer(t)
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started")
+	one, err := rex.Start("magi-contract", "one", dir, []string{"sh", "-c", `touch "$0"; exec sleep 60`, started}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := rex.Start("MAGI-CONTRACT", "two", dir, []string{"sleep", "60"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !one.SessionCreated || two.SessionCreated || two.Session != one.Session || !strings.HasPrefix(one.Block, "block:") || !strings.HasPrefix(two.Window, "window:") {
+		t.Fatalf("tabs = %+v, %+v, want the second in the session the first created", one, two)
+	}
+	if v := viewRex(t, one.Session); len(v.Windows) != 2 || v.Active != one.Window {
+		t.Errorf("the session has %d windows with %s active, want two with the first active", len(v.Windows), v.Active)
+	}
+
+	if err := rex.Split(one.Session, one.Block, dir, [][]string{{"sleep", "60"}, {"sleep", "60"}}); err != nil {
+		t.Fatal(err)
+	}
+	if v := viewRex(t, one.Session); len(v.Windows[0].Layers[0].Blocks) != 3 {
+		t.Errorf("after splitting, the first window has %+v, want three blocks", v.Windows[0].Layers)
+	}
+
+	if session, err := rex.SessionOf(one.Block); err != nil || session != one.Session {
+		t.Errorf("the block's session = %q, %v, want %s", session, err, one.Session)
+	}
+	if _, err := rex.SessionOf("block:01a234af-c782-78ca-8537-da173ee60000"); sh.ExitCode(err) != 3 {
+		t.Errorf("a block Rex doesn't know gave %v, want exit 3", err)
+	}
+
+	if shown, err := rex.Show(one); shown != nil || err != nil {
+		t.Errorf("with no Rex app connected, Show = %q, %v", shown, err)
+	}
+
+	status, err := rex.Status()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for label, endpoint := range map[string]string{"self": "unix://" + os.Getenv("REX_RUNTIME_DIR") + "/server.sock", "gone": "unix://" + shortDir(t) + "/server.sock"} {
+		if out, err := exec.Command("rex", "--autostart=false", "hosts", "add", label, endpoint).CombinedOutput(); err != nil {
+			t.Fatalf("adding the host %s: %v\n%s", label, err, out)
+		}
+	}
+	if versions, err := rex.Versions([]string{"self", "gone"}); err != nil || len(versions) != 1 || versions["self"] != status.Version {
+		t.Errorf("versions = %v, %v, want only self's %s", versions, err, status.Version)
+	}
+
+	if !waitForFile(t, started, 10*time.Second) {
+		t.Fatal("the first tab's command never started")
+	}
+	time.Sleep(time.Second)
+	stopping := time.Now()
+	if err := rex.Stop(one); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(stopping); took > 2500*time.Millisecond {
+		t.Errorf("stopping took %s, so Ctrl-C didn't end the program", took)
+	}
+	if v := viewRex(t, one.Session); len(v.Windows) != 1 || v.Windows[0].ID != two.Window {
+		t.Errorf("after stopping the first tab the session has %+v, want only the second", v.Windows)
+	}
+	for range 2 {
+		if err := rex.Discard(two); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if labels := rexLabels(t); labels != "magi-contract" {
+		t.Errorf("after closing a tab in a session it created, sessions are %q, want it kept", labels)
+	}
+
+	three, err := rex.Start("magi-contract-alone", "three", dir, []string{"sleep", "60"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rex.Discard(three); err != nil {
+		t.Fatal(err)
+	}
+	if labels := rexLabels(t); labels != "magi-contract" {
+		t.Errorf("after closing the last tab of a session magi created, sessions are %q", labels)
+	}
+	if err := rex.Stop(three); err != nil {
+		t.Errorf("stopping a tab whose session is gone gave %v", err)
+	}
+
+	down := shortDir(t)
+	t.Setenv("REX_RUNTIME_DIR", down)
+	t.Setenv("XDG_RUNTIME_DIR", down)
+	if _, err := rex.SessionOf(one.Block); sh.ExitCode(err) != 4 {
+		t.Errorf("with the server down, a script gave %v, want exit 4", err)
+	}
+	if err := errors.Join(rex.Discard(two), rex.Stop(two)); err != nil {
+		t.Errorf("with the server down, closing tabs gave %v", err)
+	}
+}
