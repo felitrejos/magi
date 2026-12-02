@@ -1,0 +1,484 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/felitrejos/magi/remote/internal/store"
+)
+
+type fakeRex struct {
+	dir      string
+	N        int
+	Sessions []*fakeSession
+	Windows  []*fakeWindow
+	Blocks   []*fakeBlock
+	Forwards []*fakeForward
+}
+
+type fakeSession struct{ ID, Label, Active string }
+
+type fakeWindow struct{ ID, Session, Label string }
+
+type fakeBlock struct {
+	ID, Session, Window string
+	PID                 int
+}
+
+type fakeForward struct {
+	Server, Session string
+	Listens         []string
+	PID             int
+	Away            bool
+}
+
+type rexCall struct {
+	server, session, label, args string
+	listens, words               []string
+}
+
+type rexArgs struct {
+	Op, Group, Label, Cwd, Session, Window, Block, Anchor string
+	Command, Hosts                                        []string
+	Commands                                              [][]string
+	Focus, Created                                        bool
+}
+
+type rexExit struct {
+	code int
+	msg  string
+}
+
+func (e rexExit) Error() string { return e.msg }
+
+func runFakeRex(args []string) int {
+	dir := os.Getenv("MAGI_TEST_REX")
+	if calls, err := os.OpenFile(filepath.Join(dir, "calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		fmt.Fprintln(calls, strings.Join(args, " "))
+		calls.Close()
+	}
+	err := error(rexExit{4, "the Rex server could not be reached"})
+	if !exists(dir, "down") {
+		err = rexCommand(dir, parseRexCall(args))
+	}
+	if err == nil {
+		return 0
+	}
+	fmt.Fprintln(os.Stderr, "Error:", err)
+	if exit, ok := errors.AsType[rexExit](err); ok {
+		return exit.code
+	}
+	return 1
+}
+
+func parseRexCall(args []string) rexCall {
+	var c rexCall
+	values := map[string]*string{"-S": &c.server, "-s": &c.session, "--label": &c.label, "--args": &c.args, "-C": new(string), "--timeout": new(string), "--agent": new(string)}
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-L":
+			i++
+			c.listens = append(c.listens, args[i])
+		case values[a] != nil:
+			i++
+			*values[a] = args[i]
+		case a == "-" || !strings.HasPrefix(a, "-"):
+			c.words = append(c.words, a)
+		}
+	}
+	return c
+}
+
+func exists(dir, name string) bool {
+	_, err := os.Stat(filepath.Join(dir, name))
+	return err == nil
+}
+
+func rexCommand(dir string, c rexCall) error {
+	switch command := strings.Join(c.words[:min(2, len(c.words))], " "); command {
+	case "do -":
+		var a rexArgs
+		if err := json.Unmarshal([]byte(c.args), &a); err != nil {
+			return err
+		}
+		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+			return err
+		}
+		result, err := rexOp(dir, a)
+		if err != nil || result == nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
+	case "block ls":
+		return withFakeRex(func(r *fakeRex) error {
+			s, err := r.session(c.session)
+			if err != nil {
+				return err
+			}
+			for _, b := range r.Blocks {
+				if b.Session == s.ID {
+					fmt.Println(b.ID)
+				}
+			}
+			return nil
+		})
+	case "block close":
+		return withFakeRex(func(r *fakeRex) error {
+			b, err := r.block("", c.words[2])
+			if err == nil {
+				r.end(b)
+			}
+			return err
+		})
+	case "window close":
+		return withFakeRex(func(r *fakeRex) error {
+			s, err := r.session(c.session)
+			if err != nil {
+				return err
+			}
+			for _, id := range c.words[2:] {
+				w, err := r.window(s.ID, id)
+				if err != nil {
+					return err
+				}
+				r.closeWindow(w)
+			}
+			return nil
+		})
+	case "forward new":
+		return forwardFake(c)
+	case "forward close":
+		return withFakeRex(func(r *fakeRex) error {
+			s, err := r.session(c.session)
+			if err != nil {
+				return err
+			}
+			r.Forwards = slices.DeleteFunc(r.Forwards, func(f *fakeForward) bool {
+				return f.Server == c.server && f.Session == s.ID && !f.Away && !alive(f.PID)
+			})
+			return nil
+		})
+	case "server status":
+		fmt.Printf("{\"rex_version\": \"0.1.0-preview.25\", \"api_revision\": %s, \"instance_id\": %q}\n", readOr(filepath.Join(os.Getenv("HOME"), "rex-api"), "24"), readOr(filepath.Join(dir, "instance"), "first"))
+		return nil
+	case "hosts", "hosts check":
+		listed := []map[string]any{}
+		for label, endpoints := range fakeHosts(dir) {
+			if command == "hosts" {
+				listed = append(listed, map[string]any{"host": map[string]any{"label": label, "endpoints": endpoints}})
+			} else if exists(dir, filepath.Join("unreachable", label)) {
+				listed = append(listed, map[string]any{"label": label, "status": "unreachable"})
+			} else {
+				listed = append(listed, map[string]any{"label": label, "status": "reachable"})
+			}
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"hosts": listed})
+	case "server install":
+		return os.WriteFile(filepath.Join(dir, "hosts", c.label), []byte(c.words[2]+"\n"), 0o644)
+	case "skill setup":
+		return os.WriteFile(filepath.Join(os.Getenv("HOME"), "rex-skill"), nil, 0o644)
+	default:
+		return fmt.Errorf("unknown command %q", command)
+	}
+}
+
+func readOr(path, otherwise string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return otherwise
+	}
+	return strings.TrimSpace(string(data))
+}
+
+func rexOp(dir string, a rexArgs) (any, error) {
+	switch a.Op {
+	case "start":
+		return startFake(dir, a)
+	case "split":
+		return nil, withFakeRex(func(r *fakeRex) error {
+			anchor, err := r.block(a.Session, a.Anchor)
+			for _, command := range a.Commands {
+				if err == nil {
+					_, err = r.start(anchor.Session, anchor.Window, a.Cwd, command)
+				}
+			}
+			return err
+		})
+	case "show":
+		return showFake(dir)
+	case "discard":
+		return nil, withFakeRex(func(r *fakeRex) error { return r.discard(a) })
+	case "stop":
+		var stopping *fakeBlock
+		if err := withFakeRex(func(r *fakeRex) error {
+			if _, err := r.session(a.Session); err != nil {
+				return err
+			}
+			if b, err := r.block(a.Session, a.Block); err == nil {
+				stopping = b
+				return syscall.Kill(-b.PID, syscall.SIGINT)
+			}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		for deadline := time.Now().Add(3 * time.Second); stopping != nil && !exists(dir, filepath.Join("blocks", stopping.ID, "exited")) && time.Now().Before(deadline); {
+			time.Sleep(20 * time.Millisecond)
+		}
+		return nil, withFakeRex(func(r *fakeRex) error { return r.discard(a) })
+	case "versions":
+		versions := map[string]string{}
+		for label := range fakeHosts(dir) {
+			if slices.Contains(a.Hosts, label) && !exists(dir, filepath.Join("unreachable", label)) {
+				versions[label] = "0.1.0-preview.25"
+			}
+		}
+		if len(versions) == 0 {
+			return nil, nil
+		}
+		return versions, nil
+	case "block":
+		var session string
+		return &session, withFakeRex(func(r *fakeRex) error {
+			b, err := r.block("", a.Block)
+			if err == nil {
+				session = b.Session
+			}
+			return err
+		})
+	default:
+		return nil, fmt.Errorf("unknown op %q", a.Op)
+	}
+}
+
+func startFake(dir string, a rexArgs) (map[string]any, error) {
+	found := ""
+	if err := withFakeRex(func(r *fakeRex) error {
+		if i := slices.IndexFunc(r.Sessions, func(s *fakeSession) bool { return strings.EqualFold(s.Label, a.Group) }); i >= 0 {
+			found = r.Sessions[i].ID
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if exists(dir, "slow-start") {
+		time.Sleep(300 * time.Millisecond)
+	}
+	result := map[string]any{}
+	return result, withFakeRex(func(r *fakeRex) error {
+		s, err := r.session(found)
+		if found == "" {
+			s, err = &fakeSession{ID: r.next("session"), Label: a.Group}, nil
+			r.Sessions = append(r.Sessions, s)
+			result["created"] = true
+		}
+		if err != nil {
+			return err
+		}
+		w := &fakeWindow{ID: r.next("window"), Session: s.ID, Label: a.Label}
+		r.Windows = append(r.Windows, w)
+		block, err := r.start(s.ID, w.ID, a.Cwd, a.Command)
+		if a.Focus || s.Active == "" {
+			s.Active = w.ID
+		}
+		result["session"], result["window"], result["block"] = s.ID, w.ID, block
+		return err
+	})
+}
+
+func showFake(dir string) (map[string]any, error) {
+	var listed struct {
+		Clients []struct {
+			ID    string `json:"client_id"`
+			State string `json:"connection_state"`
+			Info  struct {
+				Kind string `json:"kind"`
+			} `json:"info"`
+		} `json:"clients"`
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "clients.json")); err == nil {
+		if err := json.Unmarshal(data, &listed); err != nil {
+			return nil, err
+		}
+	}
+	shown, errs := 0, []string{}
+	for _, c := range listed.Clients {
+		switch {
+		case c.Info.Kind != "app" || c.State == "lost":
+		case exists(dir, "remote-control-off"):
+			errs = append(errs, "client "+c.ID+" doesn't allow actions: Remote Control is off")
+		default:
+			shown++
+		}
+	}
+	if len(errs) == 0 {
+		return map[string]any{"shown": shown}, nil
+	}
+	return map[string]any{"shown": shown, "errors": errs}, nil
+}
+
+func forwardFake(c rexCall) error {
+	pid := os.Getpid()
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	if err := withFakeRex(func(r *fakeRex) error {
+		s, err := r.session(c.session)
+		if err != nil {
+			return err
+		}
+		r.Forwards = slices.DeleteFunc(r.Forwards, func(f *fakeForward) bool {
+			return f.Server == c.server && f.Session == s.ID && slices.Equal(f.Listens, c.listens)
+		})
+		r.Forwards = append(r.Forwards, &fakeForward{Server: c.server, Session: s.ID, Listens: c.listens, PID: pid})
+		return nil
+	}); err != nil {
+		return err
+	}
+	hungUp := <-signals == syscall.SIGHUP
+	if err := withFakeRex(func(r *fakeRex) error {
+		r.Forwards = slices.DeleteFunc(r.Forwards, func(f *fakeForward) bool {
+			f.Away = f.Away || f.PID == pid
+			return f.PID == pid && !hungUp
+		})
+		return nil
+	}); err != nil || !hungUp {
+		return err
+	}
+	return rexExit{1, "hung up"}
+}
+
+func fakeHosts(dir string) map[string][]string {
+	paths, _ := filepath.Glob(filepath.Join(dir, "hosts", "*"))
+	hosts := map[string][]string{}
+	for _, path := range paths {
+		hosts[filepath.Base(path)] = strings.Fields(readOr(path, ""))
+	}
+	return hosts
+}
+
+func withFakeRex(fn func(*fakeRex) error) error {
+	dir := os.Getenv("MAGI_TEST_REX")
+	unlock, err := store.Wait(filepath.Join(dir, "lock"))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	r, err := loadFakeRex(dir)
+	if err != nil {
+		return err
+	}
+	if err := fn(r); err != nil {
+		return err
+	}
+	return store.WriteJSON(filepath.Join(dir, "state.json"), r)
+}
+
+func loadFakeRex(dir string) (*fakeRex, error) {
+	r := &fakeRex{dir: dir}
+	if err := store.ReadJSON(filepath.Join(dir, "state.json"), r); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	r.Blocks = slices.DeleteFunc(r.Blocks, func(b *fakeBlock) bool { return exists(dir, filepath.Join("blocks", b.ID, "exited")) })
+	r.Windows = slices.DeleteFunc(r.Windows, func(w *fakeWindow) bool {
+		return !slices.ContainsFunc(r.Blocks, func(b *fakeBlock) bool { return b.Window == w.ID })
+	})
+	return r, nil
+}
+
+func (r *fakeRex) next(kind string) string {
+	r.N++
+	return fmt.Sprintf("%s:fake-%06d", kind, r.N)
+}
+
+func find[T any](items []*T, kind, id string, match func(*T) bool) (*T, error) {
+	if i := slices.IndexFunc(items, match); i >= 0 {
+		return items[i], nil
+	}
+	return nil, rexExit{3, fmt.Sprintf("%s %q not found", kind, id)}
+}
+
+func (r *fakeRex) session(name string) (*fakeSession, error) {
+	return find(r.Sessions, "session", name, func(s *fakeSession) bool { return s.ID == name || s.Label == name })
+}
+
+func (r *fakeRex) window(session, id string) (*fakeWindow, error) {
+	return find(r.Windows, "window", id, func(w *fakeWindow) bool { return w.Session == session && w.ID == id })
+}
+
+func (r *fakeRex) block(session, id string) (*fakeBlock, error) {
+	return find(r.Blocks, "block", id, func(b *fakeBlock) bool { return b.ID == id && (session == "" || b.Session == session) })
+}
+
+func (r *fakeRex) start(session, window, cwd string, command []string) (string, error) {
+	id := r.next("block")
+	dir := filepath.Join(r.dir, "blocks", id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	if err := syscall.Mkfifo(filepath.Join(dir, "input"), 0o600); err != nil {
+		return "", err
+	}
+	input, err := os.OpenFile(filepath.Join(dir, "input"), os.O_RDWR, 0)
+	if err != nil {
+		return "", err
+	}
+	defer input.Close()
+	log, err := os.Create(filepath.Join(dir, "log"))
+	if err != nil {
+		return "", err
+	}
+	defer log.Close()
+	cmd := exec.Command("sh", append([]string{"-c", `trap : INT; "$@"; : > "$0"`, filepath.Join(dir, "exited")}, command...)...)
+	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = cwd, append(os.Environ(), "REX_BLOCK="+id), input, log, log
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	r.Blocks = append(r.Blocks, &fakeBlock{ID: id, Session: session, Window: window, PID: cmd.Process.Pid})
+	return id, cmd.Process.Release()
+}
+
+func (r *fakeRex) end(b *fakeBlock) {
+	syscall.Kill(-b.PID, syscall.SIGHUP)
+	r.Blocks = slices.DeleteFunc(r.Blocks, func(o *fakeBlock) bool { return o == b })
+}
+
+func (r *fakeRex) closeWindow(w *fakeWindow) {
+	for _, b := range slices.Clone(r.Blocks) {
+		if b.Window == w.ID {
+			r.end(b)
+		}
+	}
+	r.Windows = slices.DeleteFunc(r.Windows, func(o *fakeWindow) bool { return o == w })
+}
+
+func (r *fakeRex) discard(a rexArgs) error {
+	s, err := r.session(a.Session)
+	if err != nil {
+		return err
+	}
+	if a.Created && !slices.ContainsFunc(r.Windows, func(w *fakeWindow) bool { return w.Session == s.ID && w.ID != a.Window }) {
+		for _, w := range slices.Clone(r.Windows) {
+			if w.Session == s.ID {
+				r.closeWindow(w)
+			}
+		}
+		r.Sessions = slices.DeleteFunc(r.Sessions, func(o *fakeSession) bool { return o == s })
+		return nil
+	}
+	w, err := r.window(s.ID, a.Window)
+	if err == nil {
+		r.closeWindow(w)
+	}
+	return err
+}

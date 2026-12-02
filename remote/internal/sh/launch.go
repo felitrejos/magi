@@ -22,7 +22,6 @@ func WithLocalBin(command ...string) []string {
 
 type Rex struct {
 	Machine Machine
-	Server  string
 }
 
 const rexScript = `PATH="$HOME/.local/bin:$PATH" exec rex "$@"`
@@ -33,9 +32,6 @@ const (
 )
 
 func (x Rex) run(args ...string) ([]byte, error) {
-	if x.Server != "" {
-		args = append([]string{"-S", x.Server}, args...)
-	}
 	return Run(x.Machine, rexScript, args...)
 }
 
@@ -50,130 +46,82 @@ func (x Rex) json(v any, args ...string) error {
 	return nil
 }
 
-type created struct {
-	Session string   `json:"session_id"`
-	Window  string   `json:"window_id"`
-	Blocks  []string `json:"block_ids"`
-	Windows []struct {
-		Window string   `json:"window_id"`
-		Blocks []string `json:"block_ids"`
-	} `json:"initial_windows"`
+func (x Rex) do(v any, autostart bool, op string, args map[string]any) error {
+	args["op"] = op
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
+	out, err := RunInput(x.Machine, rexScript, []byte(luaScripts[op]), "--autostart="+strconv.FormatBool(autostart), "do", "-", "--args", string(encoded))
+	if err != nil || v == nil {
+		return err
+	}
+	if err := json.Unmarshal(out, v); err != nil {
+		return fmt.Errorf("unexpected rex output %q: %w", out, err)
+	}
+	return nil
 }
 
 func (x Rex) Start(group, label, dir string, command []string, focus bool) (Tab, error) {
-	session, err := x.session(group)
-	if err != nil {
-		return Tab{}, err
+	var t struct {
+		Session, Window, Block string
+		Created                bool
 	}
-	shell := append([]string{"--cwd", dir, "--json", "--"}, WithLocalBin(command...)...)
-	var c created
-	if session == "" {
-		if err := x.json(&c, append([]string{"new", group, "--window", label}, shell...)...); err != nil {
-			return Tab{}, err
-		}
-		if len(c.Windows) != 1 || len(c.Windows[0].Blocks) != 1 {
-			return Tab{}, fmt.Errorf("rex created session %s without one window and block", c.Session)
-		}
-		return Tab{Session: c.Session, Window: c.Windows[0].Window, Block: c.Windows[0].Blocks[0], SessionCreated: true}, nil
-	}
-	if err := x.json(&c, append([]string{"window", "new", "-s", session, label, "--focus=" + strconv.FormatBool(focus)}, shell...)...); err != nil {
-		return Tab{}, err
-	}
-	if len(c.Blocks) != 1 {
-		return Tab{}, fmt.Errorf("rex created window %s without one block", c.Window)
-	}
-	return Tab{Session: session, Window: c.Window, Block: c.Blocks[0]}, nil
+	err := x.do(&t, true, "start", map[string]any{"group": group, "label": label, "cwd": dir, "command": WithLocalBin(command...), "focus": focus})
+	return Tab{Session: t.Session, Window: t.Window, Block: t.Block, SessionCreated: t.Created}, err
 }
 
-func (x Rex) session(label string) (string, error) {
-	var listed struct {
-		Sessions []struct {
-			ID    string `json:"session_id"`
-			Label string `json:"label"`
-		} `json:"sessions"`
+func (x Rex) Split(session, anchor, dir string, commands [][]string) error {
+	wrapped := make([][]string, len(commands))
+	for i, c := range commands {
+		wrapped[i] = WithLocalBin(c...)
 	}
-	if err := x.json(&listed, "ls", "--json"); err != nil {
-		return "", err
-	}
-	for _, s := range listed.Sessions {
-		if strings.EqualFold(s.Label, label) {
-			return s.ID, nil
-		}
-	}
-	return "", nil
-}
-
-func (x Rex) Split(session, anchor string, below bool, dir string, command []string) (string, error) {
-	placement := []string{"--split", "right"}
-	if below {
-		placement = []string{"--split", "below", "--ratio", "35"}
-	}
-	var c created
-	args := append(append([]string{"split", "-s", session, "-b", anchor}, placement...), "--focus=false", "--cwd", dir, "--json", "--")
-	if err := x.json(&c, append(args, WithLocalBin(command...)...)...); err != nil {
-		return "", err
-	}
-	if len(c.Blocks) != 1 {
-		return "", fmt.Errorf("rex split %s without one new block", anchor)
-	}
-	return c.Blocks[0], nil
+	return x.do(nil, false, "split", map[string]any{"session": session, "anchor": anchor, "cwd": dir, "commands": wrapped})
 }
 
 func (x Rex) Show(tab Tab) ([]string, error) {
-	var listed struct {
-		Clients []struct {
-			ID   string `json:"client_id"`
-			Info struct {
-				Kind string `json:"kind"`
-			} `json:"info"`
-			State string `json:"connection_state"`
-		} `json:"clients"`
+	var r struct {
+		Shown  int
+		Errors []string
 	}
-	if err := x.json(&listed, "client", "ls", "--json"); err != nil {
+	if err := x.do(&r, false, "show", tab.args()); err != nil {
 		return nil, err
 	}
-	shown := 0
-	var errs []error
-	for _, c := range listed.Clients {
-		if c.Info.Kind != "app" || c.State == "lost" {
-			continue
-		}
-		if _, err := x.run("--timeout", "5s", "-C", c.ID, "do", "session.select", "session_id="+tab.Session, "window_id="+tab.Window); err != nil {
-			errs = append(errs, fmt.Errorf("the Rex app connected to %s didn't show it; it needs Remote Control turned on in its settings: %w", x.Machine.Name(), err))
-			continue
-		}
-		shown++
+	errs := make([]error, len(r.Errors))
+	for i, e := range r.Errors {
+		errs[i] = fmt.Errorf("the Rex app connected to %s didn't show it; it needs Remote Control turned on in its settings: %s", x.Machine.Name(), e)
 	}
-	if shown == 0 {
+	if r.Shown == 0 {
 		return nil, errors.Join(errs...)
 	}
-	return []string{fmt.Sprintf("Rex on %s (%d connected)", x.Machine.Name(), shown)}, errors.Join(errs...)
+	return []string{fmt.Sprintf("Rex on %s (%d connected)", x.Machine.Name(), r.Shown)}, errors.Join(errs...)
+}
+
+func (t Tab) args() map[string]any {
+	return map[string]any{"session": t.Session, "window": t.Window, "block": t.Block, "created": t.SessionCreated}
 }
 
 func (x Rex) Discard(tab Tab) error {
 	if tab.Window == "" {
 		return nil
 	}
-	if tab.SessionCreated {
-		out, err := x.run("--autostart=false", "window", "ls", "-s", tab.Session, "-q", "--short=false")
-		if err != nil {
-			return gone(err)
-		}
-		if !slices.ContainsFunc(strings.Fields(string(out)), func(w string) bool { return w != tab.Window }) {
-			_, err := x.run("--autostart=false", "kill", tab.Session)
-			return gone(err)
-		}
-	}
-	_, err := x.run("--autostart=false", "window", "close", "-s", tab.Session, tab.Window)
-	return gone(err)
+	return gone(x.do(nil, false, "discard", tab.args()))
 }
 
 func (x Rex) Stop(tab Tab) error {
-	if _, err := x.run("--autostart=false", "send-key", "-s", tab.Session, "-b", tab.Block, "ctrl+c"); gone(err) != nil {
-		return err
-	}
-	x.run("--autostart=false", "wait", "-s", tab.Session, tab.Block, "--for", "3s")
-	return x.Discard(tab)
+	return gone(x.do(nil, false, "stop", tab.args()))
+}
+
+func (x Rex) Versions(hosts []string) (map[string]string, error) {
+	var versions map[string]string
+	err := x.do(&versions, false, "versions", map[string]any{"hosts": hosts})
+	return versions, err
+}
+
+func (x Rex) SessionOf(block string) (string, error) {
+	var session string
+	err := x.do(&session, false, "block", map[string]any{"block": block})
+	return session, err
 }
 
 func (x Rex) Running(tab Tab) (bool, error) {
@@ -184,8 +132,8 @@ func (x Rex) Running(tab Tab) (bool, error) {
 	return slices.Contains(strings.Fields(string(out)), tab.Block), nil
 }
 
-func (x Rex) CloseOrphanedForwards(session string) error {
-	_, err := x.run("--autostart=false", "forward", "close", "--orphaned", "-s", session)
+func (x Rex) CloseOrphanedForwards(host, session string) error {
+	_, err := x.run("--autostart=false", "-S", host, "forward", "close", "--orphaned", "-s", session)
 	return gone(err)
 }
 

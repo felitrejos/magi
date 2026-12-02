@@ -28,14 +28,6 @@ usage() {
     }'
   fi
 }
-rexpanes() {
-  rex --autostart=false --timeout 2s ls --json 2>/dev/null | sed -n 's/^ *"session_id": "\([^"]*\)".*/\1/p' | while read -r session; do
-    rex --autostart=false --timeout 2s block ls -s "$session" --json 2>/dev/null | sed -n 's/^ *"block_id": "\([^"]*\)".*/\1/p' | while read -r block; do
-      pid=$(rex --autostart=false --timeout 2s block call -s "$session" --block "$block" process 2>/dev/null | sed -n 's/.*"child":{"pid":\([0-9]*\).*/\1/p')
-      if [ -n "$pid" ]; then printf 'rex %s %s %s\n' "$pid" "$session" "$block"; fi
-    done
-  done
-}
 archived() {
   case $1 in *'"bridgeSessionId":null'*) ;; *) return 1 ;; esac
   case $1 in *'"status":"idle"'*) ;; *) return 1 ;; esac
@@ -52,21 +44,23 @@ places() {
   else
     seen=$(ps -A -o pid= -o ppid=)
   fi
-  panes=
-  if [ -n "$1" ] && command -v rex >/dev/null; then panes=$(rexpanes); fi
-  printf '%s\n%s\n' "$seen" "$panes" | awk -v pids="$1" -v os="$os" "$quote"'
+  for pid in $1; do
+    [ -f "$HOME/.magi/rex/$pid" ] || continue
+    read -r id session block < "$HOME/.magi/rex/$pid"
+    entry=
+    IFS= read -r entry < "$HOME/.claude/sessions/$pid.json"
+    case $entry in *"\"sessionId\":\"$id\""*) printf 'place %s rex %s %s\n' "$pid" "$session" "$block" ;; esac
+  done
+  printf '%s\n' "$seen" | awk -v pids="$1" -v os="$os" "$quote"'
     function place(pid, key, value) {
       if (value != "") print "place", pid, key, value
     }
-    $1 == "rex" { rex[$2] = $3 " " $4 }
-    $1 ~ /^[0-9]+$/ { parent[$1] = $2; tty[$1] = $3 }
+    { parent[$1] = $2; tty[$1] = $3 }
     END {
       n = split(pids, p, " ")
       for (i = 1; i <= n; i++) {
         s = p[i]
         if (tty[s] ~ /^tty/) place(s, "tty", "/dev/" tty[s])
-        for (q = s; q > 1 && !(q in rex); q = parent[q] + 0) continue
-        if (q in rex) place(s, "rex", rex[q])
         for (q = s; q > 1; q = parent[q] + 0) chain[q] = 1
       }
       if (os != "Darwin") exit

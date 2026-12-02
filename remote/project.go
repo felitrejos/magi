@@ -241,25 +241,17 @@ func startProject(l sh.Rex, tab sh.Tab, dir, status string, p *Project) error {
 	ctx, cancel := context.WithTimeout(context.Background(), projectPanesLimit)
 	defer cancel()
 	l.Machine = l.Machine.With(ctx)
-	type pane struct{ role, command string }
-	var panes []pane
-	if p.Setup != "" {
-		panes = append(panes, pane{"setup", p.Setup})
-	}
-	for _, s := range p.Services {
-		panes = append(panes, pane{"service", s})
-	}
+	var panes [][]string
 	marker := ""
 	if p.Setup != "" {
 		marker = status
+		panes = append(panes, []string{"sh", "-c", projectScript, "magi", "setup", marker, p.Setup})
 	}
-	anchor, below := tab.Block, true
-	for _, pn := range panes {
-		id, err := l.Split(tab.Session, anchor, below, dir, []string{"sh", "-c", projectScript, "magi", pn.role, marker, pn.command})
-		if err != nil {
-			return fmt.Errorf("the project's panes didn't open: %w", err)
-		}
-		anchor, below = id, false
+	for _, s := range p.Services {
+		panes = append(panes, []string{"sh", "-c", projectScript, "magi", "service", marker, s})
+	}
+	if err := l.Split(tab.Session, tab.Block, dir, panes); err != nil {
+		return fmt.Errorf("the project's panes didn't open: %w", err)
 	}
 	return nil
 }

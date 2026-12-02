@@ -42,6 +42,12 @@ Changes:
   reconnects it, and the watcher re-opens one that stopped. `uninstall`
   stops every forward.
 - magi no longer uses Tailscale. The "relayed" badge is gone.
+- A new session start hook records the Rex block a Claude session runs
+  in, in `~/.magi/rex/<pid>`, and the watcher reads it instead of
+  asking Rex about every pane every 30 seconds. A session started before
+  this version shows without its Rex tab until it is restarted.
+- Opening, splitting, showing and closing Rex tabs each take one `rex`
+  process instead of two to four.
 - A session you archive or delete in the Claude app is ended once it is
   idle. Before, only its Remote Control link was dropped and the process
   kept running. A session you typed into afterwards stays. The watcher
@@ -56,7 +62,7 @@ Changes:
   magi up on one that isn't. It reads `~/.magi/machines.json`, which the
   watcher writes every minute.
 - The Settings window always opens in front.
-- In `~/.magi`, `machines.json` and `forwards.lock` are new,
+- In `~/.magi`, `machines.json`, `forwards.lock` and `rex/` are new,
   `forwards/` and `tabs/` hold Rex ids, and forward records from 1.x
   are deleted when read. `moves.json` entries no longer hold the title,
   the step times or where the session runs.

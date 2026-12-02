@@ -491,7 +491,7 @@ func TestTheWatcherListsTheRexHostsForTheAppsSettings(t *testing.T) {
 	if !slices.Equal(file.Machines, want) {
 		t.Errorf("machines = %+v, want %+v", file.Machines, want)
 	}
-	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "-S server --autostart=false server status --json\n") || strings.Contains(calls, "-S studio") {
+	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, `"hosts":["server"]`) {
 		t.Errorf("magi didn't ask only the reachable host for its version:\n%s", calls)
 	}
 }
@@ -553,28 +553,15 @@ func TestStoppingTheWatcherMarksEveryMachineAsNotAnswering(t *testing.T) {
 func TestTheLiveFileSaysHowToOpenASession(t *testing.T) {
 	f := newFixture(t)
 	server := f.serverHome()
-	started := filepath.Join(t.TempDir(), "pid")
-	var block struct {
-		Session string `json:"session_id"`
-		Windows []struct {
-			Blocks []string `json:"block_ids"`
-		} `json:"initial_windows"`
-	}
-	if err := json.Unmarshal([]byte(f.rex("new", "work", "--json", "--", "sh", "-c", `sh -c 'sleep 60 & echo $! > "$0"; wait' "$0"; :`, started)), &block); err != nil {
-		t.Fatal(err)
-	}
-	want := rex{Session: block.Session, Block: block.Windows[0].Blocks[0]}
-	if !waitForFile(t, started, 10*time.Second) {
-		t.Fatal("the session process never started")
-	}
-	data, _ := os.ReadFile(started)
-	pid := strings.TrimSpace(string(data))
-	f.write(filepath.Join(server, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"0f0f0f0f-1111-2222-3333-555555555559","cwd":"/srv/api","status":"idle","bridgeSessionId":"session_42"}`)
+	pid := fmt.Sprint(startFakeClaude(t, "60").Process.Pid)
+	id := "0f0f0f0f-1111-2222-3333-555555555559"
+	f.write(filepath.Join(server, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"/srv/api","status":"idle","bridgeSessionId":"session_42"}`)
+	f.write(filepath.Join(server, ".magi", "rex"), pid, id+" session:01a1 block:01a2\n")
 	go newWatcher("server", "me@server", f.remoteHost(), log.New(io.Discard, "", 0), "").follow("")
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		if live := readLive(t, "server"); len(live.Sessions) == 1 {
-			if s := live.Sessions[0]; s.RemoteControl != "https://claude.ai/code/session_42" || s.Rex == nil || *s.Rex != want || live.SSH != "me@server" {
-				t.Errorf("a session two processes below its block opens through %q and Rex %+v (want %+v), the machine over ssh %q", s.RemoteControl, s.Rex, want, live.SSH)
+			if s := live.Sessions[0]; s.RemoteControl != "https://claude.ai/code/session_42" || s.Rex == nil || *s.Rex != (rex{Session: "session:01a1", Block: "block:01a2"}) || live.SSH != "me@server" {
+				t.Errorf("the session opens through %q and Rex %+v, the machine over ssh %q", s.RemoteControl, s.Rex, live.SSH)
 			}
 			return
 		}
@@ -663,7 +650,7 @@ esac
 	}
 }
 
-func TestASessionInRexSaysItsSessionAndBlock(t *testing.T) {
+func TestASessionInRexSaysTheSessionAndBlockItsHookRecorded(t *testing.T) {
 	for _, remote := range []bool{false, true} {
 		t.Run(fmt.Sprint("remote=", remote), func(t *testing.T) {
 			f := newFixture(t)
@@ -671,45 +658,53 @@ func TestASessionInRexSaysItsSessionAndBlock(t *testing.T) {
 			if remote {
 				home, m = f.serverHome(), f.remoteHost()
 			}
-			pane := exec.Command("sh", "-c", "sleep 60; :")
-			if err := pane.Start(); err != nil {
-				t.Fatal(err)
+			inRex, reused := f.sleeper(), f.sleeper()
+			for pid, id := range map[int]string{inRex: "0f0f0f0f-1111-2222-3333-555555555562", reused: "0f0f0f0f-1111-2222-3333-555555555563"} {
+				f.write(filepath.Join(home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"%s","cwd":"/srv","status":"idle"}`, pid, id))
 			}
-			t.Cleanup(func() { pane.Process.Kill(); pane.Wait() })
-			var pid int
-			for deadline := time.Now().Add(5 * time.Second); pid == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-				out, _ := exec.Command("pgrep", "-P", strconv.Itoa(pane.Process.Pid)).Output()
-				fmt.Sscanf(string(out), "%d", &pid)
-			}
-			t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
-			f.write(filepath.Join(home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"0f0f0f0f-1111-2222-3333-555555555562","cwd":"/srv","status":"idle"}`, pid))
-			f.write(filepath.Join(home, ".local", "bin"), "rex", fmt.Sprintf(`#!/bin/sh
-case "$*" in
-"--autostart=false --timeout 2s ls --json") printf '{\n  "sessions": [\n    {\n      "session_id": "session:01a0",\n      "label": "other"\n    },\n    {\n      "session_id": "session:01a1",\n      "label": "work"\n    }\n  ]\n}\n' ;;
-"--autostart=false --timeout 2s block ls -s session:01a0 --json") printf '{\n  "blocks": [\n    {\n      "block_id": "block:01b0",\n      "label": "shell"\n    }\n  ]\n}\n' ;;
-"--autostart=false --timeout 2s block ls -s session:01a1 --json") printf '{\n  "blocks": [\n    {\n      "block_id": "block:01a2",\n      "label": "shell"\n    }\n  ]\n}\n' ;;
-"--autostart=false --timeout 2s block call -s session:01a0 --block block:01b0 process") echo '{"last_exit":null,"child":{"pid":1,"name":"login"}}' ;;
-"--autostart=false --timeout 2s block call -s session:01a1 --block block:01a2 process") echo '{"last_exit":null,"child":{"pid":%d,"user_id":501,"name":"sh"},"foreground":{"pid":%d}}' ;;
-*) exit 1 ;;
-esac
-`, pane.Process.Pid, pid))
-			if err := os.Chmod(filepath.Join(home, ".local", "bin", "rex"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			f.write(filepath.Join(home, ".magi", "rex"), fmt.Sprint(inRex), "0f0f0f0f-1111-2222-3333-555555555562 session:01a1 block:01a2\n")
+			f.write(filepath.Join(home, ".magi", "rex"), fmt.Sprint(reused), "0f0f0f0f-1111-2222-3333-999999999999 session:01b1 block:01b2\n")
 			w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
 			sessionsOnce(t, m, w)
-			if s := readLive(t, "box").Sessions; len(s) != 1 || s[0].Rex == nil || *s[0].Rex != (rex{Session: "session:01a1", Block: "block:01a2"}) {
-				t.Errorf("live sessions = %+v, want the Rex session and block whose pane runs it", s)
+			got := map[string]string{}
+			for _, s := range readLive(t, "box").Sessions {
+				got[s.ID] = fmt.Sprint(s.Rex)
+			}
+			want := map[string]string{"0f0f0f0f-1111-2222-3333-555555555562": "&{session:01a1 block:01a2}", "0f0f0f0f-1111-2222-3333-555555555563": "<nil>"}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("sessions run in Rex %v, want %v", got, want)
+			}
+			if calls := f.read(f.rexState(), "calls"); calls != "<missing>" {
+				t.Errorf("the watcher asked rex %q", calls)
 			}
 		})
 	}
 }
 
-func TestRexIsNotAskedWhenNoSessionRuns(t *testing.T) {
+func TestTheSessionStartHookRecordsTheRexBlockASessionRunsIn(t *testing.T) {
 	f := newFixture(t)
-	sessionsOnce(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), ""))
-	if calls := f.read(f.rexState(), "calls"); calls != "<missing>" {
-		t.Errorf("rex was asked %q with no session running", calls)
+	tab := f.rexStart("work", "shell", "sleep", "60")
+	id := "0f0f0f0f-1111-2222-3333-555555555564"
+	records := filepath.Join(f.home, ".magi", "rex")
+	t.Setenv("CLAUDE_PID", "4242")
+	hook := func(block string) error {
+		t.Setenv("REX_BLOCK", block)
+		return startHook(strings.NewReader(`{"session_id":"` + id + `","source":"startup"}`))
+	}
+	if err := hook(tab.Block); err != nil || f.read(records, "4242") != id+" "+tab.Session+" "+tab.Block+"\n" {
+		t.Errorf("in Rex the hook recorded %q, %v", f.read(records, "4242"), err)
+	}
+	if err := hook("block:fake-999999"); err == nil || f.read(records, "4242") != "<missing>" {
+		t.Errorf("for a block Rex doesn't know the hook gave %v and kept %q", err, f.read(records, "4242"))
+	}
+	if err := hook(tab.Block); err != nil {
+		t.Fatal(err)
+	}
+	if err := hook(""); err != nil || f.read(records, "4242") != "<missing>" {
+		t.Errorf("outside Rex the hook gave %v and kept %q", err, f.read(records, "4242"))
+	}
+	if err := hook(""); err != nil {
+		t.Errorf("with nothing recorded, the hook outside Rex gave %v", err)
 	}
 }
 
@@ -1234,7 +1229,8 @@ func TestTheWatcherEndsASessionArchivedInTheAppOnceItIsIdleAndClosesItsTab(t *te
 	go newWatcher("server", "", r, log.New(&logs, "", 0), "").follow("")
 	runs := func(s session) bool { return alive(s.pid) }
 	tabbed := func(s session) bool {
-		return f.read(filepath.Join(server, ".magi", "tabs"), s.id) != "<missing>" || strings.Contains(f.rex("window", "ls", "-s", s.tab.Session), s.tab.Window)
+		_, err := f.rexFake().window(s.tab.Session, s.tab.Window)
+		return f.read(filepath.Join(server, ".magi", "tabs"), s.id) != "<missing>" || err == nil
 	}
 	ended := func(s session) {
 		t.Helper()

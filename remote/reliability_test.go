@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -150,17 +151,18 @@ func TestRetireClosesTheRecordedTabWhenItsSessionBlockClosesFirst(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rex.Split(tab.Session, tab.Block, true, f.local, []string{"sleep", "60"}); err != nil {
+	if err := rex.Split(tab.Session, tab.Block, f.local, [][]string{{"sleep", "60"}}); err != nil {
 		t.Fatal(err)
 	}
 	id := "0f0f0f0f-1111-2222-3333-999999999993"
 	if err := recordTab(rex.Machine, id, tab); err != nil {
 		t.Fatal(err)
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(f.read(f.rexState("blocks", tab.Block), "pid")))
+	block, err := f.rexFake().block("", tab.Block)
 	if err != nil {
 		t.Fatal(err)
 	}
+	pid := block.PID
 	transcript := filepath.Join(f.home, "s.jsonl")
 	f.write(f.home, "s.jsonl", "{}")
 	if _, err := retire(f.machine(), "laptop", id, transcript, pid); err != nil {
@@ -181,15 +183,7 @@ func TestRetireClosesTheRecordedTabWhenItsSessionBlockClosesFirst(t *testing.T) 
 
 func TestAfterAHandoffTheRexBlockTheSessionRanInCloses(t *testing.T) {
 	f := newFixture(t)
-	var started struct {
-		Windows []struct {
-			Blocks []string `json:"block_ids"`
-		} `json:"initial_windows"`
-	}
-	if err := json.Unmarshal([]byte(f.rex("new", "work", "--json", "--", "sleep", "60")), &started); err != nil {
-		t.Fatal(err)
-	}
-	block := started.Windows[0].Blocks[0]
+	block := f.rexStart("work", "shell", "sleep", "60").Block
 	original := exec.Command("sleep", "60")
 	if err := original.Start(); err != nil {
 		t.Fatal(err)
@@ -205,7 +199,7 @@ func TestAfterAHandoffTheRexBlockTheSessionRanInCloses(t *testing.T) {
 		t.Fatal("the transcript wasn't marked as handed off")
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for strings.Contains(f.rex("block", "ls", "-s", "work", "--json"), block) {
+	for slices.Contains(f.rexBlocks("work"), block) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the original's block %s is still open", block)
 		}

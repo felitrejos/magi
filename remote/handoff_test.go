@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,15 +45,7 @@ const rexClients = `{
 
 func TestTheRexLauncherOpensShowsAndClosesOnlyItsOwnTabs(t *testing.T) {
 	f := newFixture(t)
-	var mine struct {
-		Windows []struct {
-			Blocks []string `json:"block_ids"`
-		} `json:"initial_windows"`
-	}
-	if err := json.Unmarshal([]byte(f.rex("new", "Acme", "--window", "shell", "--json", "--", "sleep", "60")), &mine); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("REX_BLOCK", mine.Windows[0].Blocks[0])
+	t.Setenv("REX_BLOCK", f.rexStart("Acme", "shell", "sleep", "60").Block)
 	rex := sh.Rex{Machine: f.remoteHost()}
 
 	joined, err := rex.Start("acme", "api · claude", f.remote, []string{"sh", "-c", `printf %s "${LC_ALL-}" > "$HOME/lc"; exec sleep 60`}, true)
@@ -72,26 +63,23 @@ func TestTheRexLauncherOpensShowsAndClosesOnlyItsOwnTabs(t *testing.T) {
 	if joined.SessionCreated || !first.SessionCreated || second.SessionCreated || second.Session != first.Session || !strings.HasPrefix(first.Block, "block:") {
 		t.Fatalf("tabs = %+v, %+v, %+v, want the user's Acme session joined and one new session for both my.group tabs", joined, first, second)
 	}
-	if active := strings.TrimSpace(f.read(f.rexState("sessions", first.Session), "active")); active != first.Window {
+	if active := f.rexActive(first.Session); active != first.Window {
 		t.Errorf("the active window is %s, want the first one, since the second didn't take focus", active)
 	}
 	if !waitForFile(t, filepath.Join(f.home, "lc"), 5*time.Second) || f.read(f.home, "lc") == "C" {
 		t.Errorf("the tab started with magi's LC_ALL=C")
 	}
-	if _, err := rex.Split(first.Session, first.Block, true, f.remote, []string{"sleep", "60"}); err != nil {
+	if err := rex.Split(first.Session, first.Block, f.remote, [][]string{{"sleep", "60"}, {"sleep", "60"}}); err != nil {
 		t.Fatal(err)
 	}
-	f.rex("window", "new", "-s", first.Session, "notes", "--json", "--", "sleep", "60")
+	if blocks := f.rexBlocks(first.Session); len(blocks) != 4 {
+		t.Errorf("after splitting, the session has the blocks %q, want both tabs' and the two panes", blocks)
+	}
+	f.rexStart(`my.group "x"`, "notes", "sleep", "60")
 
 	f.write(f.rexState(), "clients.json", rexClients)
 	if shown, err := rex.Show(first); err != nil || !slices.Equal(shown, []string{"Rex on fakehost (2 connected)"}) {
 		t.Errorf("shown = %q, %v", shown, err)
-	}
-	asked := slices.DeleteFunc(strings.Split(f.read(f.rexState(), "calls"), "\n"), func(call string) bool { return !strings.Contains(call, " do ") })
-	for i, client := range []string{"client:mac", "client:phone"} {
-		if want := "--timeout 5s -C " + client + " do session.select session_id=" + first.Session + " window_id=" + first.Window; i >= len(asked) || asked[i] != want {
-			t.Errorf("rex was asked %q, want %q", asked, want)
-		}
 	}
 	f.write(f.rexState(), "remote-control-off", "")
 	if _, err := rex.Show(first); err == nil || !strings.Contains(err.Error(), "the Rex app connected to fakehost didn't show it; it needs Remote Control turned on in its settings") {

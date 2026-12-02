@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -180,6 +181,41 @@ func stopHook(in io.Reader, out io.Writer) error {
 	return json.NewEncoder(out).Encode(map[string]string{
 		"systemMessage": res.Report() + " With Remote Control it's in every Claude app on your account. This copy is closing.",
 	})
+}
+
+func startHook(in io.Reader) error {
+	var input stopInput
+	if err := json.NewDecoder(in).Decode(&input); err != nil {
+		return err
+	}
+	pid, err := strconv.Atoi(os.Getenv("CLAUDE_PID"))
+	if err != nil {
+		return errors.New("CLAUDE_PID is not set, so magi can't record which Rex block this session runs in")
+	}
+	path, err := store.Dir(filepath.Join("rex", strconv.Itoa(pid)))
+	if err != nil {
+		return err
+	}
+	block := os.Getenv("REX_BLOCK")
+	if block == "" {
+		return ignoreMissing(os.Remove(path))
+	}
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		return err
+	}
+	session, err := sh.Rex{Machine: local}.SessionOf(block)
+	if err != nil {
+		return errors.Join(err, ignoreMissing(os.Remove(path)))
+	}
+	return store.WriteAtomic(path, []byte(input.SessionID+" "+session+" "+block+"\n"))
+}
+
+func ignoreMissing(err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 func promptHook(in io.Reader, out io.Writer) error {

@@ -2,11 +2,9 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -17,16 +15,15 @@ import (
 
 func (f *fixture) forwards() []string {
 	f.t.Helper()
-	dirs, _ := filepath.Glob(f.rexState("forwards", "*"))
 	var forwards []string
-	for _, dir := range dirs {
+	for _, fw := range f.rexFake().Forwards {
 		state := "orphaned"
-		if pid, _ := strconv.Atoi(strings.TrimSpace(f.read(dir, "pid"))); alive(pid) {
+		if alive(fw.PID) {
 			state = "active"
-		} else if f.read(dir, "away") != "<missing>" {
+		} else if fw.Away {
 			state = "away"
 		}
-		forwards = append(forwards, strings.ReplaceAll(strings.TrimSpace(f.read(dir, "forward")), "\n", " ")+" "+state)
+		forwards = append(forwards, strings.Join(append([]string{fw.Server, fw.Session}, fw.Listens...), " ")+" "+state)
 	}
 	slices.Sort(forwards)
 	return forwards
@@ -53,14 +50,8 @@ func (f *fixture) restoredAsShell(id string) {
 	}
 	for deadline := time.Now().Add(5 * time.Second); strings.Contains(f.rexWindows(), "magi") && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 	}
-	var shell struct {
-		Window string   `json:"window_id"`
-		Blocks []string `json:"block_ids"`
-	}
-	if err := json.Unmarshal([]byte(f.rex("window", "new", "-s", "magi", "ports · api", "--json", "--", "sleep", "60")), &shell); err != nil {
-		f.t.Fatal(err)
-	}
-	record.Tab.Window, record.Tab.Block = shell.Window, shell.Blocks[0]
+	shell := f.rexStart("magi", "ports · api", "sleep", "60")
+	record.Tab.Window, record.Tab.Block = shell.Window, shell.Block
 	if err := store.WriteJSON(path, record); err != nil {
 		f.t.Fatal(err)
 	}
@@ -68,14 +59,11 @@ func (f *fixture) restoredAsShell(id string) {
 
 func (f *fixture) rexSession(label string) string {
 	f.t.Helper()
-	sessions, _ := filepath.Glob(f.rexState("sessions", "*"))
-	for _, s := range sessions {
-		if strings.TrimSpace(f.read(s, "label")) == label {
-			return filepath.Base(s)
-		}
+	s, err := f.rexFake().session(label)
+	if err != nil {
+		f.t.Fatal(err)
 	}
-	f.t.Fatalf("no Rex session %s", label)
-	return ""
+	return s.ID
 }
 
 func TestAMovedSessionsPortsAreForwardedThroughRexAndShownInStatus(t *testing.T) {
@@ -126,10 +114,13 @@ func TestTakingASessionBackClosesItsForwardsAndLeavesNoneBehind(t *testing.T) {
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-999999999995"
 	f.sessionLeftOnServer(f.home, id)
-	f.rex("new", "acme", "--", "sleep", "60")
-	session := f.rexSession("acme")
-	f.write(f.rexState("forwards", "left"), "forward", "server\n"+session+"\n8080:localhost:8080\n")
-	f.write(f.rexState("forwards", "left"), "pid", "999999\n")
+	session := f.rexStart("acme", "shell", "sleep", "60").Session
+	if err := withFakeRex(func(r *fakeRex) error {
+		r.Forwards = append(r.Forwards, &fakeForward{Server: "server", Session: session, Listens: []string{"8080:localhost:8080"}, PID: 999999})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	host := Host{SSH: "fakehost", Claude: "claude", Roots: []string{"~/developer"}, LocalRoots: []string{"~/laptop"}, Secrets: []string{".env"}}
 	if err := startForwards(f.machine(), forwardRecord{Session: id, Project: "api", Host: "server", RexSession: session, Ports: []int{3000}}); err != nil {
 		t.Fatal(err)
@@ -151,17 +142,14 @@ func TestTakingASessionBackClosesItsForwardsAndLeavesNoneBehind(t *testing.T) {
 
 func (f *fixture) hangUpForwards() {
 	f.t.Helper()
-	dirs, _ := filepath.Glob(f.rexState("forwards", "*"))
-	for _, dir := range dirs {
-		pid, _ := strconv.Atoi(strings.TrimSpace(f.read(dir, "pid")))
-		syscall.Kill(pid, syscall.SIGHUP)
+	for _, fw := range f.rexFake().Forwards {
+		syscall.Kill(fw.PID, syscall.SIGHUP)
 	}
 }
 
 func TestTheWatcherReopensForwardsThatStoppedOrDidntSurviveARexRestart(t *testing.T) {
 	f := newFixture(t)
-	f.rex("new", "acme", "--", "sleep", "60")
-	session := f.rexSession("acme")
+	session := f.rexStart("acme", "shell", "sleep", "60").Session
 	id := "0f0f0f0f-1111-2222-3333-999999999996"
 	legacy, _ := store.SessionPath("forwards", "0f0f0f0f-1111-2222-3333-999999999997", ".json")
 	f.write(filepath.Dir(legacy), filepath.Base(legacy), `{"session":"0f0f0f0f-1111-2222-3333-999999999997","host":"server","ssh":"fakehost","ports":[4000],"pid":1,"state":"connected"}`)

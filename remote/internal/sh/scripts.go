@@ -2,5 +2,33 @@ package sh
 
 import _ "embed"
 
-//go:embed scripts/transfer.sh
-var transferScript string
+var (
+	//go:embed scripts/transfer.sh
+	transferScript string
+	//go:embed rex/lib.lua
+	luaLib string
+	//go:embed rex/start.lua
+	luaStart string
+	//go:embed rex/split.lua
+	luaSplit string
+	//go:embed rex/show.lua
+	luaShow string
+	//go:embed rex/stop.lua
+	luaStop string
+	//go:embed rex/discard.lua
+	luaDiscard string
+	//go:embed rex/versions.lua
+	luaVersions string
+	//go:embed rex/block.lua
+	luaBlock string
+
+	luaScripts = map[string]string{
+		"start":    luaLib + luaStart,
+		"split":    luaLib + luaSplit,
+		"show":     luaLib + luaShow,
+		"stop":     luaLib + luaStop + luaDiscard,
+		"discard":  luaLib + luaDiscard,
+		"versions": luaLib + luaVersions,
+		"block":    luaLib + luaBlock,
+	}
+)

@@ -72,7 +72,7 @@ func TestARunElsewhereTaskRunsOnACopyOfTheWorkingTreeAndReturnsItsOutput(t *test
 	f.taskHost()
 	f.messUp(f.local)
 	before := f.git(f.local, "status", "--porcelain")
-	f.rex("new", "acme", "--json", "--", "sleep", "60")
+	f.rexStart("acme", "shell", "sleep", "60")
 
 	s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: `cat edited.txt; echo; cat .env; echo; git status --porcelain; ls node_modules 2>&1; exit 3`})
 	if err != nil {
@@ -82,7 +82,7 @@ func TestARunElsewhereTaskRunsOnACopyOfTheWorkingTreeAndReturnsItsOutput(t *test
 	if !strings.HasPrefix(task.Checkout, f.home+"/.magi/tasks/"+task.ID+"/") {
 		t.Errorf("checkout at %s", task.Checkout)
 	}
-	if windows, active := f.rexWindows(), strings.TrimSpace(f.read(f.rexState("sessions", task.Tab.Session), "active")); !strings.Contains(windows, "acme api · run "+task.ID) || active == task.Tab.Window {
+	if windows, active := f.rexWindows(), f.rexActive(task.Tab.Session); !strings.Contains(windows, "acme api · run "+task.ID) || active == task.Tab.Window {
 		t.Errorf("Rex windows = %q with %s active, want an inactive task tab in the project's session", windows, active)
 	}
 
@@ -848,8 +848,8 @@ func TestCollectingTheTaskThatStartedARexSessionEndsIt(t *testing.T) {
 	if _, err := collectTask(s.Task.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if sessions := f.rex("ls", "--json"); strings.Contains(sessions, "acme") {
-		t.Errorf("collecting the task left its empty session: %s", sessions)
+	if _, err := f.rexFake().session("acme"); err == nil {
+		t.Errorf("collecting the task left its empty session: %+v", f.rexFake().Sessions)
 	}
 }
 

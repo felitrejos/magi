@@ -814,19 +814,22 @@ func writeMachines(setUp []string) error {
 		return err
 	}
 	file := appMachines{Machines: make([]appMachine, len(checked))}
-	var wg sync.WaitGroup
+	var reachable []string
 	for i, h := range checked {
-		m := &file.Machines[i]
-		*m = appMachine{Label: h.Label, Reachable: h.Status == "reachable", SetUp: slices.ContainsFunc(setUp, func(name string) bool { return strings.EqualFold(name, h.Label) })}
-		if m.Reachable {
-			wg.Go(func() {
-				if status, err := (sh.Rex{Machine: local, Server: h.Label}).Status(); err == nil {
-					m.Rex = status.Version
-				}
-			})
+		file.Machines[i] = appMachine{Label: h.Label, Reachable: h.Status == "reachable", SetUp: slices.ContainsFunc(setUp, func(name string) bool { return strings.EqualFold(name, h.Label) })}
+		if file.Machines[i].Reachable {
+			reachable = append(reachable, h.Label)
 		}
 	}
-	wg.Wait()
+	if len(reachable) > 0 {
+		versions, err := sh.Rex{Machine: local}.Versions(reachable)
+		if err != nil {
+			return err
+		}
+		for i := range file.Machines {
+			file.Machines[i].Rex = versions[file.Machines[i].Label]
+		}
+	}
 	path, err := store.Dir("machines.json")
 	if err != nil {
 		return err

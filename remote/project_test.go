@@ -97,7 +97,7 @@ func TestAnUnapprovedProjectFileRunsNothing(t *testing.T) {
 	if !strings.Contains(res.Noted(), "call allow_project with dir "+f.local) {
 		t.Errorf("notes = %q", res.Noted())
 	}
-	if blocks := f.rex("block", "ls", "-s", "acme", "--json"); strings.Count(blocks, "block_id") != 1 {
+	if blocks := f.rexBlocks("acme"); len(blocks) != 1 {
 		t.Errorf("an unapproved project opened panes: %s", blocks)
 	}
 }
@@ -119,8 +119,8 @@ func TestServicesStartOnlyAfterSetupSucceeds(t *testing.T) {
 	if got := strings.TrimSpace(f.read(filepath.Join(f.home, ".magi", "setup"), id)); got != "ok" {
 		t.Errorf("setup status = %q", got)
 	}
-	if windows, blocks := f.rexWindows(), f.rex("block", "ls", "-s", "acme", "--json"); windows != "acme api · claude" || strings.Count(blocks, "block_id") != 3 {
-		t.Errorf("Rex has the windows %q with the blocks %s, want Claude, setup and the service in one tab", windows, blocks)
+	if windows, blocks := f.rexWindows(), f.rexBlocks("acme"); windows != "acme api · claude" || len(blocks) != 3 {
+		t.Errorf("Rex has the windows %q with the blocks %q, want Claude, setup and the service in one tab", windows, blocks)
 	}
 }
 

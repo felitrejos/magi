@@ -11,7 +11,7 @@ ports you ask it to forward are opened by Rex's `forward`, and listen on
 
 ## What runs where
 
-- **The machine you start from** runs `magi` from the plugin's two hooks,
+- **The machine you start from** runs `magi` from the plugin's three hooks,
   its MCP tools and its handoff skill, and as the `magi watch` background
   service once you set a machine up.
 - **The other machine** runs short shell scripts magi sends over SSH, and
@@ -101,7 +101,12 @@ new copy and leaves the session running where it was. If you trust the
 project's folder in Claude Code where the session leaves, magi marks its
 copy as trusted in `~/.claude.json` where it arrives. The Stop hook runs
 the handoff, with a limit of 200 seconds. The prompt hook refuses new
-input in the copy a session left, and contacts nothing.
+input in the copy a session left, and contacts nothing. The session
+start hook runs on every machine with the plugin. In a Rex terminal it
+asks the local Rex server which session holds `$REX_BLOCK` and writes
+the Claude session's id, that Rex session and the block to
+`~/.magi/rex/<Claude's pid>`; elsewhere it only removes that file. It
+contacts nothing else.
 
 ## When Claude asks you first
 
@@ -173,11 +178,10 @@ unit on Linux. It runs as you, never as root, and starts at login.
 - Every 2 seconds the loop reads Claude Code's own record of each live
   session in `~/.claude/sessions`, on the laptop too. When that changes,
   and every 30 seconds, it works out where each session runs: it lists
-  every process's number and parent, and when there are sessions and
-  `rex` is installed it runs `rex ls --json`, `rex block ls -s SESSION
-  --json` for each Rex session and `rex block call -s SESSION --block
-  BLOCK process` for each block, to learn which Rex pane holds which
-  process. On macOS it also lists every process's tty, follows the
+  every process's number and parent, and reads `~/.magi/rex/<pid>`,
+  which the session start hook wrote, for the Rex session and block of
+  a session in Rex. It runs no `rex` command for this. On macOS it also
+  lists every process's tty, follows the
   parent chain of each session with `ps`, and runs `plutil` on the
   `Info.plist` of the app bundle at the top of that chain to read its
   bundle id. When a session is waiting, it runs `claude agents --json`
@@ -221,8 +225,8 @@ unit on Linux. It runs as you, never as root, and starts at login.
     `/sys/class/thermal`, and when none of the sensors is the CPU's, the
     temperature of the zone it picks.
 - On the laptop, the watcher runs `rex hosts check --json` every
-  minute, and `rex -S <label> server status --json` for each host that
-  answers. It writes the result to `~/.magi/machines.json`: each Rex
+  minute, and one `rex do` script that asks each host that answers for
+  its version. It writes the result to `~/.magi/machines.json`: each Rex
   host's label, whether it is reachable, its Rex version, and whether
   magi is set up on it.
 - When a loop starts, it lists every process with its command line once,

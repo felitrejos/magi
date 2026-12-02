@@ -114,7 +114,7 @@ func stopForwards(m sh.Machine, session string) error {
 	if err := os.Remove(path); err != nil {
 		return err
 	}
-	if err := (sh.Rex{Machine: m, Server: f.Host}).CloseOrphanedForwards(f.RexSession); err != nil {
+	if err := (sh.Rex{Machine: m}).CloseOrphanedForwards(f.Host, f.RexSession); err != nil {
 		return fmt.Errorf("closing forwards left on %s: %w", f.Host, err)
 	}
 	return nil
