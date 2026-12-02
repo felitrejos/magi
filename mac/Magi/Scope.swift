@@ -491,7 +491,6 @@ struct Traffic: View {
                 .fill(Color.purple.opacity(0.55))
             Trace(points: [received.start, received.end].map { Point(at: $0, value: 0) }, start: received.start, end: received.end, domain: -top...top, part: .line)
                 .stroke(.separator, lineWidth: 0.5)
-                .foregroundStyle(.blue)
         }
     }
 }

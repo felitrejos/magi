@@ -863,6 +863,6 @@ extension Machine {
 
     var device: String {
         if battery != nil { return "macbook" }
-        return ssh?.isEmpty ?? true ? "desktopcomputer" : "server.rack"
+        return remote == nil ? "desktopcomputer" : "server.rack"
     }
 }

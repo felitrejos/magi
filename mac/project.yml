@@ -28,17 +28,8 @@ targets:
     sources:
       - path: MagiTests
         excludes: [Fixtures]
-      - Magi/Glance.swift
-      - Magi/Detail.swift
-      - Magi/Live.swift
-      - Magi/Open.swift
-      - Magi/Store.swift
-      - Magi/Move.swift
-      - Magi/MoveCard.swift
-      - Magi/PanelView.swift
-      - Magi/Scope.swift
-      - Magi/Settings.swift
-      - Magi/Assets.xcassets
+      - path: Magi
+        excludes: [App.swift, AppIcon.icon]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.felitrejos.magi.tests
