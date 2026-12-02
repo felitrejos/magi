@@ -78,15 +78,15 @@ func TestWaitForRemoteControlWaitsForTheNewSessionsBridge(t *testing.T) {
 	}
 	sessions := filepath.Join(f.home, ".claude", "sessions")
 	stale := strconv.Itoa(startFakeClaude(t, "60").Process.Pid)
-	f.write(sessions, stale+".json", `{"pid":`+stale+`,"sessionId":"s1","startedAt":1000,"bridgeSessionId":"old"}`)
+	f.write(sessions, stale+".json", `{"entrypoint":"cli","pid":`+stale+`,"sessionId":"s1","startedAt":1000,"bridgeSessionId":"old"}`)
 	fresh := strconv.Itoa(startFakeClaude(t, "60").Process.Pid)
 	started := strconv.FormatInt(launched.UnixMilli(), 10)
-	f.write(sessions, fresh+".json", `{"pid":`+fresh+`,"sessionId":"s1","startedAt":`+started+`}`)
+	f.write(sessions, fresh+".json", `{"entrypoint":"cli","pid":`+fresh+`,"sessionId":"s1","startedAt":`+started+`}`)
 	if err := waitBriefly(); err == nil {
 		t.Fatal("an earlier run's bridge, or a new session without one, counted as up")
 	}
 
-	f.write(sessions, fresh+".json", `{"pid":`+fresh+`,"sessionId":"s1","startedAt":`+started+`,"bridgeSessionId":"cse_1"}`)
+	f.write(sessions, fresh+".json", `{"entrypoint":"cli","pid":`+fresh+`,"sessionId":"s1","startedAt":`+started+`,"bridgeSessionId":"cse_1"}`)
 	if _, err := waitForRemoteControl(f.remoteHost(), "s1", launched); err != nil {
 		t.Fatalf("the new session's bridge wasn't seen: %v", err)
 	}
@@ -185,7 +185,7 @@ func TestStatusListsHandoffsAndParkedCheckouts(t *testing.T) {
 func TestSessionStateComesFromClaudeAgentsAndTheLinkFromTheRegistry(t *testing.T) {
 	f := newFixture(t)
 	pid := strconv.Itoa(startFakeClaude(t, "60").Process.Pid)
-	f.write(filepath.Join(f.home, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"0a0a0a0a-1111-2222-3333-444444444444","cwd":"/old","status":"idle","bridgeSessionId":"cse_1","procStart":"Wed Nov 18 18:37:12 2026"}`)
+	f.write(filepath.Join(f.home, ".claude", "sessions"), pid+".json", `{"entrypoint":"cli","pid":`+pid+`,"sessionId":"0a0a0a0a-1111-2222-3333-444444444444","cwd":"/old","status":"idle","bridgeSessionId":"cse_1","procStart":"Wed Nov 18 18:37:12 2026"}`)
 	f.tool("claude", `#!/bin/sh
 [ "$1 $2" = "agents --json" ] || exit 1
 cat <<'EOF'
@@ -238,8 +238,8 @@ func TestFindSessionPrefersTheNewestRecordAndRejectsBadIDs(t *testing.T) {
 	id := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	f.write(f.home, ".claude/projects/-x/"+id+".jsonl", `{"cwd":"/old"}`+"\n")
 	older, newer := startFakeClaude(t, "60").Process.Pid, startFakeClaude(t, "60").Process.Pid
-	f.write(f.home, ".claude/sessions/"+strconv.Itoa(older)+".json", `{"pid":`+strconv.Itoa(older)+`,"sessionId":"`+id+`","cwd":"/stale","startedAt":100}`)
-	f.write(f.home, ".claude/sessions/"+strconv.Itoa(newer)+".json", `{"pid":`+strconv.Itoa(newer)+`,"sessionId":"`+id+`","cwd":"/live","startedAt":200}`)
+	f.write(f.home, ".claude/sessions/"+strconv.Itoa(older)+".json", `{"entrypoint":"cli","pid":`+strconv.Itoa(older)+`,"sessionId":"`+id+`","cwd":"/stale","startedAt":100}`)
+	f.write(f.home, ".claude/sessions/"+strconv.Itoa(newer)+".json", `{"entrypoint":"cli","pid":`+strconv.Itoa(newer)+`,"sessionId":"`+id+`","cwd":"/live","startedAt":200}`)
 	s, err := findSession(f.remoteHost(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -264,8 +264,8 @@ func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- fake.Wait() }()
 	pid := strconv.Itoa(fake.Process.Pid)
-	f.write(f.home, ".claude/sessions/"+pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","status":"busy"}`)
-	idle := `{"pid":` + pid + `,"sessionId":"` + id + `","status":"idle"}`
+	f.write(f.home, ".claude/sessions/"+pid+".json", `{"entrypoint":"cli","pid":`+pid+`,"sessionId":"`+id+`","status":"busy"}`)
+	idle := `{"entrypoint":"cli","pid":` + pid + `,"sessionId":"` + id + `","status":"idle"}`
 	go func() {
 		time.Sleep(500 * time.Millisecond)
 		if err := os.WriteFile(filepath.Join(f.home, ".claude/sessions", pid+".json"), []byte(idle), 0o644); err != nil {
@@ -386,9 +386,11 @@ func TestArmLeavesASessionThatIsntATerminalSessionWhereItIs(t *testing.T) {
 	pid := strconv.Itoa(os.Getpid())
 	t.Setenv("CLAUDE_PID", pid)
 	f.localSession(id, "idle")
-	f.write(filepath.Join(f.home, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.local+`","status":"idle","entrypoint":"sdk-cli"}`)
-	if err := arm("server", id, "", "", io.Discard); err == nil || !strings.Contains(err.Error(), "isn't a terminal claude session") {
-		t.Errorf("arm in a claude rc session gave %v", err)
+	for _, entrypoint := range []string{`,"entrypoint":"sdk-cli"`, ""} {
+		f.write(filepath.Join(f.home, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.local+`","status":"idle"`+entrypoint+`}`)
+		if err := arm("server", id, "", "", io.Discard); err == nil || !strings.Contains(err.Error(), "isn't a terminal claude session") {
+			t.Errorf("arm with %q gave %v", entrypoint, err)
+		}
 	}
 }
 
@@ -521,7 +523,7 @@ func TestWaitingOnASessionReturnsOnceItIsntBusy(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 	pid := strconv.Itoa(proc.pid)
-	f.write(filepath.Join(f.home, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.local+`","startedAt":1,"status":"idle"}`)
+	f.write(filepath.Join(f.home, ".claude", "sessions"), pid+".json", `{"entrypoint":"cli","pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.local+`","startedAt":1,"status":"idle"}`)
 	select {
 	case got := <-done:
 		if want := "api (0f0f0f0f) on " + f.machine().Name() + " is idle.<nil>"; got != want {

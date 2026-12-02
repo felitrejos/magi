@@ -576,23 +576,42 @@ func TestARestartMarksTheAppsUnfinishedMovesAndSettlesTheInterruptedOnes(t *test
 	}
 }
 
-func TestMoveSessionLeavesASessionThatIsntATerminalSessionWhereItIs(t *testing.T) {
+func TestMoveSessionLeavesAQuitSessionFromTheClaudeAppWhereItIs(t *testing.T) {
 	f := newFixture(t)
 	server := f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
-	id := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb5"
-	exited := f.sessionRunningOnServer(server, id)
-	sessions := filepath.Join(server, ".claude", "sessions")
-	files, _ := filepath.Glob(filepath.Join(sessions, "*.json"))
-	for _, file := range files {
-		data, _ := os.ReadFile(file)
-		f.write(sessions, filepath.Base(file), strings.Replace(string(data), `"status":"idle"`, `"status":"idle","entrypoint":"sdk-cli"`, 1))
-	}
-	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": f.machine().Name()})
+	id := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb6"
+	f.git(f.home, "clone", "-q", f.local, f.remote)
+	transcript := f.sessionLeftOnServer(server, id)
+	f.write(filepath.Dir(transcript), filepath.Base(transcript), `{"cwd":"`+f.remote+`","entrypoint":"claude-desktop"}`+"\n")
+	text, failed := f.call("move_session", map[string]any{"session": id, "to": f.machine().Name()})
 	if !failed || !strings.Contains(text, "isn't a terminal claude session") {
 		t.Fatalf("move_session:\n%s", text)
 	}
-	if !stillOpen(exited) {
-		t.Error("the session was stopped")
+	if f.read(filepath.Dir(transcript), filepath.Base(transcript)) == "<missing>" {
+		t.Error("the transcript on the server was retired")
+	}
+}
+
+func TestMoveSessionLeavesASessionThatIsntATerminalSessionWhereItIs(t *testing.T) {
+	for _, entrypoint := range []string{`,"entrypoint":"sdk-cli"`, ""} {
+		f := newFixture(t)
+		server := f.serverHome()
+		f.moveHost(fakeClaudeThatStarts)
+		id := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb5"
+		exited := f.sessionRunningOnServer(server, id)
+		sessions := filepath.Join(server, ".claude", "sessions")
+		files, _ := filepath.Glob(filepath.Join(sessions, "*.json"))
+		for _, file := range files {
+			data, _ := os.ReadFile(file)
+			f.write(sessions, filepath.Base(file), strings.Replace(string(data), `,"entrypoint":"cli"`, entrypoint, 1))
+		}
+		text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": f.machine().Name()})
+		if !failed || !strings.Contains(text, "isn't a terminal claude session") {
+			t.Fatalf("move_session with %q:\n%s", entrypoint, text)
+		}
+		if !stillOpen(exited) {
+			t.Errorf("with %q the session was stopped", entrypoint)
+		}
 	}
 }

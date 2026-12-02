@@ -414,15 +414,32 @@ func (r *moveRun) connect(ctx context.Context) error {
 	return nil
 }
 
-func (r *moveRun) plan() error {
-	if l := r.Session.Live; l != nil && l.Entrypoint != "" && l.Entrypoint != "cli" {
-		return notATerminalSession(sessionLabel(r.res.From, *l))
+func (r *moveRun) refuseNonTerminal() error {
+	s := liveSession{SessionID: r.Session.ID}
+	if r.Session.Live != nil {
+		s = *r.Session.Live
+	} else {
+		out, err := sh.Run(r.from, sessionScript, "entrypoint", r.Session.Transcript)
+		if err != nil {
+			return err
+		}
+		s.Entrypoint = strings.TrimSpace(string(out))
 	}
+	if s.Entrypoint != "cli" {
+		return notATerminalSession(sessionLabel(r.res.From, s))
+	}
+	return nil
+}
+
+func (r *moveRun) plan() error {
 	var err error
 	if r.ws, err = sourceWorkspace(r.from, r.res.From, r.Session.Cwd, r.Host.Secrets, r.Host.Exclude); err != nil {
 		return err
 	}
 	if err := refuseUntested(r.from, r.to); err != nil {
+		return err
+	}
+	if err := r.refuseNonTerminal(); err != nil {
 		return err
 	}
 	if r.where, err = place(r.to, r.ws, r.toRoots, groupOf(r.ws.MainRoot, r.fromRoots, r.from.Home()), r.Host.Exclude); err != nil {

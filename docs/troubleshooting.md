@@ -342,14 +342,12 @@ right-click the session and choose Move to: it is under the machine's
 name.
 
 - `Already here`: the session runs on that machine.
-- `Can't move: it runs in the Claude app`: magi doesn't move Claude
-  desktop app sessions. Start the session in a Rex pane with
-  `claude --remote-control` instead: you still see it in the Claude app,
-  and it moves.
 - `Waiting on your answer`: answer the session, then move it.
-- `Can't move: it isn't a terminal claude session`: the session was
-  started another way, such as by `claude rc`, the IDE or the SDK. Use
-  `claude --remote-control` in a Rex pane, as above.
+- `Can't move: it isn't a terminal claude session`: the session runs in
+  the Claude desktop app, or was started another way, such as by
+  `claude rc`, the IDE or the SDK. Start sessions you may move in a Rex
+  pane with `claude --remote-control`: you still see them in the Claude
+  app, and they move.
 - `homelab runs an older magi; update it first`: this names the machine
   the session runs on, and every tile is dimmed. The magi there doesn't
   say how its sessions were started. Update magi there.

@@ -27,7 +27,7 @@ func (f *fixture) sessionLeftOnServer(home, id string) string {
 	}
 	f.write(f.remote, "edited.txt", "finished on the server")
 	transcript := f.transcript(home, f.remote, id)
-	f.write(filepath.Dir(transcript), filepath.Base(transcript), `{"cwd":"`+f.remote+`"}`+"\n")
+	f.write(filepath.Dir(transcript), filepath.Base(transcript), `{"cwd":"`+f.remote+`","entrypoint":"cli"}`+"\n")
 	return transcript
 }
 
@@ -83,7 +83,7 @@ func TestWatchTakesBackASessionTheServerAsksItTo(t *testing.T) {
 	id := "0f0f0f0f-1111-2222-3333-999999999999"
 	stale := "0f0f0f0f-1111-2222-3333-999999999998"
 	slug, _ := projectSlug(f.remote)
-	f.write(filepath.Join(f.home, ".claude", "projects", slug), id+".jsonl", `{"cwd":"`+f.remote+`"}`+"\n")
+	f.write(filepath.Join(f.home, ".claude", "projects", slug), id+".jsonl", `{"cwd":"`+f.remote+`","entrypoint":"cli"}`+"\n")
 	me := f.machine().Name()
 	if err := writeWanted(id, wanted{To: me, PID: os.Getpid(), Note: "dev server on :3000"}); err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestATakenBackSessionGetsTheNoteItsLastTurnLeft(t *testing.T) {
 	t.Cleanup(func() { proc.Process.Kill() })
 	pid := strconv.Itoa(proc.Process.Pid)
 	live := func(status string) {
-		f.write(filepath.Join(server, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.remote+`","startedAt":1,"status":"`+status+`"}`)
+		f.write(filepath.Join(server, ".claude", "sessions"), pid+".json", `{"entrypoint":"cli","pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.remote+`","startedAt":1,"status":"`+status+`"}`)
 	}
 	request := func(note string) {
 		f.write(filepath.Join(server, ".magi", "wanted"), id+".json", `{"to":"laptop","pid":`+pid+`,"note":"`+note+`"}`)

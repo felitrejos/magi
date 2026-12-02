@@ -46,7 +46,7 @@ if [ "$1" = -p ]; then
     *--resume*) printf '{"session_id":"%s","result":"%s"}\n' "$id" "$(grep -o 'word [A-Z]*' "$transcript" | head -n 1 | cut -c 6-)" ;;
     *)
       mkdir -p "${transcript%/*}"
-      printf '{"cwd":"%s","type":"user","message":{"content":"%s"}}\n' "$PWD" "$6" > "$transcript"
+      printf '{"cwd":"%s","entrypoint":"cli","type":"user","message":{"content":"%s"}}\n' "$PWD" "$6" > "$transcript"
       printf '{"session_id":"%s","result":"ok"}\n' "$id" ;;
   esac
   exit

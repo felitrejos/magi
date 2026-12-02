@@ -275,7 +275,7 @@ fi
 const fakeClaude = "#!/bin/sh\n" + fakeAgents
 
 const fakeStart = `mkdir -p "$HOME/.claude/sessions"
-printf '{"pid":%s,"sessionId":"%s","cwd":"%s","startedAt":%s000,"bridgeSessionId":"bridge"}' $$ "$2" "$PWD" "$(date +%s)" > "$HOME/.claude/sessions/$$.json"
+printf '{"pid":%s,"sessionId":"%s","cwd":"%s","startedAt":%s000,"bridgeSessionId":"bridge","entrypoint":"cli"}' $$ "$2" "$PWD" "$(date +%s)" > "$HOME/.claude/sessions/$$.json"
 `
 
 const fakeClaudeThatStarts = "#!/bin/sh\n" + fakeAgents + fakeStart + "exec sleep 60\n"
@@ -438,7 +438,7 @@ func (f *fixture) handoffToServer(id string) Move {
 		f.t.Fatal(err)
 	}
 	transcript := filepath.Join(f.home, ".claude", "projects", slug, id+".jsonl")
-	f.write(filepath.Dir(transcript), id+".jsonl", `{"cwd":"`+f.local+`"}`+"\n")
+	f.write(filepath.Dir(transcript), id+".jsonl", `{"cwd":"`+f.local+`","entrypoint":"cli"}`+"\n")
 	return Move{
 		Kind:     "push",
 		HostName: "server",

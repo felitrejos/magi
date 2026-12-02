@@ -73,7 +73,7 @@ func arm(hostName, sessionID, note, digest string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(live, func(s liveSession) bool { return s.PID == pid && s.Entrypoint != "" && s.Entrypoint != "cli" }) {
+	if slices.ContainsFunc(live, func(s liveSession) bool { return s.PID == pid && s.Entrypoint != "cli" }) {
 		return notATerminalSession("this session")
 	}
 	list, err := describeSession(local, to, host, sessionID)

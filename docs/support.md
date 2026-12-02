@@ -110,9 +110,11 @@ network, and before the lists. It hasn't been measured since.
 - The app has no Time Sensitive notifications, so a Focus holds them
   back.
 - magi moves only sessions started with `claude` in a terminal, which
-  report the `entrypoint` `cli`. It refuses a session in the Claude
-  desktop app and a child of `claude rc`, which reports `sdk-cli`, and
-  it won't move them later either.
+  report the `entrypoint` `cli`. A session that isn't running is judged
+  by its transcript, and one with no `entrypoint` is refused too. magi
+  refuses a session in the Claude desktop app and a child of
+  `claude rc`, which reports `sdk-cli`, and it won't move them later
+  either.
 - A move between two other machines goes through this Mac. It doesn't
   run the project's `.magi.toml` setup, and copies only the secret files
   whose pattern both machines list.

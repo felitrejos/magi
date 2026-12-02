@@ -111,6 +111,10 @@ case $command in
       shift 2
     done
     ;;
+  entrypoint)
+    found=$(sed -n 's/.*"entrypoint":"\([^"]*\)".*/\1/p' "$1") || exit
+    printf '%s\n' "$found" | tail -n 1
+    ;;
   turns)
     if [ -f "$1" ]; then
       grep -F '"type":"user"' "$1" | grep -cv -e '"tool_result"' -e '"isMeta":true' -e '"type":"progress"' -e '\[magi\] This session was just handed off' || true

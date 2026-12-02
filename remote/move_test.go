@@ -42,7 +42,7 @@ func (f *fixture) localSession(id, status string) (sessionProc, string) {
 		f.t.Fatal(err)
 	}
 	transcript := filepath.Join(f.home, ".claude", "projects", slug, id+".jsonl")
-	f.write(filepath.Dir(transcript), id+".jsonl", `{"cwd":"`+f.local+`"}`+"\n")
+	f.write(filepath.Dir(transcript), id+".jsonl", `{"cwd":"`+f.local+`","entrypoint":"cli"}`+"\n")
 	proc := exec.Command(f.tool("claude-session-"+id[:8], "#!/bin/sh\nsleep 60\n"))
 	if err := proc.Start(); err != nil {
 		f.t.Fatal(err)
@@ -52,7 +52,7 @@ func (f *fixture) localSession(id, status string) (sessionProc, string) {
 	f.t.Cleanup(func() { proc.Process.Kill(); <-exited })
 	pid := strconv.Itoa(proc.Process.Pid)
 	f.write(filepath.Join(f.home, ".claude", "sessions"), pid+".json",
-		`{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.local+`","startedAt":1,"status":"`+status+`"}`)
+		`{"entrypoint":"cli","pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.local+`","startedAt":1,"status":"`+status+`"}`)
 	return sessionProc{proc.Process.Pid, exited}, transcript
 }
 
@@ -67,7 +67,7 @@ func TestMoveRefusesUnknownSessions(t *testing.T) {
 	f.moveHost(fakeClaudeThatStarts)
 	fresh := "0f0f0f0f-1111-2222-3333-eeeeeeeeeeee"
 	pid := strconv.Itoa(startFakeClaude(t, "60").Process.Pid)
-	f.write(filepath.Join(f.home, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+fresh+`","status":"idle"}`)
+	f.write(filepath.Join(f.home, ".claude", "sessions"), pid+".json", `{"entrypoint":"cli","pid":`+pid+`,"sessionId":"`+fresh+`","status":"idle"}`)
 	for id, want := range map[string]string{
 		fresh:                                  "session 0f0f0f0f hasn't started a conversation yet, so there's nothing to move",
 		"0f0f0f0f-1111-2222-3333-777777777777": "no Claude Code session 0f0f0f0f-1111-2222-3333-777777777777",
@@ -197,7 +197,7 @@ func TestMoveSessionSendsASessionThatWasQuitHereToAHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.write(filepath.Join(f.home, ".claude", "projects", slug), id+".jsonl", `{"cwd":"`+f.local+`"}`+"\n")
+	f.write(filepath.Join(f.home, ".claude", "projects", slug), id+".jsonl", `{"cwd":"`+f.local+`","entrypoint":"cli"}`+"\n")
 	callerPID = os.Getpid()
 	t.Cleanup(func() { callerPID = 0 })
 	if text, failed := f.call("move_session", map[string]any{"session": id, "to": "server"}); failed || !strings.Contains(text, "Moved session 7a7a7a7a to server") {
@@ -221,7 +221,7 @@ func TestMoveSessionBringsASessionHereFromAHost(t *testing.T) {
 	exited := make(chan error, 1)
 	go func() { exited <- proc.Wait() }()
 	pid := strconv.Itoa(proc.Process.Pid)
-	f.write(filepath.Join(server, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.remote+`","startedAt":1,"status":"idle"}`)
+	f.write(filepath.Join(server, ".claude", "sessions"), pid+".json", `{"entrypoint":"cli","pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.remote+`","startedAt":1,"status":"idle"}`)
 
 	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": f.machine().Name(), "digest": f.yes(id[:8], f.machine().Name())})
 	if failed || !strings.Contains(text, "Brought session 4d4d4d4d back from server to "+f.local) || strings.HasSuffix(strings.TrimSpace(text), "..") {
@@ -322,7 +322,7 @@ func TestAMoveNoLongerWantedStopsNothing(t *testing.T) {
 	proc, _ := f.localSession(id, "idle")
 	quit := "6f6f6f6f-1111-2222-3333-bbbbbbbbbbbb"
 	slug, _ := projectSlug(f.local)
-	f.write(filepath.Join(f.home, ".claude", "projects", slug), quit+".jsonl", `{"cwd":"`+f.local+`"}`+"\n")
+	f.write(filepath.Join(f.home, ".claude", "projects", slug), quit+".jsonl", `{"cwd":"`+f.local+`","entrypoint":"cli"}`+"\n")
 	for _, session := range []string{id, quit} {
 		_, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: session}, StillWanted: func() error { return errCancelled }})
 		if !errors.Is(err, errCancelled) || journaled(session) {

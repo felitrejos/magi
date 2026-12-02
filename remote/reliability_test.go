@@ -211,7 +211,7 @@ func TestSessionsAndTheirDiffsAreReadOverSSH(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	id := "0f0f0f0f-1111-2222-3333-555555555558"
-	f.write(filepath.Join(f.home, ".claude", "sessions"), strconv.Itoa(os.Getpid())+".json", `{"pid":`+strconv.Itoa(os.Getpid())+`,"sessionId":"`+id+`","cwd":"`+f.local+`","name":"fix login"}`)
+	f.write(filepath.Join(f.home, ".claude", "sessions"), strconv.Itoa(os.Getpid())+".json", `{"entrypoint":"cli","pid":`+strconv.Itoa(os.Getpid())+`,"sessionId":"`+id+`","cwd":"`+f.local+`","name":"fix login"}`)
 	f.write(f.local, "kept.txt", "changed")
 	f.write(f.local, "brand-new.txt", "new")
 	all, err := everySession(context.Background())

@@ -44,7 +44,7 @@ func (f *fixture) sessionRunningOnServer(server, id string) <-chan struct{} {
 	go func() { proc.Wait(); close(exited) }()
 	f.t.Cleanup(func() { proc.Process.Kill(); <-exited })
 	pid := strconv.Itoa(proc.Process.Pid)
-	f.write(filepath.Join(server, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.remote+`","startedAt":1,"status":"idle"}`)
+	f.write(filepath.Join(server, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.remote+`","startedAt":1,"status":"idle","entrypoint":"cli"}`)
 	return exited
 }
 

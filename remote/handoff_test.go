@@ -168,10 +168,15 @@ func TestAFailedHandoffLeavesNoTabAndARetryPicksUpFromIt(t *testing.T) {
 	f.messUp(f.local)
 	h = agreed(t, runMove, h)
 	aside := filepath.Join(f.home, "aside.jsonl")
-	if err := os.Rename(h.Session.Transcript, aside); err != nil {
-		t.Fatal(err)
+	h.Progress = func(step string) {
+		if step == "transcript" {
+			if err := os.Rename(h.Session.Transcript, aside); err != nil {
+				t.Error(err)
+			}
+		}
 	}
 	_, err := h.Run(context.Background())
+	h.Progress = nil
 	if err == nil || !strings.Contains(err.Error(), "transcript") || !strings.Contains(err.Error(), "trying again updates it") {
 		t.Fatalf("err = %v, want a transcript failure that says a retry updates the copy", err)
 	}
