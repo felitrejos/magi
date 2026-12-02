@@ -232,7 +232,6 @@ struct ScopeCaption: View {
             answers ? nil : machine.quiet(now: now),
             machine.bootedAt.map { "up \(span(now.timeIntervalSince($0)))" },
             machine.battery.flatMap { $0.onBattery ? "on battery \($0.percent)%" : nil },
-            machine.relayed == true ? "relayed" : nil,
         ].compactMap(\.self)
     }
 }

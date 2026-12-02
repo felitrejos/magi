@@ -225,7 +225,10 @@ struct Snapshots {
 
     @Test func settings() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
-        let full = try await store(machines(sessions: true))
+        let folder = home.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try fixture("machines.json").write(to: folder.appending(path: "machines.json"))
+        let full = try await store(machines(sessions: true), in: folder)
         let bare = try await store([:])
         let quiet = try await store(machines(sessions: false).mapValues { $0.merging(["answering": false]) { $1 } })
         UserDefaults.standard.set("cpu,memory,temperature,disk,network", forKey: Defaults.modules)
@@ -446,7 +449,7 @@ struct Snapshots {
                 ] : [],
             ],
             "homelab": [
-                "answering": true, "ssh": "homelab", "cores": 12, "load": 3.1, "relayed": true,
+                "answering": true, "ssh": "homelab", "cores": 12, "load": 3.1,
                 "memory": ["usedMB": 6450, "totalMB": 15384], "disk": ["usedMB": 1212000, "totalMB": 1875626], "swap": ["usedMB": 0, "totalMB": 2048],
                 "bootedAt": stamp(now.addingTimeInterval(-6 * 60)),
                 "sample": ["cpu": 26, "temp": critical ? 83 : 54],

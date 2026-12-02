@@ -47,7 +47,7 @@ enum Host: Equatable {
 enum Route: Equatable {
     case link(URL)
     case remoteControl(URL)
-    case rex(ssh: String?, session: String, block: String)
+    case rex(label: String?, session: String, block: String)
     case app(String, tty: String?)
 }
 
@@ -72,7 +72,7 @@ extension Row {
             return .link(url)
         }
         if rexInstalled, let rex = session.rex, rex.session.hasPrefix("session:"), rex.block.hasPrefix("block:") {
-            return .rex(ssh: remote, session: rex.session, block: rex.block)
+            return .rex(label: remote == nil ? nil : machine, session: rex.session, block: rex.block)
         }
         if remote == nil, let app = session.app, app != BundleID.claude {
             return .app(app, tty: session.tty)
@@ -127,30 +127,8 @@ enum Script {
         (["tell application id \(scripted(app))"] + lines + ["end tell"]).flatMap { ["-e", $0] }
     }
 
-    static func rexLabel(ssh: String, hosts: Data) throws -> String? {
-        let machine = hostName(ssh)
-        return try JSONDecoder().decode(Hosts.self, from: hosts).hosts.first { $0.host.endpoints.contains { $0.hasPrefix("ssh://") && hostName(String($0.dropFirst(6))) == machine } }?.host.label
-    }
-
-    private static func hostName(_ destination: String) -> Substring? {
-        destination.split(separator: "@").last
-    }
-
     static func rexClient(_ clients: Data, label: String) throws -> String? {
         try JSONDecoder.rex.decode(Clients.self, from: clients).clients.last { $0.info?.kind == "app" && $0.info?.label == label && $0.connectionState == "connected" }?.clientId
-    }
-
-    private struct Hosts: Decodable {
-        let hosts: [Entry]
-
-        struct Entry: Decodable {
-            let host: Server
-        }
-
-        struct Server: Decodable {
-            let label: String
-            let endpoints: [String]
-        }
     }
 
     private struct Clients: Decodable {
@@ -209,13 +187,9 @@ enum Opener {
         case let .remoteControl(url):
             guard let url = route.host == .app(BundleID.claude) ? Script.inClaude(url) : url else { throw Failure.notFound("a claude link for \(url)") }
             try await NSWorkspace.shared.open(url, configuration: .init())
-        case let .rex(ssh, session, block):
+        case let .rex(label, session, block):
             let rex = try await rex(until: deadline)
-            var server: [String] = []
-            if let ssh {
-                guard let label = try Script.rexLabel(ssh: ssh, hosts: await run(rex, ["hosts", "list", "--json"], until: deadline)) else { throw Failure.notFound("a Rex host for \(ssh)") }
-                server = ["-S", label]
-            }
+            let server = label.map { ["-S", $0] } ?? []
             guard let name = SCDynamicStoreCopyComputerName(nil, nil) as String? else { throw Failure.notFound("this Mac's name") }
             try await NSWorkspace.shared.openApplication(at: try required(BundleID.rex), configuration: .init())
             while true {

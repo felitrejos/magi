@@ -9,11 +9,13 @@ final class Store {
     private(set) var machines: [String: Machine] = [:]
     private(set) var rows: [Row] = []
     private(set) var answering: Set<String> = []
+    private(set) var hosts: [RexHost] = []
     private var transfers: [String: Transfer] = [:]
 
     @ObservationIgnored private let live: URL
     @ObservationIgnored private let requests: URL
     @ObservationIgnored private let moves: URL
+    @ObservationIgnored private let hostsFile: URL
     @ObservationIgnored private let watch: any DispatchSourceFileSystemObject
     @ObservationIgnored private let reports: any DispatchSourceFileSystemObject
     @ObservationIgnored private let deadline = DispatchSource.makeTimerSource(queue: .main)
@@ -27,17 +29,22 @@ final class Store {
         live = home.appending(path: "live")
         requests = home.appending(path: "requests")
         moves = home.appending(path: "moves.json")
+        hostsFile = home.appending(path: "machines.json")
         try? FileManager.default.createDirectory(at: live, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         watch = DispatchSource.makeFileSystemObjectSource(fileDescriptor: open(live.path, O_EVTONLY), eventMask: [.write, .extend], queue: .main)
         reports = DispatchSource.makeFileSystemObjectSource(fileDescriptor: open(home.path, O_EVTONLY), eventMask: .write, queue: .main)
         watch.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.read() } }
         watch.activate()
-        reports.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.follow() } }
+        reports.setEventHandler { [weak self] in MainActor.assumeIsolated {
+            self?.follow()
+            self?.listHosts()
+        } }
         reports.activate()
         deadline.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.evaluate() } }
         deadline.activate()
         read()
         follow()
+        listHosts()
     }
 
     var here: String? {
@@ -195,6 +202,10 @@ final class Store {
             transfers[entry.session] = Transfer(row: Row(machine: entry.from, remote: machines[entry.from]?.remote, session: session), request: Request(id: entry.request, kind: .move, session: entry.session, from: entry.from, to: entry.to, digest: nil), stage: entry.stage, heard: true)
         }
         arrange()
+    }
+
+    private func listHosts() {
+        hosts = (try? JSONDecoder.magi.decode(RexHosts.self, from: Data(contentsOf: hostsFile)))?.machines ?? []
     }
 
     private func arrange() {

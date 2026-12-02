@@ -93,7 +93,7 @@ struct SettingsView: View {
                 Tab(pane.title, systemImage: pane.symbol, value: pane) {
                     VStack(alignment: .leading, spacing: 15) {
                         switch pane {
-                        case .general: General()
+                        case .general: General(store: store)
                         case .notifications:
                             SettingSection(title: "Notifications") { Notify(permission: permission) }
                             SettingSection(title: "Sound") { Sound() }
@@ -214,6 +214,7 @@ struct FillButton: ButtonStyle {
 }
 
 struct General: View {
+    let store: Store
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -249,6 +250,31 @@ struct General: View {
         SettingSection(title: "Menu Bar") {
             MenuBar()
         }
+        if !store.hosts.isEmpty {
+            SettingSection(title: "Machines") {
+                SettingCard {
+                    ForEach(store.hosts, id: \.label) { host in
+                        SettingRow(title: host.label, subtitle: host.subtitle) {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(host.reachable ? Color.green : .red)
+                                    .frame(width: 6, height: 6)
+                                Text(host.reachable ? "Reachable" : "Unreachable")
+                                    .font(rowFont)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+extension RexHost {
+    var subtitle: String? {
+        let facts = [rex.map { "Rex \($0)" }, setUp ? nil : "Ask Claude to \u{201C}set up magi with \(label)\u{201D}."].compactMap(\.self)
+        return facts.isEmpty ? nil : facts.joined(separator: " \u{00B7} ")
     }
 }
 

@@ -25,7 +25,6 @@ struct LiveTests {
         #expect(laptop.swap?.usedMB == 1536 && laptop.swap?.totalMB == 4096)
         #expect(laptop.bootedAt?.timeIntervalSince1970 == 1794989525)
         #expect(laptop.battery?.percent == 64 && laptop.battery?.onBattery == true)
-        #expect(laptop.relayed == nil && box.relayed == true)
         #expect(box.pressure == nil && box.swap == nil && box.bootedAt == nil && box.battery == nil)
         #expect(laptop.history?.first?.at == 1795189563)
         #expect(laptop.history?.count == 3 && laptop.sessions[1].cpuHistory?.map(\.cpu) == [4, 6])
@@ -49,7 +48,7 @@ struct LiveTests {
     @Test func measuresEachModuleWithDataAndColorsItByItsThresholds() {
         func machine(_ readings: [(cpu: Int?, temp: Double?, thermal: Int?)] = [], critical: Double? = nil, disk: Int = 100, pressure: Pressure? = nil) -> Machine {
             let history = readings.enumerated().map { Reading(at: Double($0.offset * 30), cpu: $0.element.cpu, temp: $0.element.temp, thermal: $0.element.thermal, rx: nil, tx: nil) }
-            return Machine(answering: true, heard: nil, ssh: nil, cores: 10, load: 1, memory: Space(usedMB: 1, totalMB: 2), disk: Space(usedMB: disk, totalMB: 1000), sessions: [], pressure: pressure, swap: nil, bootedAt: nil, battery: nil, critical: critical, relayed: nil, history: history, top: nil, memoryParts: nil, volumes: nil, interfaces: nil, sensors: nil)
+            return Machine(answering: true, heard: nil, ssh: nil, cores: 10, load: 1, memory: Space(usedMB: 1, totalMB: 2), disk: Space(usedMB: disk, totalMB: 1000), sessions: [], pressure: pressure, swap: nil, bootedAt: nil, battery: nil, critical: critical, history: history, top: nil, memoryParts: nil, volumes: nil, interfaces: nil, sensors: nil)
         }
         func health(_ machine: Machine, _ module: Module) -> Health? {
             machine.measures([module]).first?.health

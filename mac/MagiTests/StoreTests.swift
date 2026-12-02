@@ -42,6 +42,19 @@ struct StoreTests {
         await until { !store.answering.contains("laptop") }
         #expect(Date.now.timeIntervalSince(heard) >= Machine.quietAfter)
     }
+
+    @Test func listsTheMachinesFileAsTheWatcherRewritesItAndNoneWithoutIt() async throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = Store(home: home)
+        #expect(store.hosts.isEmpty)
+        let file = home.appending(path: "machines.json")
+        try fixture("machines.json").write(to: file, options: .atomic)
+        await until { store.hosts == [RexHost(label: "homelab", reachable: true, setUp: true, rex: "0.1.0-preview.27"), RexHost(label: "box", reachable: false, setUp: true, rex: nil), RexHost(label: "studio", reachable: true, setUp: false, rex: "0.1.0-preview.27")] }
+        try Data(#"{"machines":[{"label":"studio","reachable":false,"setUp":true}]}"#.utf8).write(to: file, options: .atomic)
+        await until { store.hosts == [RexHost(label: "studio", reachable: false, setUp: true, rex: nil)] }
+        try FileManager.default.removeItem(at: file)
+        await until { store.hosts.isEmpty }
+    }
 }
 
 func publish(_ data: Data, as name: String, in home: URL) throws {

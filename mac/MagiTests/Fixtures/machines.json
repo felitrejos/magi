@@ -1,1 +1,1 @@
-{"machines":[{"label":"homelab","reachable":true,"setUp":true,"rex":"0.1.0-preview.27"},{"label":"studio","reachable":false,"setUp":false}]}
+{"machines":[{"label":"homelab","reachable":true,"setUp":true,"rex":"0.1.0-preview.27"},{"label":"box","reachable":false,"setUp":true},{"label":"studio","reachable":true,"setUp":false,"rex":"0.1.0-preview.27"}]}

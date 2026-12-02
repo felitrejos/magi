@@ -16,7 +16,6 @@ struct Machine: Decodable {
     let bootedAt: Date?
     let battery: Battery?
     let critical: Double?
-    let relayed: Bool?
     let history: [Reading]?
     let top: Top?
     let memoryParts: [MemoryPart]?
@@ -32,6 +31,17 @@ struct Machine: Decodable {
         guard answering, let heard else { return false }
         return now.timeIntervalSince(heard) <= Machine.quietAfter
     }
+}
+
+struct RexHosts: Decodable {
+    let machines: [RexHost]
+}
+
+struct RexHost: Decodable, Equatable {
+    let label: String
+    let reachable: Bool
+    let setUp: Bool
+    let rex: String?
 }
 
 struct Space: Decodable {
