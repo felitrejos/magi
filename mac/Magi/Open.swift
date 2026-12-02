@@ -145,7 +145,7 @@ enum Script {
 
     static func focusInRex(label: String?, block: String) throws -> [String] {
         let args = try JSONSerialization.data(withJSONObject: ["block": block], options: .sortedKeys)
-        return (label.map { ["-S", $0] } ?? []) + ["do", "-", "--args", String(decoding: args, as: UTF8.self)]
+        return ["--autostart=false"] + (label.map { ["-S", $0] } ?? []) + ["do", "-", "--args", String(decoding: args, as: UTF8.self)]
     }
 
     static let focusInRexLua = try! String(contentsOf: Bundle(for: Resources.self).url(forResource: "focus", withExtension: "lua")!, encoding: .utf8)
@@ -168,9 +168,9 @@ enum Opener {
                 try await perform(route, until: .now + .seconds(10))
             } catch {
                 log.error("Opening \(String(describing: route), privacy: .public) failed: \(String(describing: error), privacy: .public)")
-                guard (error as? Failure)?.deniedAutomation == true else { return NSSound.beep() }
+                guard let refused = error as? Refused else { return NSSound.beep() }
                 let alert = NSAlert()
-                alert.messageText = "Allow magi to control \(route.host.name)"
+                alert.messageText = "Allow magi to control \(refused.host.name)"
                 alert.informativeText = "magi needs it to show the session there. It's in System Settings, under Privacy & Security, then Automation."
                 NSApp.activate()
                 alert.runModal()
@@ -178,7 +178,19 @@ enum Opener {
         }
     }
 
+    struct Refused: Error {
+        let host: Host
+    }
+
     private static func perform(_ route: Route, until deadline: ContinuousClock.Instant) async throws {
+        do {
+            try await steps(route, until: deadline)
+        } catch let failure as Failure where failure.deniedAutomation {
+            throw Refused(host: route.host)
+        }
+    }
+
+    private static func steps(_ route: Route, until deadline: ContinuousClock.Instant) async throws {
         switch route {
         case let .link(url):
             try await NSWorkspace.shared.open(url, configuration: .init())

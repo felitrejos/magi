@@ -125,7 +125,10 @@ network, and before the lists. It hasn't been measured since.
   come to the front as an app, not at the session's window.
 - A new tab from a move or task shows in your Rex app only when Remote
   Control is on in Rex's settings. A click on the session in the menu
-  bar app opens it either way.
+  bar app opens it either way. If Rex no longer has that tab, or Rex on
+  that machine can't be reached, the click opens the session the way it
+  would without Rex: its Remote Control link, or the terminal app it
+  runs in.
 - On a Mac, magi doesn't install Rex. You do.
 - The nightly depends on one Claude account, and only raises the newest
   tested version. The list of failing versions is edited by hand.
