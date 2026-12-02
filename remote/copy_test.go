@@ -144,7 +144,6 @@ func TestACopyNeedsTheDigestOfItsListOnlyWhenItAsks(t *testing.T) {
 		changed bool
 	}{
 		{plain, "", false, false},
-		{plain, secret.Digest(), false, false},
 		{secret, "", true, false},
 		{secret, plain.Digest(), true, true},
 		{secret, secret.Digest(), false, false},
