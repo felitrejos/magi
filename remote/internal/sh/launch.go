@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -69,25 +68,18 @@ func (x Rex) do(v any, autostart bool, op string, args map[string]any) error {
 }
 
 func (x Rex) Start(group, label, dir string, command []string, focus bool) (Tab, error) {
-	unlock, err := holdStarts(x.Machine.Name())
-	if err != nil {
-		return Tab{}, err
-	}
-	defer unlock()
+	return x.start(true, group, label, dir, command, focus)
+}
+
+func (x Rex) start(autostart bool, group, label, dir string, command []string, focus bool) (Tab, error) {
 	var t struct {
 		Session, Window, Block string
 		Created                bool
 	}
-	err = x.do(&t, true, "start", map[string]any{"group": group, "label": label, "cwd": dir, "command": WithLocalBin(command...), "focus": focus})
+	err := store.Hold(x.Machine.Context(), filepath.Join("starts", x.Machine.Name()+".lock"), func() error {
+		return x.do(&t, autostart, "start", map[string]any{"group": group, "label": label, "cwd": dir, "command": WithLocalBin(command...), "focus": focus})
+	})
 	return Tab{Session: t.Session, Window: t.Window, Block: t.Block, SessionCreated: t.Created}, err
-}
-
-func holdStarts(machine string) (func(), error) {
-	path, err := store.Dir(filepath.Join("starts", machine+".lock"))
-	if err != nil {
-		return nil, err
-	}
-	return store.Wait(path)
 }
 
 func (x Rex) Split(session, anchor, dir string, commands [][]string) error {
@@ -116,14 +108,12 @@ func (x Rex) Show(tab Tab) ([]string, error) {
 	return []string{fmt.Sprintf("Rex on %s (%d connected)", x.Machine.Name(), r.Shown)}, errors.Join(errs...)
 }
 
-const CleanupBudget = 15 * time.Second
-
 func (x Rex) StartRecorded(group, label, dir string, command []string, focus bool, record func(tab Tab, instance string) error) error {
 	status, err := x.Status()
 	if err != nil {
 		return err
 	}
-	tab, err := x.Start(group, label, dir, command, focus)
+	tab, err := x.start(false, group, label, dir, command, focus)
 	if err != nil {
 		return err
 	}
@@ -145,6 +135,9 @@ func (x Rex) Discard(tab Tab) error {
 }
 
 func (x Rex) Stop(tab Tab) error {
+	if tab.Window == "" {
+		return nil
+	}
 	return gone(x.do(nil, false, "stop", tab.args()))
 }
 

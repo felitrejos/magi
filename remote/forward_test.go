@@ -171,11 +171,15 @@ func TestAMovedSessionsPortsAreForwardedAsItsProgramsOpenAndCloseThem(t *testing
 	if !strings.Contains(text, fmt.Sprintf("localhost:%d  forwarding", open)) {
 		t.Errorf("status:\n%s", text)
 	}
-	f.portsChanged(session, claude, "partial")
-	time.Sleep(300 * time.Millisecond)
-	if got := f.forwards(); !slices.Equal(got, []string{forwarding}) {
-		t.Errorf("after a partial look found no ports, forwards = %q, want the open port kept", got)
+	extra := freePort(t)
+	f.portsChanged(session, claude, "partial", extra)
+	kept := []string{forwarding, fmt.Sprintf("server %s %d:localhost:%d active", session, extra, extra)}
+	slices.Sort(kept)
+	if got := f.waitForForwards(kept...); !slices.Equal(got, kept) {
+		t.Errorf("after a partial look found only another port, forwards = %q, want %q", got, kept)
 	}
+	f.portsChanged(session, claude, "ok", open)
+	f.waitForForwards(forwarding)
 	f.write(f.rexState("blocks", claude), "ports-fail", "")
 	if err := (sh.Rex{Machine: f.machine()}).Split(session, claude, f.remote, [][]string{{"sleep", "60"}}); err != nil {
 		t.Fatal(err)
@@ -249,6 +253,11 @@ func TestAMovedSessionsPortsAreForwardedThroughRexAndShownInStatus(t *testing.T)
 	}
 	if err := startForwards(f.machine(), forwardRecord{Session: "0f0f0f0f-1111-2222-3333-999999999998", Project: "web", Host: "server", RexSession: f.rexSession("acme"), Ports: []int{3001}}); err == nil || f.read(f.rexState(), "autostarted") != "<missing>" {
 		t.Errorf("following ports while Rex is down here gave %v, and started Rex: %v", err, f.read(f.rexState(), "autostarted") != "<missing>")
+	}
+	os.Remove(f.rexState("down"))
+	f.write(f.rexState(), "quits-after-status", "")
+	if err := startForwards(f.machine(), forwardRecord{Session: "0f0f0f0f-1111-2222-3333-999999999998", Project: "web", Host: "server", RexSession: f.rexSession("acme"), Ports: []int{3001}}); err == nil || f.read(f.rexState(), "autostarted") != "<missing>" {
+		t.Errorf("following ports as Rex quit here gave %v, and started Rex: %v", err, f.read(f.rexState(), "autostarted") != "<missing>")
 	}
 }
 
@@ -326,9 +335,6 @@ func TestTheWatcherReopensForwardsAsSoonAsRexSaysTheyClosedOrRexRestarted(t *tes
 	if f.read(filepath.Dir(legacy), filepath.Base(legacy)) != "<missing>" {
 		t.Error("a record from magi 1 is still there")
 	}
-	if calls := f.read(f.rexState(), "calls"); strings.Count(calls, "-S server forward new") != 1 {
-		t.Errorf("a forward that kept running was started again:\n%s", calls)
-	}
 	f.subscribed("all")
 	f.write(f.rexState(), "start-fails", "ports · ")
 	f.closeWindowOf(f.blockIn("magi", "ports · api"))
@@ -343,6 +349,9 @@ func TestTheWatcherReopensForwardsAsSoonAsRexSaysTheyClosedOrRexRestarted(t *tes
 	if got := f.waitForForwards(active); !slices.Equal(got, []string{active}) || strings.Count(f.rexWindows(), "magi ports · api") != 1 {
 		t.Fatalf("after its window closed, forwards = %q and windows %q, want %q reopened once", got, f.rexWindows(), active)
 	}
+	if calls := f.read(f.rexState(), "calls"); strings.Count(calls, "-S server forward new") != 2 {
+		t.Errorf("the forward was started other than once at first and once when its window closed:\n%s", calls)
+	}
 	_, follower := f.blockIn("magi", "ports · api")
 	f.write(f.rexState(), "down", "")
 	f.write(f.rexState(), "instance", "second")
@@ -351,8 +360,14 @@ func TestTheWatcherReopensForwardsAsSoonAsRexSaysTheyClosedOrRexRestarted(t *tes
 			syscall.Kill(-b.PID, syscall.SIGKILL)
 		}
 	}
-	time.Sleep(300 * time.Millisecond)
-	os.Remove(f.rexState("down"))
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if found, _ := filepath.Glob(f.rexState("subscribed", "all-*")); len(found) == 0 {
+			break
+		}
+	}
+	if err := os.Remove(f.rexState("down")); err != nil {
+		t.Fatal(err)
+	}
 	if got := f.waitForForwards(active); !slices.Equal(got, []string{active}) {
 		t.Errorf("after Rex restarted, forwards = %q, want %q", got, active)
 	}
@@ -392,5 +407,28 @@ func TestAFollowerWhoseSessionEndedLeavesANewerForwardAlone(t *testing.T) {
 	}
 	if got, err := readForward(path); err != nil || !got.Started.Equal(record.Started) {
 		t.Errorf("after the older follower ended, the forward record is %+v (%v), want the newer one kept", got, err)
+	}
+}
+
+func TestTheWatcherReopensAFollowerThatKeepsExitingAtMostOncePerRecheck(t *testing.T) {
+	f := newFixture(t)
+	was := forwardRecheck
+	forwardRecheck = time.Second
+	t.Cleanup(func() { forwardRecheck = was })
+	shell := f.rexStart("acme", "shell", "sleep", "60")
+	ctx, cancel := context.WithCancel(context.Background())
+	kept := make(chan struct{})
+	go func() { keepForwards(ctx, log.New(io.Discard, "", 0)); close(kept) }()
+	t.Cleanup(func() { cancel(); <-kept })
+	f.subscribed("all")
+	f.write(filepath.Join(f.home, ".magi", "bin"), "magi", "#!/bin/sh\nexit 0\n")
+	if err := startForwards(f.machine(), forwardRecord{Session: "0f0f0f0f-1111-2222-3333-999999999994", Project: "api", Host: "server", RexSession: shell.Session, Window: shell.Window}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(forwardRecheck)
+	before := strings.Count(f.read(f.rexState(), "calls"), `"label":"ports · api"`)
+	time.Sleep(3 * forwardRecheck)
+	if starts := strings.Count(f.read(f.rexState(), "calls"), `"label":"ports · api"`) - before; starts > 4 {
+		t.Errorf("a follower that exits at once was started %d times in %s, want at most one reopen per %s", starts, 3*forwardRecheck, forwardRecheck)
 	}
 }

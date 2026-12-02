@@ -20,6 +20,7 @@ import (
 const (
 	recoverBudget = 15 * time.Second
 	finishBudget  = 10 * time.Second
+	cleanupBudget = 15 * time.Second
 )
 
 type moveJournal struct {
@@ -298,7 +299,7 @@ func (r *recovery) finish() (string, error) {
 			note = r.follow()
 		}
 	} else {
-		errs = append(errs, closeRecordedTab(r.remote, j.Session), closeForwards(r.here.m, j.Session), unshareAgent(r.here.m, j.Session))
+		errs = append(errs, closeRecordedTab(r.remote, j.Session), closeSessionForwards(r.here.m, j.Session))
 	}
 	entries, err := readLog()
 	if err == nil && !slices.ContainsFunc(entries, func(e logEntry) bool { return e.Session == j.Session && e.Kind == j.Kind && !e.Time.Before(j.Started) }) {
@@ -351,7 +352,7 @@ func (r *recovery) undo() (string, error) {
 	}
 	errs := []error{retireTranscript(to.m, to.transcript, from.name)}
 	if j.Kind == "push" {
-		errs = append(errs, closeForwards(r.here.m, j.Session), unshareAgent(r.here.m, j.Session))
+		errs = append(errs, closeSessionForwards(r.here.m, j.Session))
 	}
 	if j.reached("finish", "retire") {
 		errs = append(errs, clearMoved(from.m, j.Session))

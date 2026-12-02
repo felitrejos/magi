@@ -94,8 +94,12 @@ func shareAgent(local sh.Machine, host, rexSession, group, user string) error {
 		if !slices.Contains(a.Users, user) {
 			a.Users = append(a.Users, user)
 		}
-		if up, err := (sh.Rex{Machine: local}).Alive(a.Tab, a.Instance); err != nil || up {
-			return errors.Join(err, store.WriteJSON(path, a))
+		up, err := (sh.Rex{Machine: local}).Alive(a.Tab, a.Instance)
+		if err != nil {
+			return err
+		}
+		if up {
+			return store.WriteJSON(path, a)
 		}
 		return openAgent(local, a, socket)
 	})

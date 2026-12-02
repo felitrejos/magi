@@ -84,7 +84,7 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		return nil, err
 	}
 	removeCopy := func(err error) error {
-		cleanup, cancel := context.WithTimeout(context.Background(), sh.CleanupBudget)
+		cleanup, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 		defer cancel()
 		if _, rmErr := sh.Run(remote.With(cleanup), taskScript, "remove", t.Dir); rmErr != nil {
 			return fmt.Errorf("%w; removing the task's copy at %s on %s also failed: %v", err, t.Dir, spec.Host, rmErr)
@@ -144,14 +144,14 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 	if agent {
 		note, err := giveAgent(local, remote, spec.Host, tab.Session, group, t.ID, t.Dir)
 		if err != nil {
-			return nil, removeCopy(errors.Join(err, launcher.Discard(tab), unshareAgent(local, t.ID)))
+			return nil, removeCopy(errors.Join(err, abandonTab(remote, local, tab, t.ID)))
 		}
 		if note != "" {
 			res.Notes = append(res.Notes, note)
 		}
 	}
 	if err := waitForTask(remote, t.Dir); err != nil {
-		return nil, removeCopy(errors.Join(err, launcher.Discard(tab), unshareAgent(local, t.ID)))
+		return nil, removeCopy(errors.Join(err, abandonTab(remote, local, tab, t.ID)))
 	}
 	t.Tab, t.Where, t.Starting = tab, launcher.Where(group), false
 	if spec.Kind == kindSession {
@@ -164,13 +164,18 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		}
 	}
 	if err := t.save(); err != nil {
-		cleanup, cancel := context.WithTimeout(context.Background(), sh.CleanupBudget)
+		cleanup, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 		defer cancel()
-		launcher.Machine = remote.With(cleanup)
-		_, cancelErr := sh.Run(launcher.Machine, taskScript, "cancel", t.Dir)
-		return nil, removeCopy(errors.Join(err, cancelErr, launcher.Discard(tab), unshareAgent(local, t.ID)))
+		_, cancelErr := sh.Run(remote.With(cleanup), taskScript, "cancel", t.Dir)
+		return nil, removeCopy(errors.Join(err, cancelErr, abandonTab(remote, local, tab, t.ID)))
 	}
 	return res, nil
+}
+
+func abandonTab(remote, local sh.Machine, tab sh.Tab, task string) error {
+	cleanup, cancel := context.WithTimeout(context.Background(), cleanupBudget)
+	defer cancel()
+	return errors.Join(sh.Rex{Machine: remote.With(cleanup)}.Discard(tab), unshareAgent(local.With(cleanup), task))
 }
 
 const launchWait = 20 * time.Second

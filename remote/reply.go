@@ -90,14 +90,14 @@ func replyTask(ctx context.Context, id, message string) (*started, error) {
 	if agent {
 		note, err := giveAgent(local, r, t.Host, tab.Session, t.Group, t.ID, t.Dir)
 		if err != nil {
-			return nil, errors.Join(err, launcher.Discard(tab), unshareAgent(local, t.ID))
+			return nil, errors.Join(err, abandonTab(r, local, tab, t.ID))
 		}
 		if note != "" {
 			res.Notes = append(res.Notes, note)
 		}
 	}
 	if err := waitForTask(r, t.Dir); err != nil {
-		return nil, errors.Join(err, launcher.Discard(tab), unshareAgent(local, t.ID))
+		return nil, errors.Join(err, abandonTab(r, local, tab, t.ID))
 	}
 	t.Outcome, t.Tab, t.Reply = nil, tab, message
 	t.Turn++

@@ -5,9 +5,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
 func (f *fixture) agentHost(api string) {
@@ -99,69 +102,42 @@ func TestTasksOnAHostThatGetsTheSSHAgentShareOneForwardUntilTheLastIsCollected(t
 	}
 }
 
-func TestAHostOnAnOldRexRunsTheTaskWithoutTheSSHAgentAndSaysWhy(t *testing.T) {
-	f := newFixture(t)
-	f.agentHost("24")
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: "true"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if notes := strings.Join(s.Notes, "\n"); !strings.Contains(notes, "this machine's SSH agent can't be forwarded to server: its Rex has API revision 24, and forwarding needs 31") {
-		t.Errorf("notes = %q", notes)
-	}
-	if agents := f.agentForwards(); len(agents) > 0 {
-		t.Errorf("agent forwards = %q, want none", agents)
-	}
-	if r := f.waitForTask(s.Task.ID); r.State.State != "done" {
-		t.Errorf("the task ended %+v", r.State)
-	}
-}
-
-func TestATaskRunsWithoutTheSSHAgentWhenRexHereDoesntAnswer(t *testing.T) {
-	f := newFixture(t)
-	f.agentHost("31")
-	f.write(f.home, "rex-status-fails", "")
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: "true"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if notes := strings.Join(s.Notes, "\n"); !strings.HasPrefix(notes, "forwarding this machine's SSH agent to server failed: ") {
-		t.Errorf("notes = %q", notes)
-	}
-	if agents := f.agentForwards(); len(agents) > 0 {
-		t.Errorf("agent forwards = %q, want none", agents)
-	}
-	if r := f.waitForTask(s.Task.ID); r.State.State != "done" {
-		t.Errorf("the task ended %+v", r.State)
+func TestATaskThatCantGetTheSSHAgentRunsWithoutItAndSaysWhy(t *testing.T) {
+	for _, c := range []struct {
+		why, api, knob, note string
+	}{
+		{"its Rex is too old", "24", "", "this machine's SSH agent can't be forwarded to server: its Rex has API revision 24, and forwarding needs 31"},
+		{"Rex here doesn't answer", "31", "rex-status-fails", "forwarding this machine's SSH agent to server failed: "},
+	} {
+		t.Run(c.why, func(t *testing.T) {
+			f := newFixture(t)
+			f.agentHost(c.api)
+			if c.knob != "" {
+				f.write(f.home, c.knob, "")
+			}
+			s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: "true"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if notes := strings.Join(s.Notes, "\n"); !strings.HasPrefix(notes, c.note) {
+				t.Errorf("notes = %q", notes)
+			}
+			if agents := f.agentForwards(); len(agents) > 0 {
+				t.Errorf("agent forwards = %q, want none", agents)
+			}
+			if r := f.waitForTask(s.Task.ID); r.State.State != "done" {
+				t.Errorf("the task ended %+v", r.State)
+			}
+		})
 	}
 }
 
-func TestAMovedSessionGetsTheSSHAgentUntilItComesBack(t *testing.T) {
-	f := newFixture(t)
-	f.agentHost("31")
-	id := "0f0f0f0f-1111-2222-3333-999999999990"
-	m := f.handoffToServer(id)
-	m.Host.ForwardAgent = true
-	res, err := agreed(t, runMove, m).Run(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if agents := f.agentForwardsSettled(1); len(agents) != 1 {
-		t.Fatalf("after the move, agent forwards = %q, want one; notes %q", agents, res.Noted())
-	}
-	if _, err := agreed(t, runMove, Move{Kind: "pull", HostName: "server", Host: m.Host, Session: remoteSession{ID: id}, NoTab: true, Out: io.Discard}).Run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if agents, windows := f.agentForwardsSettled(0), f.rexWindows(); len(agents) > 0 || strings.Contains(windows, "ssh agent") {
-		t.Errorf("after the session came back, agent forwards = %q and windows %q, want none", agents, windows)
-	}
-}
-
-func TestAMoveDoesntWaitForItsSSHAgentForwardToConnect(t *testing.T) {
+func TestAMovedSessionGetsTheSSHAgentWithoutWaitingForItUntilItComesBack(t *testing.T) {
 	f := newFixture(t)
 	f.agentHost("31")
 	f.write(f.rexState(), "agent-connecting", "")
-	m := f.handoffToServer("0f0f0f0f-1111-2222-3333-999999999991")
+	id := "0f0f0f0f-1111-2222-3333-999999999990"
+	m := f.handoffToServer(id)
 	m.Host.ForwardAgent = true
 	res, err := agreed(t, runMove, m).Run(context.Background())
 	if err != nil {
@@ -171,7 +147,13 @@ func TestAMoveDoesntWaitForItsSSHAgentForwardToConnect(t *testing.T) {
 		t.Errorf("the move waited on its SSH agent forward; notes %q, calls:\n%s", res.Noted(), calls)
 	}
 	if agents := f.agentForwardsSettled(1); len(agents) != 1 {
-		t.Errorf("after the move, agent forwards = %q, want one; notes %q", agents, res.Noted())
+		t.Fatalf("after the move, agent forwards = %q, want one; notes %q", agents, res.Noted())
+	}
+	if _, err := agreed(t, runMove, Move{Kind: "pull", HostName: "server", Host: m.Host, Session: remoteSession{ID: id}, NoTab: true, Out: io.Discard}).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if agents, windows := f.agentForwardsSettled(0), f.rexWindows(); len(agents) > 0 || strings.Contains(windows, "ssh agent") {
+		t.Errorf("after the session came back, agent forwards = %q and windows %q, want none", agents, windows)
 	}
 }
 
@@ -232,5 +214,42 @@ func TestSetupSaysWhetherTheSSHAgentHereHasKeys(t *testing.T) {
 	t.Setenv("SSH_AUTH_SOCK", "")
 	if got := agentKeys(f.machine(), "server"); !strings.Contains(got, "magi found no SSH agent here") {
 		t.Errorf("with no SSH_AUTH_SOCK, setup says %q", got)
+	}
+}
+
+func TestATaskThatFailsToStartReleasesTheSSHAgentAfterItsTimeLimit(t *testing.T) {
+	f := newFixture(t)
+	f.agentHost("31")
+	shell := f.rexStart("acme", "shell", "sleep", "60")
+	if err := shareAgent(f.machine(), "server", shell.Session, "acme", "task-1"); err != nil {
+		t.Fatal(err)
+	}
+	if agents := f.agentForwardsSettled(1); len(agents) != 1 {
+		t.Fatalf("agent forwards = %q, want one", agents)
+	}
+	expired, cancel := context.WithCancel(context.Background())
+	cancel()
+	local := f.machine().With(expired)
+	if err := abandonTab(local, local, sh.Tab{}, "task-1"); err != nil {
+		t.Fatal(err)
+	}
+	if agents, windows := f.agentForwardsSettled(0), f.rexWindows(); len(agents) > 0 || strings.Contains(windows, "ssh agent") {
+		t.Errorf("after the task's time limit ran out, agent forwards = %q and windows %q, want none", agents, windows)
+	}
+}
+
+func TestAnSSHAgentShareThatCantAskRexDoesntAddItsUser(t *testing.T) {
+	f := newFixture(t)
+	f.agentHost("31")
+	shell := f.rexStart("acme", "shell", "sleep", "60")
+	if err := shareAgent(f.machine(), "server", shell.Session, "acme", "task-1"); err != nil {
+		t.Fatal(err)
+	}
+	f.write(f.home, "rex-status-fails", "")
+	if err := shareAgent(f.machine(), "server", shell.Session, "acme", "task-2"); err == nil {
+		t.Fatal("sharing the agent with Rex here not answering succeeded")
+	}
+	if records, err := listAgents(); err != nil || len(records) != 1 || !slices.Equal(records[0].Users, []string{"task-1"}) {
+		t.Errorf("agent records = %+v, %v, want only task-1's", records, err)
 	}
 }

@@ -39,8 +39,11 @@ type forwardState struct {
 
 func forwarded(session string) bool {
 	path, err := store.SessionPath("forwards", session, ".json")
-	_, statErr := os.Stat(path)
-	return err == nil && statErr == nil
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(path)
+	return err == nil
 }
 
 func forwardStatePath(session string) (string, error) {
@@ -126,7 +129,11 @@ func closeLocalForwards(session string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(closeForwards(local, session), unshareAgent(local, session))
+	return closeSessionForwards(local, session)
+}
+
+func closeSessionForwards(m sh.Machine, session string) error {
+	return errors.Join(closeForwards(m, session), unshareAgent(m, session))
 }
 
 const forwardsBudget = 30 * time.Second
@@ -202,6 +209,7 @@ func followClosings(rex sh.Rex, logger *log.Logger) error {
 		failing sync.Mutex
 		said    string
 		stopped bool
+		last    time.Time
 		retry   *time.Timer
 	)
 	restore := func() {
@@ -218,7 +226,13 @@ func followClosings(rex sh.Rex, logger *log.Logger) error {
 		}
 		retry.Reset(forwardRecheck)
 	}
-	retry = time.AfterFunc(time.Hour, restore)
+	reopen := func() {
+		failing.Lock()
+		last = time.Now()
+		failing.Unlock()
+		restore()
+	}
+	retry = time.AfterFunc(time.Hour, reopen)
 	retry.Stop()
 	defer func() {
 		failing.Lock()
@@ -226,12 +240,23 @@ func followClosings(rex sh.Rex, logger *log.Logger) error {
 		stopped = true
 		retry.Stop()
 	}()
+	restoreSoon := func() {
+		failing.Lock()
+		wait := forwardRecheck - time.Since(last)
+		if wait > 0 {
+			retry.Reset(wait)
+		}
+		failing.Unlock()
+		if wait <= 0 {
+			reopen()
+		}
+	}
 	restore()
 	catchUp := time.AfterFunc(forwardSubscribing, restore)
 	defer catchUp.Stop()
 	err = readEvents(out, func(e rexEvent) {
 		if closesAForward(e) {
-			restore()
+			restoreSoon()
 		}
 	})
 	return cmp.Or(err, errors.New("rex events stopped"))

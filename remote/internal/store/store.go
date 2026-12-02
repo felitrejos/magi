@@ -73,10 +73,6 @@ func Lock(path string, busy error) (func(), error) {
 	return unlock, err
 }
 
-func Wait(path string) (func(), error) {
-	return lock(path, syscall.LOCK_EX)
-}
-
 func Hold(ctx context.Context, name string, fn func() error) error {
 	path, err := Dir(name)
 	if err != nil {

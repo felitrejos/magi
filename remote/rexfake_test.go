@@ -71,6 +71,10 @@ func runFakeRex(args []string) int {
 		fmt.Fprintln(calls, strings.Join(args, " "))
 		calls.Close()
 	}
+	if exists(dir, "quits-after-status") && strings.Contains(strings.Join(args, " "), "server status") {
+		os.Remove(filepath.Join(dir, "quits-after-status"))
+		defer os.WriteFile(filepath.Join(dir, "down"), nil, 0o644)
+	}
 	if exists(dir, "down") && slices.Contains(args, "--autostart=true") {
 		os.Remove(filepath.Join(dir, "down"))
 		os.WriteFile(filepath.Join(dir, "autostarted"), nil, 0o644)
@@ -452,11 +456,14 @@ func fakeHosts(dir string) []string {
 
 func withFakeRex(fn func(*fakeRex) error) error {
 	dir := os.Getenv("MAGI_TEST_REX")
-	unlock, err := store.Wait(filepath.Join(dir, "lock"))
+	lock, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
 	r, err := loadFakeRex(dir)
 	if err != nil {
 		return err
@@ -521,13 +528,18 @@ func eventsFake(dir, session string) error {
 	if err := os.MkdirAll(filepath.Join(dir, "subscribed"), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "subscribed", cmp.Or(session, "all")+"-"+strconv.Itoa(os.Getpid())), nil, 0o644); err != nil {
+	marker := filepath.Join(dir, "subscribed", cmp.Or(session, "all")+"-"+strconv.Itoa(os.Getpid()))
+	if err := os.WriteFile(marker, nil, 0o644); err != nil {
 		return err
 	}
+	defer os.Remove(marker)
 	pending := ""
 	for buf := make([]byte, 4096); ; time.Sleep(20 * time.Millisecond) {
 		if exists(dir, "down") {
 			return rexExit{4, "the Rex server could not be reached"}
+		}
+		if err := withFakeRex(func(*fakeRex) error { return nil }); err != nil {
+			return err
 		}
 		for n, _ := log.Read(buf); n > 0; n, _ = log.Read(buf) {
 			pending += string(buf[:n])

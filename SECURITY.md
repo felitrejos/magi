@@ -188,10 +188,11 @@ that one either:
 
 `magi watch` lets a laptop that takes no incoming SSH take sessions back.
 It also does the moves the menu bar app asks for, re-opens a port
-forward as soon as Rex says its tab closed, or within 30 seconds of Rex
-coming back after a restart (it follows `rex events --all --json` for
-that), and ends an idle session you archived or deleted in
-the Claude app.
+forward as soon as Rex says its tab closed (waiting out the rest of 30
+seconds when it re-opened one more recently than that), or within 30
+seconds of Rex coming back after a restart (it follows
+`rex events --all --json` for that), and ends an idle session you
+archived or deleted in the Claude app.
 `setup_machine` installs it as a launchd agent on macOS or a systemd user
 unit on Linux. It runs as you, never as root, and starts at login.
 
@@ -541,7 +542,9 @@ rename, readable only by you.
   It ends when the session's tab on the other machine closes or the
   session comes back. Rex reconnects a forward, the follower restarts
   a stopped one within 30 seconds, and the watcher re-opens the window
-  as soon as Rex says it closed. Closing one sends Ctrl-C, closes the
+  as soon as Rex says it closed, waiting out the rest of 30 seconds
+  when it re-opened one more recently than that.
+  Closing one sends Ctrl-C, closes the
   window, then closes tunnel blocks left on the other machine.
 
 ## Files magi writes

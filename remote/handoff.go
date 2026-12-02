@@ -459,8 +459,7 @@ func (r *moveRun) pull(sidecar string) error {
 	}
 	id := r.Session.ID
 	r.res.note(appendLog(r.logEntry()))
-	r.res.note(closeForwards(r.local, id))
-	r.res.note(unshareAgent(r.local, id))
+	r.res.note(closeSessionForwards(r.local, id))
 	retired := retireCopy(r.from, r.to, r.res.To, id, r.Session.Transcript, r.ws, r.Host.Exclude)
 	if err := closeRecordedTab(r.from, id); err != nil {
 		retired = append(retired, fmt.Errorf("closing the session's old tab on %s failed: %w", r.HostName, err))
@@ -504,7 +503,7 @@ func (r *moveRun) open(sidecar string) error {
 		if r.res.Link, err = waitForRemoteControl(launcher.Machine, r.Session.ID, r.launchedAt); err == nil {
 			return nil
 		}
-		check, cancel := context.WithTimeout(context.Background(), sh.CleanupBudget)
+		check, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 		defer cancel()
 		if trusted, trustErr := isTrusted(r.to.With(check), r.toDir); trustErr == nil && !trusted {
 			return fmt.Errorf("%w: the new session was waiting for you to trust %s; accept that there", err, r.toDir)
@@ -582,7 +581,7 @@ func (r *moveRun) abandon(err error) error {
 }
 
 func (r *moveRun) undo(err error) error {
-	cleanup, cancel := context.WithTimeout(context.Background(), sh.CleanupBudget)
+	cleanup, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 	defer cancel()
 	return r.j.recovery(r.local.With(cleanup), r.remote.With(cleanup), r.Host).giveBack(err)
 }
@@ -595,7 +594,7 @@ func (r *moveRun) reopen(err error) error {
 	if journaled(r.Session.ID) {
 		return fmt.Errorf("%w. The session is stopped %s, and magi settles it on its own; status says where it carries on", err, where)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), sh.CleanupBudget)
+	ctx, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 	defer cancel()
 	name := baseName(r.Session.Cwd)
 	command := resumeCommand(r.from.Claude(), r.Session.ID, name, fmt.Sprintf("[magi] %s this session to %s failed (%v), so this session carries on here.", r.verb, r.res.To, err))

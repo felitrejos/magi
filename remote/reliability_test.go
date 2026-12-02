@@ -119,7 +119,7 @@ func TestEveryHandoffStepFitsInsideTheHooksTimeLimit(t *testing.T) {
 	if stop.Command != `"${CLAUDE_PLUGIN_ROOT}/bin/magi" hook stop` || time.Duration(stop.Timeout)*time.Second != hookLimit {
 		t.Fatalf("the Stop hook is %+v, want the plugin's magi hook stop with %s", stop, hookLimit)
 	}
-	worst := recoverBudget + prepareBudget + launchBudget + finishBudget + projectPanesLimit + sh.CleanupBudget
+	worst := recoverBudget + prepareBudget + launchBudget + finishBudget + projectPanesLimit + cleanupBudget
 	if worst > hookLimit-5*time.Second {
 		t.Errorf("a handoff can take %s, more than the hook's %s", worst, hookLimit)
 	}

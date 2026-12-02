@@ -50,11 +50,12 @@ Changes:
   skipped and checked again every 30 seconds. Rex only reports ports for
   programs it can see in the tab; a pane with no program reports none.
   The tab ends when the session's tab there closes or the session comes
-  back. The watcher re-opens it as soon as Rex says it closed, and
-  within 30 seconds of Rex coming back after a restart, instead of
-  checking every minute. It leaves it alone while Rex is quit here, and
-  doesn't start Rex for it: a move made then forwards no ports, and
-  says so. `uninstall` stops every forward.
+  back. The watcher re-opens it as soon as Rex says it closed, waiting
+  out the rest of 30 seconds when it re-opened a ports tab more recently
+  than that, and within 30 seconds of Rex coming back after a restart,
+  instead of checking every minute. It leaves it alone while Rex is
+  quit here, and doesn't start Rex for it: a move made then forwards no
+  ports, and says so. `uninstall` stops every forward.
 - New `forward_ssh_agent` setting per machine, off by default: the
   tasks and moved sessions magi starts there get this machine's SSH
   agent through Rex (`rex forward ssh-agent`), so `git` and `ssh` there
