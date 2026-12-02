@@ -490,6 +490,9 @@ func TestMain(m *testing.M) {
 	}
 	retireDelay = 0
 	forwardSubscribing, forwardRecheck = 200*time.Millisecond, 300*time.Millisecond
+	if os.Getenv("MAGI_TEST_EVENTS_ONLY") != "" {
+		forwardSubscribing, forwardRecheck = time.Hour, time.Hour
+	}
 	if args := os.Getenv("MAGI_TEST_RUN"); args != "" {
 		os.Args = append([]string{"magi"}, strings.Fields(args)...)
 		switch os.Args[1] {

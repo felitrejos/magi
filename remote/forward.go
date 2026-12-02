@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bufio"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -26,7 +24,7 @@ type forwardRecord struct {
 	Project    string    `json:"project"`
 	Host       string    `json:"host"`
 	RexSession string    `json:"rex_session"`
-	Window     string    `json:"window,omitempty"`
+	Window     string    `json:"window"`
 	Ports      []int     `json:"ports"`
 	Tab        sh.Tab    `json:"tab"`
 	Instance   string    `json:"instance"`
@@ -48,19 +46,6 @@ func forwardStatePath(session string) (string, error) {
 	return store.SessionPath("forwards", session, ".ports")
 }
 
-func holdForwards(fn func() error) error {
-	path, err := store.Dir("forwards.lock")
-	if err != nil {
-		return err
-	}
-	unlock, err := store.Wait(path)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	return fn()
-}
-
 func readForward(path string) (forwardRecord, error) {
 	f := forwardRecord{path: path}
 	if err := store.ReadJSON(path, &f); err != nil {
@@ -73,7 +58,7 @@ func readForward(path string) (forwardRecord, error) {
 }
 
 func startForwards(m sh.Machine, f forwardRecord) error {
-	return holdForwards(func() error {
+	return store.Hold("forwards.lock", func() error {
 		if err := stopForwards(m, f.Session); err != nil {
 			return err
 		}
@@ -104,7 +89,7 @@ func openForwards(m sh.Machine, f forwardRecord) error {
 }
 
 func closeForwards(m sh.Machine, session string) error {
-	return holdForwards(func() error { return stopForwards(m, session) })
+	return store.Hold("forwards.lock", func() error { return stopForwards(m, session) })
 }
 
 func stopForwards(m sh.Machine, session string) error {
@@ -144,7 +129,7 @@ func closeLocalForwards(session string) error {
 }
 
 func restoreForwards() error {
-	return holdForwards(func() error {
+	return store.Hold("forwards.lock", func() error {
 		records, err := listForwards()
 		if err != nil || len(records) == 0 {
 			return err
@@ -154,7 +139,7 @@ func restoreForwards() error {
 			return err
 		}
 		rex := sh.Rex{Machine: m}
-		if _, err := rex.Status(); sh.ExitCode(err) == 4 {
+		if _, err := rex.Status(); sh.ExitCode(err) == sh.RexUnreachable {
 			return nil
 		}
 		var errs []error
@@ -216,15 +201,12 @@ func followClosings(rex sh.Rex, logger *log.Logger) error {
 	restore()
 	catchUp := time.AfterFunc(forwardSubscribing, restore)
 	defer catchUp.Stop()
-	scanner := bufio.NewScanner(out)
-	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
-	for scanner.Scan() {
-		var e rexEvent
-		if json.Unmarshal(scanner.Bytes(), &e) == nil && closesAForward(e) {
+	err = readEvents(out, func(e rexEvent) {
+		if closesAForward(e) {
 			restore()
 		}
-	}
-	return cmp.Or(scanner.Err(), errors.New("rex events stopped"))
+	})
+	return cmp.Or(err, errors.New("rex events stopped"))
 }
 
 func closesAForward(e rexEvent) bool {

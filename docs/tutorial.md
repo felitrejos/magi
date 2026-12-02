@@ -89,8 +89,10 @@ there reaches the session's server until the session comes back. That
 needs no `.magi.toml`. Rex usually reports a new port within seconds,
 and can take a few minutes in a tab that has been idle a while. List
 `ports` only for a server Rex can't see in the tab, such as one in a
-container. A port that something on the machine you left already
-listens on isn't forwarded, and `status` says so.
+container. Rex sees a program's ports on Linux only, so for a session
+moved to a Mac, only the `ports` in `.magi.toml` are forwarded. A port
+that something on the machine you left already listens on isn't
+forwarded, and `status` says so.
 
 ## 6. Use the menu bar app
 
@@ -171,7 +173,6 @@ quiet_hours = "22:00-07:00"
   as with `ssh -A`. A task keeps it until you collect or cancel it,
   and a moved session until it comes back. If Rex restarts here, the
   next task or move into that project on that machine starts it again.
-  It also needs Rex preview.27 or newer on this machine.
 - **`exclude`.** File and folder names, without slashes, that stay
   behind when magi copies a project to another machine. A name matches
   at any depth. In a git repo this applies to untracked files. In a

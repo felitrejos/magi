@@ -100,8 +100,11 @@ cancelled and the last of those sessions comes back, is handed back
 or ends there. A task waits up to 30 seconds for the agent before it
 starts. If Rex restarts here, the forward stops until the next task or
 move into that project's Rex session there starts it again; magi
-doesn't restart it on its own. `uninstall` stops every agent forward. A shell profile there that sets `SSH_AUTH_SOCK` itself bypasses
-the forward.
+doesn't restart it on its own. `uninstall` stops every agent forward.
+A shell profile there that sets `SSH_AUTH_SOCK` itself bypasses the
+forward. Rex holds one agent forward per Rex session there, and the
+newest wins, so two machines forwarding their agents into the same
+project group replace each other's.
 
 ## What a move copies
 
@@ -555,7 +558,9 @@ State is in `~/.magi`.
 | `moves/` | One journal per move in progress or cut off |
 | `requests/` | Move requests from the menu bar app, and in `taken/` the ones the watcher took |
 | `moves.json` | The state of the menu bar app's moves, written by `magi watch` |
-| `forwards/`, `forwards.lock`, `tabs/`, `setup/` | Forwarded sessions with the Rex ids of their window and the ports forwarded or busy, the lock for opening and closing them, and a moved session's Rex session and window ids and setup state |
+| `forwards/`, `forwards.lock`, `tabs/`, `setup/` | Forwarded sessions with the Rex ids of their window, in `.ports` files the ports forwarded or busy, the lock for opening and closing them, and a moved session's Rex session and window ids and setup state |
+| `agents/`, `agents.lock` | One record per SSH agent forward, with its tab and the tasks and sessions using it, and the lock for opening and closing them |
+| `logins/`, `logins.lock` | The Claude login tab setup opened for a machine, until the login passes, and the lock for opening and closing it |
 | `tasks/` | Task records and logs here, working tree copies on the other machine |
 | `allowed`, `folders` | Approved `.magi.toml` hashes, and folders copied here that aren't git repositories |
 | `ssh/`, `tested.json` | SSH control sockets, and the downloaded tested versions list |

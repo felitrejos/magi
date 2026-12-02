@@ -258,14 +258,15 @@ func recoverMove(id string) recovered {
 		return recovered{here: true, report: fmt.Sprintf("%s, and magi can't reach %s (%v). The copy here is the live one; continue it here: %s. magi cleans up there on its own once %s answers; if it's gone for good, remove %s.", what, j.Host, reach, r.next(r.here), j.Host, path)}
 	}
 	other, done := r.from, "closed the copy "+r.from.place()
+	var note string
 	if live == r.to {
-		err = r.finish()
+		note, err = r.finish()
 	} else {
-		var note string
 		other, done = r.to, "set aside the copy "+r.to.place()
-		if note, err = r.undo(); note != "" {
-			done += " (" + note + ")"
-		}
+		note, err = r.undo()
+	}
+	if note != "" {
+		done += " (" + note + ")"
 	}
 	if err == nil {
 		err = forgetMove(id)
@@ -283,23 +284,27 @@ func recoverMove(id string) recovered {
 	return recovered{session: id, here: live.here, settled: true, report: report}
 }
 
-func (r *recovery) finish() error {
+func (r *recovery) finish() (string, error) {
 	j, from, to := r.j, r.from, r.to
 	if err := from.stop(); err != nil {
-		return err
+		return "", err
 	}
 	errs := retireCopy(from.m, to.m, to.name, j.Session, from.transcript, j.Workspace, r.host.Exclude)
+	note := ""
 	if j.Kind == "push" {
 		errs = append(errs, closeForwardsOn(r.remote, j.Session))
+		if j.Tab != nil {
+			errs = append(errs, recordTab(r.remote, j.Session, *j.Tab))
+		}
 		if j.Tab != nil && !forwarded(j.Session) {
 			var ports []int
 			if project, approved, err := readApproved(j.Workspace.Root); err == nil && approved {
 				ports = project.Ports
 			}
-			errs = append(errs, recordTab(r.remote, j.Session, *j.Tab), startForwards(r.here.m, forwardRecord{Session: j.Session, Project: baseName(j.Where.Root), Host: j.Host, RexSession: j.Tab.Session, Window: j.Tab.Window, Ports: ports}))
-			if r.host.ForwardAgent && agentSupported(r.here.m, j.Host) == nil {
-				errs = append(errs, shareAgent(r.here.m, j.Host, j.Tab.Session, j.Where.Group, j.Session))
-			}
+			errs = append(errs, startForwards(r.here.m, forwardRecord{Session: j.Session, Project: baseName(j.Where.Root), Host: j.Host, RexSession: j.Tab.Session, Window: j.Tab.Window, Ports: ports}))
+		}
+		if j.Tab != nil && r.host.ForwardAgent {
+			note = offerAgent(r.here.m, j.Host, j.Tab.Session, j.Where.Group, j.Session)
 		}
 	} else {
 		errs = append(errs, closeRecordedTab(r.remote, j.Session), closeForwards(r.here.m, j.Session), unshareAgent(r.here.m, j.Session))
@@ -308,7 +313,7 @@ func (r *recovery) finish() error {
 	if err == nil && !slices.ContainsFunc(entries, func(e logEntry) bool { return e.Session == j.Session && e.Kind == j.Kind && !e.Time.Before(j.Started) }) {
 		err = appendLog(logEntry{Time: time.Now(), Kind: j.Kind, Session: j.Session, From: from.name, To: to.name, FromDir: from.dir, ToDir: to.dir})
 	}
-	return errors.Join(append(errs, err)...)
+	return note, errors.Join(append(errs, err)...)
 }
 
 func (r *recovery) undo() (string, error) {

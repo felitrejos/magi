@@ -555,7 +555,6 @@ func (r *moveRun) finish() {
 		r.res.note(fmt.Errorf("marking this checkout as handed off failed, so handing the session back here will need a clean checkout: %w", err))
 	}
 	r.res.note(closeForwardsOn(r.remote.With(finish), r.Session.ID))
-	defer r.shareAgent()
 	var ports []int
 	if r.project != nil {
 		ports = r.project.Ports
@@ -567,19 +566,15 @@ func (r *moveRun) finish() {
 	} else {
 		r.res.Ports = ports
 	}
+	r.shareAgent(r.local.With(finish))
 }
 
-func (r *moveRun) shareAgent() {
+func (r *moveRun) shareAgent(local sh.Machine) {
 	if !r.Host.ForwardAgent {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), agentBudget)
-	defer cancel()
-	local := r.local.With(ctx)
-	if err := agentSupported(local, r.HostName); err != nil {
-		r.res.note(err)
-	} else if err := shareAgent(local, r.HostName, r.tab.Session, r.where.Group, r.Session.ID); err != nil {
-		r.res.note(fmt.Errorf("forwarding this machine's SSH agent to %s failed: %w", r.HostName, err))
+	if note := offerAgent(local, r.HostName, r.tab.Session, r.where.Group, r.Session.ID); note != "" {
+		r.res.note(errors.New(note))
 	}
 }
 

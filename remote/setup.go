@@ -125,8 +125,8 @@ func setupMachine(in setupInput) (string, error) {
 		return fmt.Sprintf("rex server install ssh://%s failed: %v\nIt installs and updates Rex only on Linux. Elsewhere only the user can install Rex, with API revision %d or newer, and add the machine with rex hosts add %s ssh://%s. Then call setup_machine again.\n", h.SSH, err, minRexAPI, in.Host, h.SSH), nil
 	}
 	if h.ForwardAgent {
-		if err := agentSupported(local, in.Host); err != nil {
-			return b.String() + err.Error() + ". Update Rex there, or call setup_machine again with forward_ssh_agent false.\n", nil
+		if err := agentSupported(local, in.Host); errors.As(err, new(rexTooOldForAgent)) {
+			return b.String() + err.Error() + ". Update that Rex, or call setup_machine again with forward_ssh_agent false.\n", nil
 		}
 	}
 	if err := writeConfig(path, cfg); err != nil {
@@ -444,18 +444,11 @@ func (l *loginTab) hold(fn func(path string, rex sh.Rex) error) error {
 	if err != nil {
 		return err
 	}
-	lock, err := store.Dir("logins.lock")
-	if err != nil {
-		return err
-	}
-	unlock, err := store.Wait(lock)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
-	defer cancel()
-	return fn(path, sh.Rex{Machine: l.m.With(ctx)})
+	return store.Hold("logins.lock", func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+		defer cancel()
+		return fn(path, sh.Rex{Machine: l.m.With(ctx)})
+	})
 }
 
 func (c *checks) plugin(m sh.Machine, where string, p magiPlugin, err error) {

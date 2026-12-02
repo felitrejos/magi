@@ -34,8 +34,8 @@ type Rex struct {
 const rexScript = `PATH="$HOME/.local/bin:$PATH" exec rex "$@"`
 
 const (
-	rexNotFound    = 3
-	rexUnreachable = 4
+	RexNotFound    = 3
+	RexUnreachable = 4
 )
 
 func (x Rex) run(args ...string) ([]byte, error) {
@@ -260,7 +260,7 @@ func (x Rex) CloseOrphanedForwards(host, session string) error {
 }
 
 func gone(err error) error {
-	if slices.Contains([]int{rexNotFound, rexUnreachable}, ExitCode(err)) {
+	if slices.Contains([]int{RexNotFound, RexUnreachable}, ExitCode(err)) {
 		return nil
 	}
 	return err
@@ -292,14 +292,14 @@ type rexForward struct {
 	Connect   string `json:"connect"`
 }
 
-func (x Rex) AgentForwarded(host, session, socket string) (bool, error) {
+func (x Rex) AgentForwarded(host, session string) (bool, error) {
 	var listed struct {
 		Forwards []rexForward `json:"forwards"`
 	}
 	if err := x.json(&listed, "--autostart=false", "-S", host, "forward", "ls", "-s", session, "--json"); err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(listed.Forwards, func(f rexForward) bool { return f.Direction == "remote" && f.State == "active" && f.Connect == socket }), nil
+	return slices.ContainsFunc(listed.Forwards, func(f rexForward) bool { return f.Direction == "remote" && f.State == "active" }), nil
 }
 
 type RexHost struct {

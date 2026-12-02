@@ -6,9 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -154,7 +158,7 @@ func TestContractRexScripts(t *testing.T) {
 	if session, err := appFocus(two.Block); err != nil || session != `"`+two.Session+`"` || viewRex(t, one.Session).Active != two.Window {
 		t.Errorf("the menu bar app's focus script on the second tab gave %s, %v, and %s is active, want %s and %s", session, err, viewRex(t, one.Session).Active, two.Session, two.Window)
 	}
-	if _, err := appFocus("block:01a234af-c782-78ca-8537-da173ee60000"); sh.ExitCode(err) != 3 {
+	if _, err := appFocus("block:01a234af-c782-78ca-8537-da173ee60000"); sh.ExitCode(err) != sh.RexNotFound {
 		t.Errorf("the menu bar app's focus script on a block Rex doesn't know gave %v, want exit 3", err)
 	}
 
@@ -230,7 +234,154 @@ func TestContractRexScripts(t *testing.T) {
 	if err := errors.Join(rex.Discard(two), rex.Stop(two)); err != nil {
 		t.Errorf("with the server down, closing tabs gave %v", err)
 	}
-	if versions, err := rex.Versions([]string{"self"}); sh.ExitCode(err) != 4 {
+	if versions, err := rex.Versions([]string{"self"}); sh.ExitCode(err) != sh.RexUnreachable {
 		t.Errorf("with the server down, a script gave %v, %v, want exit 4", versions, err)
+	}
+}
+
+func rexEvents(t *testing.T, args ...string) <-chan rexEvent {
+	t.Helper()
+	cmd := exec.Command("rex", append([]string{"--autostart=false"}, args...)...)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan rexEvent, 1024)
+	go func() {
+		defer close(events)
+		readEvents(out, func(e rexEvent) { events <- e })
+	}()
+	t.Cleanup(func() {
+		cmd.Process.Kill()
+		for range events {
+		}
+		cmd.Wait()
+	})
+	return events
+}
+
+func awaitEvent(t *testing.T, events <-chan rexEvent, what string, match func(rexEvent) bool) {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case e, open := <-events:
+			if !open {
+				t.Fatalf("Rex's events stopped before %s", what)
+			}
+			if match(e) {
+				return
+			}
+		case <-deadline:
+			t.Errorf("Rex sent no %s within 10 seconds", what)
+			return
+		}
+	}
+}
+
+func TestContractRexReportsPortsAndForwardsTheAgentAsMagiReadsThem(t *testing.T) {
+	rex := rexServer(t)
+	for _, tool := range []string{"python3", "ssh-agent"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Fatalf("this test needs %s: %v", tool, err)
+		}
+	}
+	if out, err := exec.Command("rex", "--autostart=false", "hosts", "add", "self", "unix://"+os.Getenv("REX_RUNTIME_DIR")+"/server.sock").CombinedOutput(); err != nil {
+		t.Fatalf("adding the host self: %v\n%s", err, out)
+	}
+	dir := t.TempDir()
+	tab, err := rex.Start("magi-contract", "claude", dir, []string{"sleep", "60"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes, err := rex.Start("magi-contract", "notes", dir, []string{"sleep", "60"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := rexEvents(t, "events", "--all", "--json")
+	session := rexEvents(t, "-S", "self", "events", "-s", tab.Session, "--json")
+	time.Sleep(time.Second)
+
+	port := freePort(t)
+	listener := `import socket, sys, time; s = socket.socket(); s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(); time.sleep(60)`
+	if err := rex.Split(tab.Session, tab.Block, dir, [][]string{{"python3", "-c", listener, strconv.Itoa(port)}}); err != nil {
+		t.Fatal(err)
+	}
+	awaitEvent(t, session, "session_view_changed after a split", func(e rexEvent) bool {
+		return e.Type == "session_event" && e.Payload.SessionID == tab.Session && e.Payload.Event.Type == "session_view_changed"
+	})
+	blocks, err := rex.Blocks("self", tab.Session, tab.Window)
+	if err != nil || len(blocks) != 2 || !slices.Contains(blocks, tab.Block) {
+		t.Fatalf("blocks of the split window = %q, %v, want the tab's and the new pane's", blocks, err)
+	}
+	pane := blocks[slices.IndexFunc(blocks, func(b string) bool { return b != tab.Block })]
+	if runtime.GOOS == "linux" {
+		awaitEvent(t, session, fmt.Sprintf("ports_changed with port %d for the new pane", port), func(e rexEvent) bool {
+			event := e.Payload.Event
+			return event.Type == "block_event" && event.Payload.Name == "ports_changed" && event.Payload.BlockID == pane && event.Payload.Ports.Listening()[port] == "localhost"
+		})
+		if ports, err := rex.Ports("self", tab.Session, pane); err != nil || !ports.Complete() || ports.Listening()[port] != "localhost" {
+			t.Errorf("the pane's ports = %+v, %v, want port %d on localhost, complete", ports, err, port)
+		}
+	} else if ports, err := rex.Ports("self", tab.Session, pane); err != nil || ports.Status != "unsupported" || ports.Complete() {
+		t.Errorf("the pane's ports on %s = %+v, %v, want Rex to say it can't list them", runtime.GOOS, ports, err)
+	}
+
+	socket := filepath.Join(shortDir(t), "agent.sock")
+	agent := exec.Command("ssh-agent", "-D", "-a", socket)
+	if err := agent.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		agent.Process.Kill()
+		agent.Wait()
+	})
+	if !waitForFile(t, socket, 5*time.Second) {
+		t.Fatal("ssh-agent never made its socket")
+	}
+	forward := exec.Command("rex", "--autostart=false", "-S", "self", "forward", "ssh-agent", "-s", tab.Session, "--agent", socket)
+	if err := forward.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		forward.Process.Signal(os.Interrupt)
+		forward.Wait()
+	})
+	forwarded := false
+	for deadline := time.Now().Add(10 * time.Second); !forwarded && time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		if forwarded, err = rex.AgentForwarded("self", tab.Session); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !forwarded {
+		t.Error("Rex never listed the SSH agent forward as active")
+	}
+
+	if err := rex.Discard(tab); err != nil {
+		t.Fatal(err)
+	}
+	awaitEvent(t, all, "window_closed for the closed tab", func(e rexEvent) bool {
+		return e.Type == "session_event" && e.Payload.SessionID == tab.Session && e.Payload.Event.Type == "window_closed" && e.Payload.Event.Payload.WindowID == tab.Window
+	})
+	awaitEvent(t, session, "session_view_changed on the session's own stream after its tab closed", func(e rexEvent) bool {
+		return e.Type == "session_event" && e.Payload.Event.Type == "session_view_changed"
+	})
+	if _, err := rex.Blocks("self", tab.Session, tab.Window); sh.ExitCode(err) != sh.RexNotFound {
+		t.Errorf("the blocks of a closed window gave %v, want Rex's not found", err)
+	}
+	if out, err := exec.Command("rex", "--autostart=false", "kill", "magi-contract").CombinedOutput(); err != nil {
+		t.Fatalf("killing the session: %v\n%s", err, out)
+	}
+	awaitEvent(t, all, "session_destroyed for the killed session", func(e rexEvent) bool {
+		return e.Type == "session_destroyed" && e.Payload.SessionID == notes.Session
+	})
+	awaitEvent(t, session, "session_view_changed on the session's own stream after it was killed", func(e rexEvent) bool {
+		return e.Type == "session_event" && e.Payload.Event.Type == "session_view_changed"
+	})
+	if _, err := rex.Blocks("self", notes.Session, notes.Window); sh.ExitCode(err) != sh.RexNotFound {
+		t.Errorf("the blocks of a killed session's window gave %v, want Rex's not found", err)
 	}
 }

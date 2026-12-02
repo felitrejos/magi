@@ -13,10 +13,7 @@ import (
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-const (
-	agentRevision = 31
-	agentBudget   = 30 * time.Second
-)
+const agentRevision = 31
 
 type agentRecord struct {
 	path       string
@@ -26,19 +23,6 @@ type agentRecord struct {
 	Users      []string `json:"users"`
 	Tab        sh.Tab   `json:"tab"`
 	Instance   string   `json:"instance"`
-}
-
-func holdAgents(fn func() error) error {
-	path, err := store.Dir("agents.lock")
-	if err != nil {
-		return err
-	}
-	unlock, err := store.Wait(path)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	return fn()
 }
 
 func agentPath(host, rexSession string) (string, error) {
@@ -64,6 +48,15 @@ func listAgents() ([]agentRecord, error) {
 	return records, nil
 }
 
+type rexTooOldForAgent struct {
+	host, rex string
+	api       int
+}
+
+func (e rexTooOldForAgent) Error() string {
+	return fmt.Sprintf("this machine's SSH agent can't be forwarded to %s: %s has API revision %d, and forwarding needs %d", e.host, e.rex, e.api, agentRevision)
+}
+
 func agentSupported(local sh.Machine, host string) error {
 	rex := sh.Rex{Machine: local}
 	here, err := rex.Status()
@@ -71,14 +64,14 @@ func agentSupported(local sh.Machine, host string) error {
 		return err
 	}
 	if here.API < agentRevision {
-		return fmt.Errorf("this machine's SSH agent can't be forwarded to %s: Rex here has API revision %d, and forwarding needs %d", host, here.API, agentRevision)
+		return rexTooOldForAgent{host, "Rex here", here.API}
 	}
 	there, err := rex.StatusOf(host)
 	if err != nil {
 		return err
 	}
 	if there.API < agentRevision {
-		return fmt.Errorf("this machine's SSH agent can't be forwarded to %s: its Rex has API revision %d, and forwarding needs %d", host, there.API, agentRevision)
+		return rexTooOldForAgent{host, "its Rex", there.API}
 	}
 	return nil
 }
@@ -88,7 +81,7 @@ func shareAgent(local sh.Machine, host, rexSession, group, user string) error {
 	if socket == "" {
 		return fmt.Errorf("this machine has no SSH agent to forward to %s", host)
 	}
-	return holdAgents(func() error {
+	return store.Hold("agents.lock", func() error {
 		path, err := agentPath(host, rexSession)
 		if err != nil {
 			return err
@@ -112,25 +105,27 @@ func openAgent(local sh.Machine, a agentRecord, socket string) error {
 	if err := rex.Discard(a.Tab); err != nil {
 		return err
 	}
-	if err := rex.StartRecorded("magi", "ssh agent · "+a.Group, local.Home(), []string{"rex", "--autostart=false", "-S", a.Host, "forward", "ssh-agent", "-s", a.RexSession, "--agent", socket}, false, func(tab sh.Tab, instance string) error {
+	return rex.StartRecorded("magi", "ssh agent · "+a.Group, local.Home(), []string{"rex", "--autostart=false", "-S", a.Host, "forward", "ssh-agent", "-s", a.RexSession, "--agent", socket}, false, func(tab sh.Tab, instance string) error {
 		a.Tab, a.Instance = tab, instance
 		return store.WriteJSON(a.path, a)
-	}); err != nil {
-		return err
-	}
+	})
+}
+
+func waitForAgent(local sh.Machine, host, rexSession string) error {
+	rex := sh.Rex{Machine: local}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
-		forwarded, err := rex.AgentForwarded(a.Host, a.RexSession, socket)
+		forwarded, err := rex.AgentForwarded(host, rexSession)
 		if err != nil || forwarded {
 			return err
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("the SSH agent forward to %s didn't start within 10 seconds", a.Host)
+			return fmt.Errorf("the SSH agent forward to %s didn't start within 10 seconds", host)
 		}
 	}
 }
 
 func unshareAgent(local sh.Machine, user string) error {
-	return holdAgents(func() error {
+	return store.Hold("agents.lock", func() error {
 		records, err := listAgents()
 		if err != nil {
 			return err
@@ -163,12 +158,27 @@ func wantAgent(local, remote sh.Machine, host Host, name, dir string) (bool, str
 }
 
 func giveAgent(local, remote sh.Machine, name, rexSession, group, user, dir string) (string, error) {
-	note := ""
-	if err := shareAgent(local, name, rexSession, group, user); err != nil {
-		note = fmt.Sprintf("forwarding this machine's SSH agent to %s failed: %v", name, err)
+	err := shareAgent(local, name, rexSession, group, user)
+	if err == nil {
+		err = waitForAgent(local, name, rexSession)
 	}
-	_, err := sh.Run(remote, `: > "$1/agent-ready"`, dir)
+	note := agentFailed(name, err)
+	_, err = sh.Run(remote, `: > "$1/agent-ready"`, dir)
 	return note, err
+}
+
+func offerAgent(local sh.Machine, name, rexSession, group, user string) string {
+	if err := agentSupported(local, name); err != nil {
+		return err.Error()
+	}
+	return agentFailed(name, shareAgent(local, name, rexSession, group, user))
+}
+
+func agentFailed(name string, err error) string {
+	if err == nil {
+		return ""
+	}
+	return fmt.Sprintf("forwarding this machine's SSH agent to %s failed: %v", name, err)
 }
 
 func agentKeys(local sh.Machine, host string) string {
@@ -184,7 +194,7 @@ func agentKeys(local sh.Machine, host string) string {
 }
 
 func stopAgents(local sh.Machine) error {
-	return holdAgents(func() error {
+	return store.Hold("agents.lock", func() error {
 		records, err := listAgents()
 		if err != nil {
 			return err

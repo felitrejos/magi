@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net"
 	"os"
@@ -36,6 +37,18 @@ type rexEvent struct {
 			} `json:"payload"`
 		} `json:"event"`
 	} `json:"payload"`
+}
+
+func readEvents(r io.Reader, each func(rexEvent)) error {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	for scanner.Scan() {
+		var e rexEvent
+		if json.Unmarshal(scanner.Bytes(), &e) == nil {
+			each(e)
+		}
+	}
+	return scanner.Err()
 }
 
 type portForward struct {
@@ -81,7 +94,6 @@ func followForwards(session string) error {
 	if err != nil {
 		return err
 	}
-	os.Setenv("PATH", local.Home()+"/.local/bin:"+os.Getenv("PATH"))
 	w := &follower{record: record, rex: sh.Rex{Machine: local}, detected: map[string]map[int]string{}, forwards: map[int]*portForward{}, ended: make(chan forwardEnded, 64)}
 	defer w.stopAll()
 	for wait := time.Second; ; wait = min(2*wait, 30*time.Second) {
@@ -93,11 +105,7 @@ func followForwards(session string) error {
 		case errors.Is(err, errSessionEnded):
 			w.stopAll()
 			fmt.Printf("%s on %s ended there, so its ports aren't forwarded any more\n", record.Project, record.Host)
-			state, err := forwardStatePath(session)
-			if err != nil {
-				return err
-			}
-			return errors.Join(holdForwards(func() error { return errors.Join(ignoreMissing(os.Remove(path)), ignoreMissing(os.Remove(state))) }), unshareAgent(local, session))
+			return w.forget(local)
 		}
 		if time.Since(started) > time.Minute {
 			wait = time.Second
@@ -111,10 +119,35 @@ func followForwards(session string) error {
 	}
 }
 
+func (w *follower) forget(local sh.Machine) error {
+	ours := false
+	err := store.Hold("forwards.lock", func() error {
+		current, err := readForward(w.record.path)
+		if errors.Is(err, os.ErrNotExist) || err == nil && !current.Started.Equal(w.record.Started) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		ours = true
+		state, err := forwardStatePath(w.record.Session)
+		if err != nil {
+			return err
+		}
+		return errors.Join(ignoreMissing(os.Remove(w.record.path)), ignoreMissing(os.Remove(state)))
+	})
+	if !ours {
+		return err
+	}
+	return errors.Join(err, unshareAgent(local, w.record.Session))
+}
+
+func (w *follower) rexInThisTab(ctx context.Context, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, "rex", append([]string{"--autostart=false", "-S", w.record.Host}, args...)...)
+}
+
 func (w *follower) follow(ctx context.Context) error {
-	r := w.record
-	// Started directly, in the tab's process group, so they end with the tab when Rex restarts.
-	events := exec.CommandContext(ctx, "rex", "--autostart=false", "-S", r.Host, "events", "-s", r.RexSession, "--json")
+	events := w.rexInThisTab(ctx, "events", "-s", w.record.RexSession, "--json")
 	out, err := events.StdoutPipe()
 	if err != nil {
 		return err
@@ -127,14 +160,7 @@ func (w *follower) follow(ctx context.Context) error {
 	lines := make(chan rexEvent)
 	go func() {
 		defer close(lines)
-		scanner := bufio.NewScanner(out)
-		scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
-		for scanner.Scan() {
-			var e rexEvent
-			if json.Unmarshal(scanner.Bytes(), &e) == nil {
-				lines <- e
-			}
-		}
+		readEvents(out, func(e rexEvent) { lines <- e })
 	}()
 	defer func() {
 		events.Process.Kill()
@@ -155,7 +181,7 @@ func (w *follower) follow(ctx context.Context) error {
 			if !open {
 				events.Process.Kill()
 				err := events.Wait()
-				if sh.ExitCode(err) == 3 {
+				if sh.ExitCode(err) == sh.RexNotFound {
 					return errSessionEnded
 				}
 				if err != nil && stderr.Len() > 0 {
@@ -171,7 +197,7 @@ func (w *follower) follow(ctx context.Context) error {
 				continue
 			}
 			delete(w.forwards, ended.port)
-			if sh.ExitCode(ended.err) == 3 {
+			if sh.ExitCode(ended.err) == sh.RexNotFound {
 				return errSessionEnded
 			}
 			fmt.Printf("the forward of localhost:%d stopped (%v); starting it again\n", ended.port, ended.err)
@@ -195,11 +221,8 @@ func (w *follower) follow(ctx context.Context) error {
 }
 
 func (w *follower) look() error {
-	if w.record.Window == "" {
-		return nil
-	}
 	blocks, err := w.rex.Blocks(w.record.Host, w.record.RexSession, w.record.Window)
-	if sh.ExitCode(err) == 3 {
+	if sh.ExitCode(err) == sh.RexNotFound {
 		return errSessionEnded
 	}
 	if err != nil {
@@ -211,11 +234,7 @@ func (w *follower) look() error {
 		}
 	}
 	for _, b := range blocks {
-		ports, err := w.rex.Ports(w.record.Host, w.record.RexSession, b)
-		if err != nil {
-			delete(w.detected, b)
-			continue
-		}
+		ports, _ := w.rex.Ports(w.record.Host, w.record.RexSession, b)
 		w.saw(b, ports)
 	}
 	return nil
@@ -236,8 +255,6 @@ func (w *follower) heard(e rexEvent) error {
 	}
 	_, ours := w.detected[event.Payload.BlockID]
 	switch {
-	case event.Type == "window_closed" && event.Payload.WindowID == w.record.Window:
-		return errSessionEnded
 	case event.Type == "block_event" && event.Payload.Name == "ports_changed" && ours:
 		w.saw(event.Payload.BlockID, event.Payload.Ports)
 	case event.Type == "block_closed" && ours:
@@ -304,7 +321,7 @@ func (w *follower) write() {
 
 func (w *follower) start(port int, address string) {
 	p := strconv.Itoa(port)
-	cmd := exec.Command("rex", "--autostart=false", "-S", w.record.Host, "forward", "new", "-s", w.record.RexSession, "-L", p+":"+net.JoinHostPort(address, p))
+	cmd := w.rexInThisTab(context.Background(), "forward", "new", "-s", w.record.RexSession, "-L", p+":"+net.JoinHostPort(address, p))
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	f := &portForward{cmd: cmd, done: make(chan struct{})}
 	w.forwards[port] = f

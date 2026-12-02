@@ -75,6 +75,19 @@ func Wait(path string) (func(), error) {
 	return lock(path, syscall.LOCK_EX)
 }
 
+func Hold(name string, fn func() error) error {
+	path, err := Dir(name)
+	if err != nil {
+		return err
+	}
+	unlock, err := Wait(path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return fn()
+}
+
 func lock(path string, how int) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err

@@ -161,6 +161,9 @@ func rexCommand(dir string, c rexCall) error {
 			if err != nil {
 				return err
 			}
+			if c.words[2] == "ports" && exists(filepath.Join(dir, "blocks", b.ID), "ports-fail") {
+				return rexExit{1, "the ports of " + b.ID + " couldn't be read"}
+			}
 			result := readOr(filepath.Join(dir, "blocks", b.ID, "ports.json"), `{"status":"ok","ports":[],"processes":[]}`)
 			if c.words[2] == "program_resume_records" {
 				result = readOr(filepath.Join(dir, "blocks", b.ID, "resume.json"), `{"records":[]}`)
@@ -212,6 +215,9 @@ func rexCommand(dir string, c rexCall) error {
 				}
 				if alive(f.PID) {
 					state = "active"
+				}
+				if connect != "" && exists(dir, "agent-connecting") {
+					state = "connecting"
 				}
 				listed = append(listed, map[string]string{"direction": direction, "state": state, "connect": connect})
 			}
@@ -495,6 +501,15 @@ func eventsFake(dir, session string) error {
 	if _, err := log.Seek(0, io.SeekEnd); err != nil {
 		return err
 	}
+	if session != "" {
+		r, err := loadFakeRex(dir)
+		if err != nil {
+			return err
+		}
+		if _, err := r.session(session); err != nil {
+			return err
+		}
+	}
 	if err := os.MkdirAll(filepath.Join(dir, "subscribed"), 0o755); err != nil {
 		return err
 	}
@@ -524,15 +539,6 @@ func eventsFake(dir, session string) error {
 				fmt.Println(line)
 			}
 		}
-		if session != "" {
-			r, err := loadFakeRex(dir)
-			if err != nil {
-				return err
-			}
-			if _, err := r.session(session); err != nil {
-				return err
-			}
-		}
 	}
 }
 
@@ -553,6 +559,7 @@ func loadFakeRex(dir string) (*fakeRex, error) {
 			return false
 		}
 		r.emit(w.Session, "window_closed", map[string]any{"window_id": w.ID})
+		r.emit(w.Session, "session_view_changed", map[string]any{"revision": len(r.Blocks)})
 		return true
 	})
 	return r, nil
@@ -614,6 +621,7 @@ func (r *fakeRex) start(session, window, cwd string, command []string) (string, 
 		return "", err
 	}
 	r.Blocks = append(r.Blocks, &fakeBlock{ID: id, Session: session, Window: window, PID: cmd.Process.Pid})
+	r.emit(session, "session_view_changed", map[string]any{"revision": len(r.Blocks)})
 	return id, cmd.Process.Release()
 }
 
@@ -624,13 +632,14 @@ func (r *fakeRex) end(b *fakeBlock) {
 }
 
 func (r *fakeRex) closeWindow(w *fakeWindow) {
+	r.Windows = slices.DeleteFunc(r.Windows, func(o *fakeWindow) bool { return o == w })
+	r.emit(w.Session, "window_closed", map[string]any{"window_id": w.ID})
+	r.emit(w.Session, "session_view_changed", map[string]any{"revision": len(r.Blocks)})
 	for _, b := range slices.Clone(r.Blocks) {
 		if b.Window == w.ID {
 			r.end(b)
 		}
 	}
-	r.Windows = slices.DeleteFunc(r.Windows, func(o *fakeWindow) bool { return o == w })
-	r.emit(w.Session, "window_closed", map[string]any{"window_id": w.ID})
 }
 
 func (r *fakeRex) discard(a rexArgs) error {

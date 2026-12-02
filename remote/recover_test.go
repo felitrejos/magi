@@ -290,6 +290,25 @@ func TestWhenBothCopiesWereUsedStatusWaitsUntilOneIsQuit(t *testing.T) {
 	}
 }
 
+func TestARecoveredMoveSettlesWhenItsSSHAgentCantBeForwarded(t *testing.T) {
+	f := newFixture(t)
+	id := "0f0f0f0f-1111-2222-3333-123456789015"
+	_, hook := f.armedToMove(id)
+	f.config(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml") + "forward_ssh_agent = true\n")
+	f.write(f.home, "rex-api", "31")
+	f.write(f.rexState(), "api-server", "31")
+	t.Setenv("SSH_AUTH_SOCK", "")
+	f.cutOff(id, "finish", hook, "hook", "stop")
+	f.answered(id)
+	f.appendTurn(f.transcript(filepath.Join(f.home, "server"), f.remote, id))
+	forwards, _ := store.SessionPath("forwards", id, ".json")
+	f.write(filepath.Dir(forwards), filepath.Base(forwards), `{"session":"`+id+`","rex_session":"session:fake-000001"}`)
+	out := f.status()
+	if journaled(id) || !strings.Contains(out, "The copy on server is the live one") || !strings.Contains(out, "this machine has no SSH agent to forward to server") {
+		t.Errorf("status:\n%s", out)
+	}
+}
+
 func TestAPullCutOffWhileWaitingForTheTurnKeepsTheSessionWhereItWas(t *testing.T) {
 	remote := &sessionCopy{name: "server", used: true}
 	here := &sessionCopy{here: true, used: true}
