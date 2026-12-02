@@ -202,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard animated else { return remove() }
         NSAnimationContext.animate(.easeIn(duration: 0.12)) {
             panel.animator().alphaValue = 0
+            panel.childWindows?.forEach { $0.animator().alphaValue = 0 }
         } completion: { [weak self] in
             if self?.host == nil {
                 self?.remove()

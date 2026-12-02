@@ -128,15 +128,8 @@ struct PanelView: View {
                         }
                     }
                     .coordinateSpace(.named(Carry.space))
-                    .overlay(alignment: .topLeading) {
-                        if let row = carry.row {
-                            CarriedRow(carry: carry, label: RowLabel(row: row, showsMachine: showsMachine, usage: scope != nil, now: context.date))
-                                .offset(x: PanelView.margin)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                                .mask { Fade(axis: .horizontal, margin: PanelView.margin) }
-                                .mask { Fade(axis: .vertical, margin: PanelView.margin) }
-                                .padding([.horizontal, .bottom], -PanelView.margin)
-                        }
+                    .background {
+                        CarryWindow(carry: carry, label: carry.row.map { RowLabel(row: $0, showsMachine: showsMachine, usage: scope != nil, now: context.date) })
                     }
                 }
                 .frame(width: PanelView.width)

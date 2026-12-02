@@ -262,7 +262,7 @@ struct CarriedRow: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .frame(width: grip.size.width, height: grip.size.height)
-            .background(.thickMaterial, in: shape)
+            .background(Color(nsColor: .windowBackgroundColor), in: shape)
             .overlay {
                 if contrast == .increased {
                     shape.stroke(.separator)
@@ -296,5 +296,84 @@ struct Fade: View {
             LinearGradient(colors: [.black, .clear], startPoint: start, endPoint: end)
                 .frame(width: axis == .horizontal ? margin : nil, height: axis == .vertical ? margin : nil)
         }
+    }
+}
+
+struct CarryWindow: NSViewRepresentable {
+    let carry: Carry
+    let label: RowLabel?
+
+    func makeNSView(context: Context) -> CarryAnchor {
+        CarryAnchor()
+    }
+
+    func updateNSView(_ anchor: CarryAnchor, context: Context) {
+        let margin = PanelView.margin
+        anchor.show(label.map { label in
+            AnyView(CarriedRow(carry: carry, label: label)
+                .offset(x: margin)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .mask { Fade(axis: .horizontal, margin: margin) }
+                .mask { Fade(axis: .vertical, margin: margin) })
+        })
+    }
+
+    static func dismantleNSView(_ anchor: CarryAnchor, coordinator: ()) {
+        anchor.show(nil)
+    }
+}
+
+final class CarryAnchor: NSView {
+    private let float: NSPanel = {
+        let float = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        float.isOpaque = false
+        float.backgroundColor = .clear
+        float.hasShadow = false
+        float.ignoresMouseEvents = true
+        float.isReleasedWhenClosed = false
+        return float
+    }()
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        place()
+    }
+
+    override func setFrameOrigin(_ origin: NSPoint) {
+        super.setFrameOrigin(origin)
+        place()
+    }
+
+    func show(_ content: AnyView?) {
+        guard let content, let window else {
+            float.parent?.removeChildWindow(float)
+            float.orderOut(nil)
+            float.contentView = nil
+            return
+        }
+        if let host = float.contentView as? NSHostingView<AnyView> {
+            host.rootView = content
+            return
+        }
+        let host = NSHostingView(rootView: content)
+        host.sizingOptions = []
+        float.contentView = host
+        float.appearance = window.appearance
+        float.level = window.level
+        float.collectionBehavior = window.collectionBehavior
+        float.alphaValue = 1
+        place()
+        window.addChildWindow(float, ordered: .above)
+    }
+
+    private func place() {
+        guard let window, float.contentView != nil else { return }
+        let frame = window.convertToScreen(convert(bounds, to: nil))
+        let margin = PanelView.margin
+        float.setFrame(NSRect(x: frame.minX - margin, y: frame.minY - margin, width: frame.width + 2 * margin, height: frame.height + margin), display: true)
     }
 }

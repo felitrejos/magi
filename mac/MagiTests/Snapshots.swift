@@ -377,6 +377,12 @@ struct Snapshots {
         for frame in 0..<12 {
             let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
             host.cacheDisplay(in: host.bounds, to: rep)
+            for child in window.childWindows ?? [] where child.isVisible {
+                let view = child.contentView!
+                let top = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+                view.cacheDisplay(in: view.bounds, to: top)
+                lay(top, over: rep, at: child.frame, in: window.frame)
+            }
             try rep.representation(using: .png, properties: [:])!.write(to: out.appending(path: "\(name)-\(frame).png"))
             try await Task.sleep(for: .milliseconds(40))
         }
@@ -385,6 +391,13 @@ struct Snapshots {
 
     private func capture(_ window: NSWindow, _ name: String) throws {
         try Process.run(URL(filePath: "/usr/sbin/screencapture"), arguments: ["-o", "-x", "-l", "\(window.windowNumber)", out.appending(path: "\(name).png").path]).waitUntilExit()
+    }
+
+    private func lay(_ top: NSBitmapImageRep, over base: NSBitmapImageRep, at frame: CGRect, in window: CGRect) {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: base)
+        top.draw(in: frame.offsetBy(dx: -window.minX, dy: -window.minY), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     private func render(_ name: String, _ view: some View, _ scheme: ColorScheme) async throws {
