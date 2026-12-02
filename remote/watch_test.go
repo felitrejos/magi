@@ -1218,7 +1218,7 @@ func TestTheWatcherEndsASessionArchivedInTheAppOnceItIsIdleAndClosesItsTab(t *te
 	reused := start(4, `echo $$ > "$0"; exec sleep 60`, idle, archivedEntry)
 	var logs logged
 	go newWatcher("server", "", r, log.New(&logs, "", 0), "").follow("")
-	runs := func(s session) bool { return running(strconv.Itoa(s.pid)) }
+	runs := func(s session) bool { return alive(s.pid) }
 	tabbed := func(s session) bool {
 		return f.read(filepath.Join(server, ".magi", "tabs"), s.id) != "<missing>" || strings.Contains(f.rex("window", "ls", "-s", s.tab.Session), s.tab.Window)
 	}
@@ -1263,7 +1263,7 @@ func TestAZombieSessionIsNotListed(t *testing.T) {
 	if _, err := fmt.Fscan(stdout, &zombie); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(5 * time.Second); running(strconv.Itoa(zombie)); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); alive(zombie); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the child never became a zombie")
 		}
