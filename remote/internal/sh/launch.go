@@ -215,7 +215,13 @@ type Ports struct {
 		Port     int    `json:"port"`
 		Address  string `json:"address"`
 		Protocol string `json:"protocol"`
+		PID      int    `json:"pid"`
 	} `json:"ports"`
+	Processes []struct {
+		PID    int    `json:"pid"`
+		Argv0  string `json:"argv0"`
+		Script string `json:"script"`
+	} `json:"processes"`
 	Truncated bool `json:"truncated"`
 }
 
@@ -224,9 +230,13 @@ func (p Ports) Complete() bool {
 }
 
 func (p Ports) Listening() map[int]string {
+	claude := map[int]bool{}
+	for _, process := range p.Processes {
+		claude[process.PID] = filepath.Base(process.Argv0) == "claude" || strings.Contains(process.Script, "/@anthropic-ai/claude-code/")
+	}
 	listening := map[int]string{}
 	for _, port := range p.Ports {
-		if port.Protocol != "tcp" {
+		if port.Protocol != "tcp" || claude[port.PID] {
 			continue
 		}
 		switch address := port.Address; {

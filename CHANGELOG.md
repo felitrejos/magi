@@ -41,9 +41,10 @@ Changes:
 - Forwarded ports go through Rex. A session that moves away gets a tab
   "ports · <project>" in a `magi` Rex session on the machine it left.
   It forwards the ports in `.magi.toml` plus every port a program in the
-  session's tab listens on, including Claude's own tools, as Rex reports
-  them: usually within seconds, up to a few minutes in an idle tab. Rex
-  sees a program's ports on Linux only. Each port has its own Rex
+  session's tab listens on, including servers Claude's tools start but
+  not Claude Code's own, as Rex reports them: usually within seconds,
+  up to a few minutes in an idle tab. Rex sees a program's ports on
+  Linux only. Each port has its own Rex
   forward, listening on 127.0.0.1 only, so a new port doesn't interrupt
   the others. A port something here already accepts connections on at
   127.0.0.1 or ::1, including a server listening on every address, is

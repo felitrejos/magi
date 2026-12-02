@@ -64,7 +64,11 @@ func portsPayload(status string, ports ...int) map[string]any {
 
 func (f *fixture) portsChanged(session, block, status string, ports ...int) {
 	f.t.Helper()
-	payload := portsPayload(status, ports...)
+	f.portsNow(session, block, portsPayload(status, ports...))
+}
+
+func (f *fixture) portsNow(session, block string, payload map[string]any) {
+	f.t.Helper()
 	current, err := json.Marshal(payload)
 	if err != nil {
 		f.t.Fatal(err)
@@ -166,11 +170,18 @@ func TestAMovedSessionsPortsAreForwardedAsItsProgramsOpenAndCloseThem(t *testing
 	session, claude := f.blockIn("acme", "api · claude")
 	f.rexStart("acme", "notes", "sleep", "60")
 	f.subscribed(session)
-	open, taken, wide, six := freePort(t), listen(t, "127.0.0.1:0"), listen(t, ":0"), listen(t, "[::1]:0")
-	f.portsChanged(session, claude, "ok", open, taken, wide, six)
+	open, taken, wide, six, native, npm := freePort(t), listen(t, "127.0.0.1:0"), listen(t, ":0"), listen(t, "[::1]:0"), freePort(t), freePort(t)
+	withClaudes := portsPayload("ok", open, taken, wide, six, native, npm)
+	withClaudes["ports"].([]map[string]any)[4]["pid"] = 4242
+	withClaudes["ports"].([]map[string]any)[5]["pid"] = 4343
+	withClaudes["processes"] = []map[string]any{
+		{"pid": 4242, "user_id": 501, "name": "2.1.334", "argv0": "claude"},
+		{"pid": 4343, "user_id": 501, "name": "node", "argv0": "node", "script": "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"},
+	}
+	f.portsNow(session, claude, withClaudes)
 	forwarding := fmt.Sprintf("server %s %d:localhost:%d active", session, open, open)
 	if got := f.waitForForwards(forwarding); !slices.Equal(got, []string{forwarding}) {
-		t.Fatalf("after the session's program opened ports, forwards = %q, want %q", got, forwarding)
+		t.Fatalf("after the session's program and Claude Code itself opened ports, forwards = %q, want %q", got, forwarding)
 	}
 	text := f.waitForStatus(fmt.Sprintf("localhost:%d is busy here", six))
 	for _, port := range []int{taken, wide, six} {

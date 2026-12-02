@@ -84,15 +84,15 @@ After that, each move runs `setup` and each service in a Rex split of
 the session's tab: the first below it, the next ones to its right.
 
 After a handoff, the machine you left forwards every port a program in
-the session's tab listens on, as Rex sees them, so `localhost:3000`
-there reaches the session's server until the session comes back. That
-needs no `.magi.toml`. Rex usually reports a new port within seconds,
-and can take a few minutes in a tab that has been idle a while. List
-`ports` only for a server Rex can't see in the tab, such as one in a
-container. Rex sees a program's ports on Linux only, so for a session
-moved to a Mac, only the `ports` in `.magi.toml` are forwarded. A port
-that something on the machine you left already listens on isn't
-forwarded, and `status` says so.
+the session's tab listens on, other than Claude Code's own, as Rex sees
+them, so `localhost:3000` there reaches the session's server until the
+session comes back. That needs no `.magi.toml`. Rex usually reports a
+new port within seconds, and can take a few minutes in a tab that has
+been idle a while. List `ports` only for a server Rex can't see in the
+tab, such as one in a container. Rex sees a program's ports on Linux
+only, so for a session moved to a Mac, only the `ports` in `.magi.toml`
+are forwarded. A port that something on the machine you left already
+listens on isn't forwarded, and `status` says so.
 
 ## 6. Use the menu bar app
 

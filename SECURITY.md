@@ -533,7 +533,7 @@ rename, readable only by you.
   While the session is away, any program on that machine can reach
   those ports on `127.0.0.1`. A window named `ports · <project>` in a
   Rex session named `magi` there runs `magi forwards follow`. It asks
-  Rex which ports the tab's programs listen on
+  Rex which ports the tab's programs other than Claude Code listen on
   (`rex block call … ports`), follows `rex -S <label> events -s
   <session>` for changes, and runs one `rex -S <label> forward new`
   per port, which listens on `127.0.0.1` only. It skips a port that
