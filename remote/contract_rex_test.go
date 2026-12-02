@@ -263,6 +263,16 @@ func rexEvents(t *testing.T, args ...string) <-chan rexEvent {
 	return events
 }
 
+func drainEvents(events <-chan rexEvent) {
+	for {
+		select {
+		case <-events:
+		default:
+			return
+		}
+	}
+}
+
 func awaitEvent(t *testing.T, events <-chan rexEvent, what string, match func(rexEvent) bool) {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
@@ -321,13 +331,19 @@ func TestContractRexReportsPortsAndForwardsTheAgentAsMagiReadsThem(t *testing.T)
 	if runtime.GOOS == "linux" {
 		awaitEvent(t, session, fmt.Sprintf("ports_changed with port %d for the new pane", port), func(e rexEvent) bool {
 			event := e.Payload.Event
-			return event.Type == "block_event" && event.Payload.Name == "ports_changed" && event.Payload.BlockID == pane && event.Payload.Ports.Listening()[port] == "localhost"
+			return event.Type == "block_event" && event.Payload.Name == "ports_changed" && event.Payload.BlockID == pane && event.Payload.Ports.Complete() && event.Payload.Ports.Listening()[port] == "localhost"
 		})
 		if ports, err := rex.Ports("self", tab.Session, pane); err != nil || !ports.Complete() || ports.Listening()[port] != "localhost" {
 			t.Errorf("the pane's ports = %+v, %v, want port %d on localhost, complete", ports, err, port)
 		}
-	} else if ports, err := rex.Ports("self", tab.Session, pane); err != nil || ports.Status != "unsupported" || ports.Complete() {
-		t.Errorf("the pane's ports on %s = %+v, %v, want Rex to say it can't list them", runtime.GOOS, ports, err)
+	} else {
+		ports, err := rex.Ports("self", tab.Session, pane)
+		for deadline := time.Now().Add(5 * time.Second); err == nil && ports.Status == "ok" && len(ports.Listening()) == 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			ports, err = rex.Ports("self", tab.Session, pane)
+		}
+		if err != nil || ports.Status != "unsupported" || ports.Complete() {
+			t.Errorf("the pane's ports on %s = %+v, %v, want Rex to say it can't list them once the pane has started", runtime.GOOS, ports, err)
+		}
 	}
 
 	socket := filepath.Join(shortDir(t), "agent.sock")
@@ -360,11 +376,18 @@ func TestContractRexReportsPortsAndForwardsTheAgentAsMagiReadsThem(t *testing.T)
 		t.Error("Rex never listed the SSH agent forward as active")
 	}
 
+	drainEvents(all)
+	drainEvents(session)
 	if err := rex.Discard(tab); err != nil {
 		t.Fatal(err)
 	}
-	awaitEvent(t, all, "window_closed for the closed tab", func(e rexEvent) bool {
-		return e.Type == "session_event" && e.Payload.SessionID == tab.Session && e.Payload.Event.Type == "window_closed" && e.Payload.Event.Payload.WindowID == tab.Window
+	closed := map[string]bool{}
+	awaitEvent(t, all, "window_closed and block_closed for the closed tab", func(e rexEvent) bool {
+		event := e.Payload.Event
+		if e.Type == "session_event" && e.Payload.SessionID == tab.Session && (event.Type == "window_closed" && event.Payload.WindowID == tab.Window || event.Type == "block_closed" && event.Payload.BlockID == tab.Block) {
+			closed[event.Type] = true
+		}
+		return len(closed) == 2
 	})
 	awaitEvent(t, session, "session_view_changed on the session's own stream after its tab closed", func(e rexEvent) bool {
 		return e.Type == "session_event" && e.Payload.Event.Type == "session_view_changed"
@@ -372,6 +395,8 @@ func TestContractRexReportsPortsAndForwardsTheAgentAsMagiReadsThem(t *testing.T)
 	if _, err := rex.Blocks("self", tab.Session, tab.Window); sh.ExitCode(err) != sh.RexNotFound {
 		t.Errorf("the blocks of a closed window gave %v, want Rex's not found", err)
 	}
+	drainEvents(all)
+	drainEvents(session)
 	if out, err := exec.Command("rex", "--autostart=false", "kill", "magi-contract").CombinedOutput(); err != nil {
 		t.Fatalf("killing the session: %v\n%s", err, out)
 	}

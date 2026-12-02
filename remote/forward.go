@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/sh"
@@ -58,7 +59,7 @@ func readForward(path string) (forwardRecord, error) {
 }
 
 func startForwards(m sh.Machine, f forwardRecord) error {
-	return store.Hold("forwards.lock", func() error {
+	return store.Hold(m.Context(), "forwards.lock", func() error {
 		if err := stopForwards(m, f.Session); err != nil {
 			return err
 		}
@@ -89,7 +90,7 @@ func openForwards(m sh.Machine, f forwardRecord) error {
 }
 
 func closeForwards(m sh.Machine, session string) error {
-	return store.Hold("forwards.lock", func() error { return stopForwards(m, session) })
+	return store.Hold(m.Context(), "forwards.lock", func() error { return stopForwards(m, session) })
 }
 
 func stopForwards(m sh.Machine, session string) error {
@@ -128,13 +129,17 @@ func closeLocalForwards(session string) error {
 	return errors.Join(closeForwards(local, session), unshareAgent(local, session))
 }
 
+const forwardsBudget = 30 * time.Second
+
 func restoreForwards() error {
-	return store.Hold("forwards.lock", func() error {
+	return store.Hold(context.Background(), "forwards.lock", func() error {
 		records, err := listForwards()
 		if err != nil || len(records) == 0 {
 			return err
 		}
-		m, err := sh.NewLocal(context.Background())
+		ctx, cancel := context.WithTimeout(context.Background(), forwardsBudget)
+		defer cancel()
+		m, err := sh.NewLocal(ctx)
 		if err != nil {
 			return err
 		}
@@ -193,11 +198,34 @@ func followClosings(rex sh.Rex, logger *log.Logger) error {
 		events.Process.Kill()
 		events.Wait()
 	}()
+	var (
+		failing sync.Mutex
+		said    string
+		stopped bool
+		retry   *time.Timer
+	)
 	restore := func() {
-		if err := restoreForwards(); err != nil {
-			logger.Printf("restoring port forwards failed: %v", err)
+		err := restoreForwards()
+		failing.Lock()
+		defer failing.Unlock()
+		if err == nil || stopped {
+			said = ""
+			return
 		}
+		if err.Error() != said {
+			said = err.Error()
+			logger.Printf("restoring port forwards failed, trying again every %s: %v", forwardRecheck, err)
+		}
+		retry.Reset(forwardRecheck)
 	}
+	retry = time.AfterFunc(time.Hour, restore)
+	retry.Stop()
+	defer func() {
+		failing.Lock()
+		defer failing.Unlock()
+		stopped = true
+		retry.Stop()
+	}()
 	restore()
 	catchUp := time.AfterFunc(forwardSubscribing, restore)
 	defer catchUp.Stop()

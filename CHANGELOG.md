@@ -52,21 +52,24 @@ Changes:
   The tab ends when the session's tab there closes or the session comes
   back. The watcher re-opens it as soon as Rex says it closed, and
   within 30 seconds of Rex coming back after a restart, instead of
-  checking every minute.
-  It leaves it alone while Rex is quit here. `uninstall` stops every
-  forward.
+  checking every minute. It leaves it alone while Rex is quit here, and
+  doesn't start Rex for it: a move made then forwards no ports, and
+  says so. `uninstall` stops every forward.
 - New `forward_ssh_agent` setting per machine, off by default: the
   tasks and moved sessions magi starts there get this machine's SSH
   agent through Rex (`rex forward ssh-agent`), so `git` and `ssh` there
   can use your keys without copying them. It needs Rex API revision 31
   there, which setup checks, and setup warns when the agent has no
-  keys or there is none. A task waits up to 30 seconds for it before it
-  starts; a moved session gets it a few seconds after its tab opens.
+  keys or there is none. A task waits up to 10 seconds for it before it
+  starts; a moved session gets it a few seconds after its tab opens,
+  and only while magi follows its ports there, since that is what
+  notices the session ended.
 - `setup_machine` checks that Rex's `claude` resume rule is in force on
   each machine, and the round trip asks Rex on the other machine
   whether it would resume the session it moved there after a restart.
   Either one only warns, and both need Rex preview.27 (API revision 31)
-  or newer, saying so when it's older.
+  or newer, saying so when it's older. When magi can't ask Rex there,
+  it says that instead of saying Rex wouldn't resume it.
 - When Claude Code isn't logged in to claude.ai on the other machine,
   `setup_machine` opens a "claude login" tab in a `magi` Rex session
   there, running `claude auth login --claudeai`, and shows it in your

@@ -247,6 +247,9 @@ func TestAMovedSessionsPortsAreForwardedThroughRexAndShownInStatus(t *testing.T)
 	if text, failed := f.call("status", nil); failed || !strings.Contains(text, "0f0f0f0f on server  stopped") {
 		t.Errorf("status while Rex is down here:\n%s", text)
 	}
+	if err := startForwards(f.machine(), forwardRecord{Session: "0f0f0f0f-1111-2222-3333-999999999998", Project: "web", Host: "server", RexSession: f.rexSession("acme"), Ports: []int{3001}}); err == nil || f.read(f.rexState(), "autostarted") != "<missing>" {
+		t.Errorf("following ports while Rex is down here gave %v, and started Rex: %v", err, f.read(f.rexState(), "autostarted") != "<missing>")
+	}
 }
 
 func TestUninstallStopsTheForwards(t *testing.T) {
@@ -327,7 +330,16 @@ func TestTheWatcherReopensForwardsAsSoonAsRexSaysTheyClosedOrRexRestarted(t *tes
 		t.Errorf("a forward that kept running was started again:\n%s", calls)
 	}
 	f.subscribed("all")
+	f.write(f.rexState(), "start-fails", "ports · ")
 	f.closeWindowOf(f.blockIn("magi", "ports · api"))
+	for deadline := time.Now().Add(5 * time.Second); f.read(f.rexState(), "failed-starts") == "<missing>" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	}
+	if f.read(f.rexState(), "failed-starts") == "<missing>" {
+		t.Fatal("the watcher didn't try to reopen the closed forward")
+	}
+	if err := os.Remove(f.rexState("start-fails")); err != nil {
+		t.Fatal(err)
+	}
 	if got := f.waitForForwards(active); !slices.Equal(got, []string{active}) || strings.Count(f.rexWindows(), "magi ports · api") != 1 {
 		t.Fatalf("after its window closed, forwards = %q and windows %q, want %q reopened once", got, f.rexWindows(), active)
 	}

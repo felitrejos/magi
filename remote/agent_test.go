@@ -94,7 +94,7 @@ func TestTasksOnAHostThatGetsTheSSHAgentShareOneForwardUntilTheLastIsCollected(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if notes := strings.Join(s.Notes, "\n"); !strings.Contains(notes, "this machine has no SSH agent to forward to server") || strings.Count(f.read(f.rexState(), "calls"), "forward ls") != asked {
+	if notes := strings.Join(s.Notes, "\n"); !strings.Contains(notes, "forwarding this machine's SSH agent to server failed: SSH_AUTH_SOCK isn't set here") || strings.Count(f.read(f.rexState(), "calls"), "forward ls") != asked {
 		t.Errorf("with no SSH agent here, the task's notes = %q and it waited on Rex for a forward", notes)
 	}
 }
@@ -107,6 +107,25 @@ func TestAHostOnAnOldRexRunsTheTaskWithoutTheSSHAgentAndSaysWhy(t *testing.T) {
 		t.Fatal(err)
 	}
 	if notes := strings.Join(s.Notes, "\n"); !strings.Contains(notes, "this machine's SSH agent can't be forwarded to server: its Rex has API revision 24, and forwarding needs 31") {
+		t.Errorf("notes = %q", notes)
+	}
+	if agents := f.agentForwards(); len(agents) > 0 {
+		t.Errorf("agent forwards = %q, want none", agents)
+	}
+	if r := f.waitForTask(s.Task.ID); r.State.State != "done" {
+		t.Errorf("the task ended %+v", r.State)
+	}
+}
+
+func TestATaskRunsWithoutTheSSHAgentWhenRexHereDoesntAnswer(t *testing.T) {
+	f := newFixture(t)
+	f.agentHost("31")
+	f.write(f.home, "rex-status-fails", "")
+	s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notes := strings.Join(s.Notes, "\n"); !strings.HasPrefix(notes, "forwarding this machine's SSH agent to server failed: ") {
 		t.Errorf("notes = %q", notes)
 	}
 	if agents := f.agentForwards(); len(agents) > 0 {
@@ -153,6 +172,24 @@ func TestAMoveDoesntWaitForItsSSHAgentForwardToConnect(t *testing.T) {
 	}
 	if agents := f.agentForwardsSettled(1); len(agents) != 1 {
 		t.Errorf("after the move, agent forwards = %q, want one; notes %q", agents, res.Noted())
+	}
+}
+
+func TestAMoveWhosePortsCantBeFollowedDoesntGetTheSSHAgent(t *testing.T) {
+	f := newFixture(t)
+	f.agentHost("31")
+	f.write(f.rexState(), "start-fails", "ports · ")
+	m := f.handoffToServer("0f0f0f0f-1111-2222-3333-999999999992")
+	m.Host.ForwardAgent = true
+	res, err := agreed(t, runMove, m).Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notes := res.Noted(); !strings.Contains(notes, "forwarding its ports failed") || !strings.Contains(notes, "so this machine's SSH agent isn't forwarded to server either") {
+		t.Errorf("notes %q", notes)
+	}
+	if agents, windows := f.agentForwards(), f.rexWindows(); len(agents) > 0 || strings.Contains(windows, "ssh agent") {
+		t.Errorf("with no follower to end it, the SSH agent was forwarded anyway: %q, windows %q", agents, windows)
 	}
 }
 

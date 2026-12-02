@@ -18,7 +18,7 @@ import (
 
 const fakeClaudeToSetUp = "#!/bin/sh\n" + fakeAgents + `case "$1 $2" in
   "auth status")
-    if [ -f "$HOME/logged-out" ]; then echo '{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}'; exit 1; fi
+    if [ -f "$HOME/logged-out" ]; then echo '{"loggedIn":false,"authMethod":"none"}'; exit 1; fi
     if [ -f "$HOME/api-key" ]; then echo '{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty","storedClaudeAiLogin":true}'; exit; fi
     if [ -f "$HOME/bedrock" ]; then echo '{"loggedIn":true,"authMethod":"none","apiProvider":"bedrock","storedClaudeAiLogin":true}'; exit; fi
     echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","storedClaudeAiLogin":true}'; exit ;;
@@ -172,6 +172,10 @@ func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
 	}
 	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "-S server server status") || !regexp.MustCompile(`-S server block call -s \S+ -b \S+ program_resume_records`).MatchString(calls) {
 		t.Errorf("the round trip didn't ask Rex on the server about the moved session:\n%s", calls)
+	}
+	f.write(f.rexState(), "resume-record.json", "not a record")
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "magi couldn't ask Rex on server whether it would resume the moved session after it restarts: ") || strings.Contains(text, "wouldn't resume") || !strings.Contains(text, "magi works with server") {
+		t.Errorf("with Rex on the server answering garbage about resuming:\n%s", text)
 	}
 	for _, knob := range []string{filepath.Join(server, "rex-claude-rule-off"), f.rexState("resume-record.json")} {
 		if err := os.Remove(knob); err != nil {

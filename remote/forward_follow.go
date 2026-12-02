@@ -120,8 +120,9 @@ func followForwards(session string) error {
 }
 
 func (w *follower) forget(local sh.Machine) error {
-	ours := false
-	err := store.Hold("forwards.lock", func() error {
+	return store.Hold(context.Background(), "forwards.lock", func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), forwardsBudget)
+		defer cancel()
 		current, err := readForward(w.record.path)
 		if errors.Is(err, os.ErrNotExist) || err == nil && !current.Started.Equal(w.record.Started) {
 			return nil
@@ -129,17 +130,12 @@ func (w *follower) forget(local sh.Machine) error {
 		if err != nil {
 			return err
 		}
-		ours = true
 		state, err := forwardStatePath(w.record.Session)
 		if err != nil {
 			return err
 		}
-		return errors.Join(ignoreMissing(os.Remove(w.record.path)), ignoreMissing(os.Remove(state)))
+		return errors.Join(ignoreMissing(os.Remove(w.record.path)), ignoreMissing(os.Remove(state)), unshareAgent(local.With(ctx), w.record.Session))
 	})
-	if !ours {
-		return err
-	}
-	return errors.Join(err, unshareAgent(local, w.record.Session))
 }
 
 func (w *follower) rexInThisTab(ctx context.Context, args ...string) *exec.Cmd {
@@ -197,10 +193,13 @@ func (w *follower) follow(ctx context.Context) error {
 				continue
 			}
 			delete(w.forwards, ended.port)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			if sh.ExitCode(ended.err) == sh.RexNotFound {
 				return errSessionEnded
 			}
-			fmt.Printf("the forward of localhost:%d stopped (%v); starting it again\n", ended.port, ended.err)
+			fmt.Printf("the forward of localhost:%d stopped (%v); trying it again within %s\n", ended.port, ended.err, forwardRecheck)
 			w.write()
 			if !pending {
 				pending = true

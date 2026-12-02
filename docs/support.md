@@ -87,7 +87,9 @@ that change.
 Since the move to Rex the watch loop also runs `rex` on each scan, to
 map sessions to Rex panes, and reads the end of a transcript for an idle
 session with no Remote Control link. The watcher on the Mac runs two
-kinds of `rex` command every minute. None of that is in the numbers
+kinds of `rex` command every minute, and keeps one `rex events --all`
+running to re-open port forwards. Each moved session's ports follower
+keeps one `rex events` for its session. None of that is in the numbers
 above.
 
 The watch loop on Linux used 0.24% of one core and 2.1 MB over ten

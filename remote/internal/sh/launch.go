@@ -2,7 +2,6 @@ package sh
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -120,20 +119,18 @@ func (x Rex) Show(tab Tab) ([]string, error) {
 const CleanupBudget = 15 * time.Second
 
 func (x Rex) StartRecorded(group, label, dir string, command []string, focus bool, record func(tab Tab, instance string) error) error {
+	status, err := x.Status()
+	if err != nil {
+		return err
+	}
 	tab, err := x.Start(group, label, dir, command, focus)
 	if err != nil {
 		return err
 	}
-	status, err := x.Status()
-	if err == nil {
-		err = record(tab, status.Instance)
+	if err := record(tab, status.Instance); err != nil {
+		return errors.Join(err, x.Discard(tab))
 	}
-	if err == nil {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), CleanupBudget)
-	defer cancel()
-	return errors.Join(err, Rex{Machine: x.Machine.With(ctx)}.Discard(tab))
+	return nil
 }
 
 func (t Tab) args() map[string]any {
@@ -166,7 +163,7 @@ func (x Rex) Alive(tab Tab, instance string) (bool, error) {
 		return false, gone(err)
 	}
 	status, err := x.Status()
-	return status.Instance == instance, err
+	return status.Instance == instance, gone(err)
 }
 
 type ResumeRecord struct {
@@ -189,7 +186,7 @@ type resumeRule struct {
 }
 
 func (x Rex) ResumesClaude() (bool, error) {
-	out, err := x.run("config", "check", "--json")
+	out, err := x.run("--autostart=false", "config", "check", "--json")
 	var r struct {
 		Rules []resumeRule `json:"resume_rules"`
 	}
@@ -289,7 +286,6 @@ func (x Rex) StatusOf(host string) (RexStatus, error) {
 type rexForward struct {
 	Direction string `json:"direction"`
 	State     string `json:"state"`
-	Connect   string `json:"connect"`
 }
 
 func (x Rex) AgentForwarded(host, session string) (bool, error) {

@@ -362,7 +362,7 @@ func (c *checks) login(where, statusJSON string, runErr error, tab *loginTab) {
 		c.fail("couldn't tell whether Claude Code is logged in on "+where, fmt.Sprintf("claude auth status failed there (%v)", cmp.Or(runErr, err)))
 		return
 	}
-	otherProvider := status.APIProvider != "firstParty"
+	otherProvider := status.APIProvider != "" && status.APIProvider != "firstParty"
 	overridden := status.LoggedIn && status.StoredClaudeAiLogin
 	if status.AuthMethod != "claude.ai" && !otherProvider && !overridden {
 		fix := loginByHand
@@ -444,7 +444,7 @@ func (l *loginTab) hold(fn func(path string, rex sh.Rex) error) error {
 	if err != nil {
 		return err
 	}
-	return store.Hold("logins.lock", func() error {
+	return store.Hold(l.m.Context(), "logins.lock", func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 		defer cancel()
 		return fn(path, sh.Rex{Machine: l.m.With(ctx)})
@@ -533,24 +533,21 @@ func (c *checks) resume(m sh.Machine, where string, api int) {
 	}
 }
 
-func resumeProblem(local sh.Machine, host string, tab sh.Tab) string {
+func resumeProblem(local sh.Machine, host string, tab sh.Tab) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
 	rex := sh.Rex{Machine: local.With(ctx)}
 	status, err := rex.StatusOf(host)
-	if err != nil {
-		return fmt.Sprintf("couldn't ask Rex there (%v)", err)
-	}
-	if status.API < resumeRevision {
-		return ""
+	if err != nil || status.API < resumeRevision {
+		return "", err
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(200 * time.Millisecond) {
 		records, err := rex.ResumeRecords(host, tab)
 		if err != nil {
-			return fmt.Sprintf("couldn't ask Rex there (%v)", err)
+			return "", err
 		}
 		if problem := resumeVerdict(records); problem != noRecord || time.Now().After(deadline) {
-			return problem
+			return problem, nil
 		}
 	}
 }
@@ -628,7 +625,10 @@ func tryRoundTrip(name string, host Host, out io.Writer) (err error) {
 	if err != nil {
 		return fmt.Errorf("moving the session to %s failed: %w", name, err)
 	}
-	if problem := resumeProblem(local, name, moved.Tab); problem != "" {
+	switch problem, err := resumeProblem(local, name, moved.Tab); {
+	case err != nil:
+		fmt.Fprintf(out, "magi couldn't ask Rex on %s whether it would resume the moved session after it restarts: %v.\n", name, err)
+	case problem != "":
 		fmt.Fprintf(out, "Rex on %s wouldn't resume the moved session after it restarts: %s.\n", name, problem)
 	}
 	if _, err := pullHere(Move{HostName: name, Session: remoteSession{ID: id}, Out: out, NoTab: true}); err != nil {

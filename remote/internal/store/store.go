@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"syscall"
+	"time"
 )
 
 var SessionIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -75,17 +77,26 @@ func Wait(path string) (func(), error) {
 	return lock(path, syscall.LOCK_EX)
 }
 
-func Hold(name string, fn func() error) error {
+func Hold(ctx context.Context, name string, fn func() error) error {
 	path, err := Dir(name)
 	if err != nil {
 		return err
 	}
-	unlock, err := Wait(path)
-	if err != nil {
-		return err
+	for {
+		unlock, err := lock(path, syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			defer unlock()
+			return fn()
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for %s: %w", name, ctx.Err())
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
-	defer unlock()
-	return fn()
 }
 
 func lock(path string, how int) (func(), error) {

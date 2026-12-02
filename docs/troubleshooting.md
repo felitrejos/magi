@@ -190,13 +190,16 @@ start the moved session again after a restart, and Rex said no:
   Claude Code didn't report the session, or not within 5 seconds.
   `rex skill status` there says whether the hook is installed, and
   `rex skill setup --agent claude` there installs it.
-- "couldn't ask Rex there" holds Rex's error. magi asks through this
-  machine's Rex with `rex -S homelab`, so check that `rex -S homelab ls`
-  answers here.
 - "doesn't trust its command" gives Rex's reason, such as a flag its
   `claude` rule doesn't allow. `rex config check` there shows the rule.
 - "would resume another program in its tab" means something else in
   that tab reported itself after Claude.
+
+**`magi couldn't ask Rex on homelab whether it would resume the moved session`**
+
+The round trip still ran, but Rex's answer didn't come back, and the
+message holds Rex's error. magi asks through this machine's Rex with
+`rex -S homelab`, so check that `rex -S homelab ls` answers here.
 
 **`couldn't tell whether Claude Code is logged in on homelab`**
 

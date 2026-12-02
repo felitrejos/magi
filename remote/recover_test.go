@@ -304,8 +304,29 @@ func TestARecoveredMoveSettlesWhenItsSSHAgentCantBeForwarded(t *testing.T) {
 	forwards, _ := store.SessionPath("forwards", id, ".json")
 	f.write(filepath.Dir(forwards), filepath.Base(forwards), `{"session":"`+id+`","rex_session":"session:fake-000001"}`)
 	out := f.status()
-	if journaled(id) || !strings.Contains(out, "The copy on server is the live one") || !strings.Contains(out, "this machine has no SSH agent to forward to server") {
+	if journaled(id) || !strings.Contains(out, "The copy on server is the live one") || !strings.Contains(out, "forwarding this machine's SSH agent to server failed: SSH_AUTH_SOCK isn't set here") {
 		t.Errorf("status:\n%s", out)
+	}
+}
+
+func TestARecoveredMoveSettlesWhenItsPortsCantBeFollowed(t *testing.T) {
+	f := newFixture(t)
+	id := "0f0f0f0f-1111-2222-3333-123456789016"
+	_, hook := f.armedToMove(id)
+	f.config(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml") + "forward_ssh_agent = true\n")
+	f.write(f.home, "rex-api", "31")
+	f.write(f.rexState(), "api-server", "31")
+	t.Setenv("SSH_AUTH_SOCK", filepath.Join(f.home, "agent.sock"))
+	f.cutOff(id, "finish", hook, "hook", "stop")
+	f.answered(id)
+	f.appendTurn(f.transcript(filepath.Join(f.home, "server"), f.remote, id))
+	f.write(f.rexState(), "start-fails", "ports · ")
+	out := f.status()
+	if journaled(id) || !strings.Contains(out, "The copy on server is the live one") || !strings.Contains(out, "forwarding its ports failed") || !strings.Contains(out, "so this machine's SSH agent isn't forwarded to server either") {
+		t.Errorf("status:\n%s", out)
+	}
+	if agents, windows := f.agentForwards(), f.rexWindows(); len(agents) > 0 || strings.Contains(windows, "ssh agent") {
+		t.Errorf("with no follower to end it, the SSH agent was forwarded anyway: %q, windows %q", agents, windows)
 	}
 }
 

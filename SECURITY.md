@@ -97,10 +97,12 @@ not only magi's, then reaches your agent, and anyone who can act as
 that account there can use your keys, though not read them, as with
 `ssh -A`. The tab closes when the last of those tasks is collected or
 cancelled and the last of those sessions comes back, is handed back
-or ends there. A task waits up to 30 seconds for the agent before it
-starts. If Rex restarts here, the forward stops until the next task or
-move into that project's Rex session there starts it again; magi
-doesn't restart it on its own. `uninstall` stops every agent forward.
+or ends there. A moved session gets the agent only while magi follows
+its ports there, since that is what notices it ended. A task waits up
+to 10 seconds for the forward to connect before it starts. If Rex
+restarts here, the forward stops until the next task or move into
+that project's Rex session there starts it again; magi doesn't
+restart it on its own. `uninstall` stops every agent forward.
 A shell profile there that sets `SSH_AUTH_SOCK` itself bypasses the
 forward. Rex holds one agent forward per Rex session there, and the
 newest wins, so two machines forwarding their agents into the same
@@ -538,9 +540,9 @@ rename, readable only by you.
   `::1`, so a local server listening on every address isn't shadowed.
   It ends when the session's tab on the other machine closes or the
   session comes back. Rex reconnects a forward, the follower restarts
-  one that stopped, and the watcher re-opens the window as soon as Rex
-  says it closed. Closing one sends Ctrl-C, closes the window, then
-  closes tunnel blocks left on the other machine.
+  a stopped one within 30 seconds, and the watcher re-opens the window
+  as soon as Rex says it closed. Closing one sends Ctrl-C, closes the
+  window, then closes tunnel blocks left on the other machine.
 
 ## Files magi writes
 

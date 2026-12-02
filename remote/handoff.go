@@ -559,22 +559,18 @@ func (r *moveRun) finish() {
 	if r.project != nil {
 		ports = r.project.Ports
 	}
-	if err := r.st.run("ports", func() error {
+	err := r.st.run("ports", func() error {
 		return startForwards(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.HostName, RexSession: r.tab.Session, Window: r.tab.Window, Ports: ports})
-	}); err != nil {
+	})
+	if err != nil {
 		r.res.note(fmt.Errorf("forwarding its ports failed: %w", errors.Unwrap(err)))
 	} else {
 		r.res.Ports = ports
 	}
-	r.shareAgent(r.local.With(finish))
-}
-
-func (r *moveRun) shareAgent(local sh.Machine) {
-	if !r.Host.ForwardAgent {
-		return
-	}
-	if note := offerAgent(local, r.HostName, r.tab.Session, r.where.Group, r.Session.ID); note != "" {
-		r.res.note(errors.New(note))
+	if r.Host.ForwardAgent {
+		if note := agentWhileFollowed(r.local.With(finish), r.HostName, r.tab.Session, r.where.Group, r.Session.ID); note != "" {
+			r.res.note(errors.New(note))
+		}
 	}
 }
 

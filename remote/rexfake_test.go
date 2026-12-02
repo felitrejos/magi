@@ -71,6 +71,10 @@ func runFakeRex(args []string) int {
 		fmt.Fprintln(calls, strings.Join(args, " "))
 		calls.Close()
 	}
+	if exists(dir, "down") && slices.Contains(args, "--autostart=true") {
+		os.Remove(filepath.Join(dir, "down"))
+		os.WriteFile(filepath.Join(dir, "autostarted"), nil, 0o644)
+	}
 	err := error(rexExit{4, "the Rex server could not be reached"})
 	if !exists(dir, "down") {
 		err = rexCommand(dir, parseRexCall(args))
@@ -341,6 +345,10 @@ func startFake(dir string, a rexArgs) (map[string]any, error) {
 	}
 	if exists(dir, "slow-start") {
 		time.Sleep(300 * time.Millisecond)
+	}
+	if failing := readOr(filepath.Join(dir, "start-fails"), ""); failing != "" && strings.Contains(a.Label, failing) {
+		os.WriteFile(filepath.Join(dir, "failed-starts"), []byte(a.Label), 0o644)
+		return nil, rexExit{1, "Rex couldn't start " + a.Label}
 	}
 	result := map[string]any{}
 	return result, withFakeRex(func(r *fakeRex) error {

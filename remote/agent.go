@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -79,9 +80,9 @@ func agentSupported(local sh.Machine, host string) error {
 func shareAgent(local sh.Machine, host, rexSession, group, user string) error {
 	socket := os.Getenv("SSH_AUTH_SOCK")
 	if socket == "" {
-		return fmt.Errorf("this machine has no SSH agent to forward to %s", host)
+		return errors.New("SSH_AUTH_SOCK isn't set here")
 	}
-	return store.Hold("agents.lock", func() error {
+	return store.Hold(local.Context(), "agents.lock", func() error {
 		path, err := agentPath(host, rexSession)
 		if err != nil {
 			return err
@@ -125,7 +126,7 @@ func waitForAgent(local sh.Machine, host, rexSession string) error {
 }
 
 func unshareAgent(local sh.Machine, user string) error {
-	return store.Hold("agents.lock", func() error {
+	return store.Hold(local.Context(), "agents.lock", func() error {
 		records, err := listAgents()
 		if err != nil {
 			return err
@@ -151,7 +152,7 @@ func wantAgent(local, remote sh.Machine, host Host, name, dir string) (bool, str
 		return false, "", nil
 	}
 	if err := agentSupported(local, name); err != nil {
-		return false, err.Error(), nil
+		return false, agentUnsupported(name, err), nil
 	}
 	_, err := sh.Run(remote, `: > "$1/agent-wanted"`, dir)
 	return err == nil, "", err
@@ -167,11 +168,26 @@ func giveAgent(local, remote sh.Machine, name, rexSession, group, user, dir stri
 	return note, err
 }
 
-func offerAgent(local sh.Machine, name, rexSession, group, user string) string {
+func agentWhileFollowed(local sh.Machine, name, rexSession, group, session string) string {
 	if err := agentSupported(local, name); err != nil {
+		return agentUnsupported(name, err)
+	}
+	note := ""
+	err := store.Hold(local.Context(), "forwards.lock", func() error {
+		if !forwarded(session) {
+			note = fmt.Sprintf("magi isn't following its ports, which is what notices the session ended, so this machine's SSH agent isn't forwarded to %s either", name)
+			return nil
+		}
+		return shareAgent(local, name, rexSession, group, session)
+	})
+	return cmp.Or(note, agentFailed(name, err))
+}
+
+func agentUnsupported(name string, err error) string {
+	if errors.As(err, new(rexTooOldForAgent)) {
 		return err.Error()
 	}
-	return agentFailed(name, shareAgent(local, name, rexSession, group, user))
+	return agentFailed(name, err)
 }
 
 func agentFailed(name string, err error) string {
@@ -194,7 +210,7 @@ func agentKeys(local sh.Machine, host string) string {
 }
 
 func stopAgents(local sh.Machine) error {
-	return store.Hold("agents.lock", func() error {
+	return store.Hold(local.Context(), "agents.lock", func() error {
 		records, err := listAgents()
 		if err != nil {
 			return err
