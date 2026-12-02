@@ -434,8 +434,7 @@ type location struct {
 }
 
 type rex struct {
-	Session string `json:"session"`
-	Block   string `json:"block"`
+	Block string `json:"block"`
 }
 
 type use struct {
@@ -557,8 +556,7 @@ func (w *watcher) sessions() {
 			p := places[n]
 			switch key {
 			case "rex":
-				session, block, _ := strings.Cut(value, " ")
-				p.Rex = &rex{Session: session, Block: block}
+				p.Rex = &rex{Block: value}
 			case "app":
 				p.App = value
 			case "tty":

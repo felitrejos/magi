@@ -245,15 +245,6 @@ func rexOp(dir string, a rexArgs) (any, error) {
 			}
 		}
 		return versions, nil
-	case "block":
-		var session string
-		return &session, withFakeRex(func(r *fakeRex) error {
-			b, err := r.block("", a.Block)
-			if err == nil {
-				session = b.Session
-			}
-			return err
-		})
 	default:
 		return nil, fmt.Errorf("unknown op %q", a.Op)
 	}

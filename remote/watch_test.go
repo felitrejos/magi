@@ -556,11 +556,11 @@ func TestTheLiveFileSaysHowToOpenASession(t *testing.T) {
 	pid := fmt.Sprint(startFakeClaude(t, "60").Process.Pid)
 	id := "0f0f0f0f-1111-2222-3333-555555555559"
 	f.write(filepath.Join(server, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"/srv/api","status":"idle","bridgeSessionId":"session_42"}`)
-	f.write(filepath.Join(server, ".magi", "rex"), pid, id+" session:01a1 block:01a2\n")
+	f.write(filepath.Join(server, ".magi", "rex"), pid, id+" block:01a2\n")
 	f.follow(newWatcher("server", "me@server", f.remoteHost(), log.New(io.Discard, "", 0), ""), "")
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		if live := readLive(t, "server"); len(live.Sessions) == 1 {
-			if s := live.Sessions[0]; s.RemoteControl != "https://claude.ai/code/session_42" || s.Rex == nil || *s.Rex != (rex{Session: "session:01a1", Block: "block:01a2"}) || live.SSH != "me@server" {
+			if s := live.Sessions[0]; s.RemoteControl != "https://claude.ai/code/session_42" || s.Rex == nil || *s.Rex != (rex{Block: "block:01a2"}) || live.SSH != "me@server" {
 				t.Errorf("the session opens through %q and Rex %+v, the machine over ssh %q", s.RemoteControl, s.Rex, live.SSH)
 			}
 			return
@@ -650,7 +650,7 @@ esac
 	}
 }
 
-func TestASessionInRexSaysTheSessionAndBlockItsHookRecorded(t *testing.T) {
+func TestASessionInRexSaysTheBlockItsHookRecorded(t *testing.T) {
 	for _, remote := range []bool{false, true} {
 		t.Run(fmt.Sprint("remote=", remote), func(t *testing.T) {
 			f := newFixture(t)
@@ -662,15 +662,15 @@ func TestASessionInRexSaysTheSessionAndBlockItsHookRecorded(t *testing.T) {
 			for pid, id := range map[int]string{inRex: "0f0f0f0f-1111-2222-3333-555555555562", reused: "0f0f0f0f-1111-2222-3333-555555555563"} {
 				f.write(filepath.Join(home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"%s","cwd":"/srv","status":"idle"}`, pid, id))
 			}
-			f.write(filepath.Join(home, ".magi", "rex"), fmt.Sprint(inRex), "0f0f0f0f-1111-2222-3333-555555555562 session:01a1 block:01a2\n")
-			f.write(filepath.Join(home, ".magi", "rex"), fmt.Sprint(reused), "0f0f0f0f-1111-2222-3333-999999999999 session:01b1 block:01b2\n")
+			f.write(filepath.Join(home, ".magi", "rex"), fmt.Sprint(inRex), "0f0f0f0f-1111-2222-3333-555555555562 block:01a2\n")
+			f.write(filepath.Join(home, ".magi", "rex"), fmt.Sprint(reused), "0f0f0f0f-1111-2222-3333-999999999999 block:01b2\n")
 			w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
 			sessionsOnce(t, m, w)
 			got := map[string]string{}
 			for _, s := range readLive(t, "box").Sessions {
 				got[s.ID] = fmt.Sprint(s.Rex)
 			}
-			want := map[string]string{"0f0f0f0f-1111-2222-3333-555555555562": "&{session:01a1 block:01a2}", "0f0f0f0f-1111-2222-3333-555555555563": "<nil>"}
+			want := map[string]string{"0f0f0f0f-1111-2222-3333-555555555562": "&{block:01a2}", "0f0f0f0f-1111-2222-3333-555555555563": "<nil>"}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("sessions run in Rex %v, want %v", got, want)
 			}
@@ -681,9 +681,8 @@ func TestASessionInRexSaysTheSessionAndBlockItsHookRecorded(t *testing.T) {
 	}
 }
 
-func TestTheSessionStartHookRecordsTheRexBlockASessionRunsIn(t *testing.T) {
+func TestTheSessionStartHookRecordsTheRexBlockASessionRunsInWithoutAskingRex(t *testing.T) {
 	f := newFixture(t)
-	tab := f.rexStart("work", "shell", "sleep", "60")
 	id := "0f0f0f0f-1111-2222-3333-555555555564"
 	records := filepath.Join(f.home, ".magi", "rex")
 	t.Setenv("CLAUDE_PID", "4242")
@@ -691,28 +690,17 @@ func TestTheSessionStartHookRecordsTheRexBlockASessionRunsIn(t *testing.T) {
 		t.Setenv("REX_BLOCK", block)
 		return startHook(strings.NewReader(`{"session_id":"` + id + `","source":"startup"}`))
 	}
-	if err := hook(tab.Block); err != nil || f.read(records, "4242") != id+" "+tab.Session+" "+tab.Block+"\n" {
+	if err := hook("block:01a2"); err != nil || f.read(records, "4242") != id+" block:01a2\n" {
 		t.Errorf("in Rex the hook recorded %q, %v", f.read(records, "4242"), err)
-	}
-	if err := hook("block:fake-999999"); err != nil || f.read(records, "4242") != "<missing>" {
-		t.Errorf("for a block Rex doesn't know the hook gave %v and kept %q", err, f.read(records, "4242"))
-	}
-	if err := hook(tab.Block); err != nil {
-		t.Fatal(err)
-	}
-	f.write(f.rexState(), "down", "")
-	if err := hook(tab.Block); err != nil || f.read(records, "4242") != "<missing>" {
-		t.Errorf("with Rex down the hook gave %v and kept %q", err, f.read(records, "4242"))
-	}
-	os.Remove(f.rexState("down"))
-	if err := hook(tab.Block); err != nil {
-		t.Fatal(err)
 	}
 	if err := hook(""); err != nil || f.read(records, "4242") != "<missing>" {
 		t.Errorf("outside Rex the hook gave %v and kept %q", err, f.read(records, "4242"))
 	}
 	if err := hook(""); err != nil {
 		t.Errorf("with nothing recorded, the hook outside Rex gave %v", err)
+	}
+	if calls := f.read(f.rexState(), "calls"); calls != "<missing>" {
+		t.Errorf("the hook asked rex %q", calls)
 	}
 }
 

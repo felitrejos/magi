@@ -41,10 +41,10 @@ enum Host: Equatable {
     }
 }
 
-enum Route: Equatable {
+indirect enum Route: Equatable {
     case link(URL)
     case remoteControl(URL)
-    case rex(label: String?, block: String)
+    case rex(label: String?, block: String, otherwise: Route?)
     case app(String, tty: String?)
 }
 
@@ -68,9 +68,14 @@ extension Row {
         if remote == nil, let hostSession = session.hostSession, let url = Script.continuing(hostSession) {
             return .link(url)
         }
+        let otherwise = outsideRex
         if rexInstalled, let rex = session.rex, rex.block.hasPrefix("block:") {
-            return .rex(label: remote == nil ? nil : machine, block: rex.block)
+            return .rex(label: remote == nil ? nil : machine, block: rex.block, otherwise: otherwise)
         }
+        return otherwise
+    }
+
+    private var outsideRex: Route? {
         if remote == nil, let app = session.app, app != BundleID.claude {
             return .app(app, tty: session.tty)
         }
@@ -143,24 +148,10 @@ enum Script {
         return (label.map { ["-S", $0] } ?? []) + ["do", "-", "--args", String(decoding: args, as: UTF8.self)]
     }
 
-    static let focusInRexLua = """
-        local a = rex.args
-        local function must(v, err)
-          if v ~= nil then
-            return v
-          end
-          error(err, 0)
-        end
-        local found = must(rex.call("target.resolve", { kinds = { "session" }, queries = { a.block } })).results[1]
-        if found.status ~= "resolved" then
-          error(found.reason, 0)
-        end
-        local session = found.target.session_id
-        must(rex.call("session.attach", { session_id = session }))
-        must(rex.call("session.focus_block", { session_id = session, block_id = a.block }))
-        return session
-        """
+    static let focusInRexLua = try! String(contentsOf: Bundle(for: Resources.self).url(forResource: "focus", withExtension: "lua")!, encoding: .utf8)
 }
+
+private final class Resources {}
 
 func scripted(_ text: String) -> String {
     "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
@@ -194,9 +185,15 @@ enum Opener {
         case let .remoteControl(url):
             guard let url = route.host == .app(BundleID.claude) ? Script.inClaude(url) : url else { throw Failure.notFound("a claude link for \(url)") }
             try await NSWorkspace.shared.open(url, configuration: .init())
-        case let .rex(label, block):
+        case let .rex(label, block, otherwise):
             let rex = try await rex(until: deadline)
-            let focused = try await run(rex, Script.focusInRex(label: label, block: block), input: Data(Script.focusInRexLua.utf8), until: deadline)
+            let focused: Data
+            do {
+                focused = try await run(rex, Script.focusInRex(label: label, block: block), input: Data(Script.focusInRexLua.utf8), until: deadline)
+            } catch let failure as Failure where failure.gone {
+                guard let otherwise else { throw failure }
+                return try await perform(otherwise, until: deadline)
+            }
             let session = try JSONDecoder().decode(String.self, from: focused)
             try await NSWorkspace.shared.openApplication(at: try required(BundleID.rex), configuration: .init())
             let tries = Int(((deadline - .now - .seconds(1)) / .milliseconds(250)).rounded(.down))
@@ -297,6 +294,11 @@ enum Opener {
         case notFound(String)
         case exited(command: [String], status: Int32, stderr: String)
         case timedOut(command: [String])
+
+        var gone: Bool {
+            guard case let .exited(_, status, _) = self else { return false }
+            return status == 3 || status == 4
+        }
 
         var deniedAutomation: Bool {
             guard case let .exited(_, _, stderr) = self else { return false }

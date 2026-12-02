@@ -171,7 +171,7 @@ the same, and breaking one needs the major version after it.
   is the label of a Rex host. A key magi no longer uses is ignored.
 - The fields of `~/.magi/live/<machine>.json`, which can gain new ones.
   `ssh` is the SSH destination from the Rex host's endpoint. A
-  session's `rex` field holds its Rex `session` and `block` ids. Its
+  session's `rex` field holds its Rex `block` id. Its
   `entrypoint` field is how Claude Code says the session was
   started, such as `cli` for the `claude` command.
 - The lines of `~/.magi/handoffs.jsonl`, which can gain new fields.

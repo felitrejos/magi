@@ -14,8 +14,9 @@ Breaking, against what 1.x promised to keep:
   of one of your Rex hosts, and magi reaches it at that host's `ssh://`
   endpoint. An old `ssh` key is ignored and dropped the next time magi
   writes the file.
-- Live files lose the `tmux` and `relayed` fields. `ssh` now holds the
-  SSH destination from the Rex endpoint.
+- Live files lose the `tmux` and `relayed` fields, and a session's `rex`
+  field holds only its `block`, not its Rex `session`. `ssh` now holds
+  the SSH destination from the Rex endpoint.
 - The `ssh` input of `setup_machine` is only used for a machine that
   isn't one of your Rex hosts yet.
 
@@ -44,8 +45,10 @@ Changes:
 - magi no longer uses Tailscale. The "relayed" badge is gone.
 - A new session start hook records the Rex block a Claude session runs
   in, in `~/.magi/rex/<pid>`, and the watcher reads it instead of
-  asking Rex about every pane every 30 seconds. A session started before
-  this version shows without its Rex tab until it is restarted.
+  asking Rex about every pane every 30 seconds. The hook only reads
+  `$REX_BLOCK` and doesn't call Rex, so it adds about 5 ms to a session's
+  start. A session started before this version shows without its Rex
+  tab until it is restarted.
 - Opening, splitting, showing and closing Rex tabs each take one `rex`
   process instead of two to four. Two tabs this machine opens at once
   in a new project group share one Rex session.

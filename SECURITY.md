@@ -103,10 +103,9 @@ copy as trusted in `~/.claude.json` where it arrives. The Stop hook runs
 the handoff, with a limit of 200 seconds. The prompt hook refuses new
 input in the copy a session left, and contacts nothing. The session
 start hook runs on every machine with the plugin. In a Rex terminal it
-asks the local Rex server which session holds `$REX_BLOCK` and writes
-the Claude session's id, that Rex session and the block to
-`~/.magi/rex/<Claude's pid>`. Outside Rex, or when that Rex server
-doesn't know the block or doesn't answer, it only removes that file.
+writes the Claude session's id and `$REX_BLOCK` to
+`~/.magi/rex/<Claude's pid>`, without contacting Rex. Outside Rex it
+only removes that file.
 
 ## When Claude asks you first
 
@@ -179,8 +178,8 @@ unit on Linux. It runs as you, never as root, and starts at login.
   session in `~/.claude/sessions`, on the laptop too. When that changes,
   and every 30 seconds, it works out where each session runs: it lists
   every process's number and parent, and reads `~/.magi/rex/<pid>`,
-  which the session start hook wrote, for the Rex session and block of
-  a session in Rex. It runs no `rex` command for this. On macOS it also
+  which the session start hook wrote, for the Rex block of a session in
+  Rex. It runs no `rex` command for this. On macOS it also
   lists every process's tty, follows the
   parent chain of each session with `ps`, and runs `plutil` on the
   `Info.plist` of the app bundle at the top of that chain to read its
@@ -526,7 +525,7 @@ State is in `~/.magi`.
 | `tasks/` | Task records and logs here, working tree copies on the other machine |
 | `allowed`, `folders` | Approved `.magi.toml` hashes, and folders copied here that aren't git repositories |
 | `ssh/`, `tested.json` | SSH control sockets, and the downloaded tested versions list |
-| `rex/`, `starts/` | Each Claude session's Rex session and block, by Claude's pid, written by the session start hook, and one lock per machine for opening Rex tabs |
+| `rex/`, `starts/` | Each Claude session's id and Rex block, by Claude's pid, written by the session start hook, and one lock per machine for opening Rex tabs |
 
 Outside those, magi writes the project and session files it moves, the
 trust entry in `~/.claude.json`, the watcher's service file and log, and

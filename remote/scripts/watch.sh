@@ -46,10 +46,10 @@ places() {
   fi
   for pid in $1; do
     [ -f "$HOME/.magi/rex/$pid" ] || continue
-    read -r id session block < "$HOME/.magi/rex/$pid"
+    read -r id block < "$HOME/.magi/rex/$pid"
     entry=
     IFS= read -r entry < "$HOME/.claude/sessions/$pid.json"
-    case $entry in *"\"sessionId\":\"$id\""*) printf 'place %s rex %s %s\n' "$pid" "$session" "$block" ;; esac
+    case $entry in *"\"sessionId\":\"$id\""*) printf 'place %s rex %s\n' "$pid" "$block" ;; esac
   done
   printf '%s\n' "$seen" | awk -v pids="$1" -v os="$os" "$quote"'
     function place(pid, key, value) {

@@ -141,11 +141,21 @@ func TestContractRexScripts(t *testing.T) {
 		t.Errorf("after splitting, the first window has %+v, want three blocks", v.Windows[0].Layers)
 	}
 
-	if session, err := rex.SessionOf(one.Block); err != nil || session != one.Session {
-		t.Errorf("the block's session = %q, %v, want %s", session, err, one.Session)
+	focus, err := os.ReadFile("../mac/Magi/focus.lua")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if session, err := rex.SessionOf("block:01a234af-c782-78ca-8537-da173ee60000"); session != "" || err != nil {
-		t.Errorf("a block Rex doesn't know is in %q, %v, want none", session, err)
+	appFocus := func(block string) (string, error) {
+		cmd := exec.Command("rex", "--autostart=false", "do", "-", "--args", `{"block":"`+block+`"}`)
+		cmd.Stdin = strings.NewReader(string(focus))
+		out, err := cmd.Output()
+		return strings.TrimSpace(string(out)), err
+	}
+	if session, err := appFocus(two.Block); err != nil || session != `"`+two.Session+`"` || viewRex(t, one.Session).Active != two.Window {
+		t.Errorf("the menu bar app's focus script on the second tab gave %s, %v, and %s is active, want %s and %s", session, err, viewRex(t, one.Session).Active, two.Session, two.Window)
+	}
+	if _, err := appFocus("block:01a234af-c782-78ca-8537-da173ee60000"); sh.ExitCode(err) != 3 {
+		t.Errorf("the menu bar app's focus script on a block Rex doesn't know gave %v, want exit 3", err)
 	}
 
 	if shown, err := rex.Show(one); shown != nil || err != nil {
@@ -211,9 +221,6 @@ func TestContractRexScripts(t *testing.T) {
 	down := shortDir(t)
 	t.Setenv("REX_RUNTIME_DIR", down)
 	t.Setenv("XDG_RUNTIME_DIR", down)
-	if session, err := rex.SessionOf(one.Block); session != "" || err != nil {
-		t.Errorf("with the server down, the block is in %q, %v, want none", session, err)
-	}
 	if err := errors.Join(rex.Discard(two), rex.Stop(two)); err != nil {
 		t.Errorf("with the server down, closing tabs gave %v", err)
 	}

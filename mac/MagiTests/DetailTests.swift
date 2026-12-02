@@ -32,7 +32,7 @@ struct DetailTests {
         let cpu = try #require(homelab.detail(.cpu, on: "homelab"))
         #expect(cpu.entries.map(\.fraction) == [0.41, 2.5] && cpu.entries.map(\.figures) == [["41%"], ["250%"]] && cpu.columns == [["999%"]])
         #expect(cpu.entries.map(\.spoken) == ["41 percent of one core", "250 percent of one core"])
-        #expect(cpu.entries.map { $0.row?.session.title } == ["Upgrade Postgres to 17", nil] && cpu.entries[0].row?.route(rexInstalled: true) == .rex(label: "homelab", block: "block:01b2"))
+        #expect(cpu.entries.map { $0.row?.session.title } == ["Upgrade Postgres to 17", nil] && cpu.entries[0].row?.route(rexInstalled: true) == .rex(label: "homelab", block: "block:01b2", otherwise: nil))
 
         let memory = try #require(homelab.detail(.memory, on: "homelab"))
         #expect(memory.entries.map(\.fraction) == [4900 / 36000.0, 820 / 36000.0] && memory.entries.map(\.figures) == [["\(tenths(4900 / 1024.0)) GB"], ["820 MB"]])
