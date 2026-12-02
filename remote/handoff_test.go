@@ -137,6 +137,14 @@ func TestAHandoffMovesTheSessionAndOpensItInItsOwnTab(t *testing.T) {
 	if windows := f.rexWindows(); windows != "acme api · claude" {
 		t.Errorf("Rex windows = %q, want the session's own tab in the acme session", windows)
 	}
+	for range 2 {
+		if err := closeRecordedTab(f.remoteHost(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if windows := f.rexWindows(); windows != "" {
+		t.Errorf("pulling the session back left its tab open: %s", windows)
+	}
 }
 
 func TestAFailedHandoffLeavesNoTabAndARetryPicksUpFromIt(t *testing.T) {

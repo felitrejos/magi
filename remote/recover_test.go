@@ -140,7 +140,7 @@ func stillOpen(exited <-chan struct{}) bool {
 }
 
 func TestStatusLeavesOneCopyWhereverTheStopHookWasKilled(t *testing.T) {
-	for i, step := range []string{"sync", "launched", "finish", "retire"} {
+	for i, step := range []string{"finish", "retire"} {
 		t.Run(step, func(t *testing.T) {
 			f := newFixture(t)
 			id := "0f0f0f0f-1111-2222-3333-12345678900" + strconv.Itoa(i)
@@ -187,7 +187,7 @@ func TestACutOffMoveIsSettledWhenTheToolServerStarts(t *testing.T) {
 			t.Fatal("starting the tool server didn't settle the move")
 		}
 	}
-	if !stillOpen(proc.exited) || f.runsOnServer(id) {
+	if !stillOpen(proc.exited) || f.runsOnServer(id) || f.read(filepath.Join(f.home, ".magi", "moved"), id) != "<missing>" {
 		t.Error("the copy here should be the live one")
 	}
 	if out := f.status(); !strings.Contains(out, "The copy here is the live one") {

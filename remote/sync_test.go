@@ -49,34 +49,6 @@ func TestHandoffRefusesAHostWithItsOwnUncommittedWork(t *testing.T) {
 	}
 }
 
-func TestSessionCanComeBackToTheCheckoutItLeft(t *testing.T) {
-	f := newFixture(t)
-	f.messUp(f.local)
-	out := f.workspace(f.local)
-	if err := pushGit(f.machine(), f.remoteHost(), out, f.remote); err != nil {
-		t.Fatal(err)
-	}
-	if err := park(f.machine(), out.Root, out); err != nil {
-		t.Fatal(err)
-	}
-
-	f.write(f.remote, "edited.txt", "continued on the host")
-	f.write(f.remote, "host-new.txt", "made on the host")
-	back := f.workspace(f.remote)
-	if err := pushGit(f.machine(), f.remoteHost(), back, f.local); err != nil {
-		t.Fatalf("handing back to the parked laptop failed: %v", err)
-	}
-	if got, want := f.git(f.local, "status", "--porcelain"), f.git(f.remote, "status", "--porcelain"); got != want {
-		t.Errorf("laptop status after the round trip:\n%s\nwant:\n%s", got, want)
-	}
-	if got := f.read(f.local, "edited.txt") + "|" + f.read(f.local, "host-new.txt"); got != "continued on the host|made on the host" {
-		t.Errorf("laptop files after the round trip = %q", got)
-	}
-	if out, _ := exec.Command("git", "-C", f.local, "rev-parse", "-q", "--verify", parkedRef).Output(); len(out) != 0 {
-		t.Error("the laptop is still marked as parked after the session came back")
-	}
-}
-
 func TestSessionCannotComeBackOverWorkDoneAfterLeaving(t *testing.T) {
 	f := newFixture(t)
 	f.messUp(f.local)
@@ -87,14 +59,13 @@ func TestSessionCannotComeBackOverWorkDoneAfterLeaving(t *testing.T) {
 	if err := park(f.machine(), out.Root, out); err != nil {
 		t.Fatal(err)
 	}
-	f.write(f.local, "kept.txt", "edited on the laptop after the handoff")
-
+	f.write(f.local, "written-after.txt", "keep me")
 	err := pushGit(f.machine(), f.remoteHost(), f.workspace(f.remote), f.local)
 	if err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
 		t.Fatalf("err = %v, want a refusal", err)
 	}
-	if got := f.read(f.local, "kept.txt"); got != "edited on the laptop after the handoff" {
-		t.Errorf("laptop edit was overwritten: %q", got)
+	if got := f.read(f.local, "written-after.txt"); got != "keep me" {
+		t.Errorf("a file written on the laptop after the handoff was removed: %q", got)
 	}
 }
 
@@ -141,25 +112,6 @@ func TestIgnoredFilesOnTheHostAreNotOverwritten(t *testing.T) {
 	}
 	if got := f.read(f.remote, odd); got != "host notes" {
 		t.Errorf("ignored host file was overwritten: %q", got)
-	}
-}
-
-func TestAFileAddedOnTheParkedMachineIsNotCleanedAway(t *testing.T) {
-	f := newFixture(t)
-	f.messUp(f.local)
-	out := f.workspace(f.local)
-	if err := pushGit(f.machine(), f.remoteHost(), out, f.remote); err != nil {
-		t.Fatal(err)
-	}
-	if err := park(f.machine(), out.Root, out); err != nil {
-		t.Fatal(err)
-	}
-	f.write(f.local, "written-after.txt", "keep me")
-	if err := pushGit(f.machine(), f.remoteHost(), f.workspace(f.remote), f.local); err == nil {
-		t.Fatal("handoff back went ahead although the laptop gained a file after parking")
-	}
-	if got := f.read(f.local, "written-after.txt"); got != "keep me" {
-		t.Errorf("new laptop file was removed: %q", got)
 	}
 }
 

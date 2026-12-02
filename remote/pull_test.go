@@ -35,6 +35,7 @@ func TestPullBringsTheSessionAndItsWorkBackFromTheServer(t *testing.T) {
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-888888888888"
 	transcript := f.sessionLeftOnServer(f.home, id)
+	f.write(f.remote, "host-new.txt", "made on the server")
 
 	res, err := agreed(t, runMove, Move{Kind: "pull", HostName: "server", Host: Host{SSH: "fakehost", Claude: "claude", Roots: []string{"~/developer"}, LocalRoots: []string{"~/laptop"}, Secrets: []string{".env"}}, Session: remoteSession{ID: id}, NoTab: true, Out: io.Discard}).Run(context.Background())
 	if err != nil {
@@ -46,8 +47,11 @@ func TestPullBringsTheSessionAndItsWorkBackFromTheServer(t *testing.T) {
 	if got, want := f.git(f.local, "status", "--porcelain"), f.git(f.remote, "status", "--porcelain"); got != want {
 		t.Errorf("laptop status:\n%s\nwant:\n%s", got, want)
 	}
-	if got := f.read(f.local, "edited.txt"); got != "finished on the server" {
-		t.Errorf("edited.txt on the laptop = %q", got)
+	if got := f.read(f.local, "edited.txt") + "|" + f.read(f.local, "host-new.txt"); got != "finished on the server|made on the server" {
+		t.Errorf("files on the laptop = %q", got)
+	}
+	if ref := f.git(f.local, "for-each-ref", parkedRef); ref != "" {
+		t.Errorf("the laptop is still marked as parked after the session came back: %s", ref)
 	}
 	localSlug, _ := projectSlug(f.local)
 	if got := f.read(filepath.Join(f.home, ".claude", "projects", localSlug), id+".jsonl"); !strings.Contains(got, f.remote) {
@@ -61,26 +65,6 @@ func TestPullBringsTheSessionAndItsWorkBackFromTheServer(t *testing.T) {
 	}
 	if refs := f.git(f.remote, "for-each-ref", "refs/magi"); refs != "" {
 		t.Errorf("the server kept refs after the pull: %s", refs)
-	}
-}
-
-func TestPullingASessionBackClosesItsTabOnTheServer(t *testing.T) {
-	f := newFixture(t)
-	id := "0f0f0f0f-1111-2222-3333-999999999994"
-	if _, err := f.handoffToServer(id).Run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if windows := f.rexWindows(); windows == "" {
-		t.Fatal("the handoff opened no tab")
-	}
-	if err := closeRecordedTab(f.remoteHost(), id); err != nil {
-		t.Fatal(err)
-	}
-	if windows := f.rexWindows(); windows != "" {
-		t.Errorf("the session's tab outlived it: %s", windows)
-	}
-	if err := closeRecordedTab(f.remoteHost(), id); err != nil {
-		t.Errorf("closing an already closed tab: %v", err)
 	}
 }
 
@@ -118,7 +102,9 @@ func TestWatchTakesBackASessionTheServerAsksItTo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go newWatcher("server", "", remote, log.New(&logged, "", 0), "").follow(me)
+	w := newWatcher("server", "", nil, log.New(&logged, "", 0), "")
+	w.m = remote
+	go w.follow(me)
 	t.Cleanup(func() { t.Log(logged.String()) })
 	wantedFile, _ := store.SessionPath("wanted", id, ".json")
 	staleFile, _ := store.SessionPath("wanted", stale, ".json")
@@ -289,19 +275,6 @@ func TestTheTurnEndAsksAgainWhenWhatGoesBackChangedSinceTheYes(t *testing.T) {
 	}
 }
 
-func TestAPulledSessionOpensInAFolderTrustedLikeTheOneItLeft(t *testing.T) {
-	f := newFixture(t)
-	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
-	f.write(filepath.Join(f.home, "server"), ".claude.json", `{"projects":{"`+f.remote+`":{"hasTrustDialogAccepted":true}}}`)
-	f.write(f.home, ".claude.json", `{}`)
-	if _, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard})); err != nil {
-		t.Fatal(err)
-	}
-	if trusted, err := isTrusted(f.machine(), f.local); err != nil || !trusted {
-		t.Errorf("trusted here = %v, %v", trusted, err)
-	}
-}
-
 func TestAPullSucceedsWhenRemoteControlIsSlowToComeUp(t *testing.T) {
 	f := newFixture(t)
 	budget := launchBudget
@@ -317,13 +290,18 @@ func TestAPullSucceedsWhenRemoteControlIsSlowToComeUp(t *testing.T) {
 	}
 }
 
-func TestAPulledSessionRunsTheProjectsSetupInAPaneHere(t *testing.T) {
+func TestAPulledSessionOpensTrustedLikeTheFolderItLeftAndRunsTheProjectsSetupHere(t *testing.T) {
 	f := newFixture(t)
 	f.write(f.local, projectFile, "setup = \"echo ready > setup.txt\"\n")
 	f.allow(f.local)
 	id, _ := f.sessionToTakeBack(fakeClaudeThatStarts)
+	f.write(filepath.Join(f.home, "server"), ".claude.json", `{"projects":{"`+f.remote+`":{"hasTrustDialogAccepted":true}}}`)
+	f.write(f.home, ".claude.json", `{}`)
 	if _, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard})); err != nil {
 		t.Fatal(err)
+	}
+	if trusted, err := isTrusted(f.machine(), f.local); err != nil || !trusted {
+		t.Errorf("trusted here = %v, %v", trusted, err)
 	}
 	if !waitForFile(t, filepath.Join(f.local, "setup.txt"), 10*time.Second) {
 		t.Error("the project's setup didn't run here")

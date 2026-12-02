@@ -224,7 +224,7 @@ func TestMoveSessionBringsASessionHereFromAHost(t *testing.T) {
 	f.write(filepath.Join(server, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.remote+`","startedAt":1,"status":"idle"}`)
 
 	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": f.machine().Name(), "digest": f.yes(id[:8], f.machine().Name())})
-	if failed || !strings.Contains(text, "Brought session 4d4d4d4d back from server to "+f.local) {
+	if failed || !strings.Contains(text, "Brought session 4d4d4d4d back from server to "+f.local) || strings.HasSuffix(strings.TrimSpace(text), "..") {
 		t.Fatalf("move_session:\n%s", text)
 	}
 	select {
@@ -237,23 +237,6 @@ func TestMoveSessionBringsASessionHereFromAHost(t *testing.T) {
 	}
 	if !strings.Contains(f.rexWindows(), "claude") {
 		t.Errorf("no tab opened here: %q", f.rexWindows())
-	}
-}
-
-func TestMoveSessionBringsBackASessionThatWasQuitOnAHost(t *testing.T) {
-	f := newFixture(t)
-	server := f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
-	id := "5e5e5e5e-1111-2222-3333-444444444444"
-	f.git(f.home, "clone", "-q", f.local, f.remote)
-	f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
-	f.sessionLeftOnServer(server, id)
-
-	if text, failed := f.call("move_session", map[string]any{"session": id, "to": f.machine().Name(), "digest": f.yes(id, f.machine().Name())}); failed || !strings.Contains(text, "Brought session 5e5e5e5e back from server to "+f.local) || strings.HasSuffix(strings.TrimSpace(text), "..") {
-		t.Fatalf("move_session:\n%s", text)
-	}
-	if got := f.read(f.local, "edited.txt"); got != "finished on the server" {
-		t.Errorf("edited.txt here = %q", got)
 	}
 }
 
@@ -356,18 +339,25 @@ func TestAMoveNoLongerWantedStopsNothing(t *testing.T) {
 	}
 }
 
-func TestAMoveInspectsOnceAndRecordsTheStopBeforeStoppingTheSession(t *testing.T) {
+func TestAMoveInspectsOnceAndStopsTheSessionThatRunsWhenItStops(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
-	id := "6f6f6f6f-1111-2222-3333-666666666666"
-	proc, _ := f.localSession(id, "idle")
+	id := "6f6f6f6f-1111-2222-3333-777777777777"
+	first, _ := f.localSession(id, "idle")
+	var second sessionProc
 	var steps []string
 	recorded := false
 	progress := func(step string) {
 		steps = append(steps, step)
-		if step == "stop" {
-			recorded = journaled(id) && stillOpen(proc.exited)
+		switch step {
+		case "inspect":
+			syscall.Kill(first.pid, syscall.SIGKILL)
+			<-first.exited
+			os.Remove(filepath.Join(f.home, ".claude", "sessions", strconv.Itoa(first.pid)+".json"))
+			second, _ = f.localSession(id, "idle")
+		case "stop":
+			recorded = journaled(id) && stillOpen(second.exited)
 		}
 	}
 	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: progress}); err != nil {
@@ -375,27 +365,6 @@ func TestAMoveInspectsOnceAndRecordsTheStopBeforeStoppingTheSession(t *testing.T
 	}
 	if len(steps) < 5 || strings.Join(steps[:5], " ") != "inspect confirm stop recheck sync" || !recorded {
 		t.Errorf("steps %v, recorded before stopping %v", steps, recorded)
-	}
-}
-
-func TestAMoveStopsTheSessionThatRunsWhenItStops(t *testing.T) {
-	f := newFixture(t)
-	f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
-	id := "6f6f6f6f-1111-2222-3333-777777777777"
-	first, _ := f.localSession(id, "idle")
-	var second sessionProc
-	resume := func(step string) {
-		if step != "inspect" {
-			return
-		}
-		syscall.Kill(first.pid, syscall.SIGKILL)
-		<-first.exited
-		os.Remove(filepath.Join(f.home, ".claude", "sessions", strconv.Itoa(first.pid)+".json"))
-		second, _ = f.localSession(id, "idle")
-	}
-	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: resume}); err != nil {
-		t.Fatal(err)
 	}
 	select {
 	case <-second.exited:
@@ -405,31 +374,25 @@ func TestAMoveStopsTheSessionThatRunsWhenItStops(t *testing.T) {
 }
 
 func TestAMoveThatCantGoLeavesTheSessionRunningWhereItIs(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	f.git(f.home, "clone", "-q", f.local, f.remote)
+	f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
 	id := "6f6f6f6f-1111-2222-3333-555555555555"
-	for want, refuse := range map[string]func(*testing.T, *fixture){
-		"has uncommitted changes": func(_ *testing.T, f *fixture) { f.write(f.remote, "kept.txt", "edited there") },
-	} {
-		t.Run(want, func(t *testing.T) {
-			f := newFixture(t)
-			f.serverHome()
-			f.moveHost(fakeClaudeThatStarts)
-			f.git(f.home, "clone", "-q", f.local, f.remote)
-			f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
-			proc, _ := f.localSession(id, "idle")
-			refuse(t, f)
-			text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "server"})
-			if !failed || !strings.Contains(text, want) || strings.Contains(text, "reopened") {
-				t.Errorf("move_session:\n%s", text)
-			}
-			select {
-			case <-proc.exited:
-				t.Error("the session was stopped")
-			case <-time.After(300 * time.Millisecond):
-			}
-			if windows := f.rexWindows(); strings.Contains(windows, "claude") {
-				t.Errorf("a refused move opened a tab: %q", windows)
-			}
-		})
+	proc, _ := f.localSession(id, "idle")
+	f.write(f.remote, "kept.txt", "edited there")
+	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "server"})
+	if !failed || !strings.Contains(text, "has uncommitted changes") || strings.Contains(text, "reopened") {
+		t.Errorf("move_session:\n%s", text)
+	}
+	select {
+	case <-proc.exited:
+		t.Error("the session was stopped")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if windows := f.rexWindows(); strings.Contains(windows, "claude") {
+		t.Errorf("a refused move opened a tab: %q", windows)
 	}
 }
 
