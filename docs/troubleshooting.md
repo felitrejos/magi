@@ -337,18 +337,19 @@ magi again, and read `~/Library/Logs/magi-watch.log`.
 **A machine's tile is dimmed while you drag a session**
 
 That machine can't take the session. The tile shows a short reason, such
-as "this Mac first" or "waiting on you". For the full reason,
+as "can't move" or "waiting on you". For the full reason,
 right-click the session and choose Move to: it is under the machine's
 name.
 
 - `Already here`: the session runs on that machine.
-- `Runs in the Claude app`: the app doesn't move Claude desktop app
-  sessions.
+- `Can't move: it runs in the Claude app`: magi doesn't move Claude
+  desktop app sessions. Start the session in a Rex pane with
+  `claude --remote-control` instead: you still see it in the Claude app,
+  and it moves.
 - `Waiting on your answer`: answer the session, then move it.
-- `Move it to this Mac first`: one end of a move must be this Mac. Drag
-  the session to this Mac, then to the other machine.
-- `Only sessions started with the claude command move for now`: the
-  session was started another way, such as by `claude rc`.
+- `Can't move: it isn't a terminal claude session`: the session was
+  started another way, such as by `claude rc`, the IDE or the SDK. Use
+  `claude --remote-control` in a Rex pane, as above.
 - `homelab runs an older magi; update it first`: this names the machine
   the session runs on, and every tile is dimmed. The magi there doesn't
   say how its sessions were started. Update magi there.
@@ -374,10 +375,11 @@ too, and the card says so.
 The card shows the session's name before this. The watcher doesn't move
 a session that waits on your answer. Answer it, then move it again.
 
-**`wasn't started with the claude command, and magi only moves those`**
+**`isn't a terminal claude session, and magi only moves those`**
 
-The watcher refused the session. It was started another way, such as by
-`claude rc` or in the Claude app.
+magi refused the session. It was started another way, such as by
+`claude rc` or in the Claude app. Start sessions you may move in a Rex
+pane with `claude --remote-control`.
 
 **`magi on homelab is older and doesn't say how ... was started; update it`**
 

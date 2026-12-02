@@ -391,8 +391,8 @@ func (q *requests) takeTurn(req request, e *moveEntry) error {
 	}
 }
 
-func notStartedByClaude(label string) error {
-	return fmt.Errorf("%s wasn't started with the claude command, and magi only moves those", label)
+func notATerminalSession(label string) error {
+	return fmt.Errorf("%s isn't a terminal claude session, and magi only moves those", label)
 }
 
 func (q *requests) check(req request) (liveSession, error) {
@@ -404,7 +404,7 @@ func (q *requests) check(req request) (liveSession, error) {
 	case s.Entrypoint == "":
 		return s, fmt.Errorf("magi on %s is older and doesn't say how %s was started; update it", req.From, sessionLabel(req.From, s))
 	case s.Entrypoint != "cli":
-		return s, notStartedByClaude(sessionLabel(req.From, s))
+		return s, notATerminalSession(sessionLabel(req.From, s))
 	case s.Status == "waiting":
 		return s, fmt.Errorf("%s is waiting on you", sessionLabel(req.From, s))
 	}

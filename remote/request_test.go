@@ -335,8 +335,8 @@ func TestTheAppCantMoveSessionsItShouldNeverSend(t *testing.T) {
 		liveEntry{ID: older, Title: "older", State: "idle"},
 	)
 	for id, want := range map[string]string{
-		desktop: "wasn't started with the claude command",
-		rc:      "wasn't started with the claude command",
+		desktop: "isn't a terminal claude session",
+		rc:      "isn't a terminal claude session",
 		older:   "magi on " + a.q.here + " is older",
 		gone:    "isn't running on " + a.q.here,
 	} {
@@ -576,7 +576,7 @@ func TestARestartMarksTheAppsUnfinishedMovesAndSettlesTheInterruptedOnes(t *test
 	}
 }
 
-func TestMoveSessionLeavesASessionNotStartedWithTheClaudeCommandWhereItIs(t *testing.T) {
+func TestMoveSessionLeavesASessionThatIsntATerminalSessionWhereItIs(t *testing.T) {
 	f := newFixture(t)
 	server := f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
@@ -589,7 +589,7 @@ func TestMoveSessionLeavesASessionNotStartedWithTheClaudeCommandWhereItIs(t *tes
 		f.write(sessions, filepath.Base(file), strings.Replace(string(data), `"status":"idle"`, `"status":"idle","entrypoint":"sdk-cli"`, 1))
 	}
 	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": f.machine().Name()})
-	if !failed || !strings.Contains(text, "wasn't started with the claude command") {
+	if !failed || !strings.Contains(text, "isn't a terminal claude session") {
 		t.Fatalf("move_session:\n%s", text)
 	}
 	if !stillOpen(exited) {

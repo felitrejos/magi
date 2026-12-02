@@ -202,9 +202,9 @@ enum Refusal: Equatable {
     var reason: String {
         switch self {
         case .alreadyHere: "Already here"
-        case .claudeApp: "Runs in the Claude app"
+        case .claudeApp: "Can't move: it runs in the Claude app"
         case let .olderMagi(machine): "\(machine) runs an older magi; update it first"
-        case .notCLI: "Only sessions started with the claude command move for now"
+        case .notCLI: "Can't move: it isn't a terminal claude session"
         case .waiting: "Waiting on your answer"
         case let .notAnswering(machine): "\(machine) isn't answering"
         }
@@ -213,9 +213,8 @@ enum Refusal: Equatable {
     var caption: String {
         switch self {
         case .alreadyHere: "already here"
-        case .claudeApp: "in the Claude app"
+        case .claudeApp, .notCLI: "can't move"
         case .olderMagi: "update magi there"
-        case .notCLI: "can't move yet"
         case .waiting: "waiting on you"
         case .notAnswering: "not answering"
         }
