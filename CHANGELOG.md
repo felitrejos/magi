@@ -115,8 +115,21 @@ Changes:
   highlighted row. VoiceOver has a "Move to" action per machine. A tile
   that can't take the session is dimmed while you drag, and the menu
   gives the reason.
-  It moves sessions started with the `claude` command, between this Mac
-  and one other machine.
+  It moves sessions started with `claude` in a terminal, Remote Control
+  on or off, between any two of your machines. The app lists sessions
+  in the Claude desktop app and children of `claude rc`, and opens
+  them, but says they can't move.
+- A session moves between two other machines through this Mac, from
+  the app or with `move_session`. Neither machine needs SSH to the
+  other, git objects and files pass through this Mac, and this Mac's
+  checkout isn't touched. Such a move doesn't run the project's
+  `.magi.toml` setup, since that is allowed per checkout on this Mac,
+  and it copies only the secret files whose pattern both machines list
+  in `secrets`.
+- `move_session` and the handoff skill refuse a session that isn't a
+  terminal `claude` session, such as one in the Claude desktop app or a
+  child of `claude rc`. Before, they moved it as a terminal session and
+  its conversation went on in two places.
 - After a drop the row becomes a card that lists what goes, with Cancel
   and Move. It shows on every move. A busy session moves when its turn
   ends, and Cancel is offered until the card says it's moving.

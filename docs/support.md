@@ -109,10 +109,13 @@ network, and before the lists. It hasn't been measured since.
   through a published release yet.
 - The app has no Time Sensitive notifications, so a Focus holds them
   back.
-- The app moves a session only between this Mac and one other machine,
-  and only a session started with the `claude` command. It refuses a
-  session in the Claude desktop app, a child of `claude rc`, which
-  reports `sdk-cli`, and a move between two other machines.
+- magi moves only sessions started with `claude` in a terminal, which
+  report the `entrypoint` `cli`. It refuses a session in the Claude
+  desktop app and a child of `claude rc`, which reports `sdk-cli`, and
+  it won't move them later either.
+- A move between two other machines goes through this Mac. It doesn't
+  run the project's `.magi.toml` setup, and copies only the secret files
+  whose pattern both machines list.
 - For a busy session moved from the app, the watcher waits up to 30
   minutes for its turn to end.
 - If the session on the other machine starts a turn just before a move

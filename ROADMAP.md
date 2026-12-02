@@ -25,30 +25,19 @@ from here.
 ## Moving from the menu bar
 
 Built, and tested in CI: drag a session's row onto another machine's
-tile in the menu bar app. The [CHANGELOG](CHANGELOG.md) has the
-details.
-
-## Next
-
-Moving the sessions the app refuses today: sessions in the Claude
-desktop app or under `claude rc`, and moves between two other machines
-through this Mac.
+tile in the menu bar app. A move between two other machines goes
+through this Mac. The [CHANGELOG](CHANGELOG.md) has the details.
 
 ## Still open
 
-[Next](#next) is the only new work planned. These are checks magi
-still owes, and [Known limits](docs/support.md#known-limits) has the
-rest.
+No new work is planned. These are checks magi still owes, and
+[Known limits](docs/support.md#known-limits) has the rest.
 
-- Moving from the menu bar has run in CI only. The hand test on a real
-  Mac and real moves in both directions haven't happened yet.
-- The menu bar app was built and used on macOS 27 only. It hasn't run
-  on macOS 26.
-- Its install hasn't run on a new Mac account or a standard account. It
-  has updated itself through the 1.1.0 and 1.1.1 releases.
+- Real moves from the menu bar, in both directions between this Mac and
+  homelab, haven't happened yet.
+- A move between two other machines has run only in tests, with three
+  home folders on one machine.
 - No CI job moves a session between two real machines.
-- The app isn't notarized, so a copy downloaded with a browser is
-  blocked. Notarizing stays possible without changing the app.
 
 ## Not planned
 
@@ -63,3 +52,8 @@ delegate work.
 - **Typing into other sessions.** Remote Control already does that.
 - **Polling SSH from the app.** The watcher already holds a connection.
 - **Private APIs.** The app uses public APIs only.
+- **Moving sessions in the Claude desktop app or under `claude rc`.**
+  Start sessions in a Rex pane with `claude --remote-control` instead:
+  you still see and continue them in the Claude app and on your phone,
+  and they move. The menu bar app still lists the others and opens
+  them, and says they can't move.

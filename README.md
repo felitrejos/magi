@@ -25,6 +25,12 @@ It keeps going in a Rex tab on the homelab, in the Rex session of its
 project group, and in the Claude app through Remote Control. Say
 **"hand this back to my Mac"** and it returns.
 
+magi moves sessions you start with `claude` in a terminal. Start them
+in a Rex pane with `claude --remote-control`, and you can also continue
+them in the Claude app and on your phone. Sessions in the Claude desktop
+app or under `claude rc` stay where they are: the menu bar app lists and
+opens them, but doesn't move them.
+
 Claude asks first when secret files, untracked files or 50 MB or more
 would go. Nothing that is running moves, and a handoff that fails leaves
 the session running where it was.
