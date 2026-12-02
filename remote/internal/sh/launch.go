@@ -1,6 +1,7 @@
 package sh
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -166,6 +167,36 @@ func (x Rex) Alive(tab Tab, instance string) (bool, error) {
 	}
 	status, err := x.Status()
 	return status.Instance == instance, err
+}
+
+type ResumeRecord struct {
+	Program         string `json:"program"`
+	Trusted         bool   `json:"trusted"`
+	Chosen          bool   `json:"chosen"`
+	UntrustedReason string `json:"untrusted_reason"`
+}
+
+func (x Rex) ResumeRecords(host string, tab Tab) ([]ResumeRecord, error) {
+	var r struct {
+		Records []ResumeRecord `json:"records"`
+	}
+	err := x.json(&r, "--autostart=false", "-S", host, "block", "call", "-s", tab.Session, "-b", tab.Block, "program_resume_records")
+	return r.Records, err
+}
+
+type resumeRule struct {
+	Name string `json:"name"`
+}
+
+func (x Rex) ResumesClaude() (bool, error) {
+	out, err := x.run("config", "check", "--json")
+	var r struct {
+		Rules []resumeRule `json:"resume_rules"`
+	}
+	if jsonErr := json.Unmarshal(out, &r); jsonErr != nil {
+		return false, cmp.Or(err, jsonErr)
+	}
+	return slices.ContainsFunc(r.Rules, func(rule resumeRule) bool { return rule.Name == "claude" }), nil
 }
 
 type Ports struct {

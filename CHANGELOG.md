@@ -61,6 +61,11 @@ Changes:
   there, which setup checks, and setup warns when the agent has no
   keys or there is none. A task waits up to 30 seconds for it before it
   starts; a moved session gets it a few seconds after its tab opens.
+- `setup_machine` checks that Rex's `claude` resume rule is in force on
+  each machine, and the round trip asks Rex on the other machine
+  whether it would resume the session it moved there after a restart.
+  Either one only warns, and both need Rex preview.27 (API revision 31)
+  or newer, saying so when it's older.
 - When Claude Code isn't logged in to claude.ai on the other machine,
   `setup_machine` opens a "claude login" tab in a `magi` Rex session
   there, running `claude auth login --claudeai`, and shows it in your

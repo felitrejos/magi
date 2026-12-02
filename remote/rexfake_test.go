@@ -153,7 +153,7 @@ func rexCommand(dir string, c rexCall) error {
 			return nil
 		})
 	case "block call":
-		if len(c.words) < 3 || c.words[2] != "ports" {
+		if len(c.words) < 3 || c.words[2] != "ports" && c.words[2] != "program_resume_records" {
 			return fmt.Errorf("unknown block method %q", c.words[2:])
 		}
 		return withFakeRex(func(r *fakeRex) error {
@@ -161,7 +161,11 @@ func rexCommand(dir string, c rexCall) error {
 			if err != nil {
 				return err
 			}
-			_, err = os.Stdout.WriteString(readOr(filepath.Join(dir, "blocks", b.ID, "ports.json"), `{"status":"ok","ports":[],"processes":[]}`) + "\n")
+			result := readOr(filepath.Join(dir, "blocks", b.ID, "ports.json"), `{"status":"ok","ports":[],"processes":[]}`)
+			if c.words[2] == "program_resume_records" {
+				result = readOr(filepath.Join(dir, "blocks", b.ID, "resume.json"), `{"records":[]}`)
+			}
+			_, err = os.Stdout.WriteString(result + "\n")
 			return err
 		})
 	case "events":
@@ -248,6 +252,13 @@ func rexCommand(dir string, c rexCall) error {
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"hosts": listed})
 	case "server install":
 		return os.WriteFile(filepath.Join(dir, "hosts", c.label), []byte(c.words[2]+"\n"), 0o644)
+	case "config check":
+		rules := `[{"name":"claude","built_in":true}]`
+		if exists(os.Getenv("HOME"), "rex-claude-rule-off") {
+			rules = "[]"
+		}
+		fmt.Printf("{\"resume_rules\": %s, \"resume_rules_omitted\": []}\n", rules)
+		return nil
 	case "skill setup":
 		return os.WriteFile(filepath.Join(os.Getenv("HOME"), "rex-skill"), nil, 0o644)
 	default:
@@ -590,6 +601,12 @@ func (r *fakeRex) start(session, window, cwd string, command []string) (string, 
 		return "", err
 	}
 	defer log.Close()
+	if slices.Contains(command, "--resume") {
+		record := readOr(filepath.Join(r.dir, "resume-record.json"), `{"records":[{"program":"claude","trusted":true,"chosen":true}]}`)
+		if err := os.WriteFile(filepath.Join(dir, "resume.json"), []byte(record), 0o600); err != nil {
+			return "", err
+		}
+	}
 	cmd := exec.Command("sh", append([]string{"-c", `trap : INT; "$@"; : > "$0"`, filepath.Join(dir, "exited")}, command...)...)
 	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = cwd, append(os.Environ(), "REX_BLOCK="+id), input, log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

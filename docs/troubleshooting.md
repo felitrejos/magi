@@ -161,6 +161,43 @@ that machine, a Claude session in a Rex tab may not come back by itself.
 Ask Claude to set the machine up again, and the note holds Rex's error
 if it repeats.
 
+**`magi can't check that Rex on homelab resumes Claude sessions after it restarts`**
+
+magi checks this only with Rex preview.27 (API revision 31) or newer,
+and Rex there is older. Sessions still move. Update Rex there to have
+setup check it.
+
+**`Rex on homelab has no resume rule for Claude Code in force`**
+
+Sessions still move, but after Rex restarts there, a Claude session in
+a Rex tab doesn't come back by itself. Rex starts one again only by its
+built-in `claude` rule, and Rex's config on homelab leaves it out. Run
+`rex config check` there: it lists the rules not in force last, each
+with the line of `init.lua` that left it out. Change that line if you
+want sessions to come back.
+
+**`couldn't read Rex's resume rules on homelab`**
+
+`rex config check --json` there printed nothing magi could read, and
+the message holds what it said. Run `rex config check` there.
+
+**`Rex on homelab wouldn't resume the moved session after it restarts`**
+
+The round trip still ran. It asked Rex on homelab whether it would
+start the moved session again after a restart, and Rex said no:
+
+- "no resume record for it reached Rex there" means Rex's hook for
+  Claude Code didn't report the session, or not within 5 seconds.
+  `rex skill status` there says whether the hook is installed, and
+  `rex skill setup --agent claude` there installs it.
+- "couldn't ask Rex there" holds Rex's error. magi asks through this
+  machine's Rex with `rex -S homelab`, so check that `rex -S homelab ls`
+  answers here.
+- "doesn't trust its command" gives Rex's reason, such as a flag its
+  `claude` rule doesn't allow. `rex config check` there shows the rule.
+- "would resume another program in its tab" means something else in
+  that tab reported itself after Claude.
+
 **`couldn't tell whether Claude Code is logged in on homelab`**
 
 `claude auth status` there failed or printed something other than its

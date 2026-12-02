@@ -166,10 +166,16 @@ func TestContractRexScripts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if rule, err := rex.ResumesClaude(); err != nil || !rule {
+		t.Errorf("Rex's claude resume rule in force = %v, %v, want its built-in rule", rule, err)
+	}
 	for label, endpoint := range map[string]string{"self": "unix://" + os.Getenv("REX_RUNTIME_DIR") + "/server.sock", "gone": "unix://" + shortDir(t) + "/server.sock"} {
 		if out, err := exec.Command("rex", "--autostart=false", "hosts", "add", label, endpoint).CombinedOutput(); err != nil {
 			t.Fatalf("adding the host %s: %v\n%s", label, err, out)
 		}
+	}
+	if records, err := rex.ResumeRecords("self", two); err != nil || len(records) != 0 {
+		t.Errorf("resume records of a plain tab = %+v, %v, want none", records, err)
 	}
 	if versions, err := rex.Versions([]string{"self", "gone"}); err != nil || len(versions) != 1 || versions["self"] != status.Version {
 		t.Errorf("versions = %v, %v, want only self's %s", versions, err, status.Version)

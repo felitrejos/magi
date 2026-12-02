@@ -516,7 +516,65 @@ func (c *checks) rex(m sh.Machine, where, fix string) {
 		c.fail(fmt.Sprintf("Rex %s on %s has API revision %d, and magi needs %d or newer", status.Version, where, status.API, minRexAPI), fix)
 	default:
 		c.pass(fmt.Sprintf("Rex %s on %s answers, with API revision %d", status.Version, where, status.API))
+		c.resume(m, where, status.API)
 	}
+}
+
+const resumeRevision = 31
+
+func (c *checks) resume(m sh.Machine, where string, api int) {
+	if api < resumeRevision {
+		c.warn("magi can't check that Rex on "+where+" resumes Claude sessions after it restarts", fmt.Sprintf("that needs Rex API revision %d or newer there", resumeRevision))
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	defer cancel()
+	rule, err := sh.Rex{Machine: m.With(ctx)}.ResumesClaude()
+	switch {
+	case err != nil:
+		c.warn("couldn't read Rex's resume rules on "+where, err.Error())
+	case !rule:
+		c.warn("Rex on "+where+" has no resume rule for Claude Code in force", "so a Claude session there doesn't come back after Rex restarts; rex config check there lists the rules not in force last, each with the line of init.lua that left it out")
+	default:
+		c.pass("Rex's resume rule for Claude Code is in force on " + where)
+	}
+}
+
+func resumeProblem(local sh.Machine, host string, tab sh.Tab) string {
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	defer cancel()
+	rex := sh.Rex{Machine: local.With(ctx)}
+	status, err := rex.StatusOf(host)
+	if err != nil {
+		return fmt.Sprintf("couldn't ask Rex there (%v)", err)
+	}
+	if status.API < resumeRevision {
+		return ""
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		records, err := rex.ResumeRecords(host, tab)
+		if err != nil {
+			return fmt.Sprintf("couldn't ask Rex there (%v)", err)
+		}
+		if problem := resumeVerdict(records); problem != noRecord || time.Now().After(deadline) {
+			return problem
+		}
+	}
+}
+
+const noRecord = "no resume record for it reached Rex there within 5 seconds"
+
+func resumeVerdict(records []sh.ResumeRecord) string {
+	i := slices.IndexFunc(records, func(r sh.ResumeRecord) bool { return r.Program == "claude" })
+	switch {
+	case i < 0:
+		return noRecord
+	case !records[i].Trusted:
+		return "Rex there doesn't trust its command (" + records[i].UntrustedReason + ")"
+	case !records[i].Chosen:
+		return "Rex there would resume another program in its tab"
+	}
+	return ""
 }
 
 func doctorMachine(c *checks, versions testedRange, m sh.Machine, name string, roots []string, login *loginTab) {
@@ -573,8 +631,12 @@ func tryRoundTrip(name string, host Host, out io.Writer) (err error) {
 		return fmt.Errorf("starting a Claude session here failed: %w", err)
 	}
 	id = started.SessionID
-	if _, err := pushHere(Move{HostName: name, Session: remoteSession{ID: id}, Out: io.Discard}); err != nil {
+	moved, err := pushHere(Move{HostName: name, Session: remoteSession{ID: id}, Out: io.Discard})
+	if err != nil {
 		return fmt.Errorf("moving the session to %s failed: %w", name, err)
+	}
+	if problem := resumeProblem(local, name, moved.Tab); problem != "" {
+		fmt.Fprintf(out, "Rex on %s wouldn't resume the moved session after it restarts: %s.\n", name, problem)
 	}
 	if _, err := pullHere(Move{HostName: name, Session: remoteSession{ID: id}, Out: out, NoTab: true}); err != nil {
 		return fmt.Errorf("bringing the session back from %s failed: %w", name, err)

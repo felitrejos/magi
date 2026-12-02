@@ -48,6 +48,7 @@ type Result struct {
 	From, To  string
 	Steps     []Step
 	Where     string
+	Tab       sh.Tab
 	Link      string
 	Notes     []error
 	Ports     []int
@@ -532,6 +533,7 @@ func (r *moveRun) launch(launcher sh.Rex, sidecar string) error {
 	if r.tab, err = launcher.Start(r.where.Group, tabLabel(name), r.toDir, resumeCommand(m.Claude(), r.Session.ID, name, prompt), true); err != nil {
 		return err
 	}
+	r.res.Tab = r.tab
 	if err := recordTab(m, r.Session.ID, r.tab); err != nil {
 		r.res.note(fmt.Errorf("recording the new tab failed: %w", err))
 	}
