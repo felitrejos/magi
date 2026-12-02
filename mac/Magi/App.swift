@@ -155,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         close()
         NSApp.activate()
         EnvironmentValues().openSettings()
+        Task { NSApp.windows.first { $0.identifier?.rawValue == "com_apple_SwiftUI_Settings_window" }?.orderFrontRegardless() }
     }
 
     private func open() {
