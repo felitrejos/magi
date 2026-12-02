@@ -1,11 +1,11 @@
 package main
 
 import (
-	"fmt"
-	"net"
-	"os"
-	"os/exec"
+	"context"
+	"encoding/json"
+	"io"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -15,216 +15,177 @@ import (
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-const forwardSession = "0f0f0f0f-1111-2222-3333-444444444444"
-
-func forwardHome(t *testing.T) string {
-	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	path, err := store.SessionPath("forwards", forwardSession, ".json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-func alive(pid int) bool {
-	if stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
-		fields := strings.Fields(string(stat))
-		return len(fields) > 2 && fields[2] != "Z"
-	}
-	return syscall.Kill(pid, 0) == nil
-}
-
-func TestClosingAForwardStopsItsRunnerAndEverythingItStarted(t *testing.T) {
-	path := forwardHome(t)
-	childFile := filepath.Join(t.TempDir(), "child")
-	runner := exec.Command("sh", "-c", `sleep 30 & echo $! > "$1"; wait`, "sh", childFile)
-	runner.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := runner.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { syscall.Kill(-runner.Process.Pid, syscall.SIGKILL) })
-	unlock, err := holdLock(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unlock()
-	if err := store.WriteJSON(path, forwardRecord{Session: forwardSession, Host: "homelab", SSH: "homelab", Ports: []int{3000}, PID: runner.Process.Pid}); err != nil {
-		t.Fatal(err)
-	}
-	var child int
-	for deadline := time.Now().Add(5 * time.Second); child == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		data, _ := os.ReadFile(childFile)
-		child, _ = strconv.Atoi(strings.TrimSpace(string(data)))
-	}
-	if child == 0 {
-		t.Fatal("the runner's child never started")
-	}
-	if err := closeForwards(forwardSession); err != nil {
-		t.Fatal(err)
-	}
-	runner.Wait()
-	for deadline := time.Now().Add(5 * time.Second); alive(child) && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-	}
-	if alive(child) {
-		t.Error("the runner's child outlived it")
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Errorf("the record is still there: %v", err)
-	}
-}
-
-func TestARecordFromADeadRunnerNeverSignalsWhateverReusedItsPID(t *testing.T) {
-	path := forwardHome(t)
-	stranger := exec.Command("sleep", "30")
-	stranger.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := stranger.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { stranger.Process.Kill() })
-	if err := store.WriteJSON(path, forwardRecord{Session: forwardSession, Host: "homelab", SSH: "homelab", Ports: []int{3000}, PID: stranger.Process.Pid, State: forwardConnected}); err != nil {
-		t.Fatal(err)
-	}
-	records, err := listForwards()
-	if err != nil || len(records) != 1 || records[0].State != "stopped" {
-		t.Fatalf("records = %+v, %v", records, err)
-	}
-	if err := closeForwards(forwardSession); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(100 * time.Millisecond)
-	if !alive(stranger.Process.Pid) {
-		t.Error("an unrelated process with the old PID was killed")
-	}
-	if err := closeForwards(forwardSession); err != nil {
-		t.Errorf("closing twice: %v", err)
-	}
-}
-
-func TestTheRunnerSaysWhenItsTunnelIsUpAndRetriesUntilItIsClosed(t *testing.T) {
-	path := forwardHome(t)
-	fakeTunnel(t, "ssh", "sleep 0.6\n")
-	listener, port := listen(t)
-	defer listener.Close()
-	done := startRunner(t, path, forwardRecord{Session: forwardSession, Host: "homelab", SSH: "homelab", Ports: []int{port}, State: forwardWaiting})
-	seen := map[string]bool{}
-	for deadline := time.Now().Add(5 * time.Second); !(seen[forwardConnected] && runnerAlive(path)) && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if r, err := readForward(path); err == nil {
-			seen[r.State] = true
+func (f *fixture) forwards() []string {
+	f.t.Helper()
+	dirs, _ := filepath.Glob(f.rexState("forwards", "*"))
+	var forwards []string
+	for _, dir := range dirs {
+		state := "orphaned"
+		if pid, _ := strconv.Atoi(strings.TrimSpace(f.read(dir, "pid"))); alive(pid) {
+			state = "active"
+		} else if f.read(dir, "away") != "<missing>" {
+			state = "away"
 		}
+		forwards = append(forwards, strings.ReplaceAll(strings.TrimSpace(f.read(dir, "forward")), "\n", " ")+" "+state)
 	}
-	if !seen[forwardConnected] || !runnerAlive(path) {
-		t.Fatalf("seen = %v, alive = %v", seen, runnerAlive(path))
-	}
-	if second := runForwards(forwardSession); second != nil {
-		t.Errorf("a second runner should step aside: %v", second)
-	}
-	os.Remove(path)
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the runner kept going after its record was removed")
-	}
-	if runnerAlive(path) {
-		t.Error("the lock is still held after the runner stopped")
-	}
+	slices.Sort(forwards)
+	return forwards
 }
 
-func listen(t *testing.T) (net.Listener, int) {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+func (f *fixture) waitForForwards(want ...string) []string {
+	f.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !slices.Equal(f.forwards(), want) && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	return f.forwards()
+}
+
+func (f *fixture) restoredAsShell(id string) {
+	f.t.Helper()
+	path, err := store.SessionPath("forwards", id, ".json")
 	if err != nil {
-		t.Fatal(err)
+		f.t.Fatal(err)
 	}
-	return l, l.Addr().(*net.TCPAddr).Port
-}
-
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, port := listen(t)
-	l.Close()
-	return port
-}
-
-func fakeTunnel(t *testing.T, name, body string) {
-	t.Helper()
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
-		t.Fatal(err)
+	var record forwardRecord
+	if err := store.ReadJSON(path, &record); err != nil {
+		f.t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-}
-
-func startRunner(t *testing.T, path string, record forwardRecord) <-chan error {
-	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); strings.Contains(f.rexWindows(), "magi") && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	}
+	var shell struct {
+		Window string   `json:"window_id"`
+		Blocks []string `json:"block_ids"`
+	}
+	if err := json.Unmarshal([]byte(f.rex("window", "new", "-s", "magi", "ports · api", "--json", "--", "sleep", "60")), &shell); err != nil {
+		f.t.Fatal(err)
+	}
+	record.Tab.Window, record.Tab.Block = shell.Window, shell.Blocks[0]
 	if err := store.WriteJSON(path, record); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) rexSession(label string) string {
+	f.t.Helper()
+	sessions, _ := filepath.Glob(f.rexState("sessions", "*"))
+	for _, s := range sessions {
+		if strings.TrimSpace(f.read(s, "label")) == label {
+			return filepath.Base(s)
+		}
+	}
+	f.t.Fatalf("no Rex session %s", label)
+	return ""
+}
+
+func TestAMovedSessionsPortsAreForwardedThroughRexAndShownInStatus(t *testing.T) {
+	f := newFixture(t)
+	f.write(f.local, projectFile, "ports = [3000, 5173]\n")
+	f.allow(f.local)
+	id := "0f0f0f0f-1111-2222-3333-999999999994"
+	res, err := agreed(t, runMove, f.handoffToServer(id)).Run(context.Background())
+	if err != nil || len(res.Notes) > 0 || !slices.Equal(res.Ports, []int{3000, 5173}) {
+		t.Fatalf("handoff: %v, notes %q, ports %v", err, res.Noted(), res.Ports)
+	}
+	want := "ssh://fakehost " + f.rexSession("acme") + " 3000:localhost:3000 5173:localhost:5173 active"
+	if got := f.waitForForwards(want); !slices.Equal(got, []string{want}) {
+		t.Fatalf("forwards = %q, want %q", got, want)
+	}
+	if windows := f.rexWindows(); !strings.Contains(windows, "magi ports · api") {
+		t.Errorf("Rex has the windows %q, want the forward in magi's own session", windows)
+	}
+	if text, failed := f.call("status", nil); failed || !strings.Contains(text, "0f0f0f0f on server  localhost:3000, localhost:5173  forwarding") {
+		t.Fatalf("status:\n%s", text)
+	}
+	f.write(f.rexState(), "down", "")
+	if text, failed := f.call("status", nil); failed || !strings.Contains(text, "localhost:5173  stopped") {
+		t.Errorf("status while Rex is down here:\n%s", text)
+	}
+}
+
+func TestTakingASessionBackClosesItsForwardsAndLeavesNoneBehind(t *testing.T) {
+	f := newFixture(t)
+	id := "0f0f0f0f-1111-2222-3333-999999999995"
+	f.sessionLeftOnServer(f.home, id)
+	f.rex("new", "acme", "--", "sleep", "60")
+	session := f.rexSession("acme")
+	f.write(f.rexState("forwards", "left"), "forward", "ssh://fakehost\n"+session+"\n8080:localhost:8080\n")
+	f.write(f.rexState("forwards", "left"), "pid", "999999\n")
+	host := Host{SSH: "fakehost", Claude: "claude", Roots: []string{"~/developer"}, LocalRoots: []string{"~/laptop"}, Secrets: []string{".env"}}
+	if err := startForwards(f.machine(), forwardRecord{Session: id, Project: "api", Host: "server", Server: rexServer(host), RexSession: session, Ports: []int{3000}}); err != nil {
 		t.Fatal(err)
 	}
-	retry := forwardRetry
-	forwardRetry = 50 * time.Millisecond
-	done, finished := make(chan error, 1), make(chan struct{})
-	go func() {
-		done <- runForwards(forwardSession)
-		close(finished)
-	}()
-	t.Cleanup(func() {
-		os.Remove(path)
-		if pid, err := strconv.Atoi(strings.TrimSpace(readFile(filepath.Join(os.Getenv("HOME"), "tunnel.pid")))); err == nil {
-			syscall.Kill(pid, syscall.SIGKILL)
-		}
-		select {
-		case <-finished:
-			forwardRetry = retry
-		case <-time.After(5 * time.Second):
-			t.Error("the runner never stopped")
-		}
-	})
-	return done
-}
-
-func readFile(path string) string {
-	data, _ := os.ReadFile(path)
-	return string(data)
-}
-
-func stateFor(path string, within time.Duration, want string) bool {
-	for deadline := time.Now().Add(within); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if r, err := readForward(path); err == nil && r.State == want {
-			return true
-		}
-	}
-	return false
-}
-
-const longTunnel = `echo $$ > "$HOME/tunnel.pid"
-exec sleep 30
-`
-
-func TestAnSSHForwardIsConnectedOnlyOnceEveryPortAccepts(t *testing.T) {
-	path := forwardHome(t)
-	fakeTunnel(t, "ssh", longTunnel)
-	poll := forwardPoll
-	forwardPoll = 20 * time.Millisecond
-	t.Cleanup(func() { forwardPoll = poll })
-	first, firstPort := listen(t)
-	defer first.Close()
-	secondPort := freePort(t)
-	startRunner(t, path, forwardRecord{Session: forwardSession, Host: "homelab", SSH: "homelab", Ports: []int{firstPort, secondPort}, State: forwardWaiting})
-	if stateFor(path, 500*time.Millisecond, forwardConnected) {
-		t.Fatal("the forward was connected while ssh still hadn't opened one of its ports")
-	}
-	second, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(secondPort))
-	if err != nil {
+	f.waitForForwards("ssh://fakehost "+session+" 3000:localhost:3000 active", "ssh://fakehost "+session+" 8080:localhost:8080 orphaned")
+	if _, err := agreed(t, runMove, Move{Kind: "pull", HostName: "server", Host: host, Session: remoteSession{ID: id}, NoTab: true, Out: io.Discard}).Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	defer second.Close()
-	if !stateFor(path, 2*time.Second, forwardConnected) {
-		t.Error("the forward never counted as connected once every port accepted")
+	if got := f.forwards(); len(got) > 0 {
+		t.Errorf("forwards left behind: %q", got)
+	}
+	if windows := f.rexWindows(); strings.Contains(windows, "magi") {
+		t.Errorf("Rex still has the windows %q", windows)
+	}
+	if text, _ := f.call("status", nil); strings.Contains(text, "localhost:3000") {
+		t.Errorf("status still lists the forward:\n%s", text)
+	}
+}
+
+func (f *fixture) hangUpForwards() {
+	f.t.Helper()
+	dirs, _ := filepath.Glob(f.rexState("forwards", "*"))
+	for _, dir := range dirs {
+		pid, _ := strconv.Atoi(strings.TrimSpace(f.read(dir, "pid")))
+		syscall.Kill(pid, syscall.SIGHUP)
+	}
+}
+
+func TestTheWatcherReopensForwardsThatStoppedOrDidntSurviveARexRestart(t *testing.T) {
+	f := newFixture(t)
+	f.rex("new", "acme", "--", "sleep", "60")
+	session := f.rexSession("acme")
+	id := "0f0f0f0f-1111-2222-3333-999999999996"
+	legacy, _ := store.SessionPath("forwards", "0f0f0f0f-1111-2222-3333-999999999997", ".json")
+	f.write(filepath.Dir(legacy), filepath.Base(legacy), `{"session":"0f0f0f0f-1111-2222-3333-999999999997","host":"server","ssh":"fakehost","ports":[4000],"pid":1,"state":"connected"}`)
+	if err := startForwards(f.machine(), forwardRecord{Session: id, Project: "api", Host: "server", Server: "ssh://fakehost", RexSession: session, Ports: []int{3000}}); err != nil {
+		t.Fatal(err)
+	}
+	active := "ssh://fakehost " + session + " 3000:localhost:3000 active"
+	away := "ssh://fakehost " + session + " 3000:localhost:3000 away"
+	f.waitForForwards(active)
+	if err := restoreForwards(); err != nil {
+		t.Fatal(err)
+	}
+	if calls := f.read(f.rexState(), "calls"); strings.Count(calls, "\n-S ssh://fakehost forward new") != 1 {
+		t.Errorf("a forward that kept running was started again:\n%s", calls)
+	}
+	if f.read(filepath.Dir(legacy), filepath.Base(legacy)) != "<missing>" {
+		t.Error("a record from magi 1 is still there")
+	}
+	f.hangUpForwards()
+	f.waitForForwards(away)
+	if err := restoreForwards(); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.waitForForwards(active); !slices.Equal(got, []string{active}) {
+		t.Fatalf("after the forward stopped, forwards = %q, want %q", got, active)
+	}
+	f.write(f.rexState(), "instance", "second")
+	f.hangUpForwards()
+	f.waitForForwards(away)
+	f.restoredAsShell(id)
+	if text, _ := f.call("status", nil); !strings.Contains(text, "localhost:3000  stopped") || strings.Contains(text, "localhost:4000") {
+		t.Errorf("status after the restart:\n%s", text)
+	}
+	if err := restoreForwards(); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.waitForForwards(active); !slices.Equal(got, []string{active}) {
+		t.Errorf("after the restart, forwards = %q, want %q", got, active)
+	}
+	if windows := f.rexWindows(); strings.Count(windows, "magi ports · api") != 1 {
+		t.Errorf("Rex has the windows %q, want the forward's stale window replaced", windows)
+	}
+	if text, _ := f.call("status", nil); !strings.Contains(text, "localhost:3000  forwarding") {
+		t.Errorf("status after restoring:\n%s", text)
 	}
 }

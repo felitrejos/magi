@@ -21,7 +21,11 @@ func status() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := reportForwards(&w); err != nil {
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		return "", err
+	}
+	if err := reportForwards(&w, local); err != nil {
 		return "", err
 	}
 	if len(entries) == 0 {
@@ -35,10 +39,6 @@ func status() (string, error) {
 			continue
 		}
 		fmt.Fprintf(&w, "  %s  %-4s  %s  %s:%s → %s:%s\n", e.Time.Local().Format("2006-01-02 15:04"), e.Kind, e.Session, e.From, e.FromDir, e.To, e.ToDir)
-	}
-	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		return "", err
 	}
 	checked := map[string]bool{}
 	var parked []string

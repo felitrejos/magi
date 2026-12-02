@@ -296,7 +296,7 @@ func (r *recovery) finish() error {
 			errs = append(errs, recordTab(r.remote, j.Session, *j.Tab))
 		}
 	} else {
-		errs = append(errs, closeRecordedTab(r.remote, j.Session), closeForwards(j.Session))
+		errs = append(errs, closeRecordedTab(r.remote, j.Session), closeForwards(r.here.m, j.Session))
 	}
 	entries, err := readLog()
 	if err == nil && !slices.ContainsFunc(entries, func(e logEntry) bool { return e.Session == j.Session && e.Kind == j.Kind && !e.Time.Before(j.Started) }) {
@@ -326,7 +326,7 @@ func (r *recovery) undo() (string, error) {
 	}
 	errs := []error{retireTranscript(to.m, to.transcript, from.name)}
 	if j.Kind == "push" {
-		errs = append(errs, closeForwards(j.Session))
+		errs = append(errs, closeForwards(r.here.m, j.Session))
 	}
 	if j.reached("finish", "retire") {
 		errs = append(errs, clearMoved(from.m, j.Session))

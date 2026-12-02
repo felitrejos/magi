@@ -249,6 +249,9 @@ func heartbeat(logger *log.Logger, restart func(), settled func([]recovered)) {
 			}
 		}
 		settled(moves)
+		if err := restoreForwards(); err != nil {
+			logger.Printf("restoring port forwards failed: %v", err)
+		}
 		changed := ""
 		if now, err := filepath.EvalSymlinks(link); err == nil && now != self {
 			changed = "magi was updated to " + now

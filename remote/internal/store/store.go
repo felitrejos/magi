@@ -64,6 +64,18 @@ func WriteJSON(path string, v any) error {
 }
 
 func Lock(path string, busy error) (func(), error) {
+	unlock, err := lock(path, syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil, busy
+	}
+	return unlock, err
+}
+
+func Wait(path string) (func(), error) {
+	return lock(path, syscall.LOCK_EX)
+}
+
+func lock(path string, how int) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
@@ -71,9 +83,9 @@ func Lock(path string, busy error) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := syscall.Flock(int(f.Fd()), how); err != nil {
 		f.Close()
-		return nil, busy
+		return nil, err
 	}
 	return func() { f.Close() }, nil
 }

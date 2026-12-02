@@ -462,7 +462,7 @@ func (r *moveRun) pull(sidecar string) error {
 	}
 	id := r.Session.ID
 	r.res.note(appendLog(r.logEntry()))
-	r.res.note(closeForwards(id))
+	r.res.note(closeForwards(r.local, id))
 	retired := retireCopy(r.from, r.to, r.res.To, id, r.Session.Transcript, r.ws, r.Host.Exclude)
 	if err := closeRecordedTab(r.from, id); err != nil {
 		retired = append(retired, fmt.Errorf("closing the session's old tab on %s failed: %w", r.HostName, err))
@@ -560,7 +560,7 @@ func (r *moveRun) finish() {
 		return
 	}
 	if err := r.st.run("ports", func() error {
-		return startForwards(r.Session.ID, r.HostName, r.Host.SSH, r.project.Ports)
+		return startForwards(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.HostName, Server: rexServer(r.Host), RexSession: r.tab.Session, Ports: r.project.Ports})
 	}); err != nil {
 		r.res.note(fmt.Errorf("forwarding its ports failed: %w", errors.Unwrap(err)))
 	} else {

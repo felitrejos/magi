@@ -22,6 +22,7 @@ func WithLocalBin(command ...string) []string {
 
 type Rex struct {
 	Machine Machine
+	Server  string
 }
 
 const rexScript = `PATH="$HOME/.local/bin:$PATH" exec rex "$@"`
@@ -32,6 +33,9 @@ const (
 )
 
 func (x Rex) run(args ...string) ([]byte, error) {
+	if x.Server != "" {
+		args = append([]string{"-S", x.Server}, args...)
+	}
 	return Run(x.Machine, rexScript, args...)
 }
 
@@ -164,6 +168,27 @@ func (x Rex) Discard(tab Tab) error {
 	return gone(err)
 }
 
+func (x Rex) Stop(tab Tab) error {
+	if _, err := x.run("--autostart=false", "send-key", "-s", tab.Session, "-b", tab.Block, "ctrl+c"); gone(err) != nil {
+		return err
+	}
+	x.run("--autostart=false", "wait", "-s", tab.Session, tab.Block, "--for", "3s")
+	return x.Discard(tab)
+}
+
+func (x Rex) Running(tab Tab) (bool, error) {
+	out, err := x.run("--autostart=false", "block", "ls", "-s", tab.Session, "-q", "--short=false")
+	if err != nil {
+		return false, gone(err)
+	}
+	return slices.Contains(strings.Fields(string(out)), tab.Block), nil
+}
+
+func (x Rex) CloseOrphanedForwards(session string) error {
+	_, err := x.run("--autostart=false", "forward", "close", "--orphaned", "-s", session)
+	return gone(err)
+}
+
 func gone(err error) error {
 	if slices.Contains([]int{rexNotFound, rexUnreachable}, ExitCode(err)) {
 		return nil
@@ -176,8 +201,9 @@ func (x Rex) Where(group string) string {
 }
 
 type RexStatus struct {
-	Version string `json:"rex_version"`
-	API     int    `json:"api_revision"`
+	Version  string `json:"rex_version"`
+	API      int    `json:"api_revision"`
+	Instance string `json:"instance_id"`
 }
 
 func (x Rex) Status() (RexStatus, error) {

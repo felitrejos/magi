@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -46,25 +47,26 @@ exec "${MAGI_TEST_LOGIN_SHELL:-sh}" -c "$*"
 
 const fakeRex = `#!/bin/sh
 state=$MAGI_TEST_REX
-mkdir -p "$state/sessions" "$state/windows" "$state/blocks" "$state/exited"
+mkdir -p "$state/sessions" "$state/windows" "$state/blocks" "$state/exited" "$state/forwards"
 printf '%s\n' "$*" >> "$state/calls"
 if [ -e "$state/down" ]; then
   echo "Error: the Rex server could not be reached" >&2
   exit 4
 fi
-client=
+client= server=
 while :; do
   case $1 in
     --autostart=*) shift ;;
     --timeout) shift 2 ;;
     -C) client=$2; shift 2 ;;
+    -S) server=$2; shift 2 ;;
     *) break ;;
   esac
 done
 command=$1
-case $command in window | block | client | server) command="$1 $2"; shift ;; esac
+case $command in window | block | client | server | forward) command="$1 $2"; shift ;; esac
 shift
-session= window= block= cwd=$PWD split= focus=true pos=
+session= window= block= cwd=$PWD split= focus=true pos= quiet= limit= listens=
 while [ $# -gt 0 ]; do
   case $1 in
     --) shift; break ;;
@@ -75,7 +77,10 @@ while [ $# -gt 0 ]; do
     --split) split=$2; shift 2 ;;
     --ratio | --label) shift 2 ;;
     --focus=*) focus=${1#--focus=}; shift ;;
-    --json | -q | --short=false | -A) shift ;;
+    -q) quiet=1; shift ;;
+    --for) limit=${2%s}; shift 2 ;;
+    -L) listens="$listens $2"; shift 2 ;;
+    --json | --short=false | -A | --orphaned) shift ;;
     *) pos="$pos$1
 "; shift ;;
   esac
@@ -98,10 +103,13 @@ prune() {
     if [ -d "$w" ] && ! cat "$state"/blocks/*/window 2>/dev/null | grep -qxF "${w##*/}"; then rm -rf "$w"; fi
   done
 }
+tree() {
+  ps -A -o pid= -o ppid= | awk -v root="$1" '{ parent[$1] = $2 } END { for (p in parent) { for (q = p + 0; q > 1 && q != root + 0; q = parent[q] + 0) continue; if (q == root + 0) print p } }'
+}
 end() {
   pid=$(cat "$1/pid")
   rm -rf "$1"
-  kill -HUP $(ps -A -o pid= -o ppid= | awk -v root="$pid" '{ parent[$1] = $2 } END { for (p in parent) { for (q = p + 0; q > 1 && q != root + 0; q = parent[q] + 0) continue; if (q == root + 0) print p } }') 2>/dev/null
+  kill -HUP $(tree "$pid") 2>/dev/null
 }
 start() {
   b=$1 s=$2 w=$3
@@ -180,6 +188,12 @@ case $command in
     done
     ;;
   "block ls")
+    if [ -n "$quiet" ]; then
+      for b in "$state"/blocks/*; do
+        if [ -d "$b" ] && [ "$(cat "$b/session")" = "$scope" ]; then echo "${b##*/}"; fi
+      done
+      exit
+    fi
     printf '{\n  "blocks": ['
     sep=
     for b in "$state"/blocks/*; do
@@ -222,6 +236,39 @@ case $command in
       rm -rf "$state/sessions/$s"
     done
     ;;
+  send-key)
+    in_scope "$state/blocks/$block" || missing block "$block"
+    pid=$(cat "$state/blocks/$block/pid")
+    kill -TERM $(tree "$pid" | grep -vx "$pid") 2>/dev/null
+    ;;
+  wait)
+    in_scope "$state/blocks/$first" || missing block "$first"
+    n=$((${limit:-60} * 10))
+    while [ ! -e "$state/exited/$first" ] && [ "$n" -gt 0 ]; do
+      sleep 0.1
+      n=$((n - 1))
+    done
+    [ -e "$state/exited/$first" ] || { echo "Error: wait timed out after ${limit}s" >&2; exit 1; }
+    ;;
+  "forward new")
+    f="$state/forwards/$(printf '%s %s%s' "$server" "$scope" "$listens" | cksum | cut -d' ' -f1)"
+    mkdir -p "$f"
+    printf '%s\n%s\n%s\n' "$server" "$scope" "${listens# }" > "$f/forward"
+    echo $$ > "$f/pid"
+    rm -f "$f/away"
+    trap 'kill $! 2>/dev/null; rm -rf "$f"; exit 0' TERM
+    trap 'kill $! 2>/dev/null; : > "$f/away"; exit 1' HUP
+    while :; do
+      sleep 1 &
+      wait $!
+    done
+    ;;
+  "forward close")
+    for f in "$state"/forwards/*; do
+      if [ -d "$f" ] && [ "$(sed -n 1,2p "$f/forward")" = "$server
+$scope" ] && [ ! -e "$f/away" ] && ! kill -0 "$(cat "$f/pid")" 2>/dev/null; then rm -rf "$f"; fi
+    done
+    ;;
   "client ls")
     cat "$state/clients.json" 2>/dev/null || printf '{\n  "clients": []\n}\n'
     ;;
@@ -232,7 +279,7 @@ case $command in
     fi
     ;;
   "server status")
-    printf '{\n  "rex_version": "0.1.0-preview.25",\n  "api_revision": 24\n}\n'
+    printf '{\n  "rex_version": "0.1.0-preview.25",\n  "api_revision": 24,\n  "instance_id": "%s"\n}\n' "$(cat "$state/instance" 2>/dev/null || echo first)"
     ;;
   *)
     echo "Error: unknown command $command" >&2
@@ -501,15 +548,15 @@ func (f *fixture) endRex() {
 	f.rex(append([]string{"kill"}, sessions...)...)
 	deadline := time.Now().Add(5 * time.Second)
 	for _, path := range pids {
-		pid := strings.TrimSpace(f.read(filepath.Dir(path), "pid"))
-		for running(pid) && time.Now().Before(deadline) {
+		pid, _ := strconv.Atoi(strings.TrimSpace(f.read(filepath.Dir(path), "pid")))
+		for alive(pid) && time.Now().Before(deadline) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	}
 }
 
-func running(pid string) bool {
-	state, err := exec.Command("ps", "-o", "stat=", "-p", pid).Output()
+func alive(pid int) bool {
+	state, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
 	return err == nil && !strings.HasPrefix(strings.TrimSpace(string(state)), "Z")
 }
 

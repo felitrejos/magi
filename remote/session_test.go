@@ -161,7 +161,7 @@ func TestProjectSlugMatchesClaudeFolderNames(t *testing.T) {
 	}
 }
 
-func TestStatusListsHandoffsParkedCheckoutsAndForwards(t *testing.T) {
+func TestStatusListsHandoffsAndParkedCheckouts(t *testing.T) {
 	f := newFixture(t)
 	if err := appendLog(logEntry{Time: time.Now(), Kind: "push", Session: "33333333-0000-0000-0000-000000000000", From: f.machine().Name(), To: "server", FromDir: f.local, ToDir: "/e"}); err != nil {
 		t.Fatal(err)
@@ -170,12 +170,8 @@ func TestStatusListsHandoffsParkedCheckoutsAndForwards(t *testing.T) {
 	if err := park(f.machine(), ws.Root, ws); err != nil {
 		t.Fatal(err)
 	}
-	path, _ := store.SessionPath("forwards", "33333333-0000-0000-0000-000000000000", ".json")
-	if err := store.WriteJSON(path, forwardRecord{Session: "33333333-0000-0000-0000-000000000000", Host: "server", Ports: []int{3000}}); err != nil {
-		t.Fatal(err)
-	}
 	text, failed := f.call("status", nil)
-	if failed || !strings.Contains(text, "33333333") || !strings.Contains(text, ":"+f.local+" → server:/e") || !strings.Contains(text, "call unpark with its folder:\n  "+f.local+"\n") || !strings.Contains(text, "localhost:3000") {
+	if failed || !strings.Contains(text, "33333333") || !strings.Contains(text, ":"+f.local+" → server:/e") || !strings.Contains(text, "call unpark with its folder:\n  "+f.local+"\n") {
 		t.Fatalf("status:\n%s", text)
 	}
 	if text, failed := f.call("unpark", map[string]any{"dir": f.local}); failed || !strings.Contains(text, "no longer parked") {
