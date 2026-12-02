@@ -557,7 +557,7 @@ func TestTheLiveFileSaysHowToOpenASession(t *testing.T) {
 	id := "0f0f0f0f-1111-2222-3333-555555555559"
 	f.write(filepath.Join(server, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"/srv/api","status":"idle","bridgeSessionId":"session_42"}`)
 	f.write(filepath.Join(server, ".magi", "rex"), pid, id+" session:01a1 block:01a2\n")
-	go newWatcher("server", "me@server", f.remoteHost(), log.New(io.Discard, "", 0), "").follow("")
+	f.follow(newWatcher("server", "me@server", f.remoteHost(), log.New(io.Discard, "", 0), ""), "")
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		if live := readLive(t, "server"); len(live.Sessions) == 1 {
 			if s := live.Sessions[0]; s.RemoteControl != "https://claude.ai/code/session_42" || s.Rex == nil || *s.Rex != (rex{Session: "session:01a1", Block: "block:01a2"}) || live.SSH != "me@server" {
@@ -1234,7 +1234,7 @@ func TestTheWatcherEndsASessionArchivedInTheAppOnceItIsIdleAndClosesItsTab(t *te
 	dropped := start(3, claude, idle, droppedEntry)
 	reused := start(4, `echo $$ > "$0"; exec sleep 60`, idle, archivedEntry)
 	var logs logged
-	go newWatcher("server", "", r, log.New(&logs, "", 0), "").follow("")
+	f.follow(newWatcher("server", "", r, log.New(&logs, "", 0), ""), "")
 	runs := func(s session) bool { return alive(s.pid) }
 	tabbed := func(s session) bool {
 		_, err := f.rexFake().window(s.tab.Session, s.tab.Window)

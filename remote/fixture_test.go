@@ -155,6 +155,14 @@ func (f *fixture) read(dir, name string) string {
 	return string(data)
 }
 
+func (f *fixture) follow(w *watcher, me string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	w.m = w.m.With(ctx)
+	done := make(chan struct{})
+	go func() { w.follow(me); close(done) }()
+	f.t.Cleanup(func() { cancel(); <-done })
+}
+
 func (f *fixture) remoteHost() *sh.Remote {
 	f.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -489,5 +497,5 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	os.Exit(runIsolated(m))
 }

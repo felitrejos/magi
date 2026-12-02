@@ -104,7 +104,7 @@ func TestWatchTakesBackASessionTheServerAsksItTo(t *testing.T) {
 	}
 	w := newWatcher("server", "", nil, log.New(&logged, "", 0), "")
 	w.m = remote
-	go w.follow(me)
+	f.follow(w, me)
 	t.Cleanup(func() { t.Log(logged.String()) })
 	wantedFile, _ := store.SessionPath("wanted", id, ".json")
 	staleFile, _ := store.SessionPath("wanted", stale, ".json")
