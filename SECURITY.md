@@ -63,6 +63,10 @@ test suite passes on macOS, Ubuntu and Alpine.
 - Here it installs the watcher service described below and, on a Mac,
   the menu bar app.
 - It reads the tool versions and the claude.ai login on both machines.
+  When the other machine isn't logged in, it opens a Rex tab there
+  running `claude auth login --claudeai` for you to finish, and records
+  that tab in `~/.magi/logins/` here until the login passes. It never
+  reads the tab, so it never sees or stores your login.
 - It moves a session in a throwaway `magi-try-*` folder there and back,
   then removes it on both machines. That is three Claude turns on your
   account.

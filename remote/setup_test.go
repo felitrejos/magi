@@ -6,12 +6,23 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const fakeClaudeToSetUp = "#!/bin/sh\n" + fakeAgents + `case "$1 $2" in
-  "auth status") echo '{"loggedIn":true,"authMethod":"claude.ai"}'; exit ;;
+  "auth status")
+    if [ -f "$HOME/logged-out" ]; then echo '{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}'; exit 1; fi
+    if [ -f "$HOME/api-key" ]; then echo '{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty","storedClaudeAiLogin":true}'; exit; fi
+    if [ -f "$HOME/bedrock" ]; then echo '{"loggedIn":true,"authMethod":"none","apiProvider":"bedrock","storedClaudeAiLogin":true}'; exit; fi
+    echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","storedClaudeAiLogin":true}'; exit ;;
+  "auth login")
+    echo "$*"
+    i=0
+    while [ ! -f "$HOME/login-ended" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+    exit ;;
   "plugin list")
     if [ -d "$HOME/magi-plugin" ]; then printf '[{"id":"magi@magi","version":"1.0.0","enabled":true,"installPath":"%s"}]\n' "$HOME/magi-plugin"; else echo '[]'; fi
     exit ;;
@@ -98,6 +109,43 @@ func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
 		t.Errorf("checking with Rex too old there didn't update it once, or let it pass:\n%s\n%s", calls, text)
 	}
 	f.write(server, "rex-api", "24")
+	f.write(server, "logged-out", "")
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✗ Claude Code isn't logged in to claude.ai on server\n      finish the Claude login in the Rex tab that just opened in Rex session magi on fakehost, which no Rex app showed, then call setup_machine again") {
+		t.Errorf("logged out on the server:\n%s", text)
+	}
+	f.write(f.rexState(), "clients.json", rexClients)
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "finish the Claude login in the Rex tab already open in Rex session magi on fakehost, then call") || strings.Count(f.rexWindows(), "claude login") != 1 {
+		t.Errorf("asking again while logged out opened another tab:\n%s\n%s", f.rexWindows(), text)
+	}
+	f.write(server, "rex-status-fails", "")
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "checking or opening the Rex tab for it on server failed") || strings.Count(f.rexWindows(), "claude login") != 1 {
+		t.Errorf("a login tab that couldn't be checked wasn't kept, or the failure wasn't said:\n%s\n%s", f.rexWindows(), text)
+	}
+	endLogin(t, f, server)
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "checking or opening the Rex tab for it on server failed") || slices.ContainsFunc(f.rexFake().Sessions, func(s *fakeSession) bool { return s.Label == "magi" }) {
+		t.Errorf("a login tab that couldn't be recorded was left open:\n%s\n%s", f.rexWindows(), text)
+	}
+	if err := os.Remove(filepath.Join(server, "rex-status-fails")); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "finish the Claude login in the Rex tab that just opened") || strings.Count(f.rexWindows(), "claude login") != 1 {
+		t.Errorf("asking again after the login tab ended didn't open one new tab:\n%s\n%s", f.rexWindows(), text)
+	}
+	if err := os.Rename(filepath.Join(server, "logged-out"), filepath.Join(server, "bedrock")); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✗ Claude Code on server uses bedrock\n      Remote Control needs") || slices.ContainsFunc(f.rexFake().Sessions, func(s *fakeSession) bool { return s.Label == "magi" }) || f.read(filepath.Join(f.home, ".magi", "logins"), "server.json") != "<missing>" {
+		t.Errorf("with Bedrock on the server, the text is wrong, or the magi session or record setup made for the login is still there:\n%s\n%s", f.rexWindows(), text)
+	}
+	if err := os.Rename(filepath.Join(server, "bedrock"), filepath.Join(server, "api-key")); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✗ Claude Code on server uses api_key authentication instead of its claude.ai login\n      Remote Control needs that login") {
+		t.Errorf("with an API key on the server:\n%s", text)
+	}
+	if err := os.Remove(filepath.Join(server, "api-key")); err != nil {
+		t.Fatal(err)
+	}
 	service, err := watchServicePath()
 	if err != nil {
 		t.Fatal(err)
@@ -257,5 +305,22 @@ func TestMagiReachesItsMachinesAtTheirRexHostsSSHEndpoints(t *testing.T) {
 	f.write(f.rexState(), "down", "")
 	if text, failed := f.call("sessions", nil); failed || !strings.Contains(text, "server: not reachable (magi's machines are your Rex hosts, and listing them failed") {
 		t.Errorf("with Rex down here, sessions:\n%s", text)
+	}
+}
+
+func endLogin(t *testing.T, f *fixture, server string) {
+	t.Helper()
+	_, block := f.blockIn("magi", "claude login")
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(f.read(f.rexState("blocks", block), "log"), "auth login --claudeai") && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	}
+	if login := f.read(f.rexState("blocks", block), "log"); !strings.Contains(login, "auth login --claudeai") {
+		t.Errorf("the login tab runs %q", login)
+	}
+	f.write(server, "login-ended", "")
+	defer os.Remove(filepath.Join(server, "login-ended"))
+	for deadline := time.Now().Add(5 * time.Second); f.read(f.rexState("blocks", block), "exited") == "<missing>"; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the login tab didn't end:\n%s", f.read(f.rexState("blocks", block), "log"))
+		}
 	}
 }

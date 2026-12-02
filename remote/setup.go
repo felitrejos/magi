@@ -339,20 +339,123 @@ func (c *checks) gitVersion(where, text string, err error) {
 	}
 }
 
-func (c *checks) login(where, statusJSON string) {
+const loginByHand = "only the user can do this: log in to claude.ai there with claude auth login"
+
+type loginTab struct {
+	m    sh.Machine
+	name string
+}
+
+type loginRecord struct {
+	Tab      sh.Tab `json:"tab"`
+	Instance string `json:"instance"`
+}
+
+func (c *checks) login(where, statusJSON string, runErr error, tab *loginTab) {
 	var status struct {
-		LoggedIn   bool   `json:"loggedIn"`
-		AuthMethod string `json:"authMethod"`
+		AuthMethod          string `json:"authMethod"`
+		APIProvider         string `json:"apiProvider"`
+		LoggedIn            bool   `json:"loggedIn"`
+		StoredClaudeAiLogin bool   `json:"storedClaudeAiLogin"`
 	}
-	if err := json.Unmarshal([]byte(statusJSON), &status); err != nil || !status.LoggedIn {
-		c.fail("Claude Code isn't logged in on "+where, "only the user can do this: log in to claude.ai there with claude auth login")
+	if err := json.Unmarshal([]byte(statusJSON), &status); err != nil {
+		c.fail("couldn't tell whether Claude Code is logged in on "+where, fmt.Sprintf("claude auth status failed there (%v)", cmp.Or(runErr, err)))
 		return
 	}
-	if status.AuthMethod != "claude.ai" {
-		c.fail("Claude Code on "+where+" uses "+status.AuthMethod+" authentication", "Remote Control needs a claude.ai login, and only the user can do this: log in to claude.ai there with claude auth login")
+	otherProvider := status.APIProvider != "firstParty"
+	overridden := status.LoggedIn && status.StoredClaudeAiLogin
+	if status.AuthMethod != "claude.ai" && !otherProvider && !overridden {
+		fix := loginByHand
+		if tab != nil {
+			fix = tab.open()
+		}
+		c.fail("Claude Code isn't logged in to claude.ai on "+where, fix)
 		return
 	}
-	c.pass("logged in to claude.ai on " + where)
+	if tab != nil {
+		if err := tab.close(); err != nil {
+			c.warn("closing the Claude login tab on "+where+" failed", err.Error())
+		}
+	}
+	switch {
+	case status.AuthMethod == "claude.ai":
+		c.pass("logged in to claude.ai on " + where)
+	case otherProvider:
+		c.fail("Claude Code on "+where+" uses "+status.APIProvider, "Remote Control needs Claude Code's claude.ai login, and only the user can do this: turn off what selects "+status.APIProvider+" there")
+	default:
+		c.fail("Claude Code on "+where+" uses "+status.AuthMethod+" authentication instead of its claude.ai login", "Remote Control needs that login, and only the user can do this: remove what overrides it there, such as ANTHROPIC_API_KEY or an apiKeyHelper")
+	}
+}
+
+func (l *loginTab) open() string {
+	var fix string
+	err := l.hold(func(path string, rex sh.Rex) error {
+		var rec loginRecord
+		if err := store.ReadJSON(path, &rec); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		verb := "already open"
+		alive, err := rex.Alive(rec.Tab, rec.Instance)
+		if err != nil {
+			return err
+		}
+		if !alive {
+			if err := rex.Discard(rec.Tab); err != nil {
+				return err
+			}
+			if err := rex.StartRecorded("magi", "claude login", l.m.Home(), []string{l.m.Claude(), "auth", "login", "--claudeai"}, true, func(tab sh.Tab, instance string) error {
+				rec = loginRecord{Tab: tab, Instance: instance}
+				return store.WriteJSON(path, rec)
+			}); err != nil {
+				return err
+			}
+			verb = "that just opened"
+		}
+		where := rex.Where("magi")
+		if shown, err := rex.Show(rec.Tab); err != nil {
+			where += fmt.Sprintf(" (%v)", err)
+		} else if len(shown) == 0 {
+			where += ", which no Rex app showed"
+		}
+		fix = "finish the Claude login in the Rex tab " + verb + " " + where + ", then call setup_machine again"
+		return nil
+	})
+	if err != nil {
+		return fmt.Sprintf("%s (checking or opening the Rex tab for it on %s failed: %v)", loginByHand, l.name, err)
+	}
+	return fix
+}
+
+func (l *loginTab) close() error {
+	return l.hold(func(path string, rex sh.Rex) error {
+		var rec loginRecord
+		if err := store.ReadJSON(path, &rec); err != nil {
+			return ignoreMissing(err)
+		}
+		if err := rex.Discard(rec.Tab); err != nil {
+			return err
+		}
+		return os.Remove(path)
+	})
+}
+
+func (l *loginTab) hold(fn func(path string, rex sh.Rex) error) error {
+	path, err := store.Dir(filepath.Join("logins", l.name+".json"))
+	if err != nil {
+		return err
+	}
+	lock, err := store.Dir("logins.lock")
+	if err != nil {
+		return err
+	}
+	unlock, err := store.Wait(lock)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	defer cancel()
+	return fn(path, sh.Rex{Machine: l.m.With(ctx)})
 }
 
 func (c *checks) plugin(m sh.Machine, where string, p magiPlugin, err error) {
@@ -374,7 +477,7 @@ func doctor(local sh.Machine, name string, h Host, plugin magiPlugin, pluginErr 
 	if !c.check(err, "read which Claude Code versions magi was tested with", "check ~/.magi/tested.json") {
 		return errors.New("fix the tested versions first")
 	}
-	doctorMachine(c, versions, local, "this machine", h.LocalRoots)
+	doctorMachine(c, versions, local, "this machine", h.LocalRoots, nil)
 	c.rex(local, "this machine", "only the user can do this: install or update the Rex app here, or rerun the Rex installer, and start it")
 	if watchRunning() {
 		c.pass("magi watch runs here, so sessions on other machines can be handed back")
@@ -388,7 +491,7 @@ func doctor(local sh.Machine, name string, h Host, plugin magiPlugin, pluginErr 
 		fmt.Fprintf(out, "  · no new tasks now: %s\n", reason)
 	}
 	if remote, err := newRemote(context.Background(), h); c.check(err, "ssh "+h.SSH+" works without a password prompt", "only the user can do this: set up key-based SSH to "+h.SSH) {
-		doctorMachine(c, versions, remote, name, h.Roots)
+		doctorMachine(c, versions, remote, name, h.Roots, &loginTab{m: remote, name: name})
 		c.plugin(remote, name, plugin, pluginErr)
 		c.rex(remote, name, "call setup_machine again, which installs or updates Rex there with rex server install ssh://"+h.SSH)
 	}
@@ -416,15 +519,15 @@ func (c *checks) rex(m sh.Machine, where, fix string) {
 	}
 }
 
-func doctorMachine(c *checks, versions testedRange, m sh.Machine, name string, roots []string) {
+func doctorMachine(c *checks, versions testedRange, m sh.Machine, name string, roots []string, login *loginTab) {
 	gitOut, gitErr := c.run(m, "git --version")
 	c.gitVersion(name, string(gitOut), gitErr)
 	_, err := c.run(m, "command -v tar >/dev/null")
 	c.check(err, "tar on "+name, "install tar there")
 	if v, err := c.run(m, `"$1" --version`, m.Claude()); c.check(err, "claude at "+m.Claude()+" on "+name, "call setup_machine again so it finds claude there") {
 		c.tested(versions, name, string(v))
-		status, _ := c.run(m, `"$1" auth status`, m.Claude())
-		c.login(name, string(status))
+		status, err := c.run(m, `"$1" auth status`, m.Claude())
+		c.login(name, string(status), err, login)
 	}
 	for _, root := range roots {
 		_, err := c.run(m, `[ -d "$1" ]`, sh.ExpandHome(root, m.Home()))

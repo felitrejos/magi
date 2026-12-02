@@ -225,6 +225,9 @@ func rexCommand(dir string, c rexCall) error {
 			return nil
 		})
 	case "server status":
+		if exists(os.Getenv("HOME"), "rex-status-fails") {
+			return errors.New("server status failed")
+		}
 		api := readOr(filepath.Join(os.Getenv("HOME"), "rex-api"), "24")
 		if c.server != "" {
 			api = readOr(filepath.Join(dir, "api-"+c.server), "24")

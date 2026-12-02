@@ -61,6 +61,13 @@ Changes:
   there, which setup checks, and setup warns when the agent has no
   keys or there is none. A task waits up to 30 seconds for it before it
   starts; a moved session gets it a few seconds after its tab opens.
+- When Claude Code isn't logged in to claude.ai on the other machine,
+  `setup_machine` opens a "claude login" tab in a `magi` Rex session
+  there, running `claude auth login --claudeai`, and shows it in your
+  Rex app. Finish the sign-in in that tab, then ask Claude to set the
+  machine up again, which removes the tab. Asking again before that
+  shows the same tab. When an API key or another provider takes the
+  place of the claude.ai login there, setup says what to remove.
 - magi no longer uses Tailscale. The "relayed" badge is gone.
 - A new session start hook records the Rex block a Claude session runs
   in, in `~/.magi/rex/<pid>`, and the watcher reads it instead of

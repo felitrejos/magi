@@ -84,7 +84,7 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		return nil, err
 	}
 	removeCopy := func(err error) error {
-		cleanup, cancel := context.WithTimeout(context.Background(), cleanupBudget)
+		cleanup, cancel := context.WithTimeout(context.Background(), sh.CleanupBudget)
 		defer cancel()
 		if _, rmErr := sh.Run(remote.With(cleanup), taskScript, "remove", t.Dir); rmErr != nil {
 			return fmt.Errorf("%w; removing the task's copy at %s on %s also failed: %v", err, t.Dir, spec.Host, rmErr)
@@ -164,7 +164,7 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		}
 	}
 	if err := t.save(); err != nil {
-		cleanup, cancel := context.WithTimeout(context.Background(), cleanupBudget)
+		cleanup, cancel := context.WithTimeout(context.Background(), sh.CleanupBudget)
 		defer cancel()
 		launcher.Machine = remote.With(cleanup)
 		_, cancelErr := sh.Run(launcher.Machine, taskScript, "cancel", t.Dir)

@@ -1,6 +1,7 @@
 package sh
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -114,6 +116,25 @@ func (x Rex) Show(tab Tab) ([]string, error) {
 	return []string{fmt.Sprintf("Rex on %s (%d connected)", x.Machine.Name(), r.Shown)}, errors.Join(errs...)
 }
 
+const CleanupBudget = 15 * time.Second
+
+func (x Rex) StartRecorded(group, label, dir string, command []string, focus bool, record func(tab Tab, instance string) error) error {
+	tab, err := x.Start(group, label, dir, command, focus)
+	if err != nil {
+		return err
+	}
+	status, err := x.Status()
+	if err == nil {
+		err = record(tab, status.Instance)
+	}
+	if err == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), CleanupBudget)
+	defer cancel()
+	return errors.Join(err, Rex{Machine: x.Machine.With(ctx)}.Discard(tab))
+}
+
 func (t Tab) args() map[string]any {
 	return map[string]any{"session": t.Session, "window": t.Window, "block": t.Block, "created": t.SessionCreated}
 }
@@ -135,12 +156,16 @@ func (x Rex) Versions(hosts []string) (map[string]string, error) {
 	return versions, err
 }
 
-func (x Rex) Running(tab Tab) (bool, error) {
+func (x Rex) Alive(tab Tab, instance string) (bool, error) {
+	if tab.Block == "" {
+		return false, nil
+	}
 	out, err := x.run("--autostart=false", "block", "ls", "-s", tab.Session, "-q", "--short=false")
-	if err != nil {
+	if err != nil || !slices.Contains(strings.Fields(string(out)), tab.Block) {
 		return false, gone(err)
 	}
-	return slices.Contains(strings.Fields(string(out)), tab.Block), nil
+	status, err := x.Status()
+	return status.Instance == instance, err
 }
 
 type Ports struct {

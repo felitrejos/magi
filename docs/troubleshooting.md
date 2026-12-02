@@ -161,6 +161,37 @@ that machine, a Claude session in a Rex tab may not come back by itself.
 Ask Claude to set the machine up again, and the note holds Rex's error
 if it repeats.
 
+**`couldn't tell whether Claude Code is logged in on homelab`**
+
+`claude auth status` there failed or printed something other than its
+usual JSON, and the message says what. Run `claude auth status` on
+homelab to see it, fix what it reports, then ask Claude to set up
+homelab again.
+
+**`Claude Code isn't logged in to claude.ai on homelab`**
+
+Setup opened a "claude login" tab in the `magi` Rex session on
+homelab, running `claude auth login --claudeai`. Finish the sign-in
+there: open the link it prints, and paste the code back if it asks.
+The tab closes when the login is done. Then ask Claude to set up
+homelab again, which also removes the `magi` Rex session if setup
+created it for that tab. Asking again before you finish shows the same
+tab instead of opening another, or a new one if you closed it.
+
+**`Claude Code on homelab uses … authentication instead of its claude.ai login`**
+
+Remote Control needs the claude.ai login, and an API key or token
+takes its place there. Remove what sets it, such as
+`ANTHROPIC_API_KEY` in a shell profile or an `apiKeyHelper` in
+Claude Code's settings.
+
+**`Claude Code on homelab uses bedrock`**
+
+Claude Code there talks to Bedrock, Vertex or another provider instead
+of Anthropic, and Remote Control needs the claude.ai login. Turn off
+the setting that selects that provider there, such as
+`CLAUDE_CODE_USE_BEDROCK`, then ask Claude to set up homelab again.
+
 **`homelab: CAN'T BE USED: ...`**
 
 This line is in Claude's list of machines. The machine is in your config

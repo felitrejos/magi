@@ -100,24 +100,11 @@ func shareAgent(local sh.Machine, host, rexSession, group, user string) error {
 		if !slices.Contains(a.Users, user) {
 			a.Users = append(a.Users, user)
 		}
-		if up, err := agentUp(local, a); err != nil || up {
+		if up, err := (sh.Rex{Machine: local}).Alive(a.Tab, a.Instance); err != nil || up {
 			return errors.Join(err, store.WriteJSON(path, a))
 		}
 		return openAgent(local, a, socket)
 	})
-}
-
-func agentUp(local sh.Machine, a agentRecord) (bool, error) {
-	if a.Tab.Block == "" {
-		return false, nil
-	}
-	rex := sh.Rex{Machine: local}
-	running, err := rex.Running(a.Tab)
-	if err != nil || !running {
-		return false, err
-	}
-	status, err := rex.Status()
-	return status.Instance == a.Instance, err
 }
 
 func openAgent(local sh.Machine, a agentRecord, socket string) error {
@@ -125,17 +112,11 @@ func openAgent(local sh.Machine, a agentRecord, socket string) error {
 	if err := rex.Discard(a.Tab); err != nil {
 		return err
 	}
-	var err error
-	if a.Tab, err = rex.Start("magi", "ssh agent · "+a.Group, local.Home(), []string{"rex", "--autostart=false", "-S", a.Host, "forward", "ssh-agent", "-s", a.RexSession, "--agent", socket}, false); err != nil {
+	if err := rex.StartRecorded("magi", "ssh agent · "+a.Group, local.Home(), []string{"rex", "--autostart=false", "-S", a.Host, "forward", "ssh-agent", "-s", a.RexSession, "--agent", socket}, false, func(tab sh.Tab, instance string) error {
+		a.Tab, a.Instance = tab, instance
+		return store.WriteJSON(a.path, a)
+	}); err != nil {
 		return err
-	}
-	status, err := rex.Status()
-	if err != nil {
-		return errors.Join(err, rex.Stop(a.Tab))
-	}
-	a.Instance = status.Instance
-	if err := store.WriteJSON(a.path, a); err != nil {
-		return errors.Join(err, rex.Stop(a.Tab))
 	}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		forwarded, err := rex.AgentForwarded(a.Host, a.RexSession, socket)

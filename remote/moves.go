@@ -19,7 +19,6 @@ import (
 
 const (
 	recoverBudget = 15 * time.Second
-	cleanupBudget = 15 * time.Second
 	finishBudget  = 10 * time.Second
 )
 
