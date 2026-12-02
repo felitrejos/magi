@@ -41,7 +41,7 @@ func pullHere(m Move) (Result, error) {
 		return Result{}, err
 	}
 	defer unlock()
-	if err := recoverBefore(m.Session.ID, false); err != nil {
+	if err := recoverBefore(m.Session.ID, m.HostName); err != nil {
 		return Result{}, err
 	}
 	m.Kind, m.Host = "pull", host

@@ -39,6 +39,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 if [ -n "$port" ]; then echo "$host $port" >> "$HOME/ssh-ports"; fi
+if [ -e "$HOME/ssh-down-$host" ]; then
+  echo "ssh: connect to host $host port 22: Network is unreachable" >&2
+  exit 255
+fi
 if [ -s "$HOME/ssh-down" ]; then
   cat "$HOME/ssh-down" >&2
   exit 255
@@ -47,7 +51,8 @@ if [ -e "$HOME/ssh-down" ]; then
   echo "ssh: connect to host $host port 22: Network is unreachable" >&2
   exit 255
 fi
-if [ -n "$MAGI_TEST_REMOTE_HOME" ]; then export HOME="$MAGI_TEST_REMOTE_HOME"; fi
+own=$(awk -v h="$host" '$1 == h {print $2}' "$HOME/.fake-ssh-homes" 2>/dev/null)
+if [ -n "$own" ]; then export HOME="$own"; elif [ -n "$MAGI_TEST_REMOTE_HOME" ]; then export HOME="$MAGI_TEST_REMOTE_HOME"; fi
 exec "${MAGI_TEST_LOGIN_SHELL:-sh}" -c "$*"
 `
 
@@ -499,6 +504,9 @@ func TestMain(m *testing.M) {
 		switch os.Args[1] {
 		case "pull":
 			pullHere(Move{HostName: os.Args[2], Session: remoteSession{ID: os.Args[3]}, Digest: os.Args[4], Out: os.Stdout, NoTab: true})
+		case "relay":
+			local, _ := sh.NewLocal(context.Background())
+			moveBetween(local.Name(), os.Args[3], os.Args[4], Move{Session: remoteSession{ID: os.Args[2]}, Digest: os.Args[5], Out: os.Stdout})
 		case "move":
 			pushHere(Move{HostName: os.Args[3], Session: remoteSession{ID: os.Args[2]}, Out: os.Stdout})
 		default:

@@ -291,8 +291,8 @@ func (q *requests) readRequest(taken *os.Root, id string) (request, error) {
 		return req, errors.New("the request's session isn't a session id")
 	case !slices.Contains(q.machines, req.From) || !slices.Contains(q.machines, req.To):
 		return req, errors.New("the request names a machine magi doesn't know")
-	case (req.From == q.here) == (req.To == q.here):
-		return req, errors.New("the request doesn't move between this machine and another")
+	case req.From == req.To:
+		return req, errors.New("the request moves a session to the machine it's on")
 	case now.Sub(req.Created) > requestTTL:
 		return req, errors.New("the request is too old")
 	case req.Created.After(now):
@@ -512,7 +512,7 @@ func (q *requests) settle(results []recovered) {
 		m.State, m.Error, m.Finished = "failed", "magi settled the interrupted move; status says where the session carries on", time.Now()
 		if j := slices.IndexFunc(results, func(r recovered) bool { return r.session == m.Session }); j >= 0 {
 			m.Error = results[j].report
-			if results[j].here == (m.To == q.here) {
+			if r := results[j]; r.here && m.To == q.here || !r.here && r.live == m.To {
 				m.State, m.Error = "moved", ""
 			}
 		} else if _, err := liveIn(m.To, m.Session); err == nil {

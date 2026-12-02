@@ -26,6 +26,8 @@ type Move struct {
 	Kind        string
 	HostName    string
 	Host        Host
+	Target      string
+	TargetHost  Host
 	Session     remoteSession
 	Note        string
 	Digest      string
@@ -86,8 +88,11 @@ func (r Result) Summary() string {
 
 func (r Result) Report() string {
 	msg := fmt.Sprintf("Moved session %s to %s in %s", store.ShortID(r.Session), r.To, r.Summary())
-	if r.Kind == "pull" {
+	switch r.Kind {
+	case "pull":
 		msg = fmt.Sprintf("Brought session %s back from %s to %s in %s", store.ShortID(r.Session), r.From, r.ToDir, r.Summary())
+	case "relay":
+		msg = fmt.Sprintf("Moved session %s from %s to %s in %s", store.ShortID(r.Session), r.From, r.To, r.Summary())
 	}
 	if r.Where != "" {
 		msg += ". It's " + r.Where
@@ -164,6 +169,7 @@ type moveRun struct {
 	res        Result
 	local      *sh.Local
 	remote     *sh.Remote
+	target     *sh.Remote
 	from, to   sh.Machine
 	fromRoots  []string
 	toRoots    []string
@@ -181,9 +187,12 @@ type moveRun struct {
 
 func (m Move) Run(parent context.Context) (Result, error) {
 	r := &moveRun{Move: m, parent: parent, st: stepper{progress: m.Progress}, res: Result{Kind: m.Kind, Session: m.Session.ID}}
-	if m.Kind == "pull" {
+	switch m.Kind {
+	case "pull":
 		r.direction = r.pulling()
-	} else {
+	case "relay":
+		r.direction = r.relaying()
+	default:
 		r.direction = r.pushing()
 	}
 	err := r.run()
@@ -217,6 +226,18 @@ func (r *moveRun) pulling() direction {
 	}
 }
 
+func (r *moveRun) relaying() direction {
+	return direction{
+		back:     true,
+		budget:   pullBudget,
+		verb:     "Moving",
+		inspect:  r.inspectRelay,
+		stop:     r.stopThere,
+		syncRepo: func() error { return relayGit(r.remote, r.target, r.ws, r.where.Root) },
+		land:     r.relay,
+	}
+}
+
 func ends[T any](back bool, local, remote T) (from, to T) {
 	if back {
 		return remote, local
@@ -227,6 +248,17 @@ func ends[T any](back bool, local, remote T) (from, to T) {
 func (r *moveRun) use(ctx context.Context) {
 	r.local, r.remote = r.local.With(ctx).(*sh.Local), r.remote.With(ctx).(*sh.Remote)
 	r.from, r.to = ends(r.back, sh.Machine(r.local), sh.Machine(r.remote))
+	if r.target != nil {
+		r.target = r.target.With(ctx).(*sh.Remote)
+		r.to = r.target
+	}
+}
+
+func (r *moveRun) toHost() Host {
+	if r.Kind == "relay" {
+		return r.TargetHost
+	}
+	return r.Host
 }
 
 func (r *moveRun) run() error {
@@ -244,9 +276,12 @@ func (r *moveRun) run() error {
 	if err != nil {
 		return err
 	}
-	r.j = &moveJournal{Session: r.Session.ID, Kind: r.Kind, Host: r.HostName, Started: time.Now(), LocalTranscript: r.Session.Transcript, RemoteTranscript: toTranscript, Workspace: r.ws, Where: r.where}
-	if r.back {
-		r.j.LocalTranscript, r.j.RemoteTranscript = toTranscript, r.Session.Transcript
+	r.j = &moveJournal{Session: r.Session.ID, Kind: r.Kind, From: r.res.From, To: r.res.To, Started: time.Now(), FromTranscript: r.Session.Transcript, ToTranscript: toTranscript, Workspace: r.ws, Where: r.where}
+	switch r.Kind {
+	case "push":
+		r.j.Here = "from"
+	case "pull":
+		r.j.Here = "to"
 	}
 	if r.StillWanted != nil {
 		if err := r.StillWanted(); err != nil {
@@ -295,12 +330,12 @@ func (r *moveRun) run() error {
 	}); err != nil {
 		return r.undo(err)
 	}
-	root := r.ws.Root
-	if r.back {
-		root = r.where.Root
+	switch r.Kind {
+	case "push":
+		r.project, err = approvedProject(r.local, r.ws.Root)
+	case "pull":
+		r.project, err = approvedProject(r.local, r.where.Root)
 	}
-	project, err := approvedProject(r.local, root)
-	r.project = project
 	r.res.note(err)
 	return r.land(sidecar)
 }
@@ -312,12 +347,16 @@ func (r *moveRun) inspectPush(ctx context.Context) error {
 	if err := r.plan(); err != nil {
 		return err
 	}
+	return r.refuseRunningThere()
+}
+
+func (r *moveRun) refuseRunningThere() error {
 	running, err := runningThere(r.to, r.Session.ID)
 	if err != nil {
 		return err
 	}
 	if running {
-		return fmt.Errorf("session %s is already running on %s; close it there before handing it off again", store.ShortID(r.Session.ID), r.HostName)
+		return fmt.Errorf("session %s is already running on %s; close it there before moving it again", store.ShortID(r.Session.ID), r.res.To)
 	}
 	return nil
 }
@@ -341,6 +380,20 @@ func (r *moveRun) inspectPull(ctx context.Context) error {
 	return r.plan()
 }
 
+func (r *moveRun) inspectRelay(ctx context.Context) error {
+	if err := r.connect(ctx); err != nil {
+		return err
+	}
+	var err error
+	if r.Session, err = findSession(r.from, r.Session.ID); err != nil {
+		return err
+	}
+	if err := r.plan(); err != nil {
+		return err
+	}
+	return r.refuseRunningThere()
+}
+
 func (r *moveRun) connect(ctx context.Context) error {
 	var err error
 	if r.local, err = sh.NewLocal(ctx); err != nil {
@@ -349,9 +402,15 @@ func (r *moveRun) connect(ctx context.Context) error {
 	if r.remote, err = newRemote(ctx, r.Host); err != nil {
 		return err
 	}
-	r.use(ctx)
 	r.res.From, r.res.To = ends(r.back, r.local.Name(), r.HostName)
 	r.fromRoots, r.toRoots = ends(r.back, r.Host.LocalRoots, r.Host.Roots)
+	if r.Kind == "relay" {
+		if r.target, err = newRemote(ctx, r.TargetHost); err != nil {
+			return err
+		}
+		r.res.To, r.toRoots = r.Target, r.TargetHost.Roots
+	}
+	r.use(ctx)
 	return nil
 }
 
@@ -360,7 +419,7 @@ func (r *moveRun) plan() error {
 	if r.ws, err = sourceWorkspace(r.from, r.res.From, r.Session.Cwd, r.Host.Secrets, r.Host.Exclude); err != nil {
 		return err
 	}
-	if err := refuseUntested(r.local, r.remote); err != nil {
+	if err := refuseUntested(r.from, r.to); err != nil {
 		return err
 	}
 	if r.where, err = place(r.to, r.ws, r.toRoots, groupOf(r.ws.MainRoot, r.fromRoots, r.from.Home()), r.Host.Exclude); err != nil {
@@ -414,7 +473,7 @@ func (r *moveRun) recheck() error {
 		return err
 	}
 	r.j.Workspace = r.ws
-	if r.back {
+	if r.Kind == "pull" {
 		w, err := readWanted(r.from, r.Session.ID)
 		if err != nil {
 			return err
@@ -427,7 +486,7 @@ func (r *moveRun) recheck() error {
 	return ourFolderUnchanged(r.to, r.where.Root, r.Host.Exclude)
 }
 
-func (r *moveRun) push(sidecar string) error {
+func (r *moveRun) arrive(sidecar string) error {
 	if err := r.open(sidecar); err != nil {
 		return r.undo(err)
 	}
@@ -440,6 +499,13 @@ func (r *moveRun) push(sidecar string) error {
 	}
 	if err := r.j.at("retire"); err != nil {
 		return r.undo(err)
+	}
+	return nil
+}
+
+func (r *moveRun) push(sidecar string) error {
+	if err := r.arrive(sidecar); err != nil {
+		return err
 	}
 	r.res.note(appendLog(r.logEntry()))
 	retirer, err := r.Retire()
@@ -457,9 +523,25 @@ func (r *moveRun) pull(sidecar string) error {
 	if err := r.j.at("retire"); err != nil {
 		return r.undo(err)
 	}
+	r.res.note(closeSessionForwards(r.local, r.Session.ID))
+	r.retireThere()
+	if !r.NoTab {
+		r.res.note(r.open(sidecar))
+	}
+	return nil
+}
+
+func (r *moveRun) relay(sidecar string) error {
+	if err := r.arrive(sidecar); err != nil {
+		return err
+	}
+	r.retireThere()
+	return nil
+}
+
+func (r *moveRun) retireThere() {
 	id := r.Session.ID
 	r.res.note(appendLog(r.logEntry()))
-	r.res.note(closeSessionForwards(r.local, id))
 	retired := retireCopy(r.from, r.to, r.res.To, id, r.Session.Transcript, r.ws, r.Host.Exclude)
 	if err := closeRecordedTab(r.from, id); err != nil {
 		retired = append(retired, fmt.Errorf("closing the session's old tab on %s failed: %w", r.HostName, err))
@@ -470,10 +552,6 @@ func (r *moveRun) pull(sidecar string) error {
 	if errors.Join(retired...) == nil {
 		r.res.note(forgetMove(id))
 	}
-	if !r.NoTab {
-		r.res.note(r.open(sidecar))
-	}
-	return nil
 }
 
 func (r *moveRun) logEntry() logEntry {
@@ -487,7 +565,7 @@ func (r *moveRun) open(sidecar string) error {
 	if err := r.st.run("launch", func() error { return r.launch(launcher, sidecar) }); err != nil {
 		return err
 	}
-	if !r.back {
+	if r.Kind != "pull" {
 		r.j.Tab = &r.tab
 		if err := r.j.at("launched"); err != nil {
 			return err
@@ -550,10 +628,14 @@ func (r *moveRun) launch(launcher sh.Rex, sidecar string) error {
 func (r *moveRun) finish() {
 	finish, cancel := context.WithTimeout(context.Background(), finishBudget)
 	defer cancel()
-	if err := settle(r.local.With(finish), r.ws, r.Host.Exclude); err != nil {
-		r.res.note(fmt.Errorf("marking this checkout as handed off failed, so handing the session back here will need a clean checkout: %w", err))
+	if r.Kind == "push" {
+		if err := settle(r.local.With(finish), r.ws, r.Host.Exclude); err != nil {
+			r.res.note(fmt.Errorf("marking this checkout as handed off failed, so handing the session back here will need a clean checkout: %w", err))
+		}
+	} else {
+		r.res.note(closeSessionForwards(r.local.With(finish), r.Session.ID))
 	}
-	r.res.note(closeForwardsOn(r.remote.With(finish), r.Session.ID))
+	r.res.note(closeForwardsOn(r.to.With(finish), r.Session.ID))
 	var ports []int
 	if r.project != nil {
 		ports = r.project.Ports
@@ -563,7 +645,7 @@ func (r *moveRun) finish() {
 		notes    []string
 	)
 	r.st.run("ports", func() error {
-		followed, notes = followMoved(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.HostName, RexSession: r.tab.Session, Window: r.tab.Window, Ports: ports}, r.where.Group, r.Host.ForwardAgent)
+		followed, notes = followMoved(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.res.To, RexSession: r.tab.Session, Window: r.tab.Window, Ports: ports}, r.where.Group, r.toHost().ForwardAgent)
 		return nil
 	})
 	for _, note := range notes {
@@ -584,7 +666,7 @@ func (r *moveRun) abandon(err error) error {
 func (r *moveRun) undo(err error) error {
 	cleanup, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 	defer cancel()
-	return r.j.recovery(r.local.With(cleanup), r.remote.With(cleanup), r.Host).giveBack(err)
+	return r.j.recovery(r.local.With(cleanup), r.from.With(cleanup), r.to.With(cleanup), r.Host.Exclude, r.toHost().ForwardAgent).giveBack(err)
 }
 
 func (r *moveRun) reopen(err error) error {

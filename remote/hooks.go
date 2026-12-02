@@ -163,7 +163,7 @@ func stopHook(in io.Reader, out io.Writer) error {
 	unlock, err := lockMove(input.SessionID)
 	if err == nil {
 		defer unlock()
-		err = recoverBefore(input.SessionID, true)
+		err = recoverBefore(input.SessionID, "")
 	}
 	if err != nil {
 		return block(out, "This handoff didn't start: "+err.Error()+". Tell the user.")

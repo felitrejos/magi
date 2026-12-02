@@ -19,12 +19,16 @@ func (s busySession) Error() string {
 }
 
 func moveBetween(here, from, to string, m Move) (Result, error) {
-	if from == here {
+	switch here {
+	case from:
 		m.HostName = to
 		return pushHere(m)
+	case to:
+		m.HostName = from
+		return pullHere(m)
 	}
-	m.HostName = from
-	return pullHere(m)
+	m.HostName, m.Target = from, to
+	return relayHere(m)
 }
 
 func pushHere(m Move) (Result, error) {
@@ -37,7 +41,7 @@ func pushHere(m Move) (Result, error) {
 		return Result{}, err
 	}
 	defer unlock()
-	if err := recoverBefore(m.Session.ID, true); err != nil {
+	if err := recoverBefore(m.Session.ID, ""); err != nil {
 		return Result{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -56,6 +60,28 @@ func pushHere(m Move) (Result, error) {
 		defer cancel()
 		return retire(local.With(finish), m.HostName, s.ID, s.Transcript, 0)
 	}
+	return m.Run(context.Background())
+}
+
+func relayHere(m Move) (Result, error) {
+	host, err := loadHost(m.HostName)
+	if err != nil {
+		return Result{}, err
+	}
+	target, err := loadHost(m.Target)
+	if err != nil {
+		return Result{}, err
+	}
+	unlock, err := lockMove(m.Session.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	defer unlock()
+	if err := recoverBefore(m.Session.ID, m.HostName); err != nil {
+		return Result{}, err
+	}
+	host.Secrets = slices.DeleteFunc(host.Secrets, func(pattern string) bool { return !slices.Contains(target.Secrets, pattern) })
+	m.Kind, m.Host, m.TargetHost = "relay", host, target
 	return m.Run(context.Background())
 }
 

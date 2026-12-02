@@ -195,7 +195,7 @@ struct Target: Identifiable {
 }
 
 enum Refusal: Equatable {
-    case alreadyHere, claudeApp, notCLI, waiting, notThisMac
+    case alreadyHere, claudeApp, notCLI, waiting
     case olderMagi(String)
     case notAnswering(String)
 
@@ -206,7 +206,6 @@ enum Refusal: Equatable {
         case let .olderMagi(machine): "\(machine) runs an older magi; update it first"
         case .notCLI: "Only sessions started with the claude command move for now"
         case .waiting: "Waiting on your answer"
-        case .notThisMac: "Move it to this Mac first"
         case let .notAnswering(machine): "\(machine) isn't answering"
         }
     }
@@ -218,7 +217,6 @@ enum Refusal: Equatable {
         case .olderMagi: "update magi there"
         case .notCLI: "can't move yet"
         case .waiting: "waiting on you"
-        case .notThisMac: "this Mac first"
         case .notAnswering: "not answering"
         }
     }
@@ -231,8 +229,7 @@ extension Row {
         guard let entrypoint = session.entrypoint else { return .olderMagi(machine) }
         if entrypoint != "cli" { return .notCLI }
         if session.state == "waiting" { return .waiting }
-        if here != machine, here != target { return .notThisMac }
-        if let silent = [machine, target].first(where: { !answering.contains($0) }) { return .notAnswering(silent) }
+        if let silent = [machine, target, here].compactMap(\.self).first(where: { !answering.contains($0) }) { return .notAnswering(silent) }
         return nil
     }
 }

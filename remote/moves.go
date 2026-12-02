@@ -24,19 +24,21 @@ const (
 )
 
 type moveJournal struct {
-	Session          string    `json:"-"`
-	Kind             string    `json:"kind"`
-	Host             string    `json:"host"`
-	Started          time.Time `json:"started"`
-	Step             string    `json:"step"`
-	Undone           bool      `json:"undone,omitempty"`
-	Turns            int       `json:"turns"`
-	LocalTranscript  string    `json:"local_transcript"`
-	RemoteTranscript string    `json:"remote_transcript"`
-	Workspace        Workspace `json:"workspace"`
-	Where            Placement `json:"where"`
-	Tab              *sh.Tab   `json:"tab,omitempty"`
-	Retirer          int       `json:"retirer,omitempty"`
+	Session        string    `json:"-"`
+	Kind           string    `json:"kind"`
+	From           string    `json:"from"`
+	To             string    `json:"to"`
+	Started        time.Time `json:"started"`
+	Step           string    `json:"step"`
+	Undone         bool      `json:"undone,omitempty"`
+	Turns          int       `json:"turns"`
+	FromTranscript string    `json:"from_transcript"`
+	ToTranscript   string    `json:"to_transcript"`
+	Workspace      Workspace `json:"workspace"`
+	Where          Placement `json:"where"`
+	Tab            *sh.Tab   `json:"tab,omitempty"`
+	Retirer        int       `json:"retirer,omitempty"`
+	Here           string    `json:"here,omitempty"`
 }
 
 func movePath(id string) (string, error) {
@@ -97,6 +99,7 @@ type sessionCopy struct {
 	transcript string
 	procs      []string
 	used       bool
+	unreached  error
 }
 
 func (c *sessionCopy) place() string {
@@ -104,6 +107,13 @@ func (c *sessionCopy) place() string {
 		return "here"
 	}
 	return "on " + c.name
+}
+
+func (c *sessionCopy) label() string {
+	if c.here {
+		return "Here"
+	}
+	return "On " + c.name
 }
 
 func (c *sessionCopy) running() bool {
@@ -134,21 +144,18 @@ func (c *sessionCopy) stop() error {
 }
 
 type recovery struct {
-	j           *moveJournal
-	host        Host
-	remote      sh.Machine
-	here, there *sessionCopy
-	from, to    *sessionCopy
+	j        *moveJournal
+	local    sh.Machine
+	exclude  []string
+	agent    bool
+	from, to *sessionCopy
 }
 
-func (j *moveJournal) recovery(local, remote sh.Machine, host Host) *recovery {
-	r := &recovery{j: j, host: host, remote: remote,
-		here:  &sessionCopy{m: local, here: true, name: local.Name(), transcript: j.LocalTranscript},
-		there: &sessionCopy{m: remote, name: j.Host, transcript: j.RemoteTranscript},
+func (j *moveJournal) recovery(local, from, to sh.Machine, exclude []string, agent bool) *recovery {
+	return &recovery{j: j, local: local, exclude: exclude, agent: agent,
+		from: &sessionCopy{m: from, here: j.Here == "from", name: j.From, transcript: j.FromTranscript, dir: filepath.Join(j.Workspace.Root, j.Workspace.Subdir)},
+		to:   &sessionCopy{m: to, here: j.Here == "to", name: j.To, transcript: j.ToTranscript, dir: filepath.Join(j.Where.Root, j.Workspace.Subdir)},
 	}
-	r.from, r.to = ends(j.Kind == "pull", r.here, r.there)
-	r.from.dir, r.to.dir = filepath.Join(j.Workspace.Root, j.Workspace.Subdir), filepath.Join(j.Where.Root, j.Workspace.Subdir)
-	return r
 }
 
 func (r *recovery) giveBack(err error) error {
@@ -168,7 +175,7 @@ func (r *recovery) giveBack(err error) error {
 	return err
 }
 
-func (r *recovery) live(reached bool) *sessionCopy {
+func (r *recovery) live() *sessionCopy {
 	from, to := r.from, r.to
 	switch {
 	case r.j.Step == "stop":
@@ -179,8 +186,10 @@ func (r *recovery) live(reached bool) *sessionCopy {
 		return to
 	case from.used, r.j.Undone || !r.j.reached("retire"):
 		return from
-	case !reached && r.here.running():
-		return r.here
+	case from.unreached != nil && to.running():
+		return to
+	case to.unreached != nil && from.running():
+		return from
 	}
 	return to
 }
@@ -188,8 +197,19 @@ func (r *recovery) live(reached bool) *sessionCopy {
 type recovered struct {
 	session string
 	report  string
+	live    string
 	here    bool
 	settled bool
+}
+
+func (j *moveJournal) what() string {
+	switch j.Kind {
+	case "pull":
+		return fmt.Sprintf("Bringing session %s back from %s was interrupted", store.ShortID(j.Session), j.From)
+	case "relay":
+		return fmt.Sprintf("Moving session %s from %s to %s was interrupted", store.ShortID(j.Session), j.From, j.To)
+	}
+	return fmt.Sprintf("Moving session %s to %s was interrupted", store.ShortID(j.Session), j.To)
 }
 
 func recoverMove(id string) recovered {
@@ -207,13 +227,10 @@ func recoverMove(id string) recovered {
 	}
 	if j.Retirer > 0 {
 		if args, _ := exec.Command("ps", "-ww", "-o", "args=", "-p", strconv.Itoa(j.Retirer)).Output(); strings.Contains(string(args), path) {
-			return recovered{report: fmt.Sprintf("Session %s is still being closed here after its move to %s; magi finishes that on its own.", store.ShortID(id), j.Host)}
+			return recovered{report: fmt.Sprintf("Session %s is still being closed here after its move to %s; magi finishes that on its own.", store.ShortID(id), j.To)}
 		}
 	}
-	what := fmt.Sprintf("Moving session %s to %s was interrupted", store.ShortID(id), j.Host)
-	if j.Kind == "pull" {
-		what = fmt.Sprintf("Bringing session %s back from %s was interrupted", store.ShortID(id), j.Host)
-	}
+	what := j.what()
 	failed := func(err error) recovered {
 		return recovered{report: fmt.Sprintf("%s, and checking it failed: %v. magi tries again on its own.", what, err)}
 	}
@@ -221,49 +238,59 @@ func recoverMove(id string) recovered {
 	if err != nil {
 		return failed(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), recoverBudget)
-	defer cancel()
-	host, reach := loadHost(j.Host)
-	var remote *sh.Remote
-	if reach == nil {
-		remote, reach = newRemote(ctx, host)
-	}
-	r := j.recovery(local, remote, host)
-	if err := r.here.look(j); err != nil {
+	cfg, cfgPath, err := loadMachines()
+	if err != nil {
 		return failed(err)
 	}
-	if reach == nil {
-		reach = r.there.look(j)
+	ctx, cancel := context.WithTimeout(context.Background(), recoverBudget)
+	defer cancel()
+	target := cfg.host(j.To)
+	r := j.recovery(local, nil, nil, target.Exclude, target.ForwardAgent)
+	for _, c := range []*sessionCopy{r.from, r.to} {
+		if c.here {
+			c.m = local
+		} else if host, err := cfg.machine(c.name, cfgPath); err != nil {
+			c.unreached = err
+		} else {
+			c.m, c.unreached = newRemote(ctx, host)
+		}
+		if c.unreached == nil {
+			c.unreached = c.look(j)
+		}
+		switch err := c.unreached; {
+		case err == nil, !c.here && errors.Is(err, errNoHost):
+		case c.here, sh.ExitCode(err) != sh.ExitUnreachable && ctx.Err() == nil:
+			return failed(err)
+		default:
+			c.procs = nil
+		}
 	}
-	switch {
-	case errors.Is(reach, errNoHost):
-	case reach != nil && sh.ExitCode(reach) != sh.ExitUnreachable && ctx.Err() == nil:
-		return failed(reach)
-	case reach != nil:
-		r.there.procs = nil
+	live := r.live()
+	other := r.from
+	if live == r.from {
+		other = r.to
 	}
-	live := r.live(reach == nil)
 	switch {
 	case live == nil:
 		advice := "magi kept both. Continue the one you want"
-		if r.here.running() {
+		if r.from.here && r.from.running() || r.to.here && r.to.running() {
 			advice = "magi stopped neither. Quit the one you don't want"
 		}
-		return recovered{report: fmt.Sprintf("%s, and both copies have new turns since, so %s; magi settles the rest on its own after that. Here: %s. On %s: %s.", what, advice, r.next(r.here), j.Host, r.next(r.there))}
-	case reach != nil && !live.here:
-		return recovered{report: fmt.Sprintf("%s, and magi can't reach %s (%v). The session is still on %s, and magi finishes the move on its own once it answers; if it's gone for good, remove %s.", what, j.Host, reach, j.Host, path)}
-	case reach != nil:
-		if err := clearMoved(local, id); err != nil {
+		return recovered{report: fmt.Sprintf("%s, and both copies have new turns since, so %s; magi settles the rest on its own after that. %s: %s. %s: %s.", what, advice, r.from.label(), r.next(r.from), r.to.label(), r.next(r.to))}
+	case live.unreached != nil:
+		return recovered{report: fmt.Sprintf("%s, and magi can't reach %s (%v). The session is still on %s, and magi finishes the move on its own once it answers; if it's gone for good, remove %s.", what, live.name, live.unreached, live.name, path)}
+	case other.unreached != nil:
+		if err := clearMoved(live.m, id); err != nil {
 			return failed(err)
 		}
-		return recovered{here: true, report: fmt.Sprintf("%s, and magi can't reach %s (%v). The copy here is the live one; continue it here: %s. magi cleans up there on its own once %s answers; if it's gone for good, remove %s.", what, j.Host, reach, r.next(r.here), j.Host, path)}
+		return recovered{live: live.name, here: live.here, report: fmt.Sprintf("%s, and magi can't reach %s (%v). The copy %s is the live one; continue it %s: %s. magi cleans up there on its own once %s answers; if it's gone for good, remove %s.", what, other.name, other.unreached, live.place(), live.place(), r.next(live), other.name, path)}
 	}
-	other, done := r.from, "closed the copy "+r.from.place()
+	done := "closed the copy " + other.place()
 	var note string
 	if live == r.to {
 		note, err = r.finish()
 	} else {
-		other, done = r.to, "set aside the copy "+r.to.place()
+		done = "set aside the copy " + other.place()
 		note, err = r.undo()
 	}
 	if note != "" {
@@ -282,7 +309,7 @@ func recoverMove(id string) recovered {
 	if err := appendLog(logEntry{Time: time.Now(), Kind: "settled", Session: id, Note: report}); err != nil {
 		report += fmt.Sprintf(" Recording this in magi's log failed: %v.", err)
 	}
-	return recovered{session: id, here: live.here, settled: true, report: report}
+	return recovered{session: id, live: live.name, here: live.here, settled: true, report: report}
 }
 
 func (r *recovery) finish() (string, error) {
@@ -290,16 +317,17 @@ func (r *recovery) finish() (string, error) {
 	if err := from.stop(); err != nil {
 		return "", err
 	}
-	errs := retireCopy(from.m, to.m, to.name, j.Session, from.transcript, j.Workspace, r.host.Exclude)
+	errs := retireCopy(from.m, to.m, to.name, j.Session, from.transcript, j.Workspace, r.exclude)
 	note := ""
-	if j.Kind == "push" {
-		errs = append(errs, closeForwardsOn(r.remote, j.Session))
+	if !from.here {
+		errs = append(errs, closeRecordedTab(from.m, j.Session), closeSessionForwards(r.local, j.Session))
+	}
+	if !to.here {
+		errs = append(errs, closeForwardsOn(to.m, j.Session))
 		if j.Tab != nil {
-			errs = append(errs, recordTab(r.remote, j.Session, *j.Tab))
+			errs = append(errs, recordTab(to.m, j.Session, *j.Tab))
 			note = r.follow()
 		}
-	} else {
-		errs = append(errs, closeRecordedTab(r.remote, j.Session), closeSessionForwards(r.here.m, j.Session))
 	}
 	entries, err := readLog()
 	if err == nil && !slices.ContainsFunc(entries, func(e logEntry) bool { return e.Session == j.Session && e.Kind == j.Kind && !e.Time.Before(j.Started) }) {
@@ -316,7 +344,7 @@ func (r *recovery) follow() string {
 	if project, approved, err := readApproved(j.Workspace.Root); err == nil && approved {
 		ports = project.Ports
 	}
-	_, notes := followMoved(r.here.m.With(ctx), forwardRecord{Session: j.Session, Project: baseName(j.Where.Root), Host: j.Host, RexSession: j.Tab.Session, Window: j.Tab.Window, Ports: ports}, j.Where.Group, r.host.ForwardAgent)
+	_, notes := followMoved(r.local.With(ctx), forwardRecord{Session: j.Session, Project: baseName(j.Where.Root), Host: j.To, RexSession: j.Tab.Session, Window: j.Tab.Window, Ports: ports}, j.Where.Group, r.agent)
 	return strings.Join(notes, "; ")
 }
 
@@ -347,19 +375,19 @@ func (r *recovery) undo() (string, error) {
 	if err := to.stop(); err != nil {
 		return "", err
 	}
-	if to.procs == nil && j.Kind == "push" {
-		if err := stopSession(r.remote, j.Session); err != nil {
+	if to.procs == nil && !to.here {
+		if err := stopSession(to.m, j.Session); err != nil {
 			return "", err
 		}
 	}
 	if j.Tab != nil {
-		if err := (sh.Rex{Machine: r.remote}).Discard(*j.Tab); err != nil {
+		if err := (sh.Rex{Machine: to.m}).Discard(*j.Tab); err != nil {
 			return "", err
 		}
 	}
 	errs := []error{retireTranscript(to.m, to.transcript, from.name)}
-	if j.Kind == "push" {
-		errs = append(errs, closeSessionForwards(r.here.m, j.Session))
+	if !to.here && (from.here || j.reached("finish", "retire")) {
+		errs = append(errs, closeSessionForwards(r.local, j.Session))
 	}
 	if j.reached("finish", "retire") {
 		errs = append(errs, clearMoved(from.m, j.Session))
@@ -388,15 +416,15 @@ func (r *recovery) next(c *sessionCopy) string {
 		return "it isn't running; the user can resume it in " + c.dir
 	case !c.running():
 		return fmt.Sprintf("it isn't running; move_session with session %s brings it here", r.j.Session)
-	case c.here || r.j.Tab == nil:
+	case c.here || c != r.to || r.j.Tab == nil:
 		return "it's still open, in " + c.dir
 	}
-	return "it's open " + sh.Rex{Machine: r.remote}.Where(r.j.Where.Group) + ", and in the Claude apps through Remote Control"
+	return "it's open " + sh.Rex{Machine: c.m}.Where(r.j.Where.Group) + ", and in the Claude apps through Remote Control"
 }
 
-func recoverBefore(id string, here bool) error {
+func recoverBefore(id, from string) error {
 	rec := recoverMove(id)
-	if rec.report == "" || rec.settled && rec.here == here {
+	if rec.report == "" || rec.settled && (from == "" && rec.here || from != "" && !rec.here && rec.live == from) {
 		return nil
 	}
 	return errors.New(strings.TrimSuffix(rec.report, "."))

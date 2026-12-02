@@ -229,7 +229,7 @@ func newMCPServer() *mcp.Server {
 
 	addTool(server, &mcp.Tool{
 		Name:        "move_session",
-		Description: "Move a Claude Code session, other than this one, between this machine and another, with its conversation and its working tree. A session that runs here goes to a host as machines lists it; a session that runs on a host comes here when to is this machine's name, and opens here in a Rex tab, with Remote Control. A session that was quit, here or on a host, moves the same way when you pass its full session id, as status lists it. Returns what went across and where it now runs. When the copy includes secret files, files git doesn't track, or 50 MB or more, a call without digest moves nothing and returns what would go and its digest: show it to the user, and after their yes call again with that digest. If what goes changed since, such as a new secret file, the session isn't moved and the call returns the new list and digest to ask about again. A session that's in the middle of a turn or waiting on the user isn't moved: run magi wait <session id> as a background shell command, then move it if that says it's idle, or ask the user to answer it first if that says it's waiting on them. To move this session itself, use the handoff skill. Moving a session is the user's call: before calling, say which session goes to which machine, and wait for the user's clear yes.",
+		Description: "Move a Claude Code session, other than this one, between two machines, with its conversation and its working tree. A session that runs here goes to a host as machines lists it; a session that runs on a host comes here when to is this machine's name, and opens here in a Rex tab, with Remote Control; a session on one host goes to another host through this machine, and the two hosts don't need to reach each other. A session that was quit, here or on a host, moves the same way when you pass its full session id, as status lists it. Returns what went across and where it now runs. When the copy includes secret files, files git doesn't track, or 50 MB or more, a call without digest moves nothing and returns what would go and its digest: show it to the user, and after their yes call again with that digest. If what goes changed since, such as a new secret file, the session isn't moved and the call returns the new list and digest to ask about again. A session that's in the middle of a turn or waiting on the user isn't moved: run magi wait <session id> as a background shell command, then move it if that says it's idle, or ask the user to answer it first if that says it's waiting on them. To move this session itself, use the handoff skill. Moving a session is the user's call: before calling, say which session goes to which machine, and wait for the user's clear yes.",
 	}, moveSession)
 
 	addTool(server, &mcp.Tool{
@@ -427,8 +427,6 @@ func movable(from, here, to string, s liveSession) error {
 		return fmt.Errorf("%s already runs there", sessionLabel(from, s))
 	case from == here && s.PID == callerPID:
 		return fmt.Errorf("%s is this session; to move it, use the handoff skill", sessionLabel(from, s))
-	case from != here && to != here:
-		return fmt.Errorf("%s runs on %s, and magi moves a session between this machine and another; move it here first, then on to %s", sessionLabel(from, s), from, to)
 	case s.Status == "busy" || s.Status == "waiting" || from != here && s.Status != "idle":
 		return busySession(s.SessionID)
 	}

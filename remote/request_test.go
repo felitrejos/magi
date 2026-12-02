@@ -388,7 +388,7 @@ func TestTheAppsRequestIsCheckedBeforeAnythingRuns(t *testing.T) {
 		"another kind":     {change: func(r *request) { r.Kind = "delete" }, want: "neither a preview nor a move"},
 		"not a session":    {change: func(r *request) { r.Session = "../x" }, want: "isn't a session id"},
 		"unknown machine":  {change: func(r *request) { r.To = "nas" }, want: "a machine magi doesn't know"},
-		"host to host":     {change: func(r *request) { r.From, r.To = "server", "box" }, want: "doesn't move between this machine and another"},
+		"same machine":     {change: func(r *request) { r.From, r.To = "server", "server" }, want: "moves a session to the machine it's on"},
 		"too old":          {change: func(r *request) { r.Created = time.Now().Add(-3 * time.Minute) }, want: "too old"},
 		"from the future":  {change: func(r *request) { r.Created = time.Now().Add(time.Minute) }, want: "written in the future"},
 		"app gone":         {change: func(r *request) { r.PID = ended.Process.Pid }, want: "isn't running"},
@@ -564,7 +564,7 @@ func TestARestartMarksTheAppsUnfinishedMovesAndSettlesTheInterruptedOnes(t *test
 		os.Remove(journal)
 	}
 	a.live("server", cli(elsewhere, "idle"))
-	a.q.settle([]recovered{{session: cutOff, here: false, settled: true}, {session: failed, here: true, settled: true, report: "the copy here is the live one"}})
+	a.q.settle([]recovered{{session: cutOff, live: "server", settled: true}, {session: failed, live: a.q.here, settled: true, report: "the copy here is the live one"}})
 	if e, _ := a.entry(cutOff); e.State != "moved" || e.Finished.IsZero() {
 		t.Errorf("a move settled on its target: %+v", e)
 	}

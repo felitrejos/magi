@@ -131,7 +131,7 @@ struct Snapshots {
                 try await render("tiles-\(kind)-\(scheme == .light ? "light" : "dark")", grid, scheme)
                 let refusals: [[(String, Refusal)]] = [
                     [("homelab", .waiting), ("laptop", .alreadyHere), ("box", .notAnswering("box"))],
-                    [("homelab", .claudeApp), ("laptop", .notCLI), ("box", .notThisMac)],
+                    [("homelab", .claudeApp), ("laptop", .notCLI)],
                     [("homelab", .olderMagi("laptop"))],
                 ]
                 let refusing = VStack(alignment: .leading, spacing: 6) {

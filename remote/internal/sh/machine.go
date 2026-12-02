@@ -252,55 +252,54 @@ func Transfer(from Machine, fromDir string, a Archive, to Machine, toDir string)
 	if len(a.Paths) == 0 {
 		return nil
 	}
-	read, write, err := os.Pipe()
-	if err != nil {
-		return err
-	}
 	follow := "0"
 	if a.Follow {
 		follow = "1"
 	}
 	pack := from.Command(transferScript, append([]string{"pack", fromDir, follow}, a.Exclude...)...)
 	pack.Stdin = strings.NewReader(strings.Join(a.Paths, "\x00") + "\x00")
-	pack.Stdout = write
-	var packErr bytes.Buffer
-	pack.Stderr = &packErr
 	keep := "0"
 	if a.KeepNewer {
 		keep = "1"
 	}
-	unpack := to.Command(transferScript, "unpack", toDir, keep)
-	unpack.Stdin = read
-	var unpackErr bytes.Buffer
-	unpack.Stderr = &unpackErr
+	return Pipe("tar", from, pack, to, to.Command(transferScript, "unpack", toDir, keep))
+}
 
-	startErr := pack.Start()
+func Pipe(what string, from Machine, send *exec.Cmd, to Machine, receive *exec.Cmd) error {
+	read, write, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	send.Stdout, receive.Stdin = write, read
+	var sendErr, receiveErr bytes.Buffer
+	send.Stderr, receive.Stderr = &sendErr, &receiveErr
+	startErr := send.Start()
 	if startErr == nil {
-		startErr = unpack.Start()
+		startErr = receive.Start()
 	}
 	read.Close()
 	write.Close()
 	if startErr != nil {
-		if pack.Process != nil {
-			pack.Wait()
+		if send.Process != nil {
+			send.Wait()
 		}
 		return startErr
 	}
-	unpacked, packed := unpack.Wait(), pack.Wait()
+	received, sent := receive.Wait(), send.Wait()
 	for _, side := range []struct {
 		m   Machine
 		err error
-	}{{to, unpacked}, {from, packed}} {
+	}{{to, received}, {from, sent}} {
 		if stopped(side.m, side.err) {
 			return &stoppedError{host: side.m.Name(), err: side.err}
 		}
 	}
 	var errs []error
-	if unpacked != nil {
-		errs = append(errs, fmt.Errorf("unpacking on %s: %w", to.Name(), &Error{What: "tar", Stderr: strings.TrimSpace(unpackErr.String()), Err: unpacked}))
+	if received != nil {
+		errs = append(errs, fmt.Errorf("receiving on %s: %w", to.Name(), &Error{What: what, Stderr: strings.TrimSpace(receiveErr.String()), Err: received}))
 	}
-	if packed != nil {
-		errs = append(errs, fmt.Errorf("packing on %s: %w", from.Name(), &Error{What: "tar", Stderr: strings.TrimSpace(packErr.String()), Err: packed}))
+	if sent != nil {
+		errs = append(errs, fmt.Errorf("sending from %s: %w", from.Name(), &Error{What: what, Stderr: strings.TrimSpace(sendErr.String()), Err: sent}))
 	}
 	return errors.Join(errs...)
 }

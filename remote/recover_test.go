@@ -313,8 +313,36 @@ func TestARecoveredMoveSettlesAndFollowsItsPortsWhenItsSSHAgentCantBeForwarded(t
 func TestAPullCutOffWhileWaitingForTheTurnKeepsTheSessionWhereItWas(t *testing.T) {
 	remote := &sessionCopy{name: "server", used: true}
 	here := &sessionCopy{here: true, used: true}
-	r := recovery{j: &moveJournal{Kind: "pull", Step: "stop"}, from: remote, to: here, here: here, there: remote}
-	if got := r.live(true); got != remote {
+	r := recovery{j: &moveJournal{Kind: "pull", Step: "stop"}, from: remote, to: here}
+	if got := r.live(); got != remote {
 		t.Fatalf("live = %+v, want the copy on the server, since nothing was copied yet", got)
+	}
+}
+
+func TestStatusSettlesAMoveAfterThisMachineWasRenamed(t *testing.T) {
+	f := newFixture(t)
+	server := f.serverHome()
+	f.moveHost(fakeClaude)
+	f.git(f.home, "clone", "-q", f.local, f.remote)
+	f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
+	id := "0f0f0f0f-1111-2222-3333-123456789019"
+	there := f.sessionLeftOnServer(server, id)
+	yes := agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}})
+	f.cutOff(id, "retire", "", "pull", "server", id, yes.Digest)
+	path, _ := movePath(id)
+	var j map[string]any
+	if err := store.ReadJSON(path, &j); err != nil {
+		t.Fatal(err)
+	}
+	j["to"] = "Old-Name-Of-This-Mac"
+	if err := store.WriteJSON(path, j); err != nil {
+		t.Fatal(err)
+	}
+	out := f.status()
+	if journaled(id) || !strings.Contains(out, "The copy here is the live one") {
+		t.Errorf("status:\n%s", out)
+	}
+	if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" {
+		t.Error("the copy on the server still takes prompts")
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net/url"
@@ -339,19 +340,64 @@ git push --quiet --force --no-verify "$to" "$@"`,
 
 func pullGit(remote *sh.Remote, local *sh.Local, ws Workspace, localRepo string) error {
 	return syncGit(remote, local, ws, localRepo, "apply", func(ws Workspace, repo string) error {
-		mark := []string{ws.Root}
-		for _, spec := range snapshotRefspecs(*ws.Git, func(ref, id string) string { return outPrefix + baseName(ref) + " " + id }) {
-			name, id, _ := strings.Cut(spec, " ")
-			mark = append(mark, name, id)
-		}
-		if _, err := sh.Run(remote, `cd -- "$1" && shift && while [ $# -gt 0 ]; do git update-ref "$1" "$2" || exit; shift 2; done`, mark...); err != nil {
+		out, refspecs, err := markOutgoing(remote, ws)
+		if err != nil {
 			return err
 		}
-		refspecs := snapshotRefspecs(*ws.Git, func(ref, _ string) string { return "+" + outPrefix + baseName(ref) + ":" + ref })
 		_, fetchErr := sh.Run(local, `dir=$1 ssh=$2; shift 2; cd -- "$dir" && GIT_SSH_COMMAND=$ssh git fetch --quiet --atomic --update-shallow --no-tags "$@"`,
 			append([]string{repo, remote.SSHCommand(), remote.Name() + ":" + ws.Root}, refspecs...)...)
-		cleanErr := deleteRefs(remote, ws.Root, outPrefix+"handoff", outPrefix+"worktree", outPrefix+"index")
-		return errors.Join(fetchErr, cleanErr)
+		return errors.Join(fetchErr, deleteRefs(remote, ws.Root, out...))
+	})
+}
+
+const updateRefsScript = `cd -- "$1" && shift && while [ $# -gt 0 ]; do git update-ref "$1" "$2" || exit; shift 2; done`
+
+func markOutgoing(m sh.Machine, ws Workspace) (out, refspecs []string, err error) {
+	mark := []string{ws.Root}
+	for _, spec := range snapshotRefspecs(*ws.Git, func(ref, id string) string { return ref + " " + id }) {
+		ref, id, _ := strings.Cut(spec, " ")
+		name := outPrefix + baseName(ref)
+		out, refspecs, mark = append(out, name), append(refspecs, "+"+name+":"+ref), append(mark, name, id)
+	}
+	_, err = sh.Run(m, updateRefsScript, mark...)
+	return out, refspecs, err
+}
+
+const bundleScript = `cd -- "$1" || exit
+shift
+{ printf '%s\n' "$@"; git cat-file --batch-check='%(objectname) %(objecttype)' | awk '$2 == "commit" { print "^" $1 }'; } | git bundle create --quiet - --stdin`
+
+const fetchBundleScript = `cd -- "$1" || exit
+shift
+shallow=$(git rev-parse --git-path shallow) || exit
+while [ "$1" != -- ]; do
+  git cat-file -e "$1^{commit}" 2>/dev/null || printf '%s\n' "$1" >> "$shallow" || exit
+  shift
+done
+shift
+bundle=$(mktemp "$(git rev-parse --git-dir)/magi-bundle.XXXXXX") || exit
+trap 'rm -f "$bundle"' EXIT
+trap 'exit 1' HUP INT TERM
+cat > "$bundle" && git fetch --quiet --no-tags "$bundle" "$@"`
+
+func relayGit(from, to sh.Machine, ws Workspace, repo string) error {
+	return syncGit(from, to, ws, repo, "apply", func(ws Workspace, repo string) error {
+		tips, err := sh.Run(to, `git -C "$1" for-each-ref --format='%(objectname)' refs/heads refs/remotes`, repo)
+		if err != nil {
+			return err
+		}
+		boundary, err := sh.Run(from, `cd -- "$1" && shallow=$(git rev-parse --git-path shallow) && if [ -f "$shallow" ]; then cat -- "$shallow"; fi`, ws.Root)
+		if err != nil {
+			return err
+		}
+		out, refspecs, err := markOutgoing(from, ws)
+		if err != nil {
+			return err
+		}
+		bundle := from.Command(bundleScript, append([]string{ws.Root}, out...)...)
+		bundle.Stdin = bytes.NewReader(tips)
+		fetch := to.Command(fetchBundleScript, slices.Concat([]string{repo}, strings.Fields(string(boundary)), []string{"--"}, refspecs)...)
+		return errors.Join(sh.Pipe("git bundle", from, bundle, to, fetch), deleteRefs(from, ws.Root, out...))
 	})
 }
 
