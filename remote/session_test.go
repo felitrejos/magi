@@ -378,6 +378,20 @@ func TestArmWaitsForTheUsersYesWhenSecretFilesGo(t *testing.T) {
 	}
 }
 
+func TestArmLeavesASessionNotStartedWithTheClaudeCommandToMoveSession(t *testing.T) {
+	f := newFixture(t)
+	id := "0f0f0f0f-1111-2222-3333-555555555558"
+	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
+	f.tool("claude", fakeClaude)
+	pid := strconv.Itoa(os.Getpid())
+	t.Setenv("CLAUDE_PID", pid)
+	f.localSession(id, "idle")
+	f.write(filepath.Join(f.home, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"`+f.local+`","status":"idle","entrypoint":"sdk-cli"}`)
+	if err := arm("server", id, "", "", io.Discard); err == nil || !strings.Contains(err.Error(), "wasn't started with the claude command") {
+		t.Errorf("arm in a claude rc session gave %v", err)
+	}
+}
+
 func TestArmNeedsAConfiguredHostAndTheClaudeProcess(t *testing.T) {
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-555555555555"

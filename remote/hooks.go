@@ -69,6 +69,13 @@ func arm(hostName, sessionID, note, digest string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	live, err := liveSessions(local)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(live, func(s liveSession) bool { return s.PID == pid && s.Entrypoint != "" && s.Entrypoint != "cli" }) {
+		return notStartedByClaude("this session")
+	}
 	list, err := describeSession(local, to, host, sessionID)
 	if err != nil {
 		return fmt.Errorf("what goes to %s couldn't be read, so nothing was armed: %w", to, err)

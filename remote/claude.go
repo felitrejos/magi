@@ -63,12 +63,12 @@ type liveSession struct {
 	WaitingFor    string `json:"waitingFor"`
 	Name          string `json:"name"`
 	StatusAt      int64  `json:"statusUpdatedAt"`
-	Entrypoint    string `json:"entrypoint"`
 	HostSessionID string `json:"hostSessionId"`
 	fromRegistry
 }
 
 type fromRegistry struct {
+	Entrypoint      string  `json:"entrypoint"`
 	BridgeSessionID *string `json:"bridgeSessionId"`
 	ProcStart       any     `json:"procStart"`
 }

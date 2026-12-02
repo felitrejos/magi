@@ -575,3 +575,24 @@ func TestARestartMarksTheAppsUnfinishedMovesAndSettlesTheInterruptedOnes(t *test
 		t.Errorf("a move settled by another magi that now runs on its target: %+v", e)
 	}
 }
+
+func TestMoveSessionLeavesASessionNotStartedWithTheClaudeCommandWhereItIs(t *testing.T) {
+	f := newFixture(t)
+	server := f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	id := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb5"
+	exited := f.sessionRunningOnServer(server, id)
+	sessions := filepath.Join(server, ".claude", "sessions")
+	files, _ := filepath.Glob(filepath.Join(sessions, "*.json"))
+	for _, file := range files {
+		data, _ := os.ReadFile(file)
+		f.write(sessions, filepath.Base(file), strings.Replace(string(data), `"status":"idle"`, `"status":"idle","entrypoint":"sdk-cli"`, 1))
+	}
+	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": f.machine().Name()})
+	if !failed || !strings.Contains(text, "wasn't started with the claude command") {
+		t.Fatalf("move_session:\n%s", text)
+	}
+	if !stillOpen(exited) {
+		t.Error("the session was stopped")
+	}
+}

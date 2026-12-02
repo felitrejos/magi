@@ -415,6 +415,9 @@ func (r *moveRun) connect(ctx context.Context) error {
 }
 
 func (r *moveRun) plan() error {
+	if l := r.Session.Live; l != nil && l.Entrypoint != "" && l.Entrypoint != "cli" {
+		return notStartedByClaude(sessionLabel(r.res.From, *l))
+	}
 	var err error
 	if r.ws, err = sourceWorkspace(r.from, r.res.From, r.Session.Cwd, r.Host.Secrets, r.Host.Exclude); err != nil {
 		return err

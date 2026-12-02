@@ -218,7 +218,7 @@ func liveIn(machine, id string) (liveSession, error) {
 	}
 	for _, s := range live.Sessions {
 		if s.ID == id {
-			return liveSession{SessionID: s.ID, Name: s.Title, Cwd: s.Folder, Status: s.State, Entrypoint: s.Entrypoint}, nil
+			return liveSession{SessionID: s.ID, Name: s.Title, Cwd: s.Folder, Status: s.State, fromRegistry: fromRegistry{Entrypoint: s.Entrypoint}}, nil
 		}
 	}
 	return liveSession{}, fmt.Errorf("session %s %w on %s", store.ShortID(id), errNotRunning, machine)
