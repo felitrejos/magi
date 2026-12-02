@@ -44,24 +44,16 @@ type request struct {
 }
 
 type moveEntry struct {
-	Request  string     `json:"request"`
-	Session  string     `json:"session"`
-	Title    string     `json:"title,omitempty"`
-	From     string     `json:"from"`
-	To       string     `json:"to"`
-	State    string     `json:"state"`
-	Step     string     `json:"step,omitempty"`
-	Steps    []stepTime `json:"steps,omitempty"`
-	List     *Copy      `json:"list,omitempty"`
-	Digest   string     `json:"digest,omitempty"`
-	Where    string     `json:"where,omitempty"`
-	Error    string     `json:"error,omitempty"`
-	Finished time.Time  `json:"finished,omitzero"`
-}
-
-type stepTime struct {
-	Name    string  `json:"name"`
-	Seconds float64 `json:"seconds"`
+	Request  string    `json:"request"`
+	Session  string    `json:"session"`
+	From     string    `json:"from"`
+	To       string    `json:"to"`
+	State    string    `json:"state"`
+	Step     string    `json:"step,omitempty"`
+	List     *Copy     `json:"list,omitempty"`
+	Digest   string    `json:"digest,omitempty"`
+	Error    string    `json:"error,omitempty"`
+	Finished time.Time `json:"finished,omitzero"`
 }
 
 type appMoves struct {
@@ -241,7 +233,7 @@ func (q *requests) claim(dir, taken *os.Root, id string) {
 		q.done(id)
 		return
 	}
-	req, err := readRequest(taken, id, q.here, q.machines, time.Now())
+	req, err := q.readRequest(taken, id)
 	if err != nil {
 		taken.Remove(id + ".json")
 		q.logger.Printf("app: request %s refused: %v", store.ShortID(id), err)
@@ -258,8 +250,9 @@ func (q *requests) done(id string) {
 	q.claims[id].running = false
 }
 
-func readRequest(taken *os.Root, id, here string, machines []string, now time.Time) (request, error) {
+func (q *requests) readRequest(taken *os.Root, id string) (request, error) {
 	var req request
+	now := time.Now()
 	before, err := taken.Lstat(id + ".json")
 	if err := private(before, err, 0); err != nil {
 		return req, fmt.Errorf("the request %w", err)
@@ -296,9 +289,9 @@ func readRequest(taken *os.Root, id, here string, machines []string, now time.Ti
 		return req, errors.New("the request is neither a preview nor a move")
 	case !store.SessionIDPattern.MatchString(req.Session):
 		return req, errors.New("the request's session isn't a session id")
-	case !slices.Contains(machines, req.From) || !slices.Contains(machines, req.To):
+	case !slices.Contains(q.machines, req.From) || !slices.Contains(q.machines, req.To):
 		return req, errors.New("the request names a machine magi doesn't know")
-	case (req.From == here) == (req.To == here):
+	case (req.From == q.here) == (req.To == q.here):
 		return req, errors.New("the request doesn't move between this machine and another")
 	case now.Sub(req.Created) > requestTTL:
 		return req, errors.New("the request is too old")
@@ -343,7 +336,7 @@ func (q *requests) handle(req request) {
 func (q *requests) run(req request, e *moveEntry) error {
 	m := Move{Session: remoteSession{ID: req.Session}, Digest: req.Digest}
 	if req.Kind == "preview" {
-		if _, err := q.check(req, e); err != nil {
+		if _, err := q.check(req); err != nil {
 			return err
 		}
 		m.Preview = true
@@ -363,15 +356,11 @@ func (q *requests) run(req request, e *moveEntry) error {
 	taking.RLock()
 	defer taking.RUnlock()
 	res, err := moveBetween(q.here, req.From, req.To, m)
-	for _, s := range res.Steps {
-		e.Steps = append(e.Steps, stepTime{s.Name, s.Took.Seconds()})
-	}
 	if err != nil {
 		q.logger.Printf("app: moving session %s from %s to %s failed: %s", store.ShortID(req.Session), req.From, req.To, flatten(err.Error()))
 		return err
 	}
 	q.logger.Print("app: " + flatten(res.Report()))
-	e.Where = res.Where
 	return nil
 }
 
@@ -391,7 +380,7 @@ func (q *requests) takeTurn(req request, e *moveEntry) error {
 				return err
 			}
 		}
-		s, err := q.check(req, e)
+		s, err := q.check(req)
 		if err == nil && s.Status != "busy" {
 			return nil
 		}
@@ -402,12 +391,11 @@ func (q *requests) takeTurn(req request, e *moveEntry) error {
 	}
 }
 
-func (q *requests) check(req request, e *moveEntry) (liveSession, error) {
+func (q *requests) check(req request) (liveSession, error) {
 	s, err := liveIn(req.From, req.Session)
 	if err != nil {
 		return s, err
 	}
-	e.Title = s.Name
 	switch {
 	case s.Entrypoint == "":
 		return s, fmt.Errorf("magi on %s is older and doesn't say how %s was started; update it", req.From, sessionLabel(req.From, s))
@@ -420,7 +408,7 @@ func (q *requests) check(req request, e *moveEntry) (liveSession, error) {
 }
 
 func (q *requests) ready(req request, e *moveEntry) error {
-	s, err := q.check(req, e)
+	s, err := q.check(req)
 	if err != nil || s.Status != "busy" {
 		return err
 	}
@@ -429,7 +417,7 @@ func (q *requests) ready(req request, e *moveEntry) error {
 	if err := q.waitForTurn(req, s); err != nil {
 		return err
 	}
-	_, err = q.check(req, e)
+	_, err = q.check(req)
 	return err
 }
 
