@@ -107,7 +107,7 @@ struct Snapshots {
     @Test func tiles() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
         let names = ["homelab", "laptop", "box"]
-        let states = ["at rest", "selected"]
+        let states = ["at rest", "selected", "targeted by a drag"]
         for (kind, store) in [("normal", try await store(machines(sessions: true))), ("alert", try await store(machines(sessions: true, critical: true)))] {
             for scheme in [ColorScheme.light, .dark] {
                 let grid = VStack(alignment: .leading, spacing: 6) {
@@ -118,7 +118,7 @@ struct Snapshots {
                                 .foregroundStyle(.secondary)
                             HStack(spacing: 6) {
                                 ForEach(names.prefix(count), id: \.self) { name in
-                                    Tile(name: name, machine: store.machines[name]!, answers: true, selected: state == "selected" && name == names[0], refusal: nil, targeted: false, now: now)
+                                    Tile(name: name, machine: store.machines[name]!, answers: true, selected: state == "selected" && name == names[0], refusal: nil, targeted: state == "targeted by a drag" && name == names[0], landings: 0, now: now)
                                 }
                             }
                             .frame(width: count == 1 ? 150 : 344)
@@ -178,7 +178,6 @@ struct Snapshots {
                 await until { cancelling.transfer(row.id)?.stage == .waiting }
                 cancelling.cancel(row.id)
             })
-            try await render("move-drag-\(suffix)", dragging(store(machines(sessions: true)), scheme), scheme)
         }
         try await shot("move-confirm-reduce-transparency", movingStore(list), .light, opaque: true, environment: { AnyView($0.environment(\._accessibilityReduceTransparency, true)) })
         try await shot("move-confirm-increase-contrast-dark", movingStore(list), .dark, environment: { AnyView($0.environment(\._colorSchemeContrast, .increased)) })
@@ -195,32 +194,67 @@ struct Snapshots {
         return store
     }
 
-    private func dragging(_ store: Store, _ scheme: ColorScheme) throws -> some View {
-        let row = try #require(store.rows.first { $0.session.title == "Blog drafts" })
-        let refusals: [[(String, Refusal?)]] = [
-            [("homelab", nil), ("laptop", .alreadyHere), ("box", .notAnswering("box"))],
-            [("homelab", .waiting), ("box", .claudeApp), ("laptop", .notCLI)],
-            [("box", .notThisMac), ("homelab", .olderMagi("laptop")), ("laptop", nil)],
-        ]
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Dragged row, tiles with the pointer over homelab, every refusal, and the drag image")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            SessionRow(row: row, showsMachine: true, highlighted: false, usage: false, now: now, movable: true, targets: { store.targets(row) }, dragging: .constant(row.id), open: { _ in }, move: { _ in })
-                .opacity(0.4)
-            ForEach(refusals.indices, id: \.self) { line in
-                HStack(spacing: 6) {
-                    ForEach(refusals[line], id: \.0) { name, refusal in
-                        Tile(name: name, machine: store.machines[name]!, answers: store.answering.contains(name), selected: false, refusal: refusal, targeted: line == 0 && name == "homelab", now: now)
-                    }
-                }
+    @Test func drag() async throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        for scheme in [ColorScheme.light, .dark] {
+            let suffix = scheme == .light ? "light" : "dark"
+            try await carry("drag-lifted-\(suffix)", scheme) { window, spots in
+                try await move(window, from: spots.row, to: CGPoint(x: spots.row.x + 14, y: spots.row.y + 8))
             }
-            SessionRow(row: row, showsMachine: true, highlighted: false, usage: false, now: now, movable: true, targets: { [] }, dragging: .constant(nil), open: { _ in }, move: { _ in }).preview
-                .padding(.vertical, 8)
+            try await carry("drag-swing-near-homelab-\(suffix)", scheme, settle: .milliseconds(60)) { window, spots in
+                try await move(window, from: spots.row, to: CGPoint(x: 40, y: spots.homelab.y - 95), steps: 10)
+                try await Task.sleep(for: .milliseconds(500))
+                try await move(window, from: CGPoint(x: 40, y: spots.homelab.y - 95), to: CGPoint(x: 230, y: spots.homelab.y - 95), steps: 6)
+            }
+            try await carry("drag-over-homelab-\(suffix)", scheme) { window, spots in
+                try await move(window, from: spots.row, to: spots.homelab, steps: 12)
+            }
+            try await carry("drag-over-refusing-\(suffix)", scheme) { window, spots in
+                try await move(window, from: spots.row, to: spots.laptop, steps: 12)
+            }
+            try await carry("drag-reduce-motion-over-homelab-\(suffix)", scheme, environment: { AnyView($0.environment(\._accessibilityReduceMotion, true)) }) { window, spots in
+                try await move(window, from: spots.row, to: spots.homelab, steps: 12)
+            }
+            try await carry("drag-landing-\(suffix)", scheme, filmed: true) { window, spots in
+                try await move(window, from: spots.row, to: spots.homelab, steps: 12)
+                try await Task.sleep(for: .milliseconds(600))
+                mouse(.leftMouseUp, window, at: spots.homelab)
+            }
+            try await carry("drag-cancel-\(suffix)", scheme, filmed: true) { window, spots in
+                try await move(window, from: spots.row, to: CGPoint(x: 260, y: spots.row.y - 120), steps: 12)
+                try await Task.sleep(for: .milliseconds(600))
+                mouse(.leftMouseUp, window, at: CGPoint(x: 260, y: spots.row.y - 120))
+            }
         }
-        .frame(width: 344)
-        .padding(12)
-        .background(scheme == .light ? Color(white: 0.97) : Color(white: 0.14))
+    }
+
+    @Test func dragCost() async throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let window = try await panel(store(movable()), .light, height: 560, fill: Color(white: 0.97, opacity: 0.94))
+        let spots = spots(in: window)
+        try await Task.sleep(for: .seconds(1))
+        let idle = try await spent(for: .seconds(4)) {}
+        let rows = try await dragging(window, from: spots.row) { CGPoint(x: 180 + 150 * sin($0), y: 120 + 60 * abs(sin($0))) }
+        let tiles = try await dragging(window, from: spots.row) { CGPoint(x: 180 + 150 * sin($0), y: spots.homelab.y - 60 + 60 * abs(sin($0))) }
+        let after = try await spent(for: .seconds(4)) {}
+        window.orderOut(nil)
+        let report = "CPU time over 4 s with the panel open: idle before \(idle), dragging over the rows at 120 events a second \(rows), dragging around the tiles \(tiles), idle after \(after)\n"
+        print(report)
+        try report.write(to: out.appending(path: "drag-cpu.txt"), atomically: true, encoding: .utf8)
+    }
+
+    private func dragging(_ window: NSWindow, from start: CGPoint, along path: (Double) -> CGPoint) async throws -> Duration {
+        mouse(.leftMouseDown, window, at: start)
+        try await move(window, from: start, to: path(0), steps: 8)
+        let cost = try await spent(for: .seconds(4)) {
+            for frame in 0..<480 {
+                mouse(.leftMouseDragged, window, at: path(Double(frame) / 40))
+                try await Task.sleep(for: .milliseconds(8))
+            }
+        }
+        mouse(.leftMouseUp, window, at: CGPoint(x: 200, y: 20))
+        try await Task.sleep(for: .seconds(1))
+        return cost
     }
 
     @Test func settings() async throws {
@@ -367,6 +401,63 @@ struct Snapshots {
         return before
     }
 
+    private func carry(_ name: String, _ scheme: ColorScheme, settle: Duration = .milliseconds(700), filmed: Bool = false, environment: (AnyView) -> AnyView = { $0 }, act: (NSWindow, Spots) async throws -> Void) async throws {
+        let fill = scheme == .light ? Color(white: 0.97, opacity: 0.94) : Color(white: 0.14, opacity: 0.94)
+        let window = try await panel(store(movable()), scheme, height: 560, fill: fill, environment: environment)
+        let spots = spots(in: window)
+        mouse(.leftMouseDown, window, at: spots.row)
+        if filmed {
+            try await film(name, window) { try await act(window, spots) }
+            try capture(window, name)
+        } else {
+            try await act(window, spots)
+            try await Task.sleep(for: settle)
+            try capture(window, name)
+            mouse(.leftMouseUp, window, at: CGPoint(x: 200, y: 20))
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        window.orderOut(nil)
+    }
+
+    private func spots(in window: NSWindow) -> Spots {
+        let height = window.contentView!.bounds.height
+        return Spots(row: CGPoint(x: 120, y: 315), homelab: CGPoint(x: 180, y: height - 30), laptop: CGPoint(x: 297, y: height - 30))
+    }
+
+    private func movable() -> [String: [String: Any]] {
+        machines(sessions: true).mapValues { machine in
+            machine.merging(["sessions": (machine["sessions"] as! [[String: Any]]).map { $0.merging(["entrypoint": "cli"]) { $1 } }]) { $1 }
+        }
+    }
+
+    private func move(_ window: NSWindow, from: CGPoint, to point: CGPoint, steps: Int = 4) async throws {
+        for step in 1...steps {
+            let progress = Double(step) / Double(steps)
+            mouse(.leftMouseDragged, window, at: CGPoint(x: from.x + (point.x - from.x) * progress, y: from.y + (point.y - from.y) * progress))
+            try await Task.sleep(for: .milliseconds(16))
+        }
+    }
+
+    private func mouse(_ type: NSEvent.EventType, _ window: NSWindow, at point: CGPoint) {
+        let location = CGPoint(x: point.x, y: window.contentView!.bounds.height - point.y)
+        window.sendEvent(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+    }
+
+    private func spent(for duration: Duration, doing work: () async throws -> Void) async throws -> Duration {
+        let start = cpu()
+        let clock = ContinuousClock()
+        let began = clock.now
+        try await work()
+        try await Task.sleep(until: began + duration)
+        return cpu() - start
+    }
+
+    private func cpu() -> Duration {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        return .seconds(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + .microseconds(Int64(usage.ru_utime.tv_usec) + Int64(usage.ru_stime.tv_usec))
+    }
+
     private func tap(_ window: NSWindow, at point: CGPoint) async throws {
         let location = CGPoint(x: point.x, y: window.contentView!.bounds.height - point.y)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -479,6 +570,12 @@ struct Snapshots {
     private func stamp(_ date: Date) -> String {
         date.formatted(.iso8601)
     }
+}
+
+private struct Spots {
+    let row: CGPoint
+    let homelab: CGPoint
+    let laptop: CGPoint
 }
 
 private final class Marker {}

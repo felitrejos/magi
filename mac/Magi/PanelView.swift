@@ -14,8 +14,7 @@ struct PanelView: View {
     @State private var highlight: String?
     @State private var order: [String]?
     @State private var shown = false
-    @State private var dragging: String?
-    @State private var target: String?
+    @State private var carry = Carry()
     @State private var frames = Frames()
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -30,6 +29,10 @@ struct PanelView: View {
 
     private var rows: [Row] {
         store.rows.filter { scope == nil || $0.machine == scope }.ordered(keeping: order)
+    }
+
+    private var showsMachine: Bool {
+        scope == nil && names.count > 1
     }
 
     private var inset: CGFloat {
@@ -104,7 +107,7 @@ struct PanelView: View {
                                             .padding([.horizontal, .bottom], 16)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                     } else if !rows.isEmpty || scope != nil {
-                                        SessionList(store: store, rows: rows, place: place, machine: scope.flatMap { store.machines[$0] }, showsMachine: scope == nil && names.count > 1, now: context.date, frames: frames, proxy: proxy, highlight: $highlight, order: $order, dragging: $dragging, open: open) { place.module = $0 }
+                                        SessionList(store: store, rows: rows, place: place, machine: scope.flatMap { store.machines[$0] }, showsMachine: showsMachine, now: context.date, frames: frames, carry: carry, proxy: proxy, highlight: $highlight, order: $order, open: open) { place.module = $0 }
                                     }
                                 }
                                 .transition(Push(edge: .leading, reduced: reduceMotion))
@@ -121,6 +124,12 @@ struct PanelView: View {
                         }
                         if names.count > 1 {
                             strip(now: context.date)
+                        }
+                    }
+                    .coordinateSpace(.named(Carry.space))
+                    .overlay(alignment: .topLeading) {
+                        if let row = carry.row {
+                            CarriedRow(carry: carry, label: RowLabel(row: row, showsMachine: showsMachine, usage: scope != nil, now: context.date))
                         }
                     }
                 }
@@ -189,28 +198,16 @@ struct PanelView: View {
     }
 
     private func tile(_ name: String, _ machine: Machine, now: Date) -> some View {
-        let refusal = dragging.flatMap { id in store.rows.first { $0.id == id } }?.refusal(to: name, here: store.here, answering: store.answering)
-        return Button {
+        Button {
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.4)) {
                 place.show(scope == name ? nil : name, in: store.machines)
             }
         } label: {
-            Tile(name: name, machine: machine, answers: store.answering.contains(name), selected: scope == name, refusal: refusal, targeted: target == name, now: now)
+            Tile(name: name, machine: machine, answers: store.answering.contains(name), selected: scope == name, refusal: carry.row?.refusal(to: name, here: store.here, answering: store.answering), targeted: carry.over == name, landings: carry.landings[name, default: 0], now: now)
         }
         .buttonStyle(Press())
-        .dropDestination(for: String.self, isEnabled: dragging != nil) { items, _ in
-            target = nil
-            dragging = nil
-            items.first.flatMap { id in store.rows.first { $0.id == id } }.map { store.move($0, to: name) }
-        }
-        .dropConfiguration { _ in DropConfiguration(operation: refusal == nil ? .move : .forbidden) }
-        .onDropSessionUpdated { session in
-            switch session.phase {
-            case .entering, .active: target = refusal == nil ? name : nil
-            default: target = target == name ? nil : target
-            }
-        }
-        .accessibilityDropPoint(.center, description: "Move to \(name)", isEnabled: dragging != nil && refusal == nil)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Carry.space)) } action: { frames.tiles[name] = $0 }
+        .onDisappear { frames.tiles[name] = nil }
     }
 
     private func open(_ route: Route) {
@@ -295,12 +292,13 @@ struct SessionList: View {
     let showsMachine: Bool
     let now: Date
     let frames: Frames
+    let carry: Carry
     let proxy: ScrollViewProxy
     @Binding var highlight: String?
     @Binding var order: [String]?
-    @Binding var dragging: String?
     let open: (Route) -> Void
     let show: (Module) -> Void
+    @GestureState private var held = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityShowBorders) private var showBorders
@@ -310,7 +308,7 @@ struct SessionList: View {
     }
 
     var body: some View {
-        Rows(ids: rows.map(\.id), place: place, frozen: dragging != nil || store.moving, highlight: $highlight, order: $order) {
+        Rows(ids: rows.map(\.id), place: place, frozen: carry.row != nil || store.moving, highlight: $highlight, order: $order) {
             if let scope, let machine {
                 Monitor(name: scope, machine: machine, now: now, open: show)
                     .padding(8)
@@ -325,8 +323,10 @@ struct SessionList: View {
                 let transfer = store.transfer(row.id)
                 let focused = CardButton.focused(highlight, on: row.id)
                 VStack(spacing: 0) {
-                    SessionRow(row: row, showsMachine: showsMachine, highlighted: transfer == nil && focused, usage: scope != nil, now: now, movable: store.movable(row), targets: { store.targets(row) }, dragging: $dragging, open: open) { store.move(row, to: $0) }
-                        .opacity(dragging == row.id ? 0.4 : 1)
+                    SessionRow(row: row, showsMachine: showsMachine, highlighted: transfer == nil && focused, usage: scope != nil, now: now, movable: store.movable(row), targets: { store.targets(row) }, open: open) { store.move(row, to: $0) }
+                        .opacity(carry.row?.id == row.id ? 0.4 : 1)
+                        .animation(.easeOut(duration: 0.2), value: carry.row?.id == row.id)
+                        .gesture(lifting(row), isEnabled: store.movable(row))
                     if let transfer {
                         MoveCard(transfer: transfer, highlight: highlight) { store.press($0, on: row.id) }
                             .transition(.opacity)
@@ -356,17 +356,49 @@ struct SessionList: View {
                     }
                 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.byID[row.id] = $0 }
-                .onDisappear { frames.byID[row.id] = nil }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Carry.space)) } action: { frames.rows[row.id] = $0 }
+                .onDisappear {
+                    frames.byID[row.id] = nil
+                    frames.rows[row.id] = nil
+                }
                 .id(row.id)
                 .transition(.blurReplace)
                 .highlights(row.id, in: $highlight)
             }
         }
+        .onChange(of: held) {
+            if !held {
+                carry.cancel()
+            }
+        }
+        .onDisappear(perform: carry.cancel)
+    }
+
+    private func lifting(_ row: Row) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .named(Carry.space))
+            .updating($held) { _, held, _ in held = true }
+            .onChanged { value in
+                if carry.row == nil, let frame = frames.rows[row.id] {
+                    carry.lift(row, grip: Grip(grab: CGPoint(x: value.startLocation.x - frame.minX, y: value.startLocation.y - frame.minY), size: frame.size), home: frame.origin, reduced: reduceMotion)
+                }
+                guard carry.row?.id == row.id else { return }
+                carry.follow(to: value.location, velocity: value.velocity.width, spots: spots(for: row))
+            }
+            .onEnded { _ in
+                guard carry.row?.id == row.id else { return }
+                carry.release { store.move($0, to: $1) }
+            }
+    }
+
+    private func spots(for row: Row) -> [Spot] {
+        frames.tiles.map { Spot(name: $0.key, frame: $0.value, accepts: row.refusal(to: $0.key, here: store.here, answering: store.answering) == nil) }
     }
 }
 
 final class Frames {
     var byID: [String: CGRect] = [:]
+    var rows: [String: CGRect] = [:]
+    var tiles: [String: CGRect] = [:]
 }
 
 struct Rows<Content: View>: View {
@@ -437,7 +469,6 @@ struct SessionRow: View {
     let now: Date
     let movable: Bool
     let targets: () -> [Target]
-    @Binding var dragging: String?
     let open: (Route) -> Void
     let move: (String) -> Void
 
@@ -445,28 +476,14 @@ struct SessionRow: View {
         row.session.state == "waiting"
     }
 
-    private var elapsed: String? {
-        guard let since = row.session.since, now.timeIntervalSince(since) >= 60 else { return nil }
-        return span(now.timeIntervalSince(since))
-    }
-
     var body: some View {
-        label
+        RowLabel(row: row, showsMachine: showsMachine, usage: usage, now: now)
             .choice(row.route, highlighted: highlighted, height: waiting && row.session.waitingOn != nil ? 62 : 44, label: accessibility, open: open)
-            .accessibilityDragPoint(.center, description: "Move \(row.session.title)", isEnabled: movable)
             .accessibilityActions {
                 if movable {
                     ForEach(targets().filter { $0.refusal == nil }) { target in
                         Button("Move to \(target.name)") { move(target.name) }
                     }
-                }
-            }
-            .draggable(row.session.id) { preview }
-            .dragConfiguration(DragConfiguration(operationsWithinApp: .init(allowCopy: false, allowMove: true), operationsOutsideApp: .init(allowCopy: false)))
-            .onDragSessionUpdated { session in
-                let now = movable && (session.phase == .initial || session.phase == .active) ? row.id : nil
-                if dragging != now {
-                    dragging = now
                 }
             }
             .contextMenu {
@@ -488,18 +505,30 @@ struct SessionRow: View {
             }
     }
 
-    var preview: some View {
-        label
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .frame(width: PanelView.width - 16)
-            .frame(minHeight: 44)
-            .background(.quaternary, in: ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true))
-            .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+    private var accessibility: String {
+        let state = switch row.session.state {
+        case "waiting": "waiting on you" + (row.session.waitingOn.map { ": \($0)" } ?? "")
+        case "busy": "working"
+        default: row.session.state
+        }
+        let detail = usage ? "CPU \(row.session.cpu)%, memory \(row.session.memory)" : row.elapsed(now: now).map { "for \($0)" }
+        return [row.session.title, state, "\(row.session.folderName) on \(row.machine)", detail].compactMap(\.self).joined(separator: ", ")
+    }
+}
+
+struct RowLabel: View {
+    let row: Row
+    let showsMachine: Bool
+    let usage: Bool
+    let now: Date
+
+    private var waiting: Bool {
+        row.session.state == "waiting"
     }
 
-    private var label: some View {
+    var body: some View {
         let route = row.route
+        let elapsed = row.elapsed(now: now)
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
             StateSymbol(state: row.session.state)
             VStack(alignment: .leading, spacing: 1) {
@@ -536,15 +565,12 @@ struct SessionRow: View {
             }
         }
     }
+}
 
-    private var accessibility: String {
-        let state = switch row.session.state {
-        case "waiting": "waiting on you" + (row.session.waitingOn.map { ": \($0)" } ?? "")
-        case "busy": "working"
-        default: row.session.state
-        }
-        let detail = usage ? "CPU \(row.session.cpu)%, memory \(row.session.memory)" : elapsed.map { "for \($0)" }
-        return [row.session.title, state, "\(row.session.folderName) on \(row.machine)", detail].compactMap(\.self).joined(separator: ", ")
+extension Row {
+    func elapsed(now: Date) -> String? {
+        guard let since = session.since, now.timeIntervalSince(since) >= 60 else { return nil }
+        return span(now.timeIntervalSince(since))
     }
 }
 
@@ -747,9 +773,11 @@ struct Tile: View {
     let selected: Bool
     let refusal: Refusal?
     let targeted: Bool
+    let landings: Int
     let now: Date
     @State private var hovered = false
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityShowBorders) private var showBorders
     @AppStorage(Defaults.modules) private var modules = Modules.defaults
 
@@ -821,9 +849,15 @@ struct Tile: View {
         .frame(height: 44)
         .background { plate }
         .opacity(answers || refusal != nil ? 1 : 0.6)
+        .scaleEffect(targeted && !reduceMotion ? 1.04 : 1)
         .animation(.easeOut(duration: 0.15), value: hovered)
-        .animation(.easeOut(duration: 0.15), value: targeted)
+        .animation(Carry.highlight, value: targeted)
         .animation(.easeOut(duration: 0.15), value: refusal)
+        .keyframeAnimator(initialValue: 1.0, trigger: landings) { content, scale in
+            content.scaleEffect(scale)
+        } keyframes: { _ in
+            SpringKeyframe(1.0, spring: Carry.bounce, startVelocity: Carry.bounceVelocity)
+        }
         .contentShape(.rect)
         .onHover { hovered = $0 }
         .accessibilityElement(children: .ignore)
@@ -839,14 +873,21 @@ struct Tile: View {
     private var plate: some View {
         let shape = ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true)
         return shape
-            .fill(targeted ? AnyShapeStyle(.tint.opacity(0.2)) : selected || hovered ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary))
+            .fill(selected || hovered ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary))
             .overlay {
-                if targeted {
-                    shape.stroke(.tint, lineWidth: 2)
-                        .padding(1)
-                } else if selected || contrast == .increased || showBorders {
+                if selected || contrast == .increased || showBorders {
                     shape.stroke(.separator)
                 }
+            }
+            .overlay {
+                shape
+                    .fill(.tint.opacity(contrast == .increased ? 0.28 : 0.16))
+                    .overlay {
+                        shape.stroke(.tint, lineWidth: 2)
+                            .padding(1)
+                    }
+                    .shadow(color: .accentColor.opacity(0.28), radius: 9, y: 3)
+                    .opacity(targeted ? 1 : 0)
             }
     }
 }
