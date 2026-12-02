@@ -160,7 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func open() {
         guard host == nil, let window = item.button?.window, let screen = window.screen else { return }
-        Apps.forgetMissing()
+        Apps.forgetStale()
         let height = min(560, screen.visibleFrame.height * 0.7)
         let host = NSHostingView(rootView: PanelView(store: store, height: height, moveKey: moveKey) { [weak self] in self?.close() }.padding([.horizontal, .bottom], PanelView.margin))
         host.sizingOptions = []

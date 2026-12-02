@@ -281,3 +281,20 @@ struct CarriedRow: View {
             .onAppear(perform: carry.raise)
     }
 }
+
+struct Fade: View {
+    let axis: Axis
+    let margin: CGFloat
+
+    var body: some View {
+        let stack = axis == .horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        let (start, end): (UnitPoint, UnitPoint) = axis == .horizontal ? (.leading, .trailing) : (.top, .bottom)
+        stack {
+            LinearGradient(colors: [.clear, .black], startPoint: start, endPoint: end)
+                .frame(width: axis == .horizontal ? margin : nil, height: axis == .vertical ? margin : nil)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: start, endPoint: end)
+                .frame(width: axis == .horizontal ? margin : nil, height: axis == .vertical ? margin : nil)
+        }
+    }
+}

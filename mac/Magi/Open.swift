@@ -28,18 +28,16 @@ enum Host: Equatable {
 
     @MainActor func iconFile() throws -> URL {
         let side = 256.0
-        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(side), pixelsHigh: Int(side), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        if let icon = bundle.flatMap(Apps.icon) {
-            icon.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
-        } else {
-            let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)!.withSymbolConfiguration(.init(pointSize: side / 2, weight: .medium).applying(.init(paletteColors: [.systemGray])))!
-            glyph.draw(in: NSRect(x: (side - glyph.size.width) / 2, y: (side - glyph.size.height) / 2, width: glyph.size.width, height: glyph.size.height))
+        let image = Apps.draw(side: Int(side)) {
+            if let icon = bundle.flatMap(Apps.icon) {
+                icon.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
+            } else {
+                let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)!.withSymbolConfiguration(.init(pointSize: side / 2, weight: .medium).applying(.init(paletteColors: [.systemGray])))!
+                glyph.draw(in: NSRect(x: (side - glyph.size.width) / 2, y: (side - glyph.size.height) / 2, width: glyph.size.width, height: glyph.size.height))
+            }
         }
-        NSGraphicsContext.restoreGraphicsState()
         let file = FileManager.default.temporaryDirectory.appending(path: "magi-\(UUID().uuidString).png")
-        try rep.representation(using: .png, properties: [:])!.write(to: file)
+        try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: file)
         return file
     }
 }
@@ -319,6 +317,7 @@ enum Opener {
 enum Apps {
     private static var urls: [String: URL?] = [:]
     private static var icons: [String: NSImage] = [:]
+    private static var badges: [String: CGImage] = [:]
 
     static func url(_ bundle: String) -> URL? {
         if let url = urls[bundle] { return url }
@@ -338,7 +337,25 @@ enum Apps {
         return icon
     }
 
-    static func forgetMissing() {
+    static func badge(_ bundle: String) -> CGImage? {
+        if let badge = badges[bundle] { return badge }
+        guard let icon = icon(bundle) else { return nil }
+        let badge = draw(side: 32) { icon.draw(in: CGRect(x: 0, y: 0, width: 32, height: 32)) }
+        badges[bundle] = badge
+        return badge
+    }
+
+    static func draw(side: Int, _ body: () -> Void) -> CGImage {
+        let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        body()
+        NSGraphicsContext.restoreGraphicsState()
+        return context.makeImage()!
+    }
+
+    static func forgetStale() {
         urls = urls.filter { $0.value != nil }
+        badges = [:]
     }
 }
