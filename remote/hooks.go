@@ -183,6 +183,8 @@ func stopHook(in io.Reader, out io.Writer) error {
 	})
 }
 
+const startHookBudget = 3 * time.Second
+
 func startHook(in io.Reader) error {
 	var input stopInput
 	if err := json.NewDecoder(in).Decode(&input); err != nil {
@@ -200,7 +202,9 @@ func startHook(in io.Reader) error {
 	if block == "" {
 		return ignoreMissing(os.Remove(path))
 	}
-	local, err := sh.NewLocal(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), startHookBudget)
+	defer cancel()
+	local, err := sh.NewLocal(ctx)
 	if err != nil {
 		return err
 	}
