@@ -126,10 +126,10 @@ start() {
   printf '%s\n' "$s" > "$state/blocks/.$b/session"
   printf '%s\n' "$w" > "$state/blocks/.$b/window"
   mkfifo "$state/blocks/.$b/input"
-  exec 3<>"$state/blocks/.$b/input"
-  (cd "$cwd" && REX_BLOCK=$b && export REX_BLOCK && "$@"; : > "$state/exited/$b") <&3 3<&- > "$state/blocks/.$b/log" 2>&1 &
+  exec 3<>"$state/blocks/.$b/input" 4>"$state/blocks/.$b/log"
+  (cd "$cwd" && REX_BLOCK=$b && export REX_BLOCK && "$@"; : > "$state/exited/$b") <&3 >&4 2>&1 3<&- 4>&- &
   echo $! > "$state/blocks/.$b/pid"
-  exec 3<&-
+  exec 3<&- 4>&-
   mv "$state/blocks/.$b" "$state/blocks/$b"
 }
 open_window() {
