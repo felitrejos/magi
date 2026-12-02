@@ -128,11 +128,11 @@ func setupMachine(in setupInput) (string, error) {
 	fmt.Fprint(&b, note)
 	setUpClaude(&b, remote, in.Host)
 	setUpHere(&b, local)
-	if err := doctor(cfg, in.Host, h, plugin, pluginErr, &b); err != nil {
+	if err := doctor(local, in.Host, h, plugin, pluginErr, &b); err != nil {
 		fmt.Fprintf(&b, "\n%v, so the round trip didn't run. Fix what failed above, then call setup_machine again.\n", err)
 		return b.String(), nil
 	}
-	if err := tryRoundTrip(cfg, in.Host, h, &b); err != nil {
+	if err := tryRoundTrip(in.Host, h, &b); err != nil {
 		fmt.Fprintf(&b, "\nThe round trip to %s failed: %v\n", in.Host, err)
 	}
 	return b.String(), nil
@@ -355,20 +355,14 @@ func (c *checks) plugin(m sh.Machine, where string, p magiPlugin, err error) {
 	}
 }
 
-func doctor(cfg Config, name string, h Host, plugin magiPlugin, pluginErr error, out io.Writer) error {
+func doctor(local sh.Machine, name string, h Host, plugin magiPlugin, pluginErr error, out io.Writer) error {
 	c := &checks{out: out}
-	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		return err
-	}
 	fmt.Fprintf(out, "\nThis machine (%s)\n", local.Name())
 	versions, err := loadTested()
 	if !c.check(err, "read which Claude Code versions magi was tested with", "check ~/.magi/tested.json") {
 		return errors.New("fix the tested versions first")
 	}
-	_, err = exec.LookPath("ssh")
-	c.check(err, "ssh is installed", "install ssh")
-	doctorMachine(c, versions, local, "this machine", cfg.LocalRoots)
+	doctorMachine(c, versions, local, "this machine", h.LocalRoots)
 	c.rex(local, "this machine", "only the user can do this: install or update the Rex app here, or rerun the Rex installer, and start it")
 	if watchRunning() {
 		c.pass("magi watch runs here, so sessions on other machines can be handed back")
@@ -445,17 +439,17 @@ func claudeEnv() []string {
 	return env
 }
 
-func tryRoundTrip(cfg Config, name string, host Host, out io.Writer) (err error) {
+func tryRoundTrip(name string, host Host, out io.Writer) (err error) {
 	local, err := sh.NewLocal(context.Background())
 	if err != nil {
 		return err
 	}
 	project := "magi-try-" + store.NewTaskID()
-	dir := filepath.Join(sh.ExpandHome(cfg.LocalRoots[0], local.Home()), project)
+	dir := filepath.Join(sh.ExpandHome(host.LocalRoots[0], local.Home()), project)
 	word := tryWords[rand.IntN(len(tryWords))]
 	fmt.Fprintf(out, "\nTrying a round trip to %s with a throwaway session in %s. It takes three short Claude turns on the user's account.\n", name, dir)
 	var id string
-	defer func() { err = errors.Join(err, tryCleanup(local, cfg.LocalRoots, host, project, id)) }()
+	defer func() { err = errors.Join(err, tryCleanup(local, host, project, id)) }()
 	if _, err := sh.Run(local, tryScript, "setup", dir); err != nil {
 		return fmt.Errorf("creating the test project failed: %w", err)
 	}
@@ -498,7 +492,7 @@ func tryClaude(dir string, args ...string) (claudeReply, error) {
 	return reply, err
 }
 
-func tryCleanup(local *sh.Local, localRoots []string, host Host, project, sessionID string) error {
+func tryCleanup(local *sh.Local, host Host, project, sessionID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	var errs []error
@@ -511,7 +505,7 @@ func tryCleanup(local *sh.Local, localRoots []string, host Host, project, sessio
 		_, err := sh.Run(remote, tryScript, append([]string{"cleanup", project, sessionID}, host.Roots...)...)
 		errs = append(errs, err)
 	}
-	_, err := sh.Run(local, tryScript, append([]string{"cleanup", project, sessionID}, localRoots...)...)
+	_, err := sh.Run(local, tryScript, append([]string{"cleanup", project, sessionID}, host.LocalRoots...)...)
 	if err := errors.Join(append(errs, err)...); err != nil {
 		return fmt.Errorf("removing the test project %s failed: %w", project, err)
 	}
