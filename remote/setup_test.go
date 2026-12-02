@@ -118,12 +118,8 @@ func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
 		t.Errorf("host = %+v, %v", h, err)
 	}
 	f.write(f.rexState(), "down", "")
-	cfg, _, err := loadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
 	var checked strings.Builder
-	if err := doctor(cfg, "server", h, magiPlugin{}, nil, &checked); err == nil || !strings.Contains(checked.String(), "✗ Rex isn't answering on server") {
+	if err := doctor(f.machine(), "server", h, magiPlugin{}, nil, &checked); err == nil || !strings.Contains(checked.String(), "✗ Rex isn't answering on server") {
 		t.Errorf("with Rex down on the server, %v:\n%s", err, checked.String())
 	}
 }
@@ -140,8 +136,8 @@ func TestTryRemovesOnlyItsOwnProject(t *testing.T) {
 	} {
 		f.write(dir, "notes.txt", "test")
 	}
-	host := Host{SSH: "fakehost", Claude: "claude", Roots: []string{"~/developer"}}
-	if err := tryCleanup(f.machine(), []string{"~/laptop"}, host, project, ""); err != nil {
+	host := Host{SSH: "fakehost", Claude: "claude", Roots: []string{"~/developer"}, LocalRoots: []string{"~/laptop"}}
+	if err := tryCleanup(f.machine(), host, project, ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{filepath.Join(f.home, "laptop", project), filepath.Join(f.home, "developer", project), filepath.Join(f.home, ".claude", "projects", "-home-laptop-"+project)} {
@@ -246,7 +242,7 @@ func TestMagiReachesItsMachinesAtTheirRexHostsSSHEndpoints(t *testing.T) {
 		"- server (ssh fakehost): reachable",
 		"- ported (ssh me@fakehost:2222): reachable",
 		"- gone: CAN'T BE USED: gone isn't a machine magi can reach: it isn't one of your Rex hosts",
-		"- web: CAN'T BE USED: Rex reaches web only at https://web.tail1.ts.net, and magi needs an ssh:// endpoint",
+		"- web: CAN'T BE USED: web has no ssh:// endpoint in Rex, only https://web.tail1.ts.net, and magi needs one",
 	} {
 		if failed || !strings.Contains(text, want) {
 			t.Errorf("machines lacks %q:\n%s", want, text)

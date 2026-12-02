@@ -134,7 +134,7 @@ func sshTarget(hosts []sh.RexHost, name string) (string, error) {
 			return dest, nil
 		}
 	}
-	return "", fmt.Errorf("Rex reaches %s only at %s, and magi needs an ssh:// endpoint there for its copies, git and watcher; add one with rex hosts edit %s, listing each endpoint it has and ssh://USER@HOST", name, strings.Join(h.Endpoints, ", "), name)
+	return "", fmt.Errorf("%s has no ssh:// endpoint in Rex, only %s, and magi needs one for its copies, git and watcher; add one with rex hosts edit %s, listing each endpoint it has and ssh://USER@HOST", name, strings.Join(h.Endpoints, ", "), name)
 }
 
 func (c Config) host(name string) Host {
