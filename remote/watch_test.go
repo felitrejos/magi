@@ -608,13 +608,19 @@ func sessionsOnce(t *testing.T, m sh.Machine, w *watcher) []string {
 	return nil
 }
 
-func (f *fixture) sleeper() int {
-	return startFakeClaude(f.t, "60").Process.Pid
+func (f *fixture) sleeper(taken ...string) int {
+	for {
+		pid := startFakeClaude(f.t, "60").Process.Pid
+		if !regexp.MustCompile(`\b` + strconv.Itoa(pid) + `\b`).MatchString(strings.Join(taken, " ")) {
+			return pid
+		}
+	}
 }
 
 func TestAMacSessionSaysWhichAppAndTerminalItRunsIn(t *testing.T) {
 	f := newFixture(t)
-	desktop, ghostty, alone := f.sleeper(), f.sleeper(), f.sleeper()
+	others := "900 901 910 911 912 955"
+	desktop, ghostty, alone := f.sleeper(others), f.sleeper(others), f.sleeper(others)
 	sessions := filepath.Join(f.home, ".claude", "sessions")
 	for pid, fields := range map[int]string{
 		desktop: `"entrypoint":"claude-desktop","hostSessionId":"local_7cbf"`,
@@ -837,7 +843,7 @@ func (f *fixture) session(pid int, id string) {
 
 func TestAMacListsItsBusiestProcessesMemoryPartsVolumesAndInterfaces(t *testing.T) {
 	f := newFixture(t)
-	pid := f.sleeper()
+	pid := f.sleeper(testdata(t, "darwin/comm.txt"), testdata(t, "darwin/ps-1.txt"), testdata(t, "darwin/ps-2.txt"), "99001 99002")
 	id := "0f0f0f0f-1111-2222-3333-555555555563"
 	f.session(pid, id)
 	root := t.TempDir()
@@ -924,15 +930,20 @@ type linuxSample struct {
 func sampleLinux(t *testing.T, files map[string]string) linuxSample {
 	t.Helper()
 	f := newFixture(t)
-	s := linuxSample{pid: f.sleeper(), id: "0f0f0f0f-1111-2222-3333-555555555564"}
-	f.session(s.pid, s.id)
-	data := t.TempDir()
-	for _, name := range []string{"meminfo", "net-dev", "mounts", "df", "hwmon", "stat-1", "stat-2"} {
+	names := []string{"meminfo", "net-dev", "mounts", "df", "hwmon", "stat-1", "stat-2"}
+	bodies := make([]string, len(names))
+	for i, name := range names {
 		body, ok := files[name]
 		if !ok {
 			body = testdata(t, "linux/"+name+".txt")
 		}
-		f.write(data, name, strings.ReplaceAll(body, "SESSION", fmt.Sprint(s.pid)))
+		bodies[i] = body
+	}
+	s := linuxSample{pid: f.sleeper(bodies...), id: "0f0f0f0f-1111-2222-3333-555555555564"}
+	f.session(s.pid, s.id)
+	data := t.TempDir()
+	for i, name := range names {
+		f.write(data, name, strings.ReplaceAll(bodies[i], "SESSION", fmt.Sprint(s.pid)))
 	}
 	f.tool("cat", `#!/bin/sh
 d='`+data+`'
@@ -1227,9 +1238,10 @@ func TestTheWatcherEndsASessionArchivedInTheAppOnceItIsIdleAndClosesItsTab(t *te
 	}
 	ended := func(s session) {
 		t.Helper()
-		for deadline := time.Now().Add(15 * time.Second); runs(s) || tabbed(s); time.Sleep(100 * time.Millisecond) {
+		said := fmt.Sprintf("ended session %s:", store.ShortID(s.id))
+		for deadline := time.Now().Add(15 * time.Second); runs(s) || tabbed(s) || !strings.Contains(logs.String(), said); time.Sleep(100 * time.Millisecond) {
 			if time.Now().After(deadline) {
-				t.Fatalf("session %s, archived and idle, still runs (%v) or keeps its tab; the watcher logged %q", s.folder, runs(s), logs.String())
+				t.Fatalf("session %s, archived and idle, still runs (%v), keeps its tab or wasn't logged as ended; the watcher logged %q", s.folder, runs(s), logs.String())
 			}
 		}
 	}
