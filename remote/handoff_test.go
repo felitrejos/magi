@@ -157,6 +157,9 @@ func TestAHandoffMovesTheSessionAndOpensItInItsOwnTab(t *testing.T) {
 	if windows := f.rexWindows(); windows != "" {
 		t.Errorf("closing the session's tab there left %q, want nothing, since its ports follower ends with it", windows)
 	}
+	if _, err := f.rexFake().session("acme"); err == nil {
+		t.Error("closing the session's tab there left the empty Rex session magi made for it")
+	}
 }
 
 func TestAFailedHandoffLeavesNoTabAndARetryPicksUpFromIt(t *testing.T) {

@@ -1,5 +1,5 @@
 #!/bin/sh
-pid=$1 transcript=$2 host=$3 session_id=$4 rex_block=$5 journal=$6 delay=$7
+pid=$1 transcript=$2 host=$3 session_id=$4 rex_block=$5 journal=$6 delay=$7 discard=$8
 PATH=$HOME/.local/bin:$PATH
 if [ -n "$pid" ]; then
   sleep "$delay"
@@ -11,9 +11,10 @@ fi
 mv -- "$transcript" "$transcript.handed-off-to-$host" || exit
 record=$HOME/.magi/tabs/$session_id
 if [ -f "$record" ]; then
-  { read -r tab_session; read -r tab_window; } < "$record"
+  { read -r tab_session; read -r tab_window; read -r tab_created; } < "$record"
   rm -f "$record"
-  rex --autostart=false window close -s "$tab_session" "$tab_window"
+  [ "$tab_created" = true ] || tab_created=false
+  printf '%s' "$discard" | rex --autostart=false "do" - --args "{\"op\":\"discard\",\"session\":\"$tab_session\",\"window\":\"$tab_window\",\"created\":$tab_created}"
 elif [ -n "$rex_block" ]; then
   rex --autostart=false block close "$rex_block"
 fi

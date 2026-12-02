@@ -607,7 +607,7 @@ func (r *moveRun) reopen(err error) error {
 }
 
 func recordTab(m sh.Machine, sessionID string, tab sh.Tab) error {
-	_, err := sh.Run(m, `mkdir -p "$HOME/.magi/tabs" && printf '%s\n%s\n' "$2" "$3" > "$HOME/.magi/tabs/$1"`, sessionID, tab.Session, tab.Window)
+	_, err := sh.Run(m, `mkdir -p "$HOME/.magi/tabs" && printf '%s\n%s\n%s\n' "$2" "$3" "$4" > "$HOME/.magi/tabs/$1"`, sessionID, tab.Session, tab.Window, strconv.FormatBool(tab.SessionCreated))
 	return err
 }
 
@@ -620,5 +620,5 @@ func closeRecordedTab(r sh.Machine, sessionID string) error {
 	if len(ids) < 2 {
 		return fmt.Errorf("unexpected tab record for session %s on %s", sessionID, r.Name())
 	}
-	return sh.Rex{Machine: r}.Discard(sh.Tab{Session: ids[0], Window: ids[1]})
+	return sh.Rex{Machine: r}.Discard(sh.Tab{Session: ids[0], Window: ids[1], SessionCreated: len(ids) > 2 && ids[2] == "true"})
 }

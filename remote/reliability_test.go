@@ -139,7 +139,7 @@ func TestRetireFindsRexInLocalBin(t *testing.T) {
 	if _, err := retire(f.machine(), "laptop", id, transcript, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.read(f.home, "rex-called"); !strings.Contains(got, "window close -s session:01 window:01") {
+	if got := f.read(f.home, "rex-called"); !strings.Contains(got, `do - --args {"op":"discard","session":"session:01","window":"window:01","created":false}`) {
 		t.Errorf("rex in ~/.local/bin got %q", got)
 	}
 }
@@ -171,14 +171,14 @@ func TestRetireClosesTheRecordedTabWhenItsSessionBlockClosesFirst(t *testing.T) 
 	if !waitForFile(t, transcript+".handed-off-to-laptop", 10*time.Second) {
 		t.Fatal("the transcript wasn't retired")
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if !strings.Contains(f.rexWindows(), "api · claude") {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
+	for deadline := time.Now().Add(5 * time.Second); strings.Contains(f.rexWindows(), "api · claude") && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 	}
-	t.Error("retiring the session left its window open with the project's blocks")
+	if strings.Contains(f.rexWindows(), "api · claude") {
+		t.Fatal("retiring the session left its window open with the project's blocks")
+	}
+	if _, err := f.rexFake().session("acme"); err == nil {
+		t.Error("retiring the session left the empty Rex session magi made for it")
+	}
 }
 
 func TestAfterAHandoffTheRexBlockTheSessionRanInCloses(t *testing.T) {

@@ -20,12 +20,14 @@ var (
 	//go:embed rex/versions.lua
 	luaVersions string
 
+	DiscardScript = luaLib + luaDiscard
+
 	luaScripts = map[string]string{
 		"start":    luaLib + luaStart,
 		"split":    luaLib + luaSplit,
 		"show":     luaLib + luaShow,
 		"stop":     luaLib + luaStop + luaDiscard,
-		"discard":  luaLib + luaDiscard,
+		"discard":  DiscardScript,
 		"versions": luaLib + luaVersions,
 	}
 )

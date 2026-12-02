@@ -323,10 +323,10 @@ func retire(local sh.Machine, host, sessionID, transcript string, pid int) (int,
 		return 0, err
 	}
 	if pid == 0 {
-		_, err = sh.Run(local, retireScript, "", transcript, host, sessionID, "", journal)
+		_, err = sh.Run(local, retireScript, "", transcript, host, sessionID, "", journal, "", sh.DiscardScript)
 		return 0, err
 	}
-	cmd := exec.Command("sh", "-c", retireScript, "magi", strconv.Itoa(pid), transcript, host, sessionID, os.Getenv("REX_BLOCK"), journal, strconv.FormatFloat(retireDelay.Seconds(), 'f', -1, 64))
+	cmd := exec.Command("sh", "-c", retireScript, "magi", strconv.Itoa(pid), transcript, host, sessionID, os.Getenv("REX_BLOCK"), journal, strconv.FormatFloat(retireDelay.Seconds(), 'f', -1, 64), sh.DiscardScript)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return 0, err
