@@ -146,6 +146,10 @@ Changes:
 - `setup_machine` waits for the old watcher to exit before it starts the
   new one. Before, launchd could refuse the start and leave the watcher
   stopped.
+- `setup_machine` checks the magi plugin on the other machine with the
+  `MAGI_VERSION` that Claude Code's user settings there set, if any.
+  Before, the check could download a release there and point
+  `~/.magi/bin/magi` at it.
 
 ## 1.1.1, 2026-11-23
 

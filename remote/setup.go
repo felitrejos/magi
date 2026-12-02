@@ -439,6 +439,10 @@ func (l *loginTab) hold(fn func(path string, rex sh.Rex) error) error {
 	})
 }
 
+const pluginVersionScript = `version=$(sed -n 's/.*"MAGI_VERSION"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HOME/.claude/settings.json" 2>/dev/null | head -n 1)
+if [ -n "$version" ]; then MAGI_VERSION=$version; export MAGI_VERSION; fi
+exec "$1/bin/magi" version`
+
 func (c *checks) plugin(m sh.Machine, where string, p magiPlugin, err error) {
 	switch {
 	case err != nil:
@@ -446,7 +450,7 @@ func (c *checks) plugin(m sh.Machine, where string, p magiPlugin, err error) {
 	case p.ID == "":
 		c.fail("the magi plugin isn't installed on "+where, "call setup_machine again to install it")
 	default:
-		v, err := c.run(m, `"$1/bin/magi" version`, p.InstallPath)
+		v, err := c.run(m, pluginVersionScript, p.InstallPath)
 		c.check(err, "the magi plugin on "+where+" runs "+strings.TrimSpace(string(v)), "it couldn't fetch magi's binary there")
 	}
 }

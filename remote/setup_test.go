@@ -35,7 +35,7 @@ const fakeClaudeToSetUp = "#!/bin/sh\n" + fakeAgents + `case "$1 $2" in
   "plugin install")
     echo "$*" >> "$HOME/claude-calls"
     mkdir -p "$HOME/magi-plugin/bin"
-    printf '#!/bin/sh\necho magi 9.9.9\n' > "$HOME/magi-plugin/bin/magi"
+    printf '#!/bin/sh\necho magi ${MAGI_VERSION:-9.9.9}\n' > "$HOME/magi-plugin/bin/magi"
     chmod +x "$HOME/magi-plugin/bin/magi"
     exit ;;
 esac
@@ -99,7 +99,8 @@ func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
 	newer := version
 	version = "1.1.0"
 	t.Cleanup(func() { version = newer })
-	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "magi watch already runs here") || !strings.Contains(text, "Updated the magi plugin on fakehost") {
+	f.write(filepath.Join(server, ".claude"), "settings.json", `{"env": {"MAGI_VERSION": "dev"}}`)
+	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "magi watch already runs here") || !strings.Contains(text, "Updated the magi plugin on fakehost") || !strings.Contains(text, "the magi plugin on server runs magi dev") {
 		t.Errorf("checking again with a newer plugin here:\n%s", text)
 	}
 	if calls := f.read(server, "claude-calls"); !strings.Contains(calls, "plugin marketplace update magi") || !strings.Contains(calls, "plugin update magi@magi") {

@@ -106,6 +106,7 @@ func newFixture(t *testing.T) *fixture {
 	f.rexHost("server", "https://server.tail1.ts.net", "ssh://fakehost")
 	f.tool("launchctl", launchctlFake)
 	f.tool("systemctl", "#!/bin/sh\necho \"$*\" >> \"$HOME/service-calls\"\n")
+	t.Setenv("MAGI_VERSION", "")
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("XDG_CONFIG_HOME", "")

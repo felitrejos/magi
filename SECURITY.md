@@ -65,6 +65,9 @@ test suite passes on macOS, Ubuntu and Alpine.
 - It reads the tool versions and the claude.ai login on both machines,
   and asks Rex which programs it would start again after a restart,
   with `rex config check` and the moved session's resume record.
+- It runs the magi plugin there to read its version, with the
+  `MAGI_VERSION` that Claude Code's user settings there set, if any.
+  Only that value is read from the settings file, on that machine.
   When the other machine isn't logged in, it opens a Rex tab there
   running `claude auth login --claudeai` for you to finish, and records
   that tab in `~/.magi/logins/` here until the login passes. It never
