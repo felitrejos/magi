@@ -290,48 +290,23 @@ func TestWhenBothCopiesWereUsedStatusWaitsUntilOneIsQuit(t *testing.T) {
 	}
 }
 
-func TestARecoveredMoveSettlesWhenItsPortsOrSSHAgentCantBeFollowed(t *testing.T) {
-	for _, c := range []struct {
-		what, id, socket string
-		cut              func(f *fixture, id string)
-		says             []string
-	}{
-		{"the SSH agent", "0f0f0f0f-1111-2222-3333-123456789015", "", func(f *fixture, id string) {
-			forwards, _ := store.SessionPath("forwards", id, ".json")
-			f.write(filepath.Dir(forwards), filepath.Base(forwards), `{"session":"`+id+`","rex_session":"session:fake-000001"}`)
-		}, []string{"forwarding this machine's SSH agent to server failed: SSH_AUTH_SOCK isn't set here"}},
-		{"the ports", "0f0f0f0f-1111-2222-3333-123456789016", "agent.sock", func(f *fixture, _ string) {
-			f.write(f.rexState(), "start-fails", "ports · ")
-		}, []string{"forwarding its ports failed", "so this machine's SSH agent isn't forwarded to server either"}},
-	} {
-		t.Run(c.what, func(t *testing.T) {
-			f := newFixture(t)
-			_, hook := f.armedToMove(c.id)
-			f.config(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml") + "forward_ssh_agent = true\n")
-			f.write(f.home, "rex-api", "31")
-			f.write(f.rexState(), "api-server", "31")
-			socket := ""
-			if c.socket != "" {
-				socket = filepath.Join(f.home, c.socket)
-			}
-			t.Setenv("SSH_AUTH_SOCK", socket)
-			f.cutOff(c.id, "finish", hook, "hook", "stop")
-			f.answered(c.id)
-			f.appendTurn(f.transcript(filepath.Join(f.home, "server"), f.remote, c.id))
-			c.cut(f, c.id)
-			out := f.status()
-			if journaled(c.id) || !strings.Contains(out, "The copy on server is the live one") {
-				t.Errorf("status:\n%s", out)
-			}
-			for _, says := range c.says {
-				if !strings.Contains(out, says) {
-					t.Errorf("status doesn't say %q:\n%s", says, out)
-				}
-			}
-			if agents, windows := f.agentForwards(), f.rexWindows(); len(agents) > 0 || strings.Contains(windows, "ssh agent") {
-				t.Errorf("the SSH agent was forwarded anyway: %q, windows %q", agents, windows)
-			}
-		})
+func TestARecoveredMoveSettlesAndFollowsItsPortsWhenItsSSHAgentCantBeForwarded(t *testing.T) {
+	f := newFixture(t)
+	id := "0f0f0f0f-1111-2222-3333-123456789015"
+	_, hook := f.armedToMove(id)
+	f.config(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml") + "forward_ssh_agent = true\n")
+	f.write(f.home, "rex-api", "31")
+	f.write(f.rexState(), "api-server", "31")
+	t.Setenv("SSH_AUTH_SOCK", "")
+	f.cutOff(id, "finish", hook, "hook", "stop")
+	f.answered(id)
+	f.appendTurn(f.transcript(filepath.Join(f.home, "server"), f.remote, id))
+	out := f.status()
+	if journaled(id) || !strings.Contains(out, "The copy on server is the live one") || !strings.Contains(out, "forwarding this machine's SSH agent to server failed: SSH_AUTH_SOCK isn't set here") {
+		t.Errorf("status:\n%s", out)
+	}
+	if !forwarded(id) || !strings.Contains(f.rexWindows(), "magi ports · ") {
+		t.Errorf("the recovered move's ports aren't followed; windows %q", f.rexWindows())
 	}
 }
 

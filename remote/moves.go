@@ -312,23 +312,24 @@ func (r *recovery) follow() string {
 	j := r.j
 	ctx, cancel := context.WithTimeout(context.Background(), finishBudget)
 	defer cancel()
-	here := r.here.m.With(ctx)
-	var notes []string
-	if !forwarded(j.Session) {
-		var ports []int
-		if project, approved, err := readApproved(j.Workspace.Root); err == nil && approved {
-			ports = project.Ports
-		}
-		if err := startForwards(here, forwardRecord{Session: j.Session, Project: baseName(j.Where.Root), Host: j.Host, RexSession: j.Tab.Session, Window: j.Tab.Window, Ports: ports}); err != nil {
-			notes = append(notes, fmt.Sprintf("forwarding its ports failed: %v", err))
-		}
+	var ports []int
+	if project, approved, err := readApproved(j.Workspace.Root); err == nil && approved {
+		ports = project.Ports
 	}
-	if r.host.ForwardAgent {
-		if note := agentWhileFollowed(here, j.Host, j.Tab.Session, j.Where.Group, j.Session); note != "" {
+	return strings.Join(followMoved(r.here.m.With(ctx), forwardRecord{Session: j.Session, Project: baseName(j.Where.Root), Host: j.Host, RexSession: j.Tab.Session, Window: j.Tab.Window, Ports: ports}, j.Where.Group, r.host.ForwardAgent), "; ")
+}
+
+func followMoved(here sh.Machine, f forwardRecord, group string, agent bool) []string {
+	var notes []string
+	if err := startForwards(here, f); err != nil {
+		notes = append(notes, fmt.Sprintf("forwarding its ports failed: %v", err))
+	}
+	if agent {
+		if note := agentWhileFollowed(here, f.Host, f.RexSession, group, f.Session); note != "" {
 			notes = append(notes, note)
 		}
 	}
-	return strings.Join(notes, "; ")
+	return notes
 }
 
 func (r *recovery) undo() (string, error) {

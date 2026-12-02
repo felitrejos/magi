@@ -558,18 +558,16 @@ func (r *moveRun) finish() {
 	if r.project != nil {
 		ports = r.project.Ports
 	}
-	err := r.st.run("ports", func() error {
-		return startForwards(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.HostName, RexSession: r.tab.Session, Window: r.tab.Window, Ports: ports})
+	var notes []string
+	r.st.run("ports", func() error {
+		notes = followMoved(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.HostName, RexSession: r.tab.Session, Window: r.tab.Window, Ports: ports}, r.where.Group, r.Host.ForwardAgent)
+		return nil
 	})
-	if err != nil {
-		r.res.note(fmt.Errorf("forwarding its ports failed: %w", errors.Unwrap(err)))
-	} else {
-		r.res.Ports = ports
+	for _, note := range notes {
+		r.res.note(errors.New(note))
 	}
-	if r.Host.ForwardAgent {
-		if note := agentWhileFollowed(r.local.With(finish), r.HostName, r.tab.Session, r.where.Group, r.Session.ID); note != "" {
-			r.res.note(errors.New(note))
-		}
+	if forwarded(r.Session.ID) {
+		r.res.Ports = ports
 	}
 }
 
