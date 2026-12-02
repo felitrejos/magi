@@ -1,6 +1,4 @@
 #!/bin/sh
-# Runs the Linux CI jobs in Docker: gnu (Debian) and busybox (Alpine), both
-# unless one is named. Go's module and build caches stay in $MAGI_CI_CACHE.
 set -eu
 uid=$(id -u)
 cache=${MAGI_CI_CACHE:-$HOME/.cache/magi-ci}

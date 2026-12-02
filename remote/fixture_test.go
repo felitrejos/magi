@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -544,9 +547,12 @@ func (f *fixture) config(body string) {
 
 func (f *fixture) rex(args ...string) string {
 	f.t.Helper()
-	out, err := exec.Command(filepath.Join(f.home, "bin", "rex"), args...).CombinedOutput()
-	if err != nil {
-		f.t.Fatalf("rex %v: %v\n%s", args, err, out)
+	var stderr strings.Builder
+	cmd := exec.Command(filepath.Join(f.home, "bin", "rex"), args...)
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil || stderr.Len() > 0 {
+		f.t.Fatalf("rex %v: %v\n%s%s", args, err, out, stderr.String())
 	}
 	return string(out)
 }
@@ -593,6 +599,11 @@ func (f *fixture) endRex() {
 }
 
 func alive(pid int) bool {
+	if runtime.GOOS == "linux" {
+		stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+		state := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+		return err == nil && len(state) > 0 && state[0] != "Z"
+	}
 	state, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
 	return err == nil && !strings.HasPrefix(strings.TrimSpace(string(state)), "Z")
 }

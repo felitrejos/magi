@@ -1,10 +1,4 @@
 #!/bin/sh
-# Runs the Go tests of the module in the current directory in parallel
-# processes: each package's test binary is built once, its tests are dealt
-# round-robin into groups, and every group runs in a copy of the binary of its
-# own. The tests mostly wait on processes they start, so there are two groups
-# per CPU, at most 16, unless GOTEST_SHARDS says how many. Arguments are passed
-# to each test binary (for example -test.v).
 set -eu
 shards=${GOTEST_SHARDS:-$(($(getconf _NPROCESSORS_ONLN) * 2))}
 if [ -z "${GOTEST_SHARDS:-}" ] && [ "$shards" -gt 16 ]; then shards=16; fi
