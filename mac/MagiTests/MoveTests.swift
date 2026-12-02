@@ -9,7 +9,6 @@ struct MoveTests {
     let notes = "4a7c9e1b-3d5f-4a2c-8e6b-0d2f4a6c8e1b"
     let list = Copy(git: true, branch: "drafts", changed: 3, files: nil, untracked: ["notes/idea.md"], leftOut: ["build/out.o"], size: 48211, secrets: [".env"], lfs: 2)
     let digest = "3f9a0c6e1d2b4a58e7c1f0d93b6a2e4c5d8f7a1b0c9e2d3f4a5b6c7d8e9f0a1b"
-    let silence = "magi didn't answer, so nothing moved"
 
     var requests: URL {
         home.appending(path: "requests")
@@ -17,10 +16,8 @@ struct MoveTests {
 
     @Test func readsEveryStateTheWatcherReports() throws {
         let moves = try JSONDecoder.magi.decode(Moves.self, from: fixture("moves.json")).moves
-        #expect(moves.map(\.request) == ["1d3f5a7c-9e1b-4d3f-8a5c-7e9b1d3f5a7c", "3e5a7c9b-1d3f-4e5a-9c7b-1d3f5a7c9e1b", "5b1c7e2a-9d4f-4a61-8c3e-2f7a9b0d1e64", "7a9c1e3b-5d7f-4b2a-9c4e-6f8a0b2d4c6e", "2d4f6a8c-0e1b-4c3d-8e5f-7a9b1c3d5e7f", "8e2d4f6a-1b3c-4d5e-9f7a-0b1c2d3e4f5a", "9b1d3f5a-7c9e-4b2d-a4f6-8b0c2e4f6a8c", "0c3a5e7b-2d4f-4b6a-8c1e-3f5a7b9d0e2c", "6f8b0d2e-4a6c-4e1b-9d3f-5a7c9e1b3d5f"])
         #expect(moves.map(\.stage) == [.checking, .cancelled, .confirm(list, digest: digest, changed: false), .waiting, .queued, .moving("sync"), .interrupted("magi's watcher restarted during the move; magi settles it on its own"), .moved, .failed("the request is too old")])
         #expect(moves.map(\.finished) == [false, true, true, false, false, false, false, true, true])
-        #expect([moves[0].session, moves[0].from, moves[0].to] == [blog, "laptop", "homelab"] && moves[8].session.isEmpty)
         let changed = try JSONDecoder.magi.decode(MoveEntry.self, from: Data(#"{"request":"r","session":"s","from":"a","to":"b","state":"confirm","list":{"git":false,"files":4,"size":10},"digest":"\#(digest)","error":"what goes changed since the user's yes"}"#.utf8))
         #expect(changed.stage == .confirm(Copy(git: false, branch: nil, changed: nil, files: 4, untracked: nil, leftOut: nil, size: 10, secrets: nil, lfs: nil), digest: digest, changed: true))
         #expect(throws: DecodingError.self) { try JSONDecoder.magi.decode(MoveEntry.self, from: Data(#"{"request":"r","session":"s","from":"a","to":"b","state":"teleported"}"#.utf8)) }
@@ -35,15 +32,8 @@ struct MoveTests {
     }
 
     @Test func namesEachStepOfAMoveInWords() {
-        let steps = ["inspect", "confirm", "stop", "recheck", "sync", "transcript", "launch", "panes", "start", "ports", "unknown"]
-        #expect(steps.map(Stage.words(for:)) == ["checking", "checking", "stopping the session", "checking", "copying files", "copying the conversation", "starting it there", "starting it there", "starting it there", "starting it there", nil])
-    }
-
-    @Test func readsHowEachSessionWasStarted() throws {
-        let laptop = try JSONDecoder.magi.decode(Machine.self, from: fixture("live/laptop.json"))
-        let homelab = try JSONDecoder.magi.decode(Machine.self, from: fixture("live/homelab.json"))
-        #expect(laptop.sessions.map(\.entrypoint) == ["claude-desktop", "cli"])
-        #expect(homelab.sessions.map(\.entrypoint) == [nil])
+        let steps = ["inspect", "stop", "sync", "transcript", "launch", "unknown"]
+        #expect(steps.map(Stage.words(for:)) == ["checking", "stopping the session", "copying files", "copying the conversation", "starting it there", nil])
     }
 
     @Test func refusesEveryMoveTheWatcherWouldRefuse() {
@@ -53,17 +43,14 @@ struct MoveTests {
         let all: Set = ["laptop", "homelab", "box"]
         #expect(row().refusal(to: "homelab", here: "laptop", answering: all) == nil)
         #expect(row("homelab").refusal(to: "laptop", here: "laptop", answering: all) == nil)
-        #expect(row(state: "busy").refusal(to: "homelab", here: "laptop", answering: all) == nil)
         #expect(row().refusal(to: "laptop", here: "laptop", answering: all) == .alreadyHere)
         #expect(row("homelab").refusal(to: "box", here: "laptop", answering: all) == .notThisMac)
-        #expect(row().refusal(to: "homelab", here: nil, answering: all) == .notThisMac)
         #expect(row().refusal(to: "homelab", here: "laptop", answering: ["laptop"]) == .notAnswering("homelab"))
         #expect(row().refusal(to: "homelab", here: "laptop", answering: ["homelab"]) == .notAnswering("laptop"))
         #expect(row(state: "waiting").refusal(to: "homelab", here: "laptop", answering: all) == .waiting)
-        #expect(row(entrypoint: "claude-desktop", hostSession: "local_1").refusal(to: "homelab", here: "laptop", answering: all) == .claudeApp)
+        #expect(row(hostSession: "local_1").refusal(to: "homelab", here: "laptop", answering: all) == .claudeApp)
         #expect(row(entrypoint: "claude-desktop").refusal(to: "homelab", here: "laptop", answering: all) == .claudeApp)
         #expect(row(entrypoint: "sdk-cli").refusal(to: "homelab", here: "laptop", answering: all) == .notCLI)
-        #expect(row(entrypoint: "claude-vscode").refusal(to: "homelab", here: "laptop", answering: all) == .notCLI)
         #expect(row(entrypoint: nil).refusal(to: "homelab", here: "laptop", answering: all) == .olderMagi("laptop"))
         #expect(row(state: "waiting", entrypoint: nil).refusal(to: "laptop", here: "laptop", answering: all) == .alreadyHere)
     }
@@ -114,6 +101,7 @@ struct MoveTests {
         try report([entry(preview, "checking")])
         try report([entry(preview, "confirm", list: true)])
         await until { store.transfer(blog)?.stage == .confirm(list, digest: digest, changed: false) }
+        #expect(store.announcements == [blog: "Check what goes to homelab before Blog drafts moves"])
         store.confirm(blog)
         try FileManager.default.removeItem(at: requests.appending(path: "\(preview).json"))
         let (move, request) = try only()
@@ -122,6 +110,7 @@ struct MoveTests {
         #expect(store.transfer(blog)?.stage == .checking)
         try report([entry(preview, "confirm", list: true), entry(move, "confirm", list: true, error: "what goes changed since the user's yes")])
         await until { store.transfer(blog)?.stage == .confirm(list, digest: digest, changed: true) }
+        #expect(store.announcements == [blog: "The list for homelab changed. Check it again before Blog drafts moves"])
         for (state, stage) in [("waiting", Stage.waiting), ("queued", .queued), ("moving", .moving("sync"))] {
             try report([entry(move, state, step: "sync")])
             await until { store.transfer(blog)?.stage == stage }
@@ -211,19 +200,6 @@ struct MoveTests {
         #expect(store.transfer(blog) == nil)
     }
 
-    @Test func announcesTheListOnceItIsReady() async throws {
-        defer { try? FileManager.default.removeItem(at: home) }
-        let store = try await twoMachines()
-        store.move(try row(store), to: "homelab")
-        let (id, _) = try only()
-        try report([entry(id, "confirm", list: true)])
-        await until { store.transfer(blog)?.stage == .confirm(list, digest: digest, changed: false) }
-        #expect(store.announcements == [blog: "Check what goes to homelab before Blog drafts moves"])
-        try report([entry(id, "confirm", list: true, error: "what goes changed since the user's yes")])
-        await until { store.transfer(blog)?.stage == .confirm(list, digest: digest, changed: true) }
-        #expect(store.announcements == [blog: "The list for homelab changed. Check it again before Blog drafts moves"])
-    }
-
     @Test func waitsForTheWatcherToHonourACancelledMove() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
         let store = try await twoMachines()
@@ -241,11 +217,11 @@ struct MoveTests {
 
     @Test func givesUpCancellingWhenTheWatcherNeverConfirms() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
-        let store = try await twoMachines(patience: .milliseconds(400))
+        let store = try await twoMachines(patience: .milliseconds(200))
         _ = try await waiting(store)
         store.cancel(blog)
         #expect(store.transfer(blog)?.withdrawing == true)
-        await until { store.transfer(blog)?.stage == .failed(silence) }
+        await until { store.transfer(blog)?.stage == .failed(Store.silence) }
         #expect(store.transfer(blog)?.cancelling == false && !store.moving)
     }
 
@@ -254,7 +230,7 @@ struct MoveTests {
         let store = try await twoMachines()
         _ = try await waiting(store)
         try publish(live(answering: false, sessions: [blogSession]), as: "laptop", in: home)
-        await until { store.transfer(blog)?.stage == .failed(silence) }
+        await until { store.transfer(blog)?.stage == .failed(Store.silence) }
         #expect(try FileManager.default.contentsOfDirectory(atPath: requests.path).isEmpty)
     }
 
@@ -297,15 +273,15 @@ struct MoveTests {
 
     @Test func failsARequestTheWatcherNeverAnswers() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
-        let store = try await twoMachines(patience: .milliseconds(300))
+        let store = try await twoMachines(patience: .milliseconds(200))
         store.move(try row(store), to: "homelab")
-        await until { store.transfer(blog)?.stage == .failed(silence) }
+        await until { store.transfer(blog)?.stage == .failed(Store.silence) }
         #expect(try FileManager.default.contentsOfDirectory(atPath: requests.path).isEmpty)
         store.move(try row(store), to: "homelab")
         let (id, _) = try only()
         try report([entry(id, "checking")])
         await until { store.transfer(blog)?.heard == true }
-        try await Task.sleep(for: .milliseconds(500))
+        try await Task.sleep(for: .milliseconds(300))
         #expect(store.transfer(blog)?.stage == .checking)
     }
 

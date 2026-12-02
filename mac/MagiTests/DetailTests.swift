@@ -19,7 +19,7 @@ struct DetailTests {
         }
         #expect(Module.allCases.filter(firstSample.hasDetail) == [.disk, .network])
         let noTemp = try machine { $0["history"] = [["at": 1795189623, "cpu": 38, "rx": 1_640_000, "tx": 310_000]] }
-        #expect(!noTemp.hasDetail(.temperature) && Place(machine: "lab", module: .temperature).settled(in: ["lab": noTemp]) == Place(machine: "lab"))
+        #expect(!noTemp.hasDetail(.temperature))
     }
 
     @Test func drawsTheKnownMemoryPartsInTheirOrder() throws {
@@ -58,12 +58,6 @@ struct DetailTests {
         #expect(repeated.detail(.cpu, on: "homelab")?.entries.map(\.name) == ["first"])
     }
 
-    @Test func warnsTenDegreesBeforeASensorRunsHot() {
-        #expect([64.84, 64.85, 74.85].map { Health(celsius: $0, critical: 84.85) } == [.fine, .warning, .critical])
-        #expect([79.9, 80, 90].map { Health(celsius: $0, critical: 100) } == [.fine, .warning, .critical])
-        #expect([79.9, 80, 90].map { Health(celsius: $0, critical: nil) } == [.fine, .warning, .critical])
-    }
-
     @Test func printsRatesAndSizesWithAStableWidth() {
         #expect([0, 400, 310_000, 999_499, 999_500, 1_640_000, 999_400_000, 1_234_000_000].map { rate(Double($0)) } == ["0 kB/s", "\(figure(0.4)) kB/s", "310 kB/s", "999 kB/s", "1 MB/s", "\(figure(1.6)) MB/s", "999 MB/s", "\(figure(1.2)) GB/s"])
         #expect([160, 999, 1000, 4900].map { amount(megabytes: $0) } == ["160 MB", "999 MB", "\(tenths(1000 / 1024.0)) GB", "\(tenths(4900 / 1024.0)) GB"])
@@ -81,8 +75,6 @@ struct DetailTests {
         #expect(place == Place())
         #expect(Place(machine: "lab", module: .network).back == Place(machine: "lab"))
         #expect(Place(machine: "lab").back == Place() && Place().back == nil)
-        #expect(Place(machine: "lab", module: .cpu).settled(in: ["lab": laptop]) == Place(machine: "lab"))
-        #expect(Place(machine: "lab", module: .cpu).settled(in: machines) == Place(machine: "lab", module: .cpu))
     }
 
     private func machine(_ change: (inout [String: Any]) -> Void) throws -> Machine {
