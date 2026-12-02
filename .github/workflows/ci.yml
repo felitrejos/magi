@@ -42,7 +42,7 @@ jobs:
           go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
           go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags contract ./...
           go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
-      - run: go test -count=1 ./...
+      - run: ../ci/gotest.sh
 
   mac:
     name: menu bar app
@@ -64,11 +64,12 @@ jobs:
   core-busybox:
     name: magi on BusyBox
     runs-on: ubuntu-latest
-    container: alpine:3.20
     steps:
-      - run: apk add --no-cache git git-lfs go curl
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: adduser -D runner-user && chown -R runner-user .
-      - run: su runner-user -c "cd remote && GOFLAGS=-buildvcs=false GOTOOLCHAIN=auto go test -count=1 ./..."
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/magi-ci
+          key: busybox-go-${{ hashFiles('ci/linux.sh', 'remote/go.mod', 'remote/go.sum') }}
+      - run: ci/linux.sh busybox
