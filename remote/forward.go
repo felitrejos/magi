@@ -27,9 +27,8 @@ type forwardRecord struct {
 	RexSession string    `json:"rex_session"`
 	Window     string    `json:"window"`
 	Ports      []int     `json:"ports"`
-	Tab        sh.Tab    `json:"tab"`
-	Instance   string    `json:"instance"`
 	Started    time.Time `json:"started"`
+	sh.Recorded
 }
 
 type forwardState struct {
@@ -86,10 +85,10 @@ func openForwards(m sh.Machine, f forwardRecord) error {
 	if err := store.WriteJSON(f.path, f); err != nil {
 		return err
 	}
-	return sh.Rex{Machine: m}.StartRecorded("magi", "ports · "+f.Project, m.Home(), []string{magi, "forwards", "follow", f.Session}, false, func(tab sh.Tab, instance string) error {
-		f.Tab, f.Instance = tab, instance
+	_, err = sh.Rex{Machine: m}.Keep(&f.Recorded, "magi", "ports · "+f.Project, m.Home(), []string{magi, "forwards", "follow", f.Session}, false, func() error {
 		return store.WriteJSON(f.path, f)
 	})
+	return err
 }
 
 func closeForwards(m sh.Machine, session string) error {
@@ -150,18 +149,12 @@ func restoreForwards() error {
 		if err != nil {
 			return err
 		}
-		rex := sh.Rex{Machine: m}
-		if _, err := rex.Status(); sh.ExitCode(err) == sh.RexUnreachable {
+		if _, err := (sh.Rex{Machine: m}).Status(); sh.ExitCode(err) == sh.RexUnreachable {
 			return nil
 		}
 		var errs []error
 		for _, f := range records {
-			up, err := rex.Alive(f.Tab, f.Instance)
-			if err != nil || up {
-				errs = append(errs, err)
-				continue
-			}
-			errs = append(errs, rex.Discard(f.Tab), openForwards(m, f))
+			errs = append(errs, openForwards(m, f))
 		}
 		return errors.Join(errs...)
 	})
@@ -319,7 +312,7 @@ func reportForwards(w io.Writer, m sh.Machine) error {
 	rex := sh.Rex{Machine: m}
 	fmt.Fprintln(w, "Ports forwarded to sessions that moved away; each closes when its session moves on:")
 	for _, f := range records {
-		up, err := rex.Alive(f.Tab, f.Instance)
+		up, err := rex.Alive(f.Recorded)
 		if err != nil {
 			return err
 		}

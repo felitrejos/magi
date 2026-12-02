@@ -22,8 +22,7 @@ type agentRecord struct {
 	RexSession string   `json:"rex_session"`
 	Group      string   `json:"group"`
 	Users      []string `json:"users"`
-	Tab        sh.Tab   `json:"tab"`
-	Instance   string   `json:"instance"`
+	sh.Recorded
 }
 
 func agentPath(host, rexSession string) (string, error) {
@@ -94,25 +93,12 @@ func shareAgent(local sh.Machine, host, rexSession, group, user string) error {
 		if !slices.Contains(a.Users, user) {
 			a.Users = append(a.Users, user)
 		}
-		up, err := (sh.Rex{Machine: local}).Alive(a.Tab, a.Instance)
-		if err != nil {
+		save := func() error { return store.WriteJSON(path, a) }
+		opened, err := sh.Rex{Machine: local}.Keep(&a.Recorded, "magi", "ssh agent · "+a.Group, local.Home(), []string{"rex", "--autostart=false", "-S", a.Host, "forward", "ssh-agent", "-s", a.RexSession, "--agent", socket}, false, save)
+		if err != nil || opened {
 			return err
 		}
-		if up {
-			return store.WriteJSON(path, a)
-		}
-		return openAgent(local, a, socket)
-	})
-}
-
-func openAgent(local sh.Machine, a agentRecord, socket string) error {
-	rex := sh.Rex{Machine: local}
-	if err := rex.Discard(a.Tab); err != nil {
-		return err
-	}
-	return rex.StartRecorded("magi", "ssh agent · "+a.Group, local.Home(), []string{"rex", "--autostart=false", "-S", a.Host, "forward", "ssh-agent", "-s", a.RexSession, "--agent", socket}, false, func(tab sh.Tab, instance string) error {
-		a.Tab, a.Instance = tab, instance
-		return store.WriteJSON(a.path, a)
+		return save()
 	})
 }
 

@@ -108,19 +108,31 @@ func (x Rex) Show(tab Tab) ([]string, error) {
 	return []string{fmt.Sprintf("Rex on %s (%d connected)", x.Machine.Name(), r.Shown)}, errors.Join(errs...)
 }
 
-func (x Rex) StartRecorded(group, label, dir string, command []string, focus bool, record func(tab Tab, instance string) error) error {
+type Recorded struct {
+	Tab      Tab    `json:"tab"`
+	Instance string `json:"instance"`
+}
+
+func (x Rex) Keep(r *Recorded, group, label, dir string, command []string, focus bool, save func() error) (opened bool, err error) {
+	if up, err := x.Alive(*r); err != nil || up {
+		return false, err
+	}
+	if err := x.Discard(r.Tab); err != nil {
+		return false, err
+	}
 	status, err := x.Status()
 	if err != nil {
-		return err
+		return false, err
 	}
 	tab, err := x.start(false, group, label, dir, command, focus)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if err := record(tab, status.Instance); err != nil {
-		return errors.Join(err, x.Discard(tab))
+	r.Tab, r.Instance = tab, status.Instance
+	if err := save(); err != nil {
+		return false, errors.Join(err, x.Discard(tab))
 	}
-	return nil
+	return true, nil
 }
 
 func (t Tab) args() map[string]any {
@@ -147,16 +159,16 @@ func (x Rex) Versions(hosts []string) (map[string]string, error) {
 	return versions, err
 }
 
-func (x Rex) Alive(tab Tab, instance string) (bool, error) {
-	if tab.Block == "" {
+func (x Rex) Alive(r Recorded) (bool, error) {
+	if r.Tab.Block == "" {
 		return false, nil
 	}
-	out, err := x.run("--autostart=false", "block", "ls", "-s", tab.Session, "-q", "--short=false")
-	if err != nil || !slices.Contains(strings.Fields(string(out)), tab.Block) {
+	out, err := x.run("--autostart=false", "block", "ls", "-s", r.Tab.Session, "-q", "--short=false")
+	if err != nil || !slices.Contains(strings.Fields(string(out)), r.Tab.Block) {
 		return false, gone(err)
 	}
 	status, err := x.Status()
-	return status.Instance == instance, gone(err)
+	return status.Instance == r.Instance, gone(err)
 }
 
 type ResumeRecord struct {

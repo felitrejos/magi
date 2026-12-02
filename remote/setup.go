@@ -346,11 +346,6 @@ type loginTab struct {
 	name string
 }
 
-type loginRecord struct {
-	Tab      sh.Tab `json:"tab"`
-	Instance string `json:"instance"`
-}
-
 func (c *checks) login(where, statusJSON string, runErr error, tab *loginTab) {
 	var status struct {
 		AuthMethod          string `json:"authMethod"`
@@ -390,25 +385,18 @@ func (c *checks) login(where, statusJSON string, runErr error, tab *loginTab) {
 func (l *loginTab) open() string {
 	var fix string
 	err := l.hold(func(path string, rex sh.Rex) error {
-		var rec loginRecord
+		var rec sh.Recorded
 		if err := store.ReadJSON(path, &rec); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		verb := "already open"
-		alive, err := rex.Alive(rec.Tab, rec.Instance)
+		opened, err := rex.Keep(&rec, "magi", "claude login", l.m.Home(), []string{l.m.Claude(), "auth", "login", "--claudeai"}, true, func() error {
+			return store.WriteJSON(path, rec)
+		})
 		if err != nil {
 			return err
 		}
-		if !alive {
-			if err := rex.Discard(rec.Tab); err != nil {
-				return err
-			}
-			if err := rex.StartRecorded("magi", "claude login", l.m.Home(), []string{l.m.Claude(), "auth", "login", "--claudeai"}, true, func(tab sh.Tab, instance string) error {
-				rec = loginRecord{Tab: tab, Instance: instance}
-				return store.WriteJSON(path, rec)
-			}); err != nil {
-				return err
-			}
+		verb := "already open"
+		if opened {
 			verb = "that just opened"
 		}
 		where := rex.Where("magi")
@@ -428,7 +416,7 @@ func (l *loginTab) open() string {
 
 func (l *loginTab) close() error {
 	return l.hold(func(path string, rex sh.Rex) error {
-		var rec loginRecord
+		var rec sh.Recorded
 		if err := store.ReadJSON(path, &rec); err != nil {
 			return ignoreMissing(err)
 		}
