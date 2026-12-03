@@ -401,8 +401,6 @@ func (q *requests) check(req request) (liveSession, error) {
 		return s, err
 	}
 	switch {
-	case s.Entrypoint == "":
-		return s, fmt.Errorf("magi on %s is older and doesn't say how %s was started; update it", req.From, sessionLabel(req.From, s))
 	case s.Entrypoint != "cli":
 		return s, notATerminalSession(sessionLabel(req.From, s))
 	case s.Status == "waiting":

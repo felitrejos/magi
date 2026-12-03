@@ -328,17 +328,17 @@ func TestTheAppCantMoveSessionsItShouldNeverSend(t *testing.T) {
 	f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
 	a := f.app()
-	desktop, rc, older, gone := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb1", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb2", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb3", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb4"
+	desktop, rc, unrecorded, gone := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb1", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb2", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb3", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb4"
 	a.live(a.q.here,
-		liveEntry{ID: desktop, Title: "app", State: "idle", Entrypoint: "claude-desktop", HostSession: "local_1"},
+		liveEntry{ID: desktop, Title: "app", State: "idle", Entrypoint: "claude-desktop"},
 		liveEntry{ID: rc, Title: "rc", State: "idle", Entrypoint: "sdk-cli"},
-		liveEntry{ID: older, Title: "older", State: "idle"},
+		liveEntry{ID: unrecorded, Title: "unrecorded", State: "idle"},
 	)
 	for id, want := range map[string]string{
-		desktop: "isn't a terminal claude session",
-		rc:      "isn't a terminal claude session",
-		older:   "magi on " + a.q.here + " is older",
-		gone:    "isn't running on " + a.q.here,
+		desktop:    "isn't a terminal claude session",
+		rc:         "isn't a terminal claude session",
+		unrecorded: "isn't a terminal claude session",
+		gone:       "isn't running on " + a.q.here,
 	} {
 		if e := a.ask(appRequest("preview", id, a.q.here, "server", "")); e.State != "failed" || !strings.Contains(e.Error, want) {
 			t.Errorf("%s: %+v", id, e)

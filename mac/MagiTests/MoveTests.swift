@@ -51,7 +51,7 @@ struct MoveTests {
         #expect(row(state: "waiting").refusal(to: "homelab", here: "laptop", answering: all) == .waiting)
         #expect(row(entrypoint: "claude-desktop").refusal(to: "homelab", here: "laptop", answering: all) == .notCLI)
         #expect(row(entrypoint: "sdk-cli").refusal(to: "homelab", here: "laptop", answering: all) == .notCLI)
-        #expect(row(entrypoint: nil).refusal(to: "homelab", here: "laptop", answering: all) == .olderMagi("laptop"))
+        #expect(row(entrypoint: nil).refusal(to: "homelab", here: "laptop", answering: all) == .notCLI)
         #expect(row(state: "waiting", entrypoint: nil).refusal(to: "laptop", here: "laptop", answering: all) == .alreadyHere)
     }
 

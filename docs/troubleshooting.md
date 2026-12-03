@@ -325,12 +325,10 @@ name.
 - `Waiting on your answer`: answer the session, then move it.
 - `Can't move: it isn't a terminal claude session`: the session runs in
   the Claude desktop app, or was started another way, such as by
-  `claude rc`, the IDE or the SDK. Start sessions you may move in a Rex
-  pane with `claude --remote-control`: you still see them in the Claude
-  app, and they move.
-- `homelab runs an older magi; update it first`: this names the machine
-  the session runs on, and every tile is dimmed. The magi there doesn't
-  say how its sessions were started. Update magi there.
+  `claude rc`, the IDE or the SDK, or Claude Code there didn't record
+  how it was started. Start sessions you may move in a Rex pane with
+  `claude --remote-control`: you still see them in the Claude app, and
+  they move.
 - `homelab isn't answering`: this names the machine that isn't
   answering, the session's own or the tile's. See the entry above.
 
@@ -356,13 +354,9 @@ a session that waits on your answer. Answer it, then move it again.
 **`isn't a terminal claude session, and magi only moves those`**
 
 magi refused the session. It was started another way, such as by
-`claude rc` or in the Claude app. Start sessions you may move in a Rex
-pane with `claude --remote-control`.
-
-**`magi on homelab is older and doesn't say how ... was started; update it`**
-
-The magi on the machine the session runs on is too old for a move from
-the app. Update magi there, then move the session again.
+`claude rc` or in the Claude app, or Claude Code didn't record how it
+was started. Start sessions you may move in a Rex pane with
+`claude --remote-control`.
 
 **`magi didn't answer, so nothing moved`**
 

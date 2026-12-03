@@ -132,7 +132,6 @@ struct Snapshots {
                 let refusals: [[(String, Refusal)]] = [
                     [("homelab", .waiting), ("laptop", .alreadyHere), ("box", .notAnswering("box"))],
                     [("homelab", .notCLI)],
-                    [("homelab", .olderMagi("laptop"))],
                 ]
                 let refusing = VStack(alignment: .leading, spacing: 6) {
                     Text("Tiles that can't take the dragged session")
