@@ -629,8 +629,8 @@ func TestACollectThatCannotFetchKeepsTheCopyForARetry(t *testing.T) {
 func TestTaskScriptsOnlyTouchTaskFolders(t *testing.T) {
 	f := newFixture(t)
 	for _, dir := range []string{f.home + "/.magi/tasks/..", f.home + "/.magi/tasks/abc", f.home + "/elsewhere/0123abcd", f.home + "/.magi/tasks/0123abcd/.."} {
-		if _, err := sh.Run(f.machine(), taskScript, "remove", dir); err == nil {
-			t.Errorf("remove accepted %s", dir)
+		if _, err := sh.Run(f.machine(), taskScript, "remove", dir); err == nil || !strings.Contains(err.Error(), "isn't a task folder") {
+			t.Errorf("remove %s: %v", dir, err)
 		}
 	}
 }
@@ -792,14 +792,10 @@ func TestADelegatedTaskKeepsItsSendersTabNameAcrossFollowUps(t *testing.T) {
 	if _, err := collectTask(id, false); err != nil {
 		t.Fatal(err)
 	}
-	r, err := replyTask(context.Background(), id, "second")
-	if err != nil {
+	if _, err := replyTask(context.Background(), id, "second"); err != nil {
 		t.Fatal(err)
 	}
-	if r.Task.Label != label {
-		t.Errorf("the follow-up's tab is %q", r.Task.Label)
-	}
-	if windows := f.rexWindows(); strings.Contains(windows, " · delegate ") {
+	if windows := f.rexWindows(); !strings.Contains(windows, label) || strings.Contains(windows, " · delegate ") {
 		t.Errorf("Rex windows = %q", windows)
 	}
 	f.waitForTask(id)

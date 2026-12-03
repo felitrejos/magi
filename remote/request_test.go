@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -143,16 +144,28 @@ func TestTheAppPreviewsThenMovesASessionToTheListItsYesWasFor(t *testing.T) {
 }
 
 func TestTheAppIsToldWhyAMoveCantGoWithoutTheStepItFailedIn(t *testing.T) {
-	f := newFixture(t)
-	f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
-	t.Setenv("MAGI_FAKE_CLAUDE_VERSION", "9.9.9")
-	id := "1a1a1a1a-1111-2222-3333-777777777777"
-	a := f.app()
-	a.idleSession(id)
-	e := a.ask(appRequest("preview", id, a.q.here, "server", ""))
-	if e.State != "failed" || !strings.HasPrefix(e.Error, a.q.here+" has Claude Code 9.9.9") {
-		t.Errorf("preview = %+v", e)
+	for _, untested := range []string{"here", "server"} {
+		t.Run(untested, func(t *testing.T) {
+			f := newFixture(t)
+			f.serverHome()
+			f.moveHost(fakeClaudeThatStarts)
+			id := "1a1a1a1a-1111-2222-3333-777777777777"
+			a := f.app()
+			a.idleSession(id)
+			machine := a.q.here
+			if untested == "here" {
+				t.Setenv("MAGI_FAKE_CLAUDE_VERSION", "9.9.9")
+			} else {
+				claude := filepath.Join(f.home, "bin", "claude")
+				old := f.tool("claude-9.9.9", "#!/bin/sh\nMAGI_FAKE_CLAUDE_VERSION=9.9.9 exec "+sh.Quote(claude)+" \"$@\"\n")
+				f.config(strings.Replace(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"), claude, old, 1))
+				machine = "fakehost"
+			}
+			e := a.ask(appRequest("preview", id, a.q.here, "server", ""))
+			if e.State != "failed" || !strings.HasPrefix(e.Error, machine+" has Claude Code 9.9.9") {
+				t.Errorf("preview = %+v", e)
+			}
+		})
 	}
 }
 

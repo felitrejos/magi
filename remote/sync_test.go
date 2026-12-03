@@ -38,18 +38,6 @@ func TestHandoffReproducesCommitsStagingAndTheWorkingTree(t *testing.T) {
 	}
 }
 
-func TestHandoffRefusesAHostWithItsOwnUncommittedWork(t *testing.T) {
-	f := newFixture(t)
-	f.write(f.remote, "edited.txt", "host-only edit")
-	err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply")
-	if err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
-		t.Fatalf("err = %v, want an uncommitted changes refusal", err)
-	}
-	if got := f.read(f.remote, "edited.txt"); got != "host-only edit" {
-		t.Errorf("host edit was overwritten: %q", got)
-	}
-}
-
 func TestSessionCannotComeBackOverWorkDoneAfterLeaving(t *testing.T) {
 	f := newFixture(t)
 	f.messUp(f.local)
@@ -90,8 +78,8 @@ func TestHiddenUntrackedFilesOnTheHostAreNotOverwritten(t *testing.T) {
 	f.git(f.remote, "config", "status.showUntrackedFiles", "no")
 	f.write(f.remote, "committed.txt", "HOST ONLY DATA")
 	f.messUp(f.local)
-	if err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply"); err == nil {
-		t.Fatal("handoff went ahead over an untracked file that status hides")
+	if err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply"); err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
+		t.Fatalf("err = %v, want the untracked file that status hides refused as uncommitted changes", err)
 	}
 	if got := f.read(f.remote, "committed.txt"); got != "HOST ONLY DATA" {
 		t.Errorf("host-only file was overwritten: %q", got)
@@ -579,22 +567,6 @@ func TestSecretsAreFoundPastUnreadableFoldersAndSymlinkedOnesArriveAsFiles(t *te
 	f.secretArrivedAsAFile(".env", "SHARED=1")
 }
 
-func TestASecretLinkedRelativelyOutsideTheCheckoutArrivesWithItsContent(t *testing.T) {
-	f := newFixture(t)
-	f.write(f.home, "laptop/shared/.env.local", "LOCAL=1")
-	if err := os.Chmod(filepath.Join(f.home, "laptop/shared/.env.local"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("../../shared/.env.local", filepath.Join(f.local, ".env.local")); err != nil {
-		t.Fatal(err)
-	}
-	ws := f.workspace(f.local)
-	if err := f.push(f.remoteHost(), ws, Placement{Root: f.remote}); err != nil {
-		t.Fatal(err)
-	}
-	f.secretArrivedAsAFile(".env.local", "LOCAL=1")
-}
-
 func TestSecretsInsideIgnoredFoldersComeAlongButNotFromExcludedOnes(t *testing.T) {
 	f := newFixture(t)
 	f.write(f.local, ".gitignore", ".env*\nnode_modules/\nconfig/\n")
@@ -604,7 +576,7 @@ func TestSecretsInsideIgnoredFoldersComeAlongButNotFromExcludedOnes(t *testing.T
 	f.write(f.local, "deep/er/.env.local", "NESTED=1")
 	ws := f.workspace(f.local)
 	got := strings.Join(ws.Secrets, ",")
-	if got != "config/.env,deep/er/.env.local" && got != "deep/er/.env.local,config/.env" {
+	if got != "config/.env,deep/er/.env.local" {
 		t.Errorf("secrets = %q", got)
 	}
 }

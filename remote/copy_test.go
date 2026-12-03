@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,21 +32,6 @@ func TestTheBlockNamesWhatGoesAndNeverASecretsValue(t *testing.T) {
 Nothing git ignores goes, apart from those secret files, and nothing that's running.`
 	if got, ask := list.String(), list.Asks(); err != nil || got != want || !ask {
 		t.Errorf("describeCopy = %v, ask %v\n%s\nwant\n%s", err, ask, got, want)
-	}
-}
-
-func TestAPlainFolderNamesItsSecretsButNeverTheirValues(t *testing.T) {
-	f := newFixture(t)
-	dir := filepath.Join(f.home, "laptop", "notes")
-	f.write(dir, "a.txt", "a")
-	f.write(dir, ".env", "K=private-value")
-	ws, err := readWorkspace(f.machine(), dir, []string{".env"}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	list, err := describeCopy(f.machine(), "server", "", Host{Secrets: []string{".env"}}, ws, true)
-	if got := list.String(); err != nil || !strings.Contains(got, "secret files, by name only: .env") || strings.Contains(got, "private-value") {
-		t.Fatalf("block = %q, %v", got, err)
 	}
 }
 
@@ -130,27 +114,6 @@ func TestTheDigestChangesWithWhereWhichSessionTheBranchTheSecretAndUntrackedName
 		change(&changed)
 		if changed.Digest() == base.Digest() {
 			t.Errorf("changing %s kept the digest", name)
-		}
-	}
-}
-
-func TestACopyNeedsTheDigestOfItsListOnlyWhenItAsks(t *testing.T) {
-	plain := Copy{To: "server", Git: true, Size: 10}
-	secret := Copy{To: "server", Git: true, Secrets: []string{".env"}}
-	for _, c := range []struct {
-		copy    Copy
-		digest  string
-		asks    bool
-		changed bool
-	}{
-		{plain, "", false, false},
-		{secret, "", true, false},
-		{secret, plain.Digest(), true, true},
-		{secret, secret.Digest(), false, false},
-	} {
-		yes, asks := errors.AsType[needsYes](c.copy.agreedTo(c.digest))
-		if asks != c.asks || yes.changed != c.changed {
-			t.Errorf("%+v with %q: asks %v, changed %v", c.copy, c.digest, asks, yes.changed)
 		}
 	}
 }

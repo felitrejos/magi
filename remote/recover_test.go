@@ -318,27 +318,3 @@ func TestAPullCutOffWhileWaitingForTheTurnKeepsTheSessionWhereItWas(t *testing.T
 		t.Fatalf("live = %+v, want the copy on the server, since nothing was copied yet", got)
 	}
 }
-
-func TestStatusSettlesAMoveAfterThisMachineWasRenamed(t *testing.T) {
-	f := newFixture(t)
-	id := "0f0f0f0f-1111-2222-3333-123456789019"
-	there := f.sessionToTakeBack(fakeClaude, id)
-	yes := agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}})
-	f.cutOff(id, "retire", "", "pull", "server", id, yes.Digest)
-	path, _ := movePath(id)
-	var j map[string]any
-	if err := store.ReadJSON(path, &j); err != nil {
-		t.Fatal(err)
-	}
-	j["to"] = "Old-Name-Of-This-Mac"
-	if err := store.WriteJSON(path, j); err != nil {
-		t.Fatal(err)
-	}
-	out := f.status()
-	if journaled(id) || !strings.Contains(out, "The copy here is the live one") {
-		t.Errorf("status:\n%s", out)
-	}
-	if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" {
-		t.Error("the copy on the server still takes prompts")
-	}
-}

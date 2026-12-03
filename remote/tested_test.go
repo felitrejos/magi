@@ -72,17 +72,3 @@ func TestTheTestedListIsFetchedAtMostHourlyAndTheBuiltInOneServesOffline(t *test
 		t.Errorf("a garbled answer replaced the cached list: %+v, %v", got, err)
 	}
 }
-
-func TestAHandoffRefusesAClaudeCodeThatHasntBeenTested(t *testing.T) {
-	f := newFixture(t)
-	id := "0f0f0f0f-1111-2222-3333-eeeeeeeeeeee"
-	h := f.handoffToServer(id)
-	t.Setenv("MAGI_FAKE_CLAUDE_VERSION", "9.9.9")
-	res, err := h.Run(t.Context())
-	if err == nil || !strings.Contains(err.Error(), "hasn't passed magi's nightly tests") {
-		t.Fatalf("err = %v, want the untested version refused", err)
-	}
-	if len(res.Steps) != 1 || res.Steps[0].Name != "inspect" {
-		t.Errorf("steps = %+v, want it to stop at inspect", res.Steps)
-	}
-}

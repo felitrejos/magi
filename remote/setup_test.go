@@ -193,6 +193,7 @@ func TestUninstallStopsTheWatcherAndRemovesTheBinariesOnly(t *testing.T) {
 	if err := installWatch(io.Discard); err != nil {
 		t.Fatal(err)
 	}
+	f.write(f.home, "service-calls", "")
 	f.write(filepath.Join(f.home, ".magi", "bin"), "magi-1.0.0", "binary")
 	f.write(filepath.Join(f.home, ".magi"), "handoffs.jsonl", "{}\n")
 	if text, failed := f.call("uninstall", nil); failed || !strings.Contains(text, "/plugin") {

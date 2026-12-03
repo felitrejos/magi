@@ -125,8 +125,13 @@ func TestASessionLeftUnreapedCountsAsStopped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sh.Run(f.machine(), sessionScript, "end", strings.TrimSpace(pid), ""); err != nil {
+	pid = strings.TrimSpace(pid)
+	if _, err := sh.Run(f.machine(), sessionScript, "end", pid, ""); err != nil {
 		t.Fatal(err)
+	}
+	state, _ := exec.Command("ps", "-o", "stat=", "-p", pid).Output()
+	if s := strings.TrimSpace(string(state)); s != "" && !strings.HasPrefix(s, "Z") {
+		t.Errorf("claude %s is still running (%s)", pid, s)
 	}
 }
 
