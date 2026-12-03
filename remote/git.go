@@ -49,7 +49,6 @@ const (
 	worktreeRef = "refs/magi/worktree"
 	indexRef    = "refs/magi/index"
 	parkedRef   = "refs/worktree/magi/parked"
-	outPrefix   = "refs/magi/out/"
 )
 
 func readWorkspace(m sh.Machine, cwd string, secretPatterns, exclude []string) (Workspace, error) {
@@ -239,14 +238,6 @@ func checkoutAccepts(m sh.Machine, repo string, ws Workspace) error {
 	return nil
 }
 
-func snapshotRefspecs(g GitState, from func(name, value string) string) []string {
-	specs := []string{from(worktreeRef, g.Worktree), from(indexRef, g.Index)}
-	if g.Head != "" {
-		specs = append(specs, from(handoffRef, g.Head))
-	}
-	return specs
-}
-
 func ensureSubmodule(m sh.Machine, repo string, sub Workspace) error {
 	out, err := sh.Run(m, submoduleScript, repo, sub.Subpath, sub.Git.Origin)
 	if err != nil || len(out) == 0 {
@@ -281,10 +272,8 @@ func seedLFS(from, to sh.Machine, ws Workspace, repo string) error {
 	return err
 }
 
-type sendObjects func(ws Workspace, repo string) error
-
-func syncGit(from, to sh.Machine, ws Workspace, repo, mode string, send sendObjects) error {
-	if err := send(ws, repo); err != nil {
+func sendGit(from, to sh.Machine, ws Workspace, repo, mode string) error {
+	if err := sendObjects(from, to, ws, repo); err != nil {
 		return errors.Join(err, dropRefs(to, repo))
 	}
 	if err := seedLFS(from, to, ws, repo); err != nil {
@@ -294,13 +283,13 @@ func syncGit(from, to sh.Machine, ws Workspace, repo, mode string, send sendObje
 	if _, err := sh.Run(to, checkoutScript, append([]string{mode, repo, g.Head, g.Worktree, g.Index, g.Branch}, ws.Exclude...)...); err != nil {
 		return errors.Join(err, dropRefs(to, repo))
 	}
-	if err := finishGit(from, to, ws, repo, mode, send); err != nil {
+	if err := finishGit(from, to, ws, repo, mode); err != nil {
 		return errors.Join(err, park(to, repo, ws))
 	}
 	return nil
 }
 
-func finishGit(from, to sh.Machine, ws Workspace, repo, mode string, send sendObjects) error {
+func finishGit(from, to sh.Machine, ws Workspace, repo, mode string) error {
 	if ws.LFSStore != "" && ws.Git.Head != "" {
 		if _, err := sh.Run(to, `cd -- "$1" && if git lfs version >/dev/null 2>&1 && git config --get filter.lfs.clean >/dev/null; then git lfs checkout >&2; fi`, repo); err != nil {
 			return err
@@ -316,118 +305,45 @@ func finishGit(from, to sh.Machine, ws Workspace, repo, mode string, send sendOb
 		if err := ensureSubmodule(to, repo, sub); err != nil {
 			return fmt.Errorf("submodule %s: %w", sub.Subpath, err)
 		}
-		if err := syncGit(from, to, sub, repo+"/"+sub.Subpath, mode, send); err != nil {
+		if err := sendGit(from, to, sub, repo+"/"+sub.Subpath, mode); err != nil {
 			return fmt.Errorf("submodule %s: %w", sub.Subpath, err)
 		}
 	}
 	return nil
 }
 
-func pushGit(local *sh.Local, remote *sh.Remote, ws Workspace, remoteRepo string) error {
-	return sendGit(local, remote, ws, remoteRepo, "apply")
-}
-
-func sendGit(local *sh.Local, remote *sh.Remote, ws Workspace, remoteRepo, mode string) error {
-	return syncGit(local, remote, ws, remoteRepo, mode, func(ws Workspace, repo string) error {
-		refspecs := snapshotRefspecs(*ws.Git, func(ref, id string) string { return id + ":" + ref })
-		_, err := sh.Run(local, `dir=$1 to=$3; export GIT_SSH_COMMAND="$2"; shift 3; cd -- "$dir" || exit
-if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git push --quiet --force --no-verify --receive-pack='git -c receive.shallowUpdate=true receive-pack' "$to" "$1" || exit; fi
-git push --quiet --force --no-verify "$to" "$@"`,
-			append([]string{ws.Root, remote.SSHCommand(), remote.Name() + ":" + repo}, refspecs...)...)
-		return err
-	})
-}
-
-func pullGit(remote *sh.Remote, local *sh.Local, ws Workspace, localRepo string) error {
-	return syncGit(remote, local, ws, localRepo, "apply", func(ws Workspace, repo string) error {
-		refs, err := markOutgoing(remote, ws)
-		if err != nil {
-			return err
-		}
-		args := []string{repo, remote.SSHCommand(), remote.Name() + ":" + ws.Root}
-		for _, o := range refs {
-			args = append(args, "+"+o.name+":"+o.ref)
-		}
-		_, fetchErr := sh.Run(local, `dir=$1 ssh=$2; shift 2; cd -- "$dir" && GIT_SSH_COMMAND=$ssh git fetch --quiet --atomic --update-shallow --no-tags "$@"`, args...)
-		return errors.Join(fetchErr, dropOutgoing(remote, ws.Root, refs))
-	})
-}
-
-const updateRefsScript = `cd -- "$1" && shift && while [ $# -gt 0 ]; do git update-ref "$1" "$2" || exit; shift 2; done`
-
-type outgoing struct{ name, ref, id string }
-
-func markOutgoing(m sh.Machine, ws Workspace) ([]outgoing, error) {
-	var refs []outgoing
-	mark := []string{ws.Root}
-	for _, spec := range snapshotRefspecs(*ws.Git, func(ref, id string) string { return ref + " " + id }) {
-		ref, id, _ := strings.Cut(spec, " ")
-		o := outgoing{name: outPrefix + baseName(ref), ref: ref, id: id}
-		refs, mark = append(refs, o), append(mark, o.name, o.id)
-	}
-	_, err := sh.Run(m, updateRefsScript, mark...)
-	return refs, err
-}
-
-func dropOutgoing(m sh.Machine, repo string, refs []outgoing) error {
-	names := make([]string, len(refs))
-	for i, o := range refs {
-		names[i] = o.name
-	}
-	return deleteRefs(m, repo, names...)
-}
-
-const bundleScript = `cd -- "$1" || exit
-shift
-{ printf '%s\n' "$@"; git cat-file --batch-check='%(objectname) %(objecttype)' | awk '$2 == "commit" { print "^" $1 }'; } | git bundle create --quiet - --stdin`
-
-const fetchBundleScript = `cd -- "$1" || exit
+const packScript = `cd -- "$1" || exit
 shift
 shallow=$(git rev-parse --git-path shallow) || exit
-while [ "$1" != -- ]; do
-  git cat-file -e "$1^{commit}" 2>/dev/null || printf '%s\n' "$1" >> "$shallow" || exit
-  shift
-done
-shift
-bundle=$(mktemp "$(git rev-parse --git-dir)/magi-bundle.XXXXXX") || exit
-trap 'rm -f "$bundle"' EXIT
-trap 'exit 1' HUP INT TERM
-cat > "$bundle" || exit
-n=$(($# / 3))
-while [ "$n" -gt 0 ]; do
-  if git cat-file -e "$3^{commit}" 2>/dev/null; then
-    git update-ref "$2" "$3" || exit
-  else
-    set -- "$@" "+$1:$2"
-  fi
-  shift 3
-  n=$((n - 1))
-done
-[ $# -eq 0 ] || git fetch --quiet --atomic --no-tags "$bundle" "$@"`
+if [ -f "$shallow" ]; then cat -- "$shallow" || exit; fi
+echo --
+{ printf '%s\n' "$@"; git cat-file --batch-check='%(objectname) %(objecttype)' | awk '$2 == "commit" { print "^" $1 }'; } | git pack-objects --stdout --revs --thin --quiet`
 
-func relayGit(from, to sh.Machine, ws Workspace, repo string) error {
-	return syncGit(from, to, ws, repo, "apply", func(ws Workspace, repo string) error {
-		tips, err := sh.Run(to, `git -C "$1" for-each-ref --format='%(objectname)' refs/heads refs/remotes`, repo)
-		if err != nil {
-			return err
-		}
-		boundary, err := sh.Run(from, `cd -- "$1" && shallow=$(git rev-parse --git-path shallow) && if [ -f "$shallow" ]; then cat -- "$shallow"; fi`, ws.Root)
-		if err != nil {
-			return err
-		}
-		refs, err := markOutgoing(from, ws)
-		if err != nil {
-			return err
-		}
-		names, wanted := []string{ws.Root}, slices.Concat([]string{repo}, strings.Fields(string(boundary)), []string{"--"})
-		for _, o := range refs {
-			names, wanted = append(names, o.name), append(wanted, o.name, o.ref, o.id)
-		}
-		bundle := from.Command(bundleScript, names...)
-		bundle.Stdin = bytes.NewReader(tips)
-		fetch := to.Command(fetchBundleScript, wanted...)
-		return errors.Join(sh.Pipe("git bundle", from, bundle, to, fetch), dropOutgoing(from, ws.Root, refs))
-	})
+const unpackScript = `cd -- "$1" || exit
+shift
+shallow=$(git rev-parse --git-path shallow) || exit
+while IFS= read -r line && [ "$line" != -- ]; do
+  git cat-file -e "$line^{commit}" 2>/dev/null </dev/null || printf '%s\n' "$line" >> "$shallow" || exit
+done
+git index-pack --stdin --fix-thin >/dev/null || exit
+while [ $# -gt 0 ]; do
+  printf 'update %s %s\n' "$1" "$2"
+  shift 2
+done | git update-ref --stdin`
+
+func sendObjects(from, to sh.Machine, ws Workspace, repo string) error {
+	tips, err := sh.Run(to, `git -C "$1" for-each-ref --format='%(objectname)' refs/heads refs/remotes`, repo)
+	if err != nil {
+		return err
+	}
+	g := ws.Git
+	ids, refs := []string{ws.Root, g.Worktree, g.Index}, []string{repo, worktreeRef, g.Worktree, indexRef, g.Index}
+	if g.Head != "" {
+		ids, refs = append(ids, g.Head), append(refs, handoffRef, g.Head)
+	}
+	pack := from.Command(packScript, ids...)
+	pack.Stdin = bytes.NewReader(tips)
+	return sh.Pipe("git pack", from, pack, to, to.Command(unpackScript, refs...))
 }
 
 func dropRefs(m sh.Machine, repo string) error {

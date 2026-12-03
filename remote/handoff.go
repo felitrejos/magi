@@ -217,13 +217,7 @@ func (r *moveRun) stop() error {
 }
 
 func (r *moveRun) syncRepo() error {
-	switch {
-	case r.source.here():
-		return pushGit(r.local, r.to.(*sh.Remote), r.ws, r.where.Root)
-	case r.destination.here():
-		return pullGit(r.from.(*sh.Remote), r.local, r.ws, r.where.Root)
-	}
-	return relayGit(r.from, r.to, r.ws, r.where.Root)
+	return sendGit(r.from, r.to, r.ws, r.where.Root, "apply")
 }
 
 func (r *moveRun) land(sidecar string) error {

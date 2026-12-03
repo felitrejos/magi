@@ -85,11 +85,12 @@ host, and a `:port` there is passed to `ssh` as `-p`. A Rex host with no
 `ssh://` endpoint can't be used. Every connection has
 `BatchMode=yes`, so it never asks for a password. magi sets no host key
 options, so your SSH config and `known_hosts` decide which hosts are
-trusted, and an unknown host fails to connect. Git objects travel with
-`git push` and `git fetch`, files as a `tar` stream. A move between two
-other machines passes through this Mac: the git objects go as a git
-bundle and the files as the same `tar` stream, piped from one
-machine's `ssh` into the other's without being written to disk here.
+trusted, and an unknown host fails to connect. Git objects travel as a
+pack, from `git pack-objects` on the machine they leave into
+`git index-pack` on the one they reach, and files as a `tar` stream.
+A move between two other machines passes through this Mac: both are
+piped from one machine's `ssh` into the other's without being written
+to disk here.
 
 magi never forwards your SSH agent unless you set `forward_ssh_agent`
 for a machine. Then, while a task or moved session magi started there

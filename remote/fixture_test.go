@@ -205,7 +205,7 @@ func (f *fixture) machine() *sh.Local {
 
 func (f *fixture) push(r *sh.Remote, ws Workspace, where Placement) error {
 	l := f.machine()
-	return syncProject(l, r, ws, where, nil, func() error { return pushGit(l, r, ws, where.Root) })
+	return syncProject(l, r, ws, where, nil, func() error { return sendGit(l, r, ws, where.Root, "apply") })
 }
 
 func (f *fixture) workspace(dir string) Workspace {

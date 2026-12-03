@@ -19,7 +19,7 @@ func TestHandoffReproducesCommitsStagingAndTheWorkingTree(t *testing.T) {
 	f := newFixture(t)
 	f.messUp(f.local)
 	ws := f.workspace(f.local)
-	if err := pushGit(f.machine(), f.remoteHost(), ws, f.remote); err != nil {
+	if err := sendGit(f.machine(), f.remoteHost(), ws, f.remote, "apply"); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := f.git(f.remote, "rev-parse", "HEAD"), f.git(f.local, "rev-parse", "HEAD"); got != want {
@@ -41,7 +41,7 @@ func TestHandoffReproducesCommitsStagingAndTheWorkingTree(t *testing.T) {
 func TestHandoffRefusesAHostWithItsOwnUncommittedWork(t *testing.T) {
 	f := newFixture(t)
 	f.write(f.remote, "edited.txt", "host-only edit")
-	err := pushGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote)
+	err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply")
 	if err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
 		t.Fatalf("err = %v, want an uncommitted changes refusal", err)
 	}
@@ -54,14 +54,14 @@ func TestSessionCannotComeBackOverWorkDoneAfterLeaving(t *testing.T) {
 	f := newFixture(t)
 	f.messUp(f.local)
 	out := f.workspace(f.local)
-	if err := pushGit(f.machine(), f.remoteHost(), out, f.remote); err != nil {
+	if err := sendGit(f.machine(), f.remoteHost(), out, f.remote, "apply"); err != nil {
 		t.Fatal(err)
 	}
 	if err := park(f.machine(), out.Root, out); err != nil {
 		t.Fatal(err)
 	}
 	f.write(f.local, "written-after.txt", "keep me")
-	err := pushGit(f.machine(), f.remoteHost(), f.workspace(f.remote), f.local)
+	err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.remote), f.local, "apply")
 	if err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
 		t.Fatalf("err = %v, want a refusal", err)
 	}
@@ -74,10 +74,10 @@ func TestARetryAfterAFailedHandoffIsAccepted(t *testing.T) {
 	f := newFixture(t)
 	f.messUp(f.local)
 	ws := f.workspace(f.local)
-	if err := pushGit(f.machine(), f.remoteHost(), ws, f.remote); err != nil {
+	if err := sendGit(f.machine(), f.remoteHost(), ws, f.remote, "apply"); err != nil {
 		t.Fatal(err)
 	}
-	if err := pushGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote); err != nil {
+	if err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply"); err != nil {
 		t.Fatalf("a second attempt with the same changes was refused: %v", err)
 	}
 	if got, want := f.git(f.remote, "status", "--porcelain"), f.git(f.local, "status", "--porcelain"); got != want {
@@ -90,7 +90,7 @@ func TestHiddenUntrackedFilesOnTheHostAreNotOverwritten(t *testing.T) {
 	f.git(f.remote, "config", "status.showUntrackedFiles", "no")
 	f.write(f.remote, "committed.txt", "HOST ONLY DATA")
 	f.messUp(f.local)
-	if err := pushGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote); err == nil {
+	if err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply"); err == nil {
 		t.Fatal("handoff went ahead over an untracked file that status hides")
 	}
 	if got := f.read(f.remote, "committed.txt"); got != "HOST ONLY DATA" {
@@ -104,7 +104,7 @@ func TestIgnoredFilesOnTheHostAreNotOverwritten(t *testing.T) {
 	f.write(f.remote, ".git/info/exclude", "*.md\n")
 	f.write(f.remote, odd, "host notes")
 	f.write(f.local, odd, "laptop notes")
-	err := pushGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote)
+	err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply")
 	if err == nil || !strings.Contains(err.Error(), "would be overwritten") {
 		t.Fatalf("err = %v, want a refusal", err)
 	}
@@ -264,7 +264,7 @@ func TestHandoffRefusesADivergedBranchWithoutRunningItsName(t *testing.T) {
 	f.git(f.remote, "add", "host.txt")
 	f.git(f.remote, "commit", "-q", "-m", "host only")
 
-	err := pushGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote)
+	err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply")
 	if err == nil || !strings.Contains(err.Error(), "has commits this machine does not") {
 		t.Fatalf("err = %v, want divergence refusal", err)
 	}
@@ -293,7 +293,7 @@ func TestHandoffCreatesACloneForAProjectTheHostDoesNotHave(t *testing.T) {
 	if err := createClone(r, dir, ws.Git.Origin); err != nil {
 		t.Fatal(err)
 	}
-	if err := pushGit(f.machine(), r, ws, dir); err != nil {
+	if err := sendGit(f.machine(), r, ws, dir, "apply"); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := f.git(dir, "status", "--porcelain"), f.git(f.local, "status", "--porcelain"); got != want {
@@ -364,7 +364,7 @@ func TestARepositoryWithoutCommitsIsHandedOffTwiceAndComesBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pullGit(r, home, there, empty); err != nil {
+	if err := sendGit(r, home, there, empty, "apply"); err != nil {
 		t.Fatalf("coming back without commits: %v", err)
 	}
 	if err := park(r, dir, there); err != nil {
@@ -393,7 +393,7 @@ func TestARepositoryWithoutCommitsIsHandedOffTwiceAndComesBack(t *testing.T) {
 	if err := checkoutAccepts(home, where.Root, back); err != nil {
 		t.Fatal(err)
 	}
-	if err := pullGit(r, home, back, empty); err != nil {
+	if err := sendGit(r, home, back, empty, "apply"); err != nil {
 		t.Fatalf("pulling back: %v", err)
 	}
 	if got := f.git(empty, "log", "--format=%s"); got != "first commit, made on the server" {
@@ -451,7 +451,7 @@ func TestUncommittedLFSFilesArriveWithTheirContent(t *testing.T) {
 	if strings.Join(ws.LFS, ",") != "model.bin" {
 		t.Fatalf("LFS = %v, want model.bin", ws.LFS)
 	}
-	if err := pushGit(f.machine(), f.remoteHost(), ws, f.remote); err != nil {
+	if err := sendGit(f.machine(), f.remoteHost(), ws, f.remote, "apply"); err != nil {
 		t.Fatal(err)
 	}
 	if blob := f.git(f.remote, "cat-file", "-p", ws.Git.Worktree+":model.bin"); !strings.HasPrefix(blob, "version https://git-lfs") {
@@ -753,43 +753,28 @@ func TestAShallowCloneHandsOffIntoANewFolderFilledFromOriginWhenItCanBeReached(t
 }
 
 func TestAShallowCloneArrivesWhereItsHistoryIsMissing(t *testing.T) {
-	for name, move := range map[string]func(*sh.Remote, *sh.Local, Workspace, string) error{
-		"taken back": pullGit,
-		"relayed":    func(r *sh.Remote, l *sh.Local, ws Workspace, repo string) error { return relayGit(r, l, ws, repo) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t)
-			shallow := filepath.Join(f.home, "developer", "shallow", "api")
-			f.shallowClone(shallow)
-			r := f.remoteHost()
-			ws, err := readWorkspace(r, shallow, nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			fresh := filepath.Join(f.home, "laptop", "shallow", "api")
-			f.git(f.home, "init", "-q", "-b", "main", fresh)
-			if err := move(r, f.machine(), ws, fresh); err != nil {
-				t.Fatalf("moving a shallow clone: %v", err)
-			}
-			if got := f.git(fresh, "rev-list", "HEAD"); got != ws.Git.Head {
-				t.Errorf("history where it arrived = %s, want only %s", got, ws.Git.Head)
-			}
-			if got := f.read(fresh, "wip.txt"); got != "uncommitted" {
-				t.Errorf("wip.txt = %q", got)
-			}
-		})
+	f := newFixture(t)
+	shallow := filepath.Join(f.home, "developer", "shallow", "api")
+	f.shallowClone(shallow)
+	r := f.remoteHost()
+	ws, err := readWorkspace(r, shallow, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh := filepath.Join(f.home, "laptop", "shallow", "api")
+	f.git(f.home, "init", "-q", "-b", "main", fresh)
+	if err := sendGit(r, f.machine(), ws, fresh, "apply"); err != nil {
+		t.Fatalf("moving a shallow clone: %v", err)
+	}
+	if got := f.git(fresh, "rev-list", "HEAD"); got != ws.Git.Head {
+		t.Errorf("history where it arrived = %s, want only %s", got, ws.Git.Head)
+	}
+	if got := f.read(fresh, "wip.txt"); got != "uncommitted" {
+		t.Errorf("wip.txt = %q", got)
 	}
 }
 
-func (f *fixture) rejectIndexRef() {
-	f.t.Helper()
-	f.tool("hook", "#!/bin/sh\n[ \"$1\" != refs/magi/index ]\n")
-	if err := os.Rename(filepath.Join(f.home, "bin", "hook"), filepath.Join(f.remote, ".git", "hooks", "update")); err != nil {
-		f.t.Fatal(err)
-	}
-}
-
-func TestARefTheServerRejectsLeavesNoneOfTheSnapshotPushed(t *testing.T) {
+func TestARefThatCannotBeWrittenLeavesNoneOfTheSnapshotSent(t *testing.T) {
 	for _, shallow := range []bool{false, true} {
 		f := newFixture(t)
 		repo := f.local
@@ -799,29 +784,13 @@ func TestARefTheServerRejectsLeavesNoneOfTheSnapshotPushed(t *testing.T) {
 		} else {
 			f.write(repo, "kept.txt", "edited")
 		}
-		f.rejectIndexRef()
-		if err := pushGit(f.machine(), f.remoteHost(), f.workspace(repo), f.remote); err == nil {
-			t.Fatalf("shallow=%v: the push succeeded although the server rejected a ref", shallow)
+		f.write(filepath.Join(f.remote, ".git", "refs", "magi"), "index.lock", "")
+		if err := sendGit(f.machine(), f.remoteHost(), f.workspace(repo), f.remote, "apply"); err == nil {
+			t.Fatalf("shallow=%v: the sync succeeded although a ref was locked", shallow)
 		}
 		if refs := f.git(f.remote, "for-each-ref", "refs/magi"); refs != "" {
 			t.Errorf("shallow=%v: the server kept part of the snapshot:\n%s", shallow, refs)
 		}
-	}
-}
-func TestARefThatCannotBeWrittenLeavesNoneOfTheSnapshotFetched(t *testing.T) {
-	f := newFixture(t)
-	f.write(f.remote, "kept.txt", "edited on the server")
-	r := f.remoteHost()
-	back, err := readWorkspace(r, f.remote, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.write(filepath.Join(f.local, ".git", "refs", "magi"), "index.lock", "")
-	if err := pullGit(r, f.machine(), back, f.local); err == nil {
-		t.Fatal("the fetch succeeded although a ref was locked")
-	}
-	if refs := f.git(f.local, "for-each-ref", "refs/magi"); refs != "" {
-		t.Errorf("the laptop kept part of the snapshot:\n%s", refs)
 	}
 }
 
@@ -843,7 +812,7 @@ func TestACheckoutThatFailsLeavesTheBranchWhereItWas(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(locked, 0o755) })
-	if err := pushGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote); err == nil {
+	if err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply"); err == nil {
 		t.Fatal("the handoff succeeded into a read-only folder")
 	}
 	if got := f.git(f.remote, "rev-parse", "main"); got != before {
@@ -869,7 +838,7 @@ func TestACorruptLFSObjectIsCaughtAndRemoved(t *testing.T) {
 	if err := os.WriteFile(objects[0], []byte("bit rot"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := pushGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote)
+	err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply")
 	if err == nil || !strings.Contains(err.Error(), "corrupted") {
 		t.Fatalf("err = %v, want the corrupt object reported", err)
 	}
