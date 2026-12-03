@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -39,32 +38,19 @@ type moveJournal struct {
 	Where          Placement `json:"where"`
 	Tab            *sh.Tab   `json:"tab,omitempty"`
 	Retirer        int       `json:"retirer,omitempty"`
-	released       *releasedJournal
-}
 
-type releasedJournal struct {
-	Host             string `json:"host"`
-	LocalTranscript  string `json:"local_transcript"`
-	RemoteTranscript string `json:"remote_transcript"`
-}
-
-func (j *moveJournal) UnmarshalJSON(data []byte) error {
-	type journal moveJournal
-	if err := json.Unmarshal(data, (*journal)(j)); err != nil || j.From != "" {
-		return err
-	}
-	j.released = &releasedJournal{}
-	return json.Unmarshal(data, j.released)
+	Host             string `json:"host,omitempty"`
+	LocalTranscript  string `json:"local_transcript,omitempty"`
+	RemoteTranscript string `json:"remote_transcript,omitempty"`
 }
 
 func (j *moveJournal) fromRelease(here string) {
-	old := j.released
 	switch {
-	case old == nil:
+	case j.From != "":
 	case j.Kind == "push":
-		j.From, j.To, j.FromTranscript, j.ToTranscript = here, old.Host, old.LocalTranscript, old.RemoteTranscript
+		j.From, j.To, j.FromTranscript, j.ToTranscript = here, j.Host, j.LocalTranscript, j.RemoteTranscript
 	case j.Kind == "pull":
-		j.From, j.To, j.FromTranscript, j.ToTranscript = old.Host, here, old.RemoteTranscript, old.LocalTranscript
+		j.From, j.To, j.FromTranscript, j.ToTranscript = j.Host, here, j.RemoteTranscript, j.LocalTranscript
 	}
 }
 

@@ -228,28 +228,22 @@ func TestAMoveWhoseUndoCantReachTheHostIsSettledOnceItAnswers(t *testing.T) {
 }
 
 func TestAMoveCutOffAtTheStopIsSettledHere(t *testing.T) {
-	f := newFixture(t)
-	f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
-	id := "0f0f0f0f-1111-2222-3333-123456789014"
-	f.localSession(id, "idle")
-	f.cutOff(id, "stop", "", "move", id, "server")
-	out := f.status()
-	if journaled(id) || !strings.Contains(out, "The copy here is the live one") || strings.Contains(out, "it created on") {
-		t.Errorf("status:\n%s", out)
-	}
-}
-
-func TestAMoveCutOffByMagi111IsStillSettledHere(t *testing.T) {
-	f := newFixture(t)
-	f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
-	id := "0f0f0f0f-1111-2222-3333-123456789015"
-	f.localSession(id, "idle")
-	f.cutOff(id, "stop", "", "move", id, "server")
-	f.asWrittenByMagi111(id)
-	if out := f.status(); journaled(id) || !strings.Contains(out, "The copy here is the live one") {
-		t.Errorf("status:\n%s", out)
+	for _, byMagi111 := range []bool{false, true} {
+		t.Run(fmt.Sprint("written by magi 1.1.1: ", byMagi111), func(t *testing.T) {
+			f := newFixture(t)
+			f.serverHome()
+			f.moveHost(fakeClaudeThatStarts)
+			id := "0f0f0f0f-1111-2222-3333-123456789014"
+			f.localSession(id, "idle")
+			f.cutOff(id, "stop", "", "move", id, "server")
+			if byMagi111 {
+				f.asWrittenByMagi111(id)
+			}
+			out := f.status()
+			if journaled(id) || !strings.Contains(out, "The copy here is the live one") || strings.Contains(out, "it created on") {
+				t.Errorf("status:\n%s", out)
+			}
+		})
 	}
 }
 
