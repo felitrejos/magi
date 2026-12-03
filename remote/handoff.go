@@ -160,48 +160,39 @@ func (e end) here() bool {
 	return e.host == nil
 }
 
-type direction struct {
-	source, destination end
-	budget              time.Duration
-	verb                string
-	inspect             func(ctx context.Context) error
-	stop                func() error
-	syncRepo            func() error
-	land                func(sidecar string) error
-}
-
 type moveRun struct {
 	Move
-	direction
-	parent     context.Context
-	st         stepper
-	res        Result
-	local      *sh.Local
-	from, to   sh.Machine
-	fromRoots  []string
-	toRoots    []string
-	ws         Workspace
-	where      Placement
-	toDir      string
-	project    *Project
-	followed   *forwardRecord
-	status     string
-	tab        sh.Tab
-	list       Copy
-	launchedAt time.Time
-	stopped    bool
-	j          *moveJournal
+	source      end
+	destination end
+	parent      context.Context
+	st          stepper
+	res         Result
+	local       *sh.Local
+	from, to    sh.Machine
+	fromRoots   []string
+	toRoots     []string
+	ws          Workspace
+	where       Placement
+	toDir       string
+	project     *Project
+	followed    *forwardRecord
+	status      string
+	tab         sh.Tab
+	list        Copy
+	launchedAt  time.Time
+	stopped     bool
+	j           *moveJournal
 }
 
 func (m Move) Run(parent context.Context) (Result, error) {
 	r := &moveRun{Move: m, parent: parent, st: stepper{progress: m.Progress}, res: Result{Kind: m.Kind, Session: m.Session.ID}}
 	switch m.Kind {
 	case "pull":
-		r.direction = r.pulling()
+		r.source = end{m.HostName, &r.Host}
 	case "relay":
-		r.direction = r.relaying()
+		r.source, r.destination = end{m.HostName, &r.Host}, end{m.Target, &r.TargetHost}
 	default:
-		r.direction = r.pushing()
+		r.destination = end{m.HostName, &r.Host}
 	}
 	err := r.run()
 	r.res.Steps = r.st.steps
@@ -211,41 +202,38 @@ func (m Move) Run(parent context.Context) (Result, error) {
 	return r.res, err
 }
 
-func (r *moveRun) pushing() direction {
-	return direction{
-		destination: end{r.HostName, &r.Host},
-		budget:      prepareBudget,
-		verb:        "Moving",
-		inspect:     r.inspectPush,
-		stop:        r.stopHere,
-		syncRepo:    func() error { return pushGit(r.local, r.to.(*sh.Remote), r.ws, r.where.Root) },
-		land:        r.push,
+func (r *moveRun) budget() time.Duration {
+	if r.source.here() {
+		return prepareBudget
 	}
+	return pullBudget
 }
 
-func (r *moveRun) pulling() direction {
-	return direction{
-		source:   end{r.HostName, &r.Host},
-		budget:   pullBudget,
-		verb:     "Bringing",
-		inspect:  r.inspectPull,
-		stop:     r.stopThere,
-		syncRepo: func() error { return pullGit(r.from.(*sh.Remote), r.local, r.ws, r.where.Root) },
-		land:     r.pull,
+func (r *moveRun) stop() error {
+	if r.source.here() {
+		return r.stopHere()
 	}
+	return r.stopThere()
 }
 
-func (r *moveRun) relaying() direction {
-	return direction{
-		source:      end{r.HostName, &r.Host},
-		destination: end{r.Target, &r.TargetHost},
-		budget:      pullBudget,
-		verb:        "Moving",
-		inspect:     r.inspectRelay,
-		stop:        r.stopThere,
-		syncRepo:    func() error { return relayGit(r.from, r.to, r.ws, r.where.Root) },
-		land:        r.relay,
+func (r *moveRun) syncRepo() error {
+	switch {
+	case r.source.here():
+		return pushGit(r.local, r.to.(*sh.Remote), r.ws, r.where.Root)
+	case r.destination.here():
+		return pullGit(r.from.(*sh.Remote), r.local, r.ws, r.where.Root)
 	}
+	return relayGit(r.from, r.to, r.ws, r.where.Root)
+}
+
+func (r *moveRun) land(sidecar string) error {
+	switch {
+	case r.source.here():
+		return r.push(sidecar)
+	case r.destination.here():
+		return r.pull(sidecar)
+	}
+	return r.relay(sidecar)
 }
 
 func (r *moveRun) use(ctx context.Context) {
@@ -267,7 +255,7 @@ func (r *moveRun) forwardAgent() bool {
 }
 
 func (r *moveRun) run() error {
-	ctx, cancel := context.WithTimeout(r.parent, r.budget)
+	ctx, cancel := context.WithTimeout(r.parent, r.budget())
 	defer cancel()
 	if err := r.st.run("inspect", func() error { return r.inspect(ctx) }); err != nil {
 		return err
@@ -295,7 +283,7 @@ func (r *moveRun) run() error {
 			return r.abandon(err)
 		}
 		r.stopped = r.Session.Live != nil
-		ctx, cancel := context.WithTimeout(r.parent, r.budget)
+		ctx, cancel := context.WithTimeout(r.parent, r.budget())
 		defer cancel()
 		r.use(ctx)
 		if err := r.st.run("recheck", r.recheck); err != nil {
@@ -339,14 +327,25 @@ func (r *moveRun) run() error {
 	return r.land(sidecar)
 }
 
-func (r *moveRun) inspectPush(ctx context.Context) error {
+func (r *moveRun) inspect(ctx context.Context) error {
 	if err := r.connect(ctx); err != nil {
 		return err
 	}
-	if err := r.plan(); err != nil {
+	if err := r.findSession(); err != nil {
 		return err
 	}
-	return r.refuseRunningThere()
+	if !r.destination.here() {
+		if err := r.plan(); err != nil {
+			return err
+		}
+		return r.refuseRunningThere()
+	}
+	w, err := readWanted(r.from, r.Session.ID)
+	if err != nil {
+		return err
+	}
+	r.Note, r.Digest = w.Note, cmp.Or(r.Digest, w.Digest)
+	return r.plan()
 }
 
 func (r *moveRun) refuseRunningThere() error {
@@ -360,38 +359,17 @@ func (r *moveRun) refuseRunningThere() error {
 	return nil
 }
 
-func (r *moveRun) inspectPull(ctx context.Context) error {
-	if err := r.findThere(ctx); err != nil {
-		return err
-	}
-	w, err := readWanted(r.from, r.Session.ID)
-	if err != nil {
-		return err
-	}
-	r.Note, r.Digest = w.Note, cmp.Or(r.Digest, w.Digest)
-	return r.plan()
-}
-
-func (r *moveRun) inspectRelay(ctx context.Context) error {
-	if err := r.findThere(ctx); err != nil {
-		return err
-	}
-	if err := r.plan(); err != nil {
-		return err
-	}
-	return r.refuseRunningThere()
-}
-
-func (r *moveRun) findThere(ctx context.Context) error {
-	if err := r.connect(ctx); err != nil {
-		return err
-	}
-	if r.destination.here() && len(r.toRoots) == 0 {
-		return errors.New("local_roots isn't set in magi's config, so magi doesn't know where projects go on this machine; call setup_machine with local_roots")
-	}
-	r.followed = currentForward(r.Session.ID)
+func (r *moveRun) findSession() error {
 	var err error
-	r.Session, err = findSession(r.from, r.Session.ID)
+	switch {
+	case r.source.here() && r.Session.Transcript == "":
+		r.Session, err = findLocalSession(r.local, r.Session.ID)
+	case r.destination.here() && len(r.toRoots) == 0:
+		err = errors.New("local_roots isn't set in magi's config, so magi doesn't know where projects go on this machine; call setup_machine with local_roots")
+	case !r.source.here():
+		r.followed = currentForward(r.Session.ID)
+		r.Session, err = findSession(r.from, r.Session.ID)
+	}
 	return err
 }
 
@@ -543,7 +521,7 @@ func (r *moveRun) push(sidecar string) error {
 		return err
 	}
 	r.res.note(appendLog(r.logEntry()))
-	retirer, err := r.Retire()
+	retirer, err := r.retire()
 	if err != nil {
 		return r.undo(fmt.Errorf("closing the session here failed, so the copy on %s was stopped: %w", r.res.To, err))
 	}
@@ -552,6 +530,15 @@ func (r *moveRun) push(sidecar string) error {
 		r.res.note(r.j.at("retire"))
 	}
 	return nil
+}
+
+func (r *moveRun) retire() (int, error) {
+	if r.Retire != nil {
+		return r.Retire()
+	}
+	finish, cancel := context.WithTimeout(context.Background(), finishBudget)
+	defer cancel()
+	return retire(r.local.With(finish), r.res.To, r.Session.ID, r.Session.Transcript, 0)
 }
 
 func (r *moveRun) pull(sidecar string) error {
@@ -716,7 +703,7 @@ func (r *moveRun) reopen(err error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 	defer cancel()
 	name := baseName(r.Session.Cwd)
-	command := resumeCommand(r.from.Claude(), r.Session.ID, name, fmt.Sprintf("[magi] %s this session to %s failed (%v), so this session carries on here.", r.verb, r.res.To, err))
+	command := resumeCommand(r.from.Claude(), r.Session.ID, name, fmt.Sprintf("[magi] Moving this session to %s failed (%v), so this session carries on here.", r.res.To, err))
 	group := groupOf(r.Session.Cwd, r.fromRoots, r.from.Home())
 	tab, openErr := (sh.Rex{Machine: r.from.With(ctx)}).Start(group, tabLabel(name), r.Session.Cwd, command, false)
 	if openErr != nil {

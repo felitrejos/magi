@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,28 +28,6 @@ type remoteSession struct {
 	Transcript string
 	Cwd        string
 	Live       *liveSession
-}
-
-func pullHere(m Move) (Result, error) {
-	m.Kind = "pull"
-	return moveFromHost(m)
-}
-
-func moveFromHost(m Move) (Result, error) {
-	host, err := loadHost(m.HostName)
-	if err != nil {
-		return Result{}, err
-	}
-	unlock, err := lockMove(m.Session.ID)
-	if err != nil {
-		return Result{}, err
-	}
-	defer unlock()
-	if err := recoverBefore(m.Session.ID, m.HostName); err != nil {
-		return Result{}, err
-	}
-	m.Host = host
-	return m.Run(context.Background())
 }
 
 func findSession(r sh.Machine, id string) (remoteSession, error) {

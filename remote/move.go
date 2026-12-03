@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
@@ -27,49 +26,43 @@ func moveBetween(here, from, to string, m Move) (Result, error) {
 		m.HostName = from
 		return pullHere(m)
 	}
-	m.HostName, m.Target = from, to
-	return relayHere(m)
+	m.Kind, m.HostName, m.Target = "relay", from, to
+	return moveHere(m)
 }
 
 func pushHere(m Move) (Result, error) {
-	host, err := loadHost(m.HostName)
-	if err != nil {
+	m.Kind = "push"
+	return moveHere(m)
+}
+
+func pullHere(m Move) (Result, error) {
+	m.Kind = "pull"
+	return moveHere(m)
+}
+
+func moveHere(m Move) (Result, error) {
+	var err error
+	if m.Host, err = loadHost(m.HostName); err != nil {
 		return Result{}, err
+	}
+	if m.Kind == "relay" {
+		if m.TargetHost, err = loadHost(m.Target); err != nil {
+			return Result{}, err
+		}
 	}
 	unlock, err := lockMove(m.Session.ID)
 	if err != nil {
 		return Result{}, err
 	}
 	defer unlock()
-	if err := recoverBefore(m.Session.ID, ""); err != nil {
-		return Result{}, err
+	from := m.HostName
+	if m.Kind == "push" {
+		from = ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	local, err := sh.NewLocal(ctx)
-	if err != nil {
+	if err := recoverBefore(m.Session.ID, from); err != nil {
 		return Result{}, err
-	}
-	s, err := findLocalSession(local, m.Session.ID)
-	if err != nil {
-		return Result{}, err
-	}
-	m.Kind, m.Host, m.Session = "push", host, s
-	m.Retire = func() (int, error) {
-		finish, cancel := context.WithTimeout(context.Background(), finishBudget)
-		defer cancel()
-		return retire(local.With(finish), m.HostName, s.ID, s.Transcript, 0)
 	}
 	return m.Run(context.Background())
-}
-
-func relayHere(m Move) (Result, error) {
-	target, err := loadHost(m.Target)
-	if err != nil {
-		return Result{}, err
-	}
-	m.Kind, m.TargetHost = "relay", target
-	return moveFromHost(m)
 }
 
 func lockMove(sessionID string) (func(), error) {
