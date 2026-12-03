@@ -4,7 +4,7 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
-## Unreleased
+## 2.0.0, 2026-12-03
 
 Breaking, against what 1.x promised to keep:
 
