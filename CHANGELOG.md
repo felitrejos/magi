@@ -67,11 +67,12 @@ Changes:
   and only while magi follows its ports there, since that is what
   notices the session ended.
 - `setup_machine` checks that Rex's `claude` resume rule is in force on
-  each machine, and the round trip asks Rex on the other machine
-  whether it would resume the session it moved there after a restart.
-  Either one only warns, and both need Rex preview.27 (API revision 31)
-  or newer, saying so when it's older. When magi can't ask Rex there,
-  it says that instead of saying Rex wouldn't resume it.
+  each machine. It only warns, and needs Rex preview.27 (API revision
+  31) or newer, saying so when it's older.
+- `setup_machine` no longer moves a throwaway session there and back,
+  so it uses no Claude turns. It ends after its checks. That trial ran
+  `claude -p`, which Claude Code records as a non-terminal session,
+  and magi now moves only terminal sessions.
 - When Claude Code isn't logged in to claude.ai on the other machine,
   `setup_machine` opens a "claude login" tab in a `magi` Rex session
   there, running `claude auth login --claudeai`, and shows it in your

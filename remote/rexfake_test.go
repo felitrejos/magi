@@ -161,7 +161,7 @@ func rexCommand(dir string, c rexCall) error {
 			return nil
 		})
 	case "block call":
-		if len(c.words) < 3 || c.words[2] != "ports" && c.words[2] != "program_resume_records" {
+		if len(c.words) < 3 || c.words[2] != "ports" {
 			return fmt.Errorf("unknown block method %q", c.words[2:])
 		}
 		return withFakeRex(func(r *fakeRex) error {
@@ -169,13 +169,10 @@ func rexCommand(dir string, c rexCall) error {
 			if err != nil {
 				return err
 			}
-			if c.words[2] == "ports" && exists(filepath.Join(dir, "blocks", b.ID), "ports-fail") {
+			if exists(filepath.Join(dir, "blocks", b.ID), "ports-fail") {
 				return rexExit{1, "the ports of " + b.ID + " couldn't be read"}
 			}
 			result := readOr(filepath.Join(dir, "blocks", b.ID, "ports.json"), `{"status":"ok","ports":[],"processes":[]}`)
-			if c.words[2] == "program_resume_records" {
-				result = readOr(filepath.Join(dir, "blocks", b.ID, "resume.json"), `{"records":[]}`)
-			}
 			_, err = os.Stdout.WriteString(result + "\n")
 			return err
 		})
@@ -628,12 +625,6 @@ func (r *fakeRex) start(session, window, cwd string, command []string) (string, 
 		return "", err
 	}
 	defer log.Close()
-	if slices.Contains(command, "--resume") {
-		record := readOr(filepath.Join(r.dir, "resume-record.json"), `{"records":[{"program":"claude","trusted":true,"chosen":true}]}`)
-		if err := os.WriteFile(filepath.Join(dir, "resume.json"), []byte(record), 0o600); err != nil {
-			return "", err
-		}
-	}
 	cmd := exec.Command("sh", append([]string{"-c", `trap : INT; "$@"; : > "$0"`, filepath.Join(dir, "exited")}, command...)...)
 	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = cwd, append(os.Environ(), "REX_BLOCK="+id), input, log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

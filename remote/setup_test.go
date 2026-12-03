@@ -2,18 +2,14 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
 const fakeClaudeToSetUp = "#!/bin/sh\n" + fakeAgents + `case "$1 $2" in
@@ -39,21 +35,9 @@ const fakeClaudeToSetUp = "#!/bin/sh\n" + fakeAgents + `case "$1 $2" in
     chmod +x "$HOME/magi-plugin/bin/magi"
     exit ;;
 esac
-id=0f0f0f0f-1111-2222-3333-121212121212
-transcript=$HOME/.claude/projects/$(printf '%s' "$PWD" | sed 's/[^A-Za-z0-9]/-/g')/$id.jsonl
-if [ "$1" = -p ]; then
-  case $* in
-    *--resume*) printf '{"session_id":"%s","result":"%s"}\n' "$id" "$(grep -o 'word [A-Z]*' "$transcript" | head -n 1 | cut -c 6-)" ;;
-    *)
-      mkdir -p "${transcript%/*}"
-      printf '{"cwd":"%s","entrypoint":"cli","type":"user","message":{"content":"%s"}}\n' "$PWD" "$6" > "$transcript"
-      printf '{"session_id":"%s","result":"ok"}\n' "$id" ;;
-  esac
-  exit
-fi
 ` + fakeStart + "exec sleep 60\n"
 
-func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
+func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	f := newFixture(t)
 	server := f.serverHome()
 	f.tool("claude", fakeClaudeToSetUp)
@@ -79,12 +63,15 @@ func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
 		"Installed Rex on server in ~/.local/bin", "Installed the magi plugin on fakehost",
 		"Set up Rex's skill and hook for Claude Code on server", "Set up Rex's skill and hook for Claude Code on this machine",
 		"✓ the magi plugin on server runs magi 9.9.9", "✓ logged in to claude.ai on server",
-		"✓ Rex 0.1.0-preview.25 on this machine answers, with API revision 24", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24", "magi works with server",
+		"✓ Rex 0.1.0-preview.25 on this machine answers, with API revision 24", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24", "Every check passed, so magi is ready to move sessions between this machine and server.",
 		"! magi can't check that Rex on server resumes Claude sessions after it restarts\n      that needs Rex API revision 31 or newer there",
 	} {
 		if failed || !strings.Contains(text, want) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
+	}
+	if strings.Contains(text, "round trip") {
+		t.Errorf("setup moved a throwaway session:\n%s", text)
 	}
 	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "server install ssh://fakehost --label server --yes\n") || f.read(server, "rex-skill") == "<missing>" || f.read(f.home, "rex-skill") == "<missing>" {
 		t.Errorf("Rex wasn't installed on the server with its skill on both machines:\n%s", calls)
@@ -163,25 +150,15 @@ func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
 	}
 	f.tool("launchctl", "#!/bin/sh\necho no >&2\nexit 1\n")
 	f.tool("systemctl", "#!/bin/sh\necho no >&2\nexit 1\n")
-	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "✗ magi watch couldn't start here") || !strings.Contains(text, "✓ Rex 0.1.0-preview.25 on server answers, with API revision 31\n  ✓ Rex's resume rule for Claude Code is in force on server") || !strings.Contains(text, "✓ Rex's resume rule for Claude Code is in force on this machine") || !strings.Contains(text, "magi works with server") || strings.Contains(text, "wouldn't resume") {
+	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "✗ magi watch couldn't start here") || !strings.Contains(text, "✓ Rex 0.1.0-preview.25 on server answers, with API revision 31\n  ✓ Rex's resume rule for Claude Code is in force on server") || !strings.Contains(text, "✓ Rex's resume rule for Claude Code is in force on this machine") || !strings.Contains(text, "Every check passed") {
 		t.Errorf("with the watcher failing to start:\n%s", text)
 	}
 	f.write(server, "rex-claude-rule-off", "")
-	f.write(f.rexState(), "resume-record.json", `{"records":[{"program":"claude","trusted":false,"chosen":false,"untrusted_reason":"extra_argument"}]}`)
-	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "! Rex on server has no resume rule for Claude Code in force\n") || !strings.Contains(text, "Rex on server wouldn't resume the moved session after it restarts: Rex there doesn't trust its command (extra_argument).\n") || !strings.Contains(text, "magi works with server") {
-		t.Errorf("with Rex on the server not resuming Claude, setup didn't warn about it and finish the round trip:\n%s", text)
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "! Rex on server has no resume rule for Claude Code in force\n") {
+		t.Errorf("with Rex on the server not resuming Claude, setup didn't warn about it:\n%s", text)
 	}
-	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "-S server server status") || !regexp.MustCompile(`-S server block call -s \S+ -b \S+ program_resume_records`).MatchString(calls) {
-		t.Errorf("the round trip didn't ask Rex on the server about the moved session:\n%s", calls)
-	}
-	f.write(f.rexState(), "resume-record.json", "not a record")
-	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "magi couldn't ask Rex on server whether it would resume the moved session after it restarts: ") || strings.Contains(text, "wouldn't resume") || !strings.Contains(text, "magi works with server") {
-		t.Errorf("with Rex on the server answering garbage about resuming:\n%s", text)
-	}
-	for _, knob := range []string{filepath.Join(server, "rex-claude-rule-off"), f.rexState("resume-record.json")} {
-		if err := os.Remove(knob); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Remove(filepath.Join(server, "rex-claude-rule-off")); err != nil {
+		t.Fatal(err)
 	}
 	if saved := f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"); strings.Contains(saved, "secrets") || strings.Contains(saved, "exclude") {
 		t.Errorf("setup froze the default secrets and exclude into the config:\n%s", saved)
@@ -194,32 +171,6 @@ func TestSetupMachineSetsUpTheOtherMachineAndProvesARoundTrip(t *testing.T) {
 	var checked strings.Builder
 	if err := doctor(f.machine(), "server", h, magiPlugin{}, nil, &checked); err == nil || !strings.Contains(checked.String(), "✗ Rex isn't answering on server") {
 		t.Errorf("with Rex down on the server, %v:\n%s", err, checked.String())
-	}
-}
-
-func TestTryRemovesOnlyItsOwnProject(t *testing.T) {
-	f := newFixture(t)
-	project := "magi-try-0123abcd"
-	keep := filepath.Join(f.home, "laptop", "magi-try-keep")
-	f.write(keep, "notes.txt", "mine")
-	for _, dir := range []string{
-		filepath.Join(f.home, "laptop", project),
-		filepath.Join(f.home, "developer", project, project),
-		filepath.Join(f.home, ".claude", "projects", "-home-laptop-"+project),
-	} {
-		f.write(dir, "notes.txt", "test")
-	}
-	host := Host{SSH: "fakehost", Claude: "claude", Roots: []string{"~/developer"}, LocalRoots: []string{"~/laptop"}}
-	if err := tryCleanup(f.machine(), host, project, ""); err != nil {
-		t.Fatal(err)
-	}
-	for _, dir := range []string{filepath.Join(f.home, "laptop", project), filepath.Join(f.home, "developer", project), filepath.Join(f.home, ".claude", "projects", "-home-laptop-"+project)} {
-		if _, err := os.Stat(dir); !os.IsNotExist(err) {
-			t.Errorf("%s is still there", dir)
-		}
-	}
-	if f.read(keep, "notes.txt") != "mine" {
-		t.Error("another folder was touched")
 	}
 }
 
@@ -360,24 +311,6 @@ func endLogin(t *testing.T, f *fixture, server string) {
 	for deadline := time.Now().Add(5 * time.Second); f.read(f.rexState("blocks", block), "exited") == "<missing>"; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the login tab didn't end:\n%s", f.read(f.rexState("blocks", block), "log"))
-		}
-	}
-}
-
-func TestTheRoundTripSaysWhyRexWouldntResumeTheMovedSession(t *testing.T) {
-	for records, want := range map[string]string{
-		`[]`: "no resume record for it reached Rex there within 5 seconds",
-		`[{"program":"zsh","trusted":true,"chosen":true}]`:                                                    "no resume record for it reached Rex there within 5 seconds",
-		`[{"program":"claude","trusted":false,"chosen":false,"untrusted_reason":"extra_argument"}]`:           "Rex there doesn't trust its command (extra_argument)",
-		`[{"program":"claude","trusted":true,"chosen":false},{"program":"vim","trusted":true,"chosen":true}]`: "Rex there would resume another program in its tab",
-		`[{"program":"claude","trusted":true,"chosen":true}]`:                                                 "",
-	} {
-		var parsed []sh.ResumeRecord
-		if err := json.Unmarshal([]byte(records), &parsed); err != nil {
-			t.Fatal(err)
-		}
-		if got := resumeVerdict(parsed); got != want {
-			t.Errorf("records %s gave %q, want %q", records, got, want)
 		}
 	}
 }

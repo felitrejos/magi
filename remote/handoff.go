@@ -33,7 +33,6 @@ type Move struct {
 	Note        string
 	Digest      string
 	Preview     bool
-	NoTab       bool
 	Out         io.Writer
 	Progress    func(step string)
 	StillWanted func() error
@@ -561,9 +560,7 @@ func (r *moveRun) pull(sidecar string) error {
 	}
 	r.res.note(closeSessionForwards(r.local, r.Session.ID))
 	r.retireThere()
-	if !r.NoTab {
-		r.res.note(r.open(sidecar))
-	}
+	r.res.note(r.open(sidecar))
 	return nil
 }
 

@@ -36,12 +36,13 @@ func TestPullBringsTheSessionAndItsWorkBackFromTheServer(t *testing.T) {
 	id := "0f0f0f0f-1111-2222-3333-888888888888"
 	transcript := f.sessionLeftOnServer(f.home, id)
 	f.write(f.remote, "host-new.txt", "made on the server")
+	f.tool("claude", fakeClaudeThatStarts)
 
-	res, err := agreed(t, runMove, Move{Kind: "pull", HostName: "server", Host: Host{SSH: "fakehost", Claude: "claude", Roots: []string{"~/developer"}, LocalRoots: []string{"~/laptop"}, Secrets: []string{".env"}}, Session: remoteSession{ID: id}, NoTab: true, Out: io.Discard}).Run(context.Background())
+	res, err := agreed(t, runMove, Move{Kind: "pull", HostName: "server", Host: Host{SSH: "fakehost", Claude: "claude", Roots: []string{"~/developer"}, LocalRoots: []string{"~/laptop"}, Secrets: []string{".env"}}, Session: remoteSession{ID: id}, Out: io.Discard}).Run(context.Background())
 	if err != nil {
 		t.Fatalf("pull failed after %s: %v", res.Summary(), err)
 	}
-	if res.ToDir != f.local || res.Where != "" {
+	if res.ToDir != f.local || len(res.Notes) > 0 {
 		t.Errorf("pulled = %+v", res)
 	}
 	if got, want := f.git(f.local, "status", "--porcelain"), f.git(f.remote, "status", "--porcelain"); got != want {
@@ -137,7 +138,7 @@ func TestPullingASessionTakesTheMoveLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unlock()
-	if _, err := pullHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, NoTab: true}); err == nil || !strings.Contains(err.Error(), "already being moved") {
+	if _, err := pullHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), "already being moved") {
 		t.Fatalf("err = %v, want the pull refused while the session is being moved", err)
 	}
 }
@@ -145,7 +146,7 @@ func TestPullingASessionTakesTheMoveLock(t *testing.T) {
 func TestAPullWithoutLocalRootsSaysSoBeforeLookingOnTheServer(t *testing.T) {
 	f := newFixture(t)
 	f.config("[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
-	_, err := pullHere(Move{HostName: "server", Session: remoteSession{ID: "0f0f0f0f-1111-2222-3333-777777777779"}, Out: io.Discard, NoTab: true})
+	_, err := pullHere(Move{HostName: "server", Session: remoteSession{ID: "0f0f0f0f-1111-2222-3333-777777777779"}, Out: io.Discard})
 	if err == nil || !strings.Contains(err.Error(), "local_roots isn't set") {
 		t.Fatalf("err = %v, want the missing local_roots named", err)
 	}

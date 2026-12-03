@@ -7,8 +7,8 @@ The machines are your Rex hosts, and the copies travel over your own SSH.
 
 | From | To | Status | Tested by |
 |---|---|---|---|
-| macOS | Linux | Supported | CI suite, nightly, manual round trip |
-| Linux | macOS | Supported | CI suite, nightly, manual round trip |
+| macOS | Linux | Supported | CI suite, nightly, manual move |
+| Linux | macOS | Supported | CI suite, nightly, manual move |
 | Linux | Linux | Supported | CI suite on Ubuntu and Alpine, nightly on Ubuntu. No real two-machine run |
 | macOS | macOS | Supported | CI suite and nightly on macOS. No real two-machine run |
 | WSL or native Windows | any, or the reverse | Not supported. `setup_machine` refuses WSL | Not tested |
@@ -41,8 +41,8 @@ Control link.
   it also installs the newest Rex preview and runs magi's Rex scripts
   against a throwaway Rex server. When both runners pass, it raises the
   newest tested version. When one fails, it opens an issue.
-- **The manual round trip** is "check magi on my homelab" from a Mac
-  before a release. It moves a real session to a Linux server and back.
+- **The manual move** is moving a real terminal session from a Mac to
+  a Linux server and back before a release.
 
 ## Measured
 

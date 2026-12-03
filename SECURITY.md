@@ -64,7 +64,7 @@ test suite passes on macOS, Ubuntu and Alpine.
   the menu bar app.
 - It reads the tool versions and the claude.ai login on both machines,
   and asks Rex which programs it would start again after a restart,
-  with `rex config check` and the moved session's resume record.
+  with `rex config check`.
 - It runs the magi plugin there to read its version, with the
   `MAGI_VERSION` that Claude Code's user settings there set, if any.
   Only that value is read from the settings file, on that machine.
@@ -72,9 +72,6 @@ test suite passes on macOS, Ubuntu and Alpine.
   running `claude auth login --claudeai` for you to finish, and records
   that tab in `~/.magi/logins/` here until the login passes. It never
   reads the tab, so it never sees or stores your login.
-- It moves a session in a throwaway `magi-try-*` folder there and back,
-  then removes it on both machines. That is three Claude turns on your
-  account.
 
 `uninstall` removes the watcher service here and `~/.magi/bin`, and
 stops every forwarded port. It keeps your config, the rest of `~/.magi`

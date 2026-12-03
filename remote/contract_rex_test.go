@@ -178,9 +178,6 @@ func TestContractRexScripts(t *testing.T) {
 			t.Fatalf("adding the host %s: %v\n%s", label, err, out)
 		}
 	}
-	if records, err := rex.ResumeRecords("self", two); err != nil || len(records) != 0 {
-		t.Errorf("resume records of a plain tab = %+v, %v, want none", records, err)
-	}
 	if versions, err := rex.Versions([]string{"self", "gone"}); err != nil || len(versions) != 1 || versions["self"] != status.Version {
 		t.Errorf("versions = %v, %v, want only self's %s", versions, err, status.Version)
 	}

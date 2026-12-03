@@ -71,12 +71,25 @@ func finishClaude(t *testing.T, cmd *exec.Cmd, out *bytes.Buffer) claudeReply {
 
 func runClaude(t *testing.T, dir string, args ...string) claudeReply {
 	t.Helper()
-	needClaude(t)
-	reply, err := tryClaude(dir, args...)
-	if err != nil {
-		t.Fatalf("claude failed: %v", err)
+	cmd, out := startClaude(t, dir, args...)
+	return finishClaude(t, cmd, out)
+}
+
+type claudeReply struct {
+	SessionID string `json:"session_id"`
+	Result    string `json:"result"`
+	IsError   bool   `json:"is_error"`
+}
+
+func claudeEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "CLAUDE_CODE_") || strings.HasPrefix(kv, "CLAUDECODE=") {
+			continue
+		}
+		env = append(env, kv)
 	}
-	return reply
+	return env
 }
 
 func TestContractClaudeRegistersALiveSession(t *testing.T) {

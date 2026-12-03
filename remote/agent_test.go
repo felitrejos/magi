@@ -149,7 +149,7 @@ func TestAMovedSessionGetsTheSSHAgentWithoutWaitingForItUntilItComesBack(t *test
 	if agents := f.agentForwardsSettled(1); len(agents) != 1 {
 		t.Fatalf("after the move, agent forwards = %q, want one; notes %q", agents, res.Noted())
 	}
-	if _, err := agreed(t, runMove, Move{Kind: "pull", HostName: "server", Host: m.Host, Session: remoteSession{ID: id}, NoTab: true, Out: io.Discard}).Run(context.Background()); err != nil {
+	if _, err := agreed(t, runMove, Move{Kind: "pull", HostName: "server", Host: m.Host, Session: remoteSession{ID: id}, Out: io.Discard}).Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if agents, windows := f.agentForwardsSettled(0), f.rexWindows(); len(agents) > 0 || strings.Contains(windows, "ssh agent") {
@@ -197,7 +197,7 @@ func TestSetupStopsForTheSSHAgentOnlyWhenRexIsTooOld(t *testing.T) {
 	f.write(f.rexState(), "api-server", "31")
 	f.write(f.home, "rex-status-fails", "")
 	text, failed = f.call("setup_machine", setup)
-	if failed || strings.Contains(text, "Update that Rex") || !strings.Contains(text, "Saved server") || !strings.Contains(text, "so the round trip didn't run") {
+	if failed || strings.Contains(text, "Update that Rex") || !strings.Contains(text, "Saved server") || !strings.Contains(text, "Fix what failed above") {
 		t.Errorf("with Rex here not answering:\n%s", text)
 	}
 }

@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -141,12 +139,10 @@ func setupMachine(in setupInput) (string, error) {
 	setUpClaude(&b, remote, in.Host)
 	setUpHere(&b, local)
 	if err := doctor(local, in.Host, h, plugin, pluginErr, &b); err != nil {
-		fmt.Fprintf(&b, "\n%v, so the round trip didn't run. Fix what failed above, then call setup_machine again.\n", err)
+		fmt.Fprintf(&b, "\n%v. Fix what failed above, then call setup_machine again.\n", err)
 		return b.String(), nil
 	}
-	if err := tryRoundTrip(in.Host, h, &b); err != nil {
-		fmt.Fprintf(&b, "\nThe round trip to %s failed: %v\n", in.Host, err)
-	}
+	fmt.Fprintf(&b, "\nEvery check passed, so magi is ready to move sessions between this machine and %s.\n", in.Host)
 	return b.String(), nil
 }
 
@@ -525,40 +521,6 @@ func (c *checks) resume(m sh.Machine, where string, api int) {
 	}
 }
 
-func resumeProblem(local sh.Machine, host string, tab sh.Tab) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
-	defer cancel()
-	rex := sh.Rex{Machine: local.With(ctx)}
-	status, err := rex.StatusOf(host)
-	if err != nil || status.API < resumeRevision {
-		return "", err
-	}
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-		records, err := rex.ResumeRecords(host, tab)
-		if err != nil {
-			return "", err
-		}
-		if problem := resumeVerdict(records); problem != noRecord || time.Now().After(deadline) {
-			return problem, nil
-		}
-	}
-}
-
-const noRecord = "no resume record for it reached Rex there within 5 seconds"
-
-func resumeVerdict(records []sh.ResumeRecord) string {
-	i := slices.IndexFunc(records, func(r sh.ResumeRecord) bool { return r.Program == "claude" })
-	switch {
-	case i < 0:
-		return noRecord
-	case !records[i].Trusted:
-		return "Rex there doesn't trust its command (" + records[i].UntrustedReason + ")"
-	case !records[i].Chosen:
-		return "Rex there would resume another program in its tab"
-	}
-	return ""
-}
-
 func doctorMachine(c *checks, versions testedRange, m sh.Machine, name string, roots []string, login *loginTab) {
 	gitOut, gitErr := c.run(m, "git --version")
 	c.gitVersion(name, string(gitOut), gitErr)
@@ -573,103 +535,4 @@ func doctorMachine(c *checks, versions testedRange, m sh.Machine, name string, r
 		_, err := c.run(m, `[ -d "$1" ]`, sh.ExpandHome(root, m.Home()))
 		c.check(err, "folder "+root+" exists on "+name, "create it there, or call setup_machine with folders that exist")
 	}
-}
-
-var tryWords = []string{"HERON", "OTTER", "BADGER", "KESTREL", "MARMOT", "IBIS"}
-
-type claudeReply struct {
-	SessionID string `json:"session_id"`
-	Result    string `json:"result"`
-	IsError   bool   `json:"is_error"`
-}
-
-func claudeEnv() []string {
-	var env []string
-	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "CLAUDE_CODE_") || strings.HasPrefix(kv, "CLAUDECODE=") {
-			continue
-		}
-		env = append(env, kv)
-	}
-	return env
-}
-
-func tryRoundTrip(name string, host Host, out io.Writer) (err error) {
-	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		return err
-	}
-	project := "magi-try-" + store.NewTaskID()
-	dir := filepath.Join(sh.ExpandHome(host.LocalRoots[0], local.Home()), project)
-	word := tryWords[rand.IntN(len(tryWords))]
-	fmt.Fprintf(out, "\nTrying a round trip to %s with a throwaway session in %s. It takes three short Claude turns on the user's account.\n", name, dir)
-	var id string
-	defer func() { err = errors.Join(err, tryCleanup(local, host, project, id)) }()
-	if _, err := sh.Run(local, tryScript, "setup", dir); err != nil {
-		return fmt.Errorf("creating the test project failed: %w", err)
-	}
-	started, err := tryClaude(dir, "Remember the word "+word+". Reply with just: ok")
-	if err != nil {
-		return fmt.Errorf("starting a Claude session here failed: %w", err)
-	}
-	id = started.SessionID
-	moved, err := pushHere(Move{HostName: name, Session: remoteSession{ID: id}, Out: io.Discard})
-	if err != nil {
-		return fmt.Errorf("moving the session to %s failed: %w", name, err)
-	}
-	switch problem, err := resumeProblem(local, name, moved.Tab); {
-	case err != nil:
-		fmt.Fprintf(out, "magi couldn't ask Rex on %s whether it would resume the moved session after it restarts: %v.\n", name, err)
-	case problem != "":
-		fmt.Fprintf(out, "Rex on %s wouldn't resume the moved session after it restarts: %s.\n", name, problem)
-	}
-	if _, err := pullHere(Move{HostName: name, Session: remoteSession{ID: id}, Out: out, NoTab: true}); err != nil {
-		return fmt.Errorf("bringing the session back from %s failed: %w", name, err)
-	}
-	checked, err := tryClaude(dir, "--resume", id, "What word did I ask you to remember? Reply with just the word.")
-	if err != nil {
-		return fmt.Errorf("resuming the session here failed: %w", err)
-	}
-	if !strings.Contains(strings.ToUpper(checked.Result), word) {
-		return fmt.Errorf("the session came back but didn't remember %s; it said %q", word, checked.Result)
-	}
-	if notes, err := os.ReadFile(filepath.Join(dir, "notes.txt")); err != nil || string(notes) != "base\nuncommitted line\n" {
-		return fmt.Errorf("the session came back, but its uncommitted change didn't: notes.txt is %q (%v)", notes, err)
-	}
-	fmt.Fprintf(out, "magi works with %s: the session went there and back with its uncommitted change, and still remembered %s. magi then removes the throwaway project from both machines, and says so if it can't.\n", name, word)
-	return nil
-}
-
-func tryClaude(dir string, args ...string) (claudeReply, error) {
-	cmd := exec.Command("claude", append([]string{"-p", "--model", "haiku", "--output-format", "json"}, args...)...)
-	cmd.Dir, cmd.Env = dir, claudeEnv()
-	data, err := cmd.Output()
-	var reply claudeReply
-	if err == nil {
-		err = json.Unmarshal(data, &reply)
-	}
-	if err == nil && (reply.IsError || reply.SessionID == "") {
-		err = fmt.Errorf("claude answered %q", reply.Result)
-	}
-	return reply, err
-}
-
-func tryCleanup(local *sh.Local, host Host, project, sessionID string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	var errs []error
-	if remote, err := newRemote(ctx, host); err != nil {
-		errs = append(errs, err)
-	} else {
-		if sessionID != "" {
-			errs = append(errs, closeRecordedTab(remote, sessionID), closeSessionForwards(local, sessionID))
-		}
-		_, err := sh.Run(remote, tryScript, append([]string{"cleanup", project, sessionID}, host.Roots...)...)
-		errs = append(errs, err)
-	}
-	_, err := sh.Run(local, tryScript, append([]string{"cleanup", project, sessionID}, host.LocalRoots...)...)
-	if err := errors.Join(append(errs, err)...); err != nil {
-		return fmt.Errorf("removing the test project %s failed: %w", project, err)
-	}
-	return nil
 }

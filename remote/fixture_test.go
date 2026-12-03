@@ -503,7 +503,7 @@ func TestMain(m *testing.M) {
 		os.Args = append([]string{"magi"}, strings.Fields(args)...)
 		switch os.Args[1] {
 		case "pull":
-			pullHere(Move{HostName: os.Args[2], Session: remoteSession{ID: os.Args[3]}, Digest: os.Args[4], Out: os.Stdout, NoTab: true})
+			pullHere(Move{HostName: os.Args[2], Session: remoteSession{ID: os.Args[3]}, Digest: os.Args[4], Out: os.Stdout})
 		case "relay":
 			local, _ := sh.NewLocal(context.Background())
 			moveBetween(local.Name(), os.Args[3], os.Args[4], Move{Session: remoteSession{ID: os.Args[2]}, Digest: os.Args[5], Out: os.Stdout})

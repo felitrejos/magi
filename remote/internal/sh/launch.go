@@ -179,21 +179,6 @@ func (x Rex) Alive(r KeptTab) (bool, error) {
 	return status.Instance == r.Instance, gone(err)
 }
 
-type ResumeRecord struct {
-	Program         string `json:"program"`
-	Trusted         bool   `json:"trusted"`
-	Chosen          bool   `json:"chosen"`
-	UntrustedReason string `json:"untrusted_reason"`
-}
-
-func (x Rex) ResumeRecords(host string, tab Tab) ([]ResumeRecord, error) {
-	var r struct {
-		Records []ResumeRecord `json:"records"`
-	}
-	err := x.json(&r, on(host, "block", "call", "-s", tab.Session, "-b", tab.Block, "program_resume_records")...)
-	return r.Records, err
-}
-
 type resumeRule struct {
 	Name string `json:"name"`
 }

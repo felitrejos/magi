@@ -318,7 +318,7 @@ func TestTakingASessionBackClosesItsForwardsAndLeavesNoneBehind(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.waitForForwards("server "+session+" 3000:localhost:3000 active", "server "+session+" 8080:localhost:8080 orphaned")
-	if _, err := agreed(t, runMove, Move{Kind: "pull", HostName: "server", Host: host, Session: remoteSession{ID: id}, NoTab: true, Out: io.Discard}).Run(context.Background()); err != nil {
+	if _, err := agreed(t, runMove, Move{Kind: "pull", HostName: "server", Host: host, Session: remoteSession{ID: id}, Out: io.Discard}).Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.forwards(); len(got) > 0 {
