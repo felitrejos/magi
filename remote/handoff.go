@@ -252,7 +252,7 @@ func (r *moveRun) run() error {
 	ctx, cancel := context.WithTimeout(r.parent, r.budget())
 	defer cancel()
 	if err := r.st.run("inspect", func() error { return r.inspect(ctx) }); err != nil {
-		return err
+		return errors.Unwrap(err)
 	}
 	if err := r.st.run("confirm", r.confirm); err != nil {
 		return errors.Unwrap(err)

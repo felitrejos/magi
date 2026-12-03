@@ -70,7 +70,7 @@ func TestMoveRefusesUnknownSessionsBeforeReachingTheHost(t *testing.T) {
 		"0f0f0f0f-1111-2222-3333-777777777777": "no Claude Code session 0f0f0f0f-1111-2222-3333-777777777777",
 		"not-an-id":                            "is not a Claude session id",
 	} {
-		if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), want) || strings.HasPrefix(err.Error(), "inspect") {
 			t.Errorf("%s: err = %v, want %q", id, err, want)
 		}
 	}

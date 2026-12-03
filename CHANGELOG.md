@@ -186,6 +186,11 @@ Changes:
   `MAGI_VERSION` that Claude Code's user settings there set, if any.
   Before, the check could download a release there and point
   `~/.magi/bin/magi` at it.
+- A move that was cut off and finished after this Mac was renamed now
+  labels the other machine's copy with the new name. Before, its
+  transcript and marker there kept the old one.
+- A move refused before it starts, such as for a session that doesn't
+  exist, no longer starts its message with `inspect:`.
 
 ## 1.1.1, 2026-11-23
 
