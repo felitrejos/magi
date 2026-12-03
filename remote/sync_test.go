@@ -553,6 +553,12 @@ func TestTheExistingCloneIsFoundAndCountedOnce(t *testing.T) {
 			}
 			return []string{"~/developer", "~/via/developer"}, f.remote
 		}},
+		{"under a root that is itself a symlink", func(t *testing.T, f *fixture) ([]string, string) {
+			if err := os.Symlink(filepath.Join(f.home, "developer"), filepath.Join(f.home, "code")); err != nil {
+				t.Fatal(err)
+			}
+			return []string{"~/code"}, f.remote
+		}},
 		{"under a root given as an absolute path", func(t *testing.T, f *fixture) ([]string, string) {
 			return []string{f.home + "/laptop"}, f.local
 		}},

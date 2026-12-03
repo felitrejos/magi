@@ -191,6 +191,9 @@ Changes:
   transcript and marker there kept the old one.
 - A move refused before it starts, such as for a session that doesn't
   exist, no longer starts its message with `inspect:`.
+- A root that is itself a symlink, such as `~/code` pointing at
+  `~/Developer`, now finds the clones under it. Before, magi found none
+  there and made a new clone.
 
 ## 1.1.1, 2026-11-23
 
