@@ -237,10 +237,6 @@ func printfEscape(s string) string {
 	return b.String()
 }
 
-func (r *Remote) SSHCommand() string {
-	return "ssh " + quoteAll(r.opts)
-}
-
 type Archive struct {
 	Paths     []string
 	Exclude   []string

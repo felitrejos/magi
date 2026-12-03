@@ -271,9 +271,16 @@ func bringChanges(local *sh.Local, r *sh.Remote, host Host, t *Task, o *Outcome)
 	if !commitPattern.MatchString(result) {
 		return fmt.Errorf("unexpected commit id %q from %s", result, t.Host)
 	}
-	if _, err := sh.Run(local, `dir=$1 ssh=$2 from=$3 ref=$4; cd -- "$dir" && GIT_SSH_COMMAND=$ssh git fetch --quiet --no-tags --no-write-fetch-head "$from" "+refs/magi/result:refs/heads/$ref"`,
-		t.Project, r.SSHCommand(), r.Name()+":"+t.Checkout, t.branch()); err != nil {
-		return fmt.Errorf("fetching the task's changes failed: %w", err)
+	ref := "refs/heads/" + t.branch()
+	worktrees, err := sh.Run(local, `git -C "$1" worktree list --porcelain`, t.Project)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(strings.Split(string(worktrees), "\n"), "branch "+ref) {
+		return fmt.Errorf("the task's branch %s is checked out here, so magi didn't update it; switch away from it and collect again", t.branch())
+	}
+	if err := sendCommits(r, local, t.Checkout, t.Project, ref, result); err != nil {
+		return fmt.Errorf("copying the task's commits here failed: %w", err)
 	}
 	o.Branch, o.From, t.Tip = t.branch(), base, result
 	if stat, err := sh.Run(local, `cd -- "$1" && git diff --stat "$2" "$3" --`, t.Project, base, "refs/heads/"+t.branch()); err == nil {

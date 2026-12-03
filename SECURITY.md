@@ -90,8 +90,7 @@ pack, from `git pack-objects` on the machine they leave into
 `git index-pack` on the one they reach, and files as a `tar` stream.
 A move between two other machines passes through this Mac: both are
 piped from one machine's `ssh` into the other's without being written
-to disk here. Collecting a task's result runs `git fetch` over `ssh`
-into this Mac's checkout.
+to disk here.
 
 magi never forwards your SSH agent unless you set `forward_ssh_agent`
 for a machine. Then, while a task or moved session magi started there

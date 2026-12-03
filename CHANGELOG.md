@@ -138,14 +138,16 @@ Changes:
   only the secret files whose pattern both machines list in `secrets`.
   A folder that isn't a git repository goes whole, and the list names
   every file either machine's patterns match.
-- Git objects go the same way in every move and task copy: a pack
-  streamed from `git pack-objects` on one machine into `git index-pack`
-  on the other, with the refs written in one transaction. Before, a move
-  used `git push` or `git fetch` over SSH, or a git bundle between two
-  other machines. A first copy of a repository is about 5% faster, a
-  copy onto existing history about 10%. A shallow clone on either side
-  gets only the history it lacks, and a full clone stays full when a
-  shallow one is moved into it.
+- Git objects go the same way in every move, task copy and task
+  result: a pack streamed from `git pack-objects` on one machine into
+  `git index-pack` on the other, with the refs written in one
+  transaction. Before, a move used `git push` or `git fetch` over SSH,
+  or a git bundle between two other machines, and a task's result came
+  back with `git fetch`. A first copy of a repository is about 5%
+  faster, a copy onto existing history about 10%. A shallow clone on
+  either side gets only the history it lacks, and a full clone stays
+  full when a shallow one is moved into it. A task's result still isn't
+  written into a task branch you have checked out.
 - `move_session` and the handoff skill refuse a session that isn't a
   terminal `claude` session, such as one in the Claude desktop app or a
   child of `claude rc`, or one whose Claude Code didn't record how it

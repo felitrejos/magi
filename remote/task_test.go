@@ -749,6 +749,32 @@ const fakeSenderClaude = "#!/bin/sh\n" + fakeAgents + `prompt=$(cat)
 printf '{"type":"result","subtype":"success","num_turns":1,"result":"did: %s"}\n' "$prompt"
 `
 
+func TestAFollowUpLeavesATaskBranchCheckedOutHereAlone(t *testing.T) {
+	f := newFixture(t)
+	f.taskHost()
+	f.tool("claude", fakeDelegate("printf changed >> kept.txt\n"))
+	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "x", Keep: true})
+	id := s.Task.ID
+	f.waitForTask(id)
+	first, err := collectTask(id, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := first.Task.Outcome.Branch
+	f.git(f.local, "worktree", "add", "-q", f.local+"-review", branch)
+	before := f.git(f.local, "rev-parse", branch)
+	if _, err := replyTask(context.Background(), id, "more"); err != nil {
+		t.Fatal(err)
+	}
+	f.waitForTask(id)
+	if _, err := collectTask(id, false); err == nil || !strings.Contains(err.Error(), "checked out") {
+		t.Errorf("collecting into a checked-out branch = %v", err)
+	}
+	if got := f.git(f.local, "rev-parse", branch); got != before {
+		t.Errorf("the checked-out branch moved from %s to %s", before, got)
+	}
+}
+
 func TestADelegatedTaskKeepsItsSendersTabNameAcrossFollowUps(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()

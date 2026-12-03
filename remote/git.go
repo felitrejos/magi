@@ -313,18 +313,26 @@ func finishGit(from, to sh.Machine, ws Workspace, repo, mode string) error {
 }
 
 func sendObjects(from, to sh.Machine, ws Workspace, repo string) error {
-	theirs, err := sh.Run(to, `cd -- "$1" && git for-each-ref --format='%(objectname)' refs/heads refs/remotes && shallow=$(git rev-parse --git-path shallow) && if [ -f "$shallow" ]; then sed 's/^/--shallow /' "$shallow"; fi`, repo)
+	g := ws.Git
+	refs := []string{worktreeRef, g.Worktree, indexRef, g.Index}
+	if g.Head != "" {
+		refs = append(refs, handoffRef, g.Head)
+	}
+	return sendCommits(from, to, ws.Root, repo, refs...)
+}
+
+func sendCommits(from, to sh.Machine, fromRepo, toRepo string, refs ...string) error {
+	theirs, err := sh.Run(to, `cd -- "$1" && git for-each-ref --format='%(objectname)' refs/heads refs/remotes && shallow=$(git rev-parse --git-path shallow) && if [ -f "$shallow" ]; then sed 's/^/--shallow /' "$shallow"; fi`, toRepo)
 	if err != nil {
 		return err
 	}
-	g := ws.Git
-	ids, refs := []string{ws.Root, g.Worktree, g.Index}, []string{repo, worktreeRef, g.Worktree, indexRef, g.Index}
-	if g.Head != "" {
-		ids, refs = append(ids, g.Head), append(refs, handoffRef, g.Head)
+	ids := []string{fromRepo}
+	for i := 1; i < len(refs); i += 2 {
+		ids = append(ids, refs[i])
 	}
 	pack := from.Command(packScript, ids...)
 	pack.Stdin = bytes.NewReader(theirs)
-	return sh.Pipe("git pack", from, pack, to, to.Command(unpackScript, refs...))
+	return sh.Pipe("git pack", from, pack, to, to.Command(unpackScript, append([]string{toRepo}, refs...)...))
 }
 
 func dropRefs(m sh.Machine, repo string) error {
