@@ -101,28 +101,20 @@ enum Script {
 
     static func focus(tty: String, in app: String) -> [String]? {
         switch app {
-        case BundleID.ghostty: ghosttyFocus(tty: tty)
-        case BundleID.terminal: terminalFocus(tty: tty)
+        case BundleID.ghostty: tell(app, ["focus (first terminal whose tty is \(scripted(tty)))"])
+        case BundleID.terminal: tell(app, [
+                "repeat with w in windows",
+                "repeat with t in tabs of w",
+                "if tty of t is \(scripted(tty)) then",
+                "set selected of t to true",
+                "set index of w to 1",
+                "return",
+                "end if",
+                "end repeat",
+                "end repeat",
+            ])
         default: nil
         }
-    }
-
-    static func ghosttyFocus(tty: String) -> [String] {
-        tell(BundleID.ghostty, ["focus (first terminal whose tty is \(scripted(tty)))"])
-    }
-
-    static func terminalFocus(tty: String) -> [String] {
-        tell(BundleID.terminal, [
-            "repeat with w in windows",
-            "repeat with t in tabs of w",
-            "if tty of t is \(scripted(tty)) then",
-            "set selected of t to true",
-            "set index of w to 1",
-            "return",
-            "end if",
-            "end repeat",
-            "end repeat",
-        ])
     }
 
     private static func tell(_ app: String, _ lines: [String]) -> [String] {
