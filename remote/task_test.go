@@ -1,13 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,22 +28,44 @@ secrets = [".env", "secret.txt"]
 `)
 }
 
+func (f *fixture) task(spec TaskSpec) *started {
+	f.t.Helper()
+	spec.Host, spec.Dir = "server", cmp.Or(spec.Dir, f.local)
+	s, err := startTask(context.Background(), spec)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return s
+}
+
 func (f *fixture) waitForTask(id string) *taskReport {
 	f.t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		r, err := taskStatus(id)
-		if err != nil {
+	var r *taskReport
+	if !eventually(20*time.Second, func() bool {
+		var err error
+		if r, err = taskStatus(id); err != nil {
 			f.t.Fatal(err)
 		}
-		if r.State.State != "running" {
-			return r
-		}
-		if time.Now().After(deadline) {
-			f.t.Fatalf("task %s still running: %s", id, describeReport(r))
-		}
-		time.Sleep(100 * time.Millisecond)
+		return r.State.State != "running"
+	}) {
+		f.t.Fatalf("task %s still running: %s", id, describeReport(r))
 	}
+	return r
+}
+
+func (f *fixture) finishedTask(spec TaskSpec) (*started, *taskReport) {
+	f.t.Helper()
+	s := f.task(spec)
+	f.waitForTask(s.Task.ID)
+	r, err := collectTask(s.Task.ID, false)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return s, r
+}
+
+func fakeDelegate(does string) string {
+	return "#!/bin/sh\ncat >/dev/null\n" + does + `echo '{"type":"result","subtype":"success","result":"ok"}'` + "\n"
 }
 
 func (f *fixture) untouched(before string) {
@@ -74,15 +96,11 @@ func TestARunElsewhereTaskRunsOnACopyOfTheWorkingTreeAndReturnsItsOutput(t *test
 	before := f.git(f.local, "status", "--porcelain")
 	f.rexStart("acme", "shell", "sleep", "60")
 
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: `cat edited.txt; echo; cat .env; echo; git status --porcelain; ls node_modules 2>&1; exit 3`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	task := s.Task
+	task := f.task(TaskSpec{Kind: kindRun, Command: `cat edited.txt; echo; cat .env; echo; git status --porcelain; ls node_modules 2>&1; exit 3`}).Task
 	if !strings.HasPrefix(task.Checkout, f.home+"/.magi/tasks/"+task.ID+"/") {
 		t.Errorf("checkout at %s", task.Checkout)
 	}
-	if windows, active := f.rexWindows(), f.rexActive(task.Tab.Session); !strings.Contains(windows, "acme api · run "+task.ID) || active == task.Tab.Window {
+	if windows, active := f.rexWindows(), f.rexSession(task.Tab.Session).Active; !strings.Contains(windows, "acme api · run "+task.ID) || active == task.Tab.Window {
 		t.Errorf("Rex windows = %q with %s active, want an inactive task tab in the project's session", windows, active)
 	}
 
@@ -140,16 +158,8 @@ func TestADelegatedTaskAppliesItsChangesHereAndKeepsThemOnABranch(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "tidy up", Claude: args})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, r := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "tidy up", Claude: args})
 	id := s.Task.ID
-	f.waitForTask(id)
-	r, err := collectTask(id, false)
-	if err != nil {
-		t.Fatal(err)
-	}
 	o := r.Task.Outcome
 	if !strings.HasPrefix(o.Message, "Did: tidy up") || !strings.Contains(o.Message, "3 turns") {
 		t.Errorf("message = %q", o.Message)
@@ -200,15 +210,7 @@ func TestADelegatedTaskAskedToKeepItsBranchLeavesTheWorkingTreeAlone(t *testing.
 	f.tool("claude", fakeDelegateClaude)
 	f.messUp(f.local)
 	before := f.git(f.local, "status", "--porcelain")
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "tidy up", Keep: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.waitForTask(s.Task.ID)
-	r, err := collectTask(s.Task.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, r := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "tidy up", Keep: true})
 	if o := r.Task.Outcome; o.Applied || o.Branch == "" {
 		t.Fatalf("outcome = %+v", o)
 	}
@@ -221,11 +223,8 @@ func TestADelegatedTaskAskedToKeepItsBranchLeavesTheWorkingTreeAlone(t *testing.
 func TestChangesThatClashWithEditsMadeHereSinceAreLeftOnTheBranch(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
-	f.tool("claude", "#!/bin/sh\ncat >/dev/null\nsleep 1\nprintf 'theirs\\n' > kept.txt\nprintf new > added.txt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"ok\"}'\n")
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "x"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	f.tool("claude", fakeDelegate("sleep 1\nprintf 'theirs\\n' > kept.txt\nprintf new > added.txt\n"))
+	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "x"})
 	f.write(f.local, "kept.txt", "mine\n")
 	f.waitForTask(s.Task.ID)
 	r, err := collectTask(s.Task.ID, false)
@@ -250,16 +249,8 @@ func TestChangesThatClashWithEditsMadeHereSinceAreLeftOnTheBranch(t *testing.T) 
 func TestADelegatedTaskThatChangesNothingSaysSo(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
-	f.tool("claude", "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"result\",\"subtype\":\"success\",\"num_turns\":1,\"result\":\"nothing to do\"}'\n")
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "look"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.waitForTask(s.Task.ID)
-	r, err := collectTask(s.Task.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	f.tool("claude", fakeDelegate(""))
+	_, r := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "look"})
 	if r.Task.Outcome.Branch != "" || !strings.Contains(describeReport(r), "It changed no files.") {
 		t.Errorf("report:\n%s", describeReport(r))
 	}
@@ -269,10 +260,7 @@ func TestCancellingATaskStopsItAndRemovesItsCopy(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	marker := filepath.Join(f.home, "still-running")
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: "sleep 30 && touch " + sh.Quote(marker)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := f.task(TaskSpec{Kind: kindRun, Command: "sleep 30 && touch " + sh.Quote(marker)})
 	if r, err := taskStatus(s.Task.ID); err != nil || r.State.State != "running" {
 		t.Fatalf("status = %+v, %v", r, err)
 	}
@@ -301,16 +289,8 @@ func TestAPlainFolderTaskBringsTheFolderBack(t *testing.T) {
 	notes := filepath.Join(f.home, "laptop", "notes")
 	f.write(notes, "todo.md", "one")
 	f.write(notes, "node_modules/x", "skip")
-	f.tool("claude", "#!/bin/sh\ncat >/dev/null\nprintf two > todo.md\necho '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"ok\"}'\n")
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: notes, Prompt: "edit"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.waitForTask(s.Task.ID)
-	r, err := collectTask(s.Task.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	f.tool("claude", fakeDelegate("printf two > todo.md\n"))
+	_, r := f.finishedTask(TaskSpec{Kind: kindDelegate, Dir: notes, Prompt: "edit"})
 	files := r.Task.Outcome.Files
 	if got := f.read(files, "todo.md"); got != "two" {
 		t.Errorf("todo.md back here = %q", got)
@@ -457,29 +437,20 @@ func TestTheTargetRechecksItsBudgetWhenATaskStarts(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	f.tool("claude", "#!/bin/sh\n"+fakeAgents+"cat >/dev/null\nsleep 30\n")
-	f.config(strings.Replace(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"), "secrets = [\".env\", \"secret.txt\"]", "secrets = [\".env\", \"secret.txt\"]\nmax_agents = 1", 1))
-	first, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "x"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "y"})
+	f.addConfig("max_agents = 1\n")
+	first := f.task(TaskSpec{Kind: kindDelegate, Prompt: "x"})
+	_, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "y"})
 	var full *noRoomError
 	if !errors.As(err, &full) || !strings.HasPrefix(full.Reason, "1 agents are already running there") {
 		t.Fatalf("second delegate = %v", err)
 	}
-	if _, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: "true"}); err != nil {
-		t.Errorf("a command was refused: %v", err)
-	}
+	f.task(TaskSpec{Kind: kindRun, Command: "true"})
 	tasks, _ := listTasks()
 	if len(tasks) != 2 {
 		t.Errorf("%d task records, want the delegate and the command", len(tasks))
 	}
 	collectTask(first.Task.ID, true)
-	last, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "z"})
-	if err != nil {
-		t.Fatalf("after cancelling, a delegate was refused: %v", err)
-	}
-	collectTask(last.Task.ID, true)
+	collectTask(f.task(TaskSpec{Kind: kindDelegate, Prompt: "z"}).Task.ID, true)
 }
 
 func TestADelegatedClaudeNeverBypassesPermissions(t *testing.T) {
@@ -567,10 +538,7 @@ func TestASessionTaskBringsItsChangesBackOnceTheUserQuits(t *testing.T) {
 	f.taskHost()
 	f.tool("claude", "#!/bin/sh\n"+fakeAgents+"printf '%s\\n' \"$@\" > \"$HOME/claude-args\"\nwhile [ ! -f \"$HOME/quit\" ]; do sleep 0.1; done\nprintf done > session.txt\n")
 	f.write(f.home, ".claude.json", `{"projects":{}}`)
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindSession, Host: "server", Dir: f.local, Prompt: "hello there"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := f.task(TaskSpec{Kind: kindSession, Prompt: "hello there"})
 	if text := describeStarted(s, "test"); !strings.Contains(text, "trust the copy's folder") {
 		t.Errorf("start report doesn't mention the trust prompt:\n%s", text)
 	}
@@ -597,14 +565,11 @@ func TestASessionTaskBringsItsChangesBackOnceTheUserQuits(t *testing.T) {
 func TestASecretIgnoredOnlyHereNeverReachesTheResultBranch(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
-	f.tool("claude", "#!/bin/sh\ncat >/dev/null\nprintf changed > kept.txt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"ok\"}'\n")
+	f.tool("claude", fakeDelegate("printf changed > kept.txt\n"))
 	f.write(filepath.Join(f.local, ".git", "info"), "exclude", "secret.txt\n")
 	f.write(f.local, "secret.txt", "hunter2")
 	f.write(f.local, "untracked.txt", "mine")
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "x"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "x"})
 	if got := f.read(s.Task.Checkout, "secret.txt"); got != "hunter2" {
 		t.Fatalf("the secret didn't reach the copy: %q", got)
 	}
@@ -624,11 +589,8 @@ func TestASecretIgnoredOnlyHereNeverReachesTheResultBranch(t *testing.T) {
 func TestCancellingAFinishedTaskStillBringsItsChangesBack(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
-	f.tool("claude", "#!/bin/sh\ncat >/dev/null\nprintf changed > kept.txt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"ok\"}'\n")
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "x"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	f.tool("claude", fakeDelegate("printf changed > kept.txt\n"))
+	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "x"})
 	f.waitForTask(s.Task.ID)
 	r, err := collectTask(s.Task.ID, true)
 	if err != nil {
@@ -642,11 +604,8 @@ func TestCancellingAFinishedTaskStillBringsItsChangesBack(t *testing.T) {
 func TestACollectThatCannotFetchKeepsTheCopyForARetry(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
-	f.tool("claude", "#!/bin/sh\ncat >/dev/null\nprintf changed > kept.txt\necho '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"ok\"}'\n")
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "x"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	f.tool("claude", fakeDelegate("printf changed > kept.txt\n"))
+	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "x"})
 	f.waitForTask(s.Task.ID)
 	moved := f.local + "-moved"
 	if err := os.Rename(f.local, moved); err != nil {
@@ -692,16 +651,8 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 	f.taskHost()
 	f.tool("claude", fakeTurnsClaude)
 	args, _ := delegateArgs(delegateInput{})
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "first", Claude: args})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, first := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "first", Claude: args})
 	id := s.Task.ID
-	f.waitForTask(id)
-	first, err := collectTask(id, false)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if !first.Task.Outcome.Kept || !strings.Contains(describeReport(first), "task_reply") {
 		t.Fatalf("the copy wasn't kept for follow-ups:\n%s", describeReport(first))
 	}
@@ -760,18 +711,12 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 func TestOnlyADelegatedClaudeTakesFollowUps(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: "true"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := f.task(TaskSpec{Kind: kindRun, Command: "true"})
 	if _, err := replyTask(context.Background(), s.Task.ID, "more"); err == nil || !strings.Contains(err.Error(), "only a delegated Claude") {
 		t.Errorf("reply to a run task = %v", err)
 	}
 	f.tool("claude", "#!/bin/sh\ncat >/dev/null\nsleep 30\n")
-	d, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "x"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := f.task(TaskSpec{Kind: kindDelegate, Prompt: "x"})
 	if _, err := replyTask(context.Background(), d.Task.ID, "more"); err == nil || !strings.Contains(err.Error(), "still working") {
 		t.Errorf("reply to a running delegate = %v", err)
 	}
@@ -808,13 +753,10 @@ func TestADelegatedTaskKeepsItsSendersTabNameAcrossFollowUps(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	f.tool("claude", fakeSenderClaude)
-	sender := startFakeClaude(t, "60").Process.Pid
-	f.write(filepath.Join(f.home, ".claude", "sessions"), strconv.Itoa(sender)+".json", `{"pid":`+strconv.Itoa(sender)+`,"sessionId":"9fb6fe92","name":"fix login"}`)
+	sender := sleeping(t)
+	f.register(f.home, sender, `"sessionId":"9fb6fe92","name":"fix login"`)
 	args, _ := delegateArgs(delegateInput{})
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "first", Claude: args, Caller: sender})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "first", Claude: args, Caller: sender})
 	id := s.Task.ID
 	label := f.machine().Name() + " ← fix login"
 	if !strings.Contains(describeStarted(s, "why"), "tab \""+label+"\"") {
@@ -840,14 +782,7 @@ func TestADelegatedTaskKeepsItsSendersTabNameAcrossFollowUps(t *testing.T) {
 func TestCollectingTheTaskThatStartedARexSessionEndsIt(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: "true"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.waitForTask(s.Task.ID)
-	if _, err := collectTask(s.Task.ID, false); err != nil {
-		t.Fatal(err)
-	}
+	f.finishedTask(TaskSpec{Kind: kindRun, Command: "true"})
 	if _, err := f.rexFake().session("acme"); err == nil {
 		t.Errorf("collecting the task left its empty session: %+v", f.rexFake().Sessions)
 	}
@@ -856,10 +791,7 @@ func TestCollectingTheTaskThatStartedARexSessionEndsIt(t *testing.T) {
 func TestWaitingOnATaskReturnsOnceItFinishes(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: "sleep 1; echo finished"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := f.task(TaskSpec{Kind: kindRun, Command: "sleep 1; echo finished"})
 	r, err := waitTask(s.Task.ID, 100*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)

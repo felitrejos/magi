@@ -63,12 +63,9 @@ func (f *fixture) cutOff(id, step, stdin string, args ...string) {
 	orphans := descendants(cmd.Process.Pid)
 	cmd.Process.Kill()
 	<-exited
-	deadline := time.Now().Add(15 * time.Second)
-	for _, pid := range orphans {
-		for syscall.Kill(pid, 0) == nil && time.Now().Before(deadline) {
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
+	eventually(15*time.Second, func() bool {
+		return !slices.ContainsFunc(orphans, func(pid int) bool { return syscall.Kill(pid, 0) == nil })
+	})
 }
 
 func descendants(pid int) []int {
@@ -79,15 +76,6 @@ func descendants(pid int) []int {
 		all = append(append(all, child), descendants(child)...)
 	}
 	return all
-}
-
-func (f *fixture) transcript(home, dir, id string) string {
-	f.t.Helper()
-	path, err := claudeTranscript(home, dir, id)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	return path
 }
 
 func (f *fixture) appendTurn(path string) {
@@ -105,12 +93,9 @@ func (f *fixture) appendTurn(path string) {
 func (f *fixture) answered(id string) {
 	f.t.Helper()
 	path := f.transcript(filepath.Join(f.home, "server"), f.remote, id)
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if data, _ := os.ReadFile(path); bytes.Contains(data, []byte(`"type":"assistant"`)) {
-			return
-		}
+	if !eventually(10*time.Second, func() bool { data, _ := os.ReadFile(path); return bytes.Contains(data, []byte(`"type":"assistant"`)) }) {
+		f.t.Fatal("the copy on the server never answered")
 	}
-	f.t.Fatal("the copy on the server never answered")
 }
 
 func (f *fixture) status() string {
@@ -129,15 +114,6 @@ func (f *fixture) runsOnServer(id string) bool {
 		f.t.Fatal(err)
 	}
 	return slices.ContainsFunc(sessions, func(s liveSession) bool { return s.SessionID == id })
-}
-
-func stillOpen(exited <-chan struct{}) bool {
-	select {
-	case <-exited:
-		return false
-	default:
-		return true
-	}
 }
 
 func TestStatusLeavesOneCopyWhereverTheStopHookWasKilled(t *testing.T) {
@@ -183,10 +159,8 @@ func TestACutOffMoveIsSettledWhenTheToolServerStarts(t *testing.T) {
 	defer cancel()
 	serverSide, _ := mcp.NewInMemoryTransports()
 	go serveMCP(ctx, serverSide)
-	for deadline := time.Now().Add(20 * time.Second); journaled(id); time.Sleep(50 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("starting the tool server didn't settle the move")
-		}
+	if !eventually(20*time.Second, func() bool { return !journaled(id) }) {
+		t.Fatal("starting the tool server didn't settle the move")
 	}
 	if !stillOpen(proc.exited) || f.runsOnServer(id) || f.read(filepath.Join(f.home, ".magi", "moved"), id) != "<missing>" {
 		t.Error("the copy here should be the live one")
@@ -271,12 +245,8 @@ func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatus(t *testing.T) {
 	for _, byMagi111 := range []bool{false, true} {
 		t.Run(fmt.Sprint("written by magi 1.1.1: ", byMagi111), func(t *testing.T) {
 			f := newFixture(t)
-			server := f.serverHome()
-			f.moveHost(fakeClaude)
-			f.git(f.home, "clone", "-q", f.local, f.remote)
-			f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
 			id := "0f0f0f0f-1111-2222-3333-123456789011"
-			there := f.sessionLeftOnServer(server, id)
+			there := f.sessionToTakeBack(fakeClaude, id)
 			yes := agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}})
 			f.cutOff(id, "retire", "", "pull", "server", id, yes.Digest)
 			if byMagi111 {
@@ -287,7 +257,7 @@ func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatus(t *testing.T) {
 			if journaled(id) || !strings.Contains(out, "The copy here is the live one") || !strings.Contains(out, "pull   0f0f0f0f") {
 				t.Errorf("status:\n%s", out)
 			}
-			if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" || f.read(filepath.Join(server, ".magi", "moved"), id) != f.machine().Name()+"\n" {
+			if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" || f.read(filepath.Join(f.home, "server", ".magi", "moved"), id) != f.machine().Name()+"\n" {
 				t.Error("the copy on the server still takes prompts")
 			}
 			here := f.transcript(f.home, f.local, id)
@@ -329,7 +299,7 @@ func TestARecoveredMoveSettlesAndFollowsItsPortsWhenItsSSHAgentCantBeForwarded(t
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-123456789015"
 	_, hook := f.armedToMove(id)
-	f.config(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml") + "forward_ssh_agent = true\n")
+	f.addConfig("forward_ssh_agent = true\n")
 	f.write(f.home, "rex-api", "31")
 	f.write(f.rexState(), "api-server", "31")
 	t.Setenv("SSH_AUTH_SOCK", "")
@@ -356,12 +326,8 @@ func TestAPullCutOffWhileWaitingForTheTurnKeepsTheSessionWhereItWas(t *testing.T
 
 func TestStatusSettlesAMoveAfterThisMachineWasRenamed(t *testing.T) {
 	f := newFixture(t)
-	server := f.serverHome()
-	f.moveHost(fakeClaude)
-	f.git(f.home, "clone", "-q", f.local, f.remote)
-	f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
 	id := "0f0f0f0f-1111-2222-3333-123456789019"
-	there := f.sessionLeftOnServer(server, id)
+	there := f.sessionToTakeBack(fakeClaude, id)
 	yes := agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}})
 	f.cutOff(id, "retire", "", "pull", "server", id, yes.Digest)
 	path, _ := movePath(id)

@@ -86,13 +86,10 @@ func (a *appFixture) entry(id string) (moveEntry, bool) {
 
 func (a *appFixture) until(id string, done func(moveEntry) bool) moveEntry {
 	a.t.Helper()
-	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if e, ok := a.entry(id); ok && done(e) {
-			return e
-		}
+	var e moveEntry
+	if !eventually(time.Minute, func() bool { found, ok := a.entry(id); e = found; return ok && done(e) }) {
+		a.t.Fatalf("request %s never got there; it's %+v", id, e)
 	}
-	e, _ := a.entry(id)
-	a.t.Fatalf("request %s never got there; it's %+v", id, e)
 	return e
 }
 
@@ -200,12 +197,8 @@ func TestTheAppSaysInItsOwnWordsWhenASessionStartsATurnAsItStops(t *testing.T) {
 
 func TestTheAppPullsASessionFromAHost(t *testing.T) {
 	f := newFixture(t)
-	server := f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
 	id := "1a1a1a1a-1111-2222-3333-888888888888"
-	f.git(f.home, "clone", "-q", f.local, f.remote)
-	f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
-	f.sessionLeftOnServer(server, id)
+	f.sessionToTakeBack(fakeClaudeThatStarts, id)
 	a := f.app()
 	a.live("server", cli(id, "idle"))
 	yes := a.ask(appRequest("preview", id, "server", a.q.here, "")).Digest
@@ -576,42 +569,36 @@ func TestARestartMarksTheAppsUnfinishedMovesAndSettlesTheInterruptedOnes(t *test
 	}
 }
 
-func TestMoveSessionLeavesAQuitSessionFromTheClaudeAppWhereItIs(t *testing.T) {
-	f := newFixture(t)
-	server := f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
-	id := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb6"
-	f.git(f.home, "clone", "-q", f.local, f.remote)
-	transcript := f.sessionLeftOnServer(server, id)
-	f.write(filepath.Dir(transcript), filepath.Base(transcript), `{"cwd":"`+f.remote+`","entrypoint":"claude-desktop"}`+"\n")
-	text, failed := f.call("move_session", map[string]any{"session": id, "to": f.machine().Name()})
-	if !failed || !strings.Contains(text, "isn't a terminal claude session") {
-		t.Fatalf("move_session:\n%s", text)
-	}
-	if f.read(filepath.Dir(transcript), filepath.Base(transcript)) == "<missing>" {
-		t.Error("the transcript on the server was retired")
-	}
-}
-
 func TestMoveSessionLeavesASessionThatIsntATerminalSessionWhereItIs(t *testing.T) {
-	for _, entrypoint := range []string{`,"entrypoint":"sdk-cli"`, ""} {
-		f := newFixture(t)
-		server := f.serverHome()
-		f.moveHost(fakeClaudeThatStarts)
-		id := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb5"
-		exited := f.sessionRunningOnServer(server, id)
-		sessions := filepath.Join(server, ".claude", "sessions")
-		files, _ := filepath.Glob(filepath.Join(sessions, "*.json"))
-		for _, file := range files {
-			data, _ := os.ReadFile(file)
-			f.write(sessions, filepath.Base(file), strings.Replace(string(data), `,"entrypoint":"cli"`, entrypoint, 1))
-		}
-		text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": f.machine().Name()})
-		if !failed || !strings.Contains(text, "isn't a terminal claude session") {
-			t.Fatalf("move_session with %q:\n%s", entrypoint, text)
-		}
-		if !stillOpen(exited) {
-			t.Errorf("with %q the session was stopped", entrypoint)
-		}
+	for _, c := range []struct {
+		name, entrypoint string
+		live             bool
+	}{
+		{"quit in the Claude app", `,"entrypoint":"claude-desktop"`, false},
+		{"live from the SDK", `,"entrypoint":"sdk-cli"`, true},
+		{"live without an entrypoint", "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			server := f.serverHome()
+			f.moveHost(fakeClaudeThatStarts)
+			f.clone(f.remote)
+			id := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb5"
+			transcript := f.quitSession(server, f.remote, id)
+			var exited <-chan struct{}
+			if c.live {
+				proc := running(t, "claude-session-"+id[:8])
+				f.register(server, proc.pid, `"sessionId":"`+id+`","cwd":"`+f.remote+`","startedAt":1,"status":"idle"`+c.entrypoint)
+				exited = proc.exited
+			} else {
+				f.write(filepath.Dir(transcript), filepath.Base(transcript), `{"cwd":"`+f.remote+`"`+c.entrypoint+"}\n")
+			}
+			if text, failed := f.call("move_session", map[string]any{"session": id, "to": f.machine().Name()}); !failed || !strings.Contains(text, "isn't a terminal claude session") {
+				t.Fatalf("move_session:\n%s", text)
+			}
+			if f.read(filepath.Dir(transcript), filepath.Base(transcript)) == "<missing>" || !stillOpen(exited) {
+				t.Error("the session was stopped or its transcript retired")
+			}
+		})
 	}
 }

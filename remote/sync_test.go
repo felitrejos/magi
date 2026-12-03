@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -115,28 +116,6 @@ func TestIgnoredFilesOnTheHostAreNotOverwritten(t *testing.T) {
 	}
 }
 
-func TestANewCloneOfAShallowCheckoutIsFilledFromOrigin(t *testing.T) {
-	f := newFixture(t)
-	shallow := filepath.Join(f.home, "laptop", "shallow", "api")
-	f.shallowClone(shallow)
-	f.git(shallow, "remote", "set-url", "origin", "file://"+filepath.Join(f.home, "upstream", "api.git"))
-	ws := f.workspace(shallow)
-	r := f.remoteHost()
-	where, err := place(r, ws, []string{"~/developer"}, "shallow", nil)
-	if err != nil || where.NewFolder == "" {
-		t.Fatalf("placed at %+v, %v", where, err)
-	}
-	if err := f.push(r, ws, where); err != nil {
-		t.Fatalf("handing off a shallow clone into a new folder: %v", err)
-	}
-	if got := f.read(where.Root, "wip.txt"); got != "uncommitted" {
-		t.Errorf("wip.txt = %q", got)
-	}
-	if got := f.git(where.Root, "rev-parse", "origin/main"); got != ws.Git.Head {
-		t.Errorf("origin/main on the server = %s, want %s", got, ws.Git.Head)
-	}
-}
-
 func TestARetryAfterSyncFailedPartwayIsAccepted(t *testing.T) {
 	f := newFixture(t)
 	f.messUp(f.local)
@@ -200,7 +179,7 @@ func TestASessionInAnEmbeddedRepositoryHandsOffTheWholeProject(t *testing.T) {
 	}
 }
 
-func TestUnparkClearsSubmodulesToo(t *testing.T) {
+func TestUnparkClearsSubmodulesAndExplainsThatPlainFoldersAreNeverParked(t *testing.T) {
 	f := newFixture(t)
 	lib := filepath.Join(f.home, "upstream", "lib")
 	f.git(f.home, "init", "-q", "-b", "main", lib)
@@ -219,6 +198,11 @@ func TestUnparkClearsSubmodulesToo(t *testing.T) {
 		if out, _ := exec.Command("git", "-C", dir, "rev-parse", "-q", "--verify", parkedRef).Output(); len(out) > 0 {
 			t.Errorf("%s is still parked", dir)
 		}
+	}
+	notes := filepath.Join(f.home, "notes")
+	f.write(notes, "todo.md", "x")
+	if text, failed := f.call("unpark", map[string]any{"dir": notes}); !failed || !strings.Contains(text, "isn't a git checkout") {
+		t.Errorf("unpark on a plain folder gave %q", text)
 	}
 }
 
@@ -607,15 +591,6 @@ func TestASecretLinkedRelativelyOutsideTheCheckoutArrivesWithItsContent(t *testi
 	f.secretArrivedAsAFile(".env.local", "LOCAL=1")
 }
 
-func TestUnparkExplainsThatPlainFoldersAreNeverParked(t *testing.T) {
-	f := newFixture(t)
-	notes := filepath.Join(f.home, "notes")
-	f.write(notes, "todo.md", "x")
-	if text, failed := f.call("unpark", map[string]any{"dir": notes}); !failed || !strings.Contains(text, "isn't a git checkout") {
-		t.Errorf("unpark on a plain folder gave %q", text)
-	}
-}
-
 func TestSecretsInsideIgnoredFoldersComeAlongButNotFromExcludedOnes(t *testing.T) {
 	f := newFixture(t)
 	f.write(f.local, ".gitignore", ".env*\nnode_modules/\nconfig/\n")
@@ -739,46 +714,66 @@ func (f *fixture) shallowClone(dir string) {
 	f.write(dir, "wip.txt", "uncommitted")
 }
 
-func TestAShallowCloneHandsOffWhereItsHistoryIsMissing(t *testing.T) {
-	f := newFixture(t)
-	shallow := filepath.Join(f.home, "laptop", "shallow", "api")
-	f.shallowClone(shallow)
-	ws := f.workspace(shallow)
-	r := f.remoteHost()
-	where, err := place(r, ws, []string{"~/developer"}, "shallow", nil)
-	if err != nil || where.NewFolder == "" {
-		t.Fatalf("placed at %+v, %v", where, err)
-	}
-	if err := f.push(r, ws, where); err != nil {
-		t.Fatalf("handing off a shallow clone: %v", err)
-	}
-	if got := f.git(where.Root, "rev-parse", "HEAD"); got != ws.Git.Head {
-		t.Errorf("HEAD on the server = %s, want %s", got, ws.Git.Head)
-	}
-	if got := f.read(where.Root, "wip.txt"); got != "uncommitted" {
-		t.Errorf("wip.txt = %q", got)
+func TestAShallowCloneHandsOffIntoANewFolderFilledFromOriginWhenItCanBeReached(t *testing.T) {
+	for _, reachable := range []bool{false, true} {
+		t.Run(fmt.Sprint("origin reachable: ", reachable), func(t *testing.T) {
+			f := newFixture(t)
+			shallow := filepath.Join(f.home, "laptop", "shallow", "api")
+			f.shallowClone(shallow)
+			if reachable {
+				f.git(shallow, "remote", "set-url", "origin", "file://"+filepath.Join(f.home, "upstream", "api.git"))
+			}
+			ws := f.workspace(shallow)
+			r := f.remoteHost()
+			where, err := place(r, ws, []string{"~/developer"}, "shallow", nil)
+			if err != nil || where.NewFolder == "" {
+				t.Fatalf("placed at %+v, %v", where, err)
+			}
+			if err := f.push(r, ws, where); err != nil {
+				t.Fatalf("handing off a shallow clone into a new folder: %v", err)
+			}
+			if got := f.git(where.Root, "rev-parse", "HEAD"); got != ws.Git.Head {
+				t.Errorf("HEAD on the server = %s, want %s", got, ws.Git.Head)
+			}
+			if got := f.read(where.Root, "wip.txt"); got != "uncommitted" {
+				t.Errorf("wip.txt = %q", got)
+			}
+			if !reachable {
+				return
+			}
+			if got := f.git(where.Root, "rev-parse", "origin/main"); got != ws.Git.Head {
+				t.Errorf("origin/main on the server = %s, want %s", got, ws.Git.Head)
+			}
+		})
 	}
 }
 
-func TestAShallowCloneComesBackWhereItsHistoryIsMissing(t *testing.T) {
-	f := newFixture(t)
-	shallow := filepath.Join(f.home, "developer", "shallow", "api")
-	f.shallowClone(shallow)
-	r := f.remoteHost()
-	ws, err := readWorkspace(r, shallow, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fresh := filepath.Join(f.home, "laptop", "shallow", "api")
-	f.git(f.home, "init", "-q", "-b", "main", fresh)
-	if err := pullGit(r, f.machine(), ws, fresh); err != nil {
-		t.Fatalf("pulling a shallow clone back: %v", err)
-	}
-	if got := f.git(fresh, "rev-list", "HEAD"); got != ws.Git.Head {
-		t.Errorf("history on the laptop = %s, want only %s", got, ws.Git.Head)
-	}
-	if got := f.read(fresh, "wip.txt"); got != "uncommitted" {
-		t.Errorf("wip.txt = %q", got)
+func TestAShallowCloneArrivesWhereItsHistoryIsMissing(t *testing.T) {
+	for name, move := range map[string]func(*sh.Remote, *sh.Local, Workspace, string) error{
+		"taken back": pullGit,
+		"relayed":    func(r *sh.Remote, l *sh.Local, ws Workspace, repo string) error { return relayGit(r, l, ws, repo) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			shallow := filepath.Join(f.home, "developer", "shallow", "api")
+			f.shallowClone(shallow)
+			r := f.remoteHost()
+			ws, err := readWorkspace(r, shallow, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fresh := filepath.Join(f.home, "laptop", "shallow", "api")
+			f.git(f.home, "init", "-q", "-b", "main", fresh)
+			if err := move(r, f.machine(), ws, fresh); err != nil {
+				t.Fatalf("moving a shallow clone: %v", err)
+			}
+			if got := f.git(fresh, "rev-list", "HEAD"); got != ws.Git.Head {
+				t.Errorf("history where it arrived = %s, want only %s", got, ws.Git.Head)
+			}
+			if got := f.read(fresh, "wip.txt"); got != "uncommitted" {
+				t.Errorf("wip.txt = %q", got)
+			}
+		})
 	}
 }
 

@@ -64,7 +64,7 @@ func TestTheRexLauncherOpensShowsAndClosesOnlyItsOwnTabs(t *testing.T) {
 	if joined.SessionCreated || !first.SessionCreated || second.SessionCreated || second.Session != first.Session || !strings.HasPrefix(first.Block, "block:") {
 		t.Fatalf("tabs = %+v, %+v, %+v, want the user's Acme session joined and one new session for both my.group tabs", joined, first, second)
 	}
-	if active := f.rexActive(first.Session); active != first.Window {
+	if active := f.rexSession(first.Session).Active; active != first.Window {
 		t.Errorf("the active window is %s, want the first one, since the second didn't take focus", active)
 	}
 	if !waitForFile(t, filepath.Join(f.home, "lc"), 5*time.Second) || f.read(f.home, "lc") == "C" {
@@ -124,10 +124,7 @@ func TestAHandoffMovesTheSessionAndOpensItInItsOwnTab(t *testing.T) {
 	h := f.handoffToServer(id)
 	f.messUp(f.local)
 	f.write(f.rexState(), "clients.json", rexClients)
-	res, err := agreed(t, runMove, h).Run(context.Background())
-	if err != nil {
-		t.Fatalf("handoff failed after %s: %v", res.Summary(), err)
-	}
+	res := f.moved(h)
 	if res.ToDir != f.remote || res.NewFolder != "" || res.Where != "open in Rex on fakehost (2 connected)" {
 		t.Errorf("handed off to %s (new folder %q) and %s, want the existing clone %s open in the connected Rex apps", res.ToDir, res.NewFolder, res.Where, f.remote)
 	}
@@ -137,8 +134,7 @@ func TestAHandoffMovesTheSessionAndOpensItInItsOwnTab(t *testing.T) {
 	if got := f.read(f.remote, ".env"); got != "SECRET=1" {
 		t.Errorf(".env on the server = %q", got)
 	}
-	remoteSlug, _ := projectSlug(f.remote)
-	if got := f.read(filepath.Join(f.home, ".claude", "projects", remoteSlug), id+".jsonl"); !strings.Contains(got, f.local) {
+	if got := f.read(filepath.Dir(f.transcript(f.home, f.remote, id)), id+".jsonl"); !strings.Contains(got, f.local) {
 		t.Errorf("transcript on the server = %q", got)
 	}
 	if ref := f.git(f.local, "rev-parse", "-q", "--verify", parkedRef); ref == "" {
@@ -152,8 +148,7 @@ func TestAHandoffMovesTheSessionAndOpensItInItsOwnTab(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for deadline := time.Now().Add(5 * time.Second); f.rexWindows() != "" && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-	}
+	eventually(5*time.Second, func() bool { return f.rexWindows() == "" })
 	if windows := f.rexWindows(); windows != "" {
 		t.Errorf("closing the session's tab there left %q, want nothing, since its ports follower ends with it", windows)
 	}

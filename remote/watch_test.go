@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -73,7 +72,7 @@ func TestWatchStreamsWhatChanges(t *testing.T) {
 	id := "0f0f0f0f-1111-2222-3333-555555555555"
 	busySince := time.Now().Add(-time.Minute).Truncate(time.Millisecond)
 	session := func(status string, at time.Time) {
-		f.write(filepath.Join(server, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"%s","cwd":"/srv/api","name":"api","status":"%s","statusUpdatedAt":%d}`, pid, id, status, at.UnixMilli()))
+		f.register(server, pid, fmt.Sprintf(`"sessionId":"%s","cwd":"/srv/api","name":"api","status":"%s","statusUpdatedAt":%d`, id, status, at.UnixMilli()))
 	}
 	session("busy", busySince)
 	r := f.remoteHost()
@@ -155,7 +154,7 @@ func TestWatchCountsTheCPUOfChildrenThatExited(t *testing.T) {
 	f := newFixture(t)
 	server := f.serverHome()
 	pid := f.worker(`(` + burn + `); : > "$1"; sleep 60; :`)
-	f.write(filepath.Join(server, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"0f0f0f0f-1111-2222-3333-555555555556","cwd":"/srv/api","status":"idle"}`, pid))
+	f.register(server, pid, `"sessionId":"0f0f0f0f-1111-2222-3333-555555555556","cwd":"/srv/api","status":"idle"`)
 	stats := firstStats(t, f.remoteHost())
 	if used, _ := usedBy(t, stats, pid); used < 0.1 {
 		t.Errorf("stats line = %q, want the session's CPU to count its child that exited", stats)
@@ -508,10 +507,8 @@ func TestWatchMarksAMachineThatStopsAnswering(t *testing.T) {
 	}
 	stopped := make(chan error)
 	go func() { stopped <- newWatcher("server", "", r, log.New(io.Discard, "", 0), "").follow("") }()
-	for deadline := time.Now().Add(10 * time.Second); !readLive(t, "server").Answering; time.Sleep(100 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the machine was never marked as answering")
-		}
+	if !eventually(10*time.Second, func() bool { return readLive(t, "server").Answering }) {
+		t.Fatal("the machine was never marked as answering")
 	}
 	cancel()
 	<-stopped
@@ -531,10 +528,8 @@ func TestStoppingTheWatcherMarksEveryMachineAsNotAnswering(t *testing.T) {
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
 	names := []string{f.machine().Name(), "server"}
-	for deadline := time.Now().Add(15 * time.Second); !readLive(t, names[0]).Answering || !readLive(t, names[1]).Answering; time.Sleep(100 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the machines were never marked as answering")
-		}
+	if !eventually(15*time.Second, func() bool { return readLive(t, names[0]).Answering && readLive(t, names[1]).Answering }) {
+		t.Fatal("the machines were never marked as answering")
 	}
 	loops := descendants(cmd.Process.Pid)
 	t.Cleanup(func() {
@@ -554,21 +549,17 @@ func TestStoppingTheWatcherMarksEveryMachineAsNotAnswering(t *testing.T) {
 func TestTheLiveFileSaysHowToOpenASession(t *testing.T) {
 	f := newFixture(t)
 	server := f.serverHome()
-	pid := fmt.Sprint(startFakeClaude(t, "60").Process.Pid)
+	pid := sleeping(t)
 	id := "0f0f0f0f-1111-2222-3333-555555555559"
-	f.write(filepath.Join(server, ".claude", "sessions"), pid+".json", `{"pid":`+pid+`,"sessionId":"`+id+`","cwd":"/srv/api","status":"idle","bridgeSessionId":"session_42"}`)
-	f.write(filepath.Join(server, ".magi", "rex"), pid, id+" block:01a2\n")
+	f.register(server, pid, `"sessionId":"`+id+`","cwd":"/srv/api","status":"idle","bridgeSessionId":"session_42"`)
+	f.write(filepath.Join(server, ".magi", "rex"), fmt.Sprint(pid), id+" block:01a2\n")
 	f.follow(newWatcher("server", "me@server", f.remoteHost(), log.New(io.Discard, "", 0), ""), "")
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
-		if live := readLive(t, "server"); len(live.Sessions) == 1 {
-			if s := live.Sessions[0]; s.RemoteControl != "https://claude.ai/code/session_42" || s.Rex == nil || *s.Rex != (rex{Block: "block:01a2"}) || live.SSH != "me@server" {
-				t.Errorf("the session opens through %q and Rex %+v, the machine over ssh %q", s.RemoteControl, s.Rex, live.SSH)
-			}
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the session never reached the live file")
-		}
+	var live liveMachine
+	if !eventually(10*time.Second, func() bool { live = readLive(t, "server"); return len(live.Sessions) == 1 }) {
+		t.Fatal("the session never reached the live file")
+	}
+	if s := live.Sessions[0]; s.RemoteControl != "https://claude.ai/code/session_42" || s.Rex == nil || *s.Rex != (rex{Block: "block:01a2"}) || live.SSH != "me@server" {
+		t.Errorf("the session opens through %q and Rex %+v, the machine over ssh %q", s.RemoteControl, s.Rex, live.SSH)
 	}
 }
 
@@ -598,7 +589,7 @@ func sessionsOnce(t *testing.T, m sh.Machine, w *watcher) []string {
 
 func (f *fixture) sleeper(taken ...string) int {
 	for {
-		pid := startFakeClaude(f.t, "60").Process.Pid
+		pid := sleeping(f.t)
 		if !regexp.MustCompile(`\b` + strconv.Itoa(pid) + `\b`).MatchString(strings.Join(taken, " ")) {
 			return pid
 		}
@@ -609,13 +600,12 @@ func TestAMacSessionSaysWhichAppAndTerminalItRunsIn(t *testing.T) {
 	f := newFixture(t)
 	others := "900 901 910 911 912 955"
 	desktop, ghostty, alone := f.sleeper(others), f.sleeper(others), f.sleeper(others)
-	sessions := filepath.Join(f.home, ".claude", "sessions")
 	for pid, fields := range map[int]string{
 		desktop: `"entrypoint":"claude-desktop","hostSessionId":"local_7cbf"`,
 		ghostty: `"entrypoint":"cli","hostSessionId":"local_none"`,
 		alone:   `"entrypoint":"cli"`,
 	} {
-		f.write(sessions, fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"0f0f0f0f-1111-2222-3333-%012d","cwd":"/srv","status":"idle",%s}`, pid, pid, fields))
+		f.register(f.home, pid, fmt.Sprintf(`"sessionId":"0f0f0f0f-1111-2222-3333-%012d","cwd":"/srv","status":"idle",%s`, pid, fields))
 	}
 	f.write(f.home, "ps-table", fmt.Sprintf("%d 900 ??\n900 901 ??\n901 1 ??\n%d 910 ttys004\n910 911 ttys004\n911 912 ttys004\n912 1 ??\n%d 955 ttys010\n955 1 ??\n", desktop, ghostty, alone))
 	f.write(f.home, "ps-comm", "900 /Applications/Claude.app/Contents/Helpers/disclaimer\n901 /Applications/Claude.app/Contents/MacOS/Claude\n910 -zsh\n911 login\n912 /Users/sam/Sam's Apps/Ghostty.app/Contents/MacOS/ghostty\n955 -zsh\n")
@@ -661,7 +651,7 @@ func TestASessionInRexSaysTheBlockItsHookRecorded(t *testing.T) {
 			}
 			inRex, reused := f.sleeper(), f.sleeper()
 			for pid, id := range map[int]string{inRex: "0f0f0f0f-1111-2222-3333-555555555562", reused: "0f0f0f0f-1111-2222-3333-555555555563"} {
-				f.write(filepath.Join(home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"%s","cwd":"/srv","status":"idle"}`, pid, id))
+				f.register(home, pid, `"sessionId":"`+id+`","cwd":"/srv","status":"idle"`)
 			}
 			f.write(filepath.Join(home, ".magi", "rex"), fmt.Sprint(inRex), "0f0f0f0f-1111-2222-3333-555555555562 block:01a2\n")
 			f.write(filepath.Join(home, ".magi", "rex"), fmt.Sprint(reused), "0f0f0f0f-1111-2222-3333-999999999999 block:01b2\n")
@@ -736,10 +726,8 @@ func TestANewWatchLoopStopsOrphanedLoopsForItsMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
-	for deadline := time.Now().Add(10 * time.Second); alive(old); time.Sleep(100 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the orphaned loop for this machine is still running")
-		}
+	if !eventually(10*time.Second, func() bool { return !alive(old) }) {
+		t.Fatal("the orphaned loop for this machine is still running")
 	}
 	if !alive(other) || !alive(connected.Process.Pid) {
 		t.Error("the new loop stopped a loop for another machine or one that still has its connection")
@@ -828,16 +816,11 @@ func TestTheWatcherRestartsWhenAMachineIsAddedOrRexReachesItElsewhere(t *testing
 	}
 }
 
-func (f *fixture) session(pid int, id string) {
-	f.t.Helper()
-	f.write(filepath.Join(f.home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"%s","cwd":"/srv","status":"idle"}`, pid, id))
-}
-
 func TestAMacListsItsBusiestProcessesMemoryPartsVolumesAndInterfaces(t *testing.T) {
 	f := newFixture(t)
 	pid := f.sleeper(testdata(t, "darwin/comm.txt"), testdata(t, "darwin/ps-1.txt"), testdata(t, "darwin/ps-2.txt"), "99001 99002")
 	id := "0f0f0f0f-1111-2222-3333-555555555563"
-	f.session(pid, id)
+	f.register(f.home, pid, `"sessionId":"`+id+`","cwd":"/srv","status":"idle"`)
 	root := t.TempDir()
 	comm := ""
 	for line := range strings.Lines(testdata(t, "darwin/comm.txt") + fmt.Sprintf("99001 ssh: /Users/sam/.magi/ssh/99e025c35b39f398887e16f50e350caa0e0c34a6 [mux]\n%d /Users/sam/Library/Application Support/Claude/claude-code/2.1.330/4262a1273231/claude.app/Contents/MacOS/claude\n", pid)) {
@@ -932,7 +915,7 @@ func sampleLinux(t *testing.T, files map[string]string) linuxSample {
 		bodies[i] = body
 	}
 	s := linuxSample{pid: f.sleeper(bodies...), id: "0f0f0f0f-1111-2222-3333-555555555564"}
-	f.session(s.pid, s.id)
+	f.register(f.home, s.pid, `"sessionId":"`+s.id+`","cwd":"/srv","status":"idle"`)
 	data := t.TempDir()
 	for i, name := range names {
 		f.write(data, name, strings.ReplaceAll(bodies[i], "SESSION", fmt.Sprint(s.pid)))
@@ -1113,7 +1096,7 @@ var (
 
 func (f *fixture) claudeSession(home string, pid int, id, cwd, registry string, transcript ...string) {
 	f.t.Helper()
-	f.write(filepath.Join(home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,"sessionId":"%s","cwd":"%s",%s}`, pid, id, cwd, registry))
+	f.register(home, pid, fmt.Sprintf(`"sessionId":"%s","cwd":"%s",%s`, id, cwd, registry))
 	f.writeTranscript(home, id, cwd, transcript...)
 }
 
@@ -1170,23 +1153,6 @@ func TestTheScanReportsOnlyIdleSessionsWhoseRemoteControlTheAppEnded(t *testing.
 	}
 }
 
-type logged struct {
-	sync.Mutex
-	lines strings.Builder
-}
-
-func (l *logged) Write(p []byte) (int, error) {
-	l.Lock()
-	defer l.Unlock()
-	return l.lines.Write(p)
-}
-
-func (l *logged) String() string {
-	l.Lock()
-	defer l.Unlock()
-	return l.lines.String()
-}
-
 func TestTheWatcherEndsASessionArchivedInTheAppOnceItIsIdleAndClosesItsTab(t *testing.T) {
 	f := newFixture(t)
 	server := f.serverHome()
@@ -1232,10 +1198,8 @@ func TestTheWatcherEndsASessionArchivedInTheAppOnceItIsIdleAndClosesItsTab(t *te
 	ended := func(s session) {
 		t.Helper()
 		said := fmt.Sprintf("ended session %s:", store.ShortID(s.id))
-		for deadline := time.Now().Add(15 * time.Second); runs(s) || tabbed(s) || !strings.Contains(logs.String(), said); time.Sleep(100 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatalf("session %s, archived and idle, still runs (%v), keeps its tab or wasn't logged as ended; the watcher logged %q", s.folder, runs(s), logs.String())
-			}
+		if !eventually(15*time.Second, func() bool { return !runs(s) && !tabbed(s) && strings.Contains(logs.String(), said) }) {
+			t.Fatalf("session %s, archived and idle, still runs (%v), keeps its tab or wasn't logged as ended; the watcher logged %q", s.folder, runs(s), logs.String())
 		}
 	}
 	ended(archived)
@@ -1271,12 +1235,10 @@ func TestAZombieSessionIsNotListed(t *testing.T) {
 	if _, err := fmt.Fscan(stdout, &zombie); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(5 * time.Second); alive(zombie); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the child never became a zombie")
-		}
+	if !eventually(5*time.Second, func() bool { return !alive(zombie) }) {
+		t.Fatal("the child never became a zombie")
 	}
-	f.session(zombie, "0f0f0f0f-1111-2222-3333-555555555570")
+	f.register(f.home, zombie, `"sessionId":"0f0f0f0f-1111-2222-3333-555555555570","cwd":"/srv","status":"idle"`)
 	sessionsOnce(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), ""))
 	if s := readLive(t, "box").Sessions; len(s) != 0 {
 		t.Errorf("live sessions = %+v, want none for a process that exited unreaped", s)

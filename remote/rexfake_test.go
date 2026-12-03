@@ -317,9 +317,7 @@ func rexOp(dir string, a rexArgs) (any, error) {
 		}); err != nil {
 			return nil, err
 		}
-		for deadline := time.Now().Add(3 * time.Second); stopping != nil && !exists(dir, filepath.Join("blocks", stopping.ID, "exited")) && time.Now().Before(deadline); {
-			time.Sleep(20 * time.Millisecond)
-		}
+		eventually(3*time.Second, func() bool { return stopping == nil || exists(dir, filepath.Join("blocks", stopping.ID, "exited")) })
 		return nil, withFakeRex(func(r *fakeRex) error { return r.discard(a) })
 	case "versions":
 		versions := map[string]string{}

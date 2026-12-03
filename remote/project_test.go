@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -90,10 +89,7 @@ func TestAllowApprovesThatFileInThatProjectOnly(t *testing.T) {
 func TestAnUnapprovedProjectFileRunsNothing(t *testing.T) {
 	f := newFixture(t)
 	f.write(f.local, projectFile, "setup = \"echo ran > setup.txt\"\n")
-	res, err := agreed(t, runMove, f.handoffToServer("0f0f0f0f-1111-2222-3333-999999999990")).Run(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	res := f.moved(f.handoffToServer("0f0f0f0f-1111-2222-3333-999999999990"))
 	if !strings.Contains(res.Noted(), "call allow_project with dir "+f.local) {
 		t.Errorf("notes = %q", res.Noted())
 	}
@@ -107,8 +103,8 @@ func TestServicesStartOnlyAfterSetupSucceeds(t *testing.T) {
 	f.write(f.local, projectFile, "setup = \"sleep 1 && echo ready > setup.txt\"\nservices = [\"cat setup.txt > served.tmp && mv served.tmp served.txt\"]\n")
 	f.allow(f.local)
 	id := "0f0f0f0f-1111-2222-3333-999999999991"
-	if res, err := agreed(t, runMove, f.handoffToServer(id)).Run(context.Background()); err != nil || len(res.Notes) > 0 {
-		t.Fatalf("handoff: %v, notes %q", err, res.Noted())
+	if res := f.moved(f.handoffToServer(id)); len(res.Notes) > 0 {
+		t.Fatalf("handoff notes %q", res.Noted())
 	}
 	if !waitForFile(t, filepath.Join(f.remote, "served.txt"), 10*time.Second) {
 		t.Fatal("the service never started")
@@ -129,13 +125,9 @@ func TestAFailedSetupKeepsServicesFromStarting(t *testing.T) {
 	f.write(f.local, projectFile, "setup = \"exit 3\"\nservices = [\"echo up > served.txt\"]\n")
 	f.allow(f.local)
 	id := "0f0f0f0f-1111-2222-3333-999999999992"
-	if _, err := agreed(t, runMove, f.handoffToServer(id)).Run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(10 * time.Second); !f.paneSaid("setup failed, so this did not start"); time.Sleep(100 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("the service pane never gave up on setup; setup status %q", f.read(filepath.Join(f.home, ".magi", "setup"), id))
-		}
+	f.moved(f.handoffToServer(id))
+	if !eventually(10*time.Second, func() bool { return f.paneSaid("setup failed, so this did not start") }) {
+		t.Fatalf("the service pane never gave up on setup; setup status %q", f.read(filepath.Join(f.home, ".magi", "setup"), id))
 	}
 	if f.read(f.remote, "served.txt") != "<missing>" {
 		t.Error("a service started although setup failed")
@@ -156,9 +148,7 @@ func TestServicesWithoutSetupStartRightAway(t *testing.T) {
 	f := newFixture(t)
 	f.write(f.local, projectFile, "services = [\"echo up > served.txt\"]\n")
 	f.allow(f.local)
-	if _, err := agreed(t, runMove, f.handoffToServer("0f0f0f0f-1111-2222-3333-999999999993")).Run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	f.moved(f.handoffToServer("0f0f0f0f-1111-2222-3333-999999999993"))
 	if !waitForFile(t, filepath.Join(f.remote, "served.txt"), 10*time.Second) {
 		t.Error("the service never started")
 	}

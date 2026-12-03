@@ -301,16 +301,15 @@ func TestMagiReachesItsMachinesAtTheirRexHostsSSHEndpoints(t *testing.T) {
 func endLogin(t *testing.T, f *fixture, server string) {
 	t.Helper()
 	_, block := f.blockIn("magi", "claude login")
-	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(f.read(f.rexState("blocks", block), "log"), "auth login --claudeai") && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-	}
+	eventually(5*time.Second, func() bool {
+		return strings.Contains(f.read(f.rexState("blocks", block), "log"), "auth login --claudeai")
+	})
 	if login := f.read(f.rexState("blocks", block), "log"); !strings.Contains(login, "auth login --claudeai") {
 		t.Errorf("the login tab runs %q", login)
 	}
 	f.write(server, "login-ended", "")
 	defer os.Remove(filepath.Join(server, "login-ended"))
-	for deadline := time.Now().Add(5 * time.Second); f.read(f.rexState("blocks", block), "exited") == "<missing>"; time.Sleep(50 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("the login tab didn't end:\n%s", f.read(f.rexState("blocks", block), "log"))
-		}
+	if !eventually(5*time.Second, func() bool { return f.read(f.rexState("blocks", block), "exited") != "<missing>" }) {
+		t.Fatalf("the login tab didn't end:\n%s", f.read(f.rexState("blocks", block), "log"))
 	}
 }

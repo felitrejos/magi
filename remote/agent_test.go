@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,14 +14,8 @@ import (
 
 func (f *fixture) agentHost(api string) {
 	f.t.Helper()
-	f.config(`local_roots = ["~/laptop"]
-exclude = ["node_modules"]
-[hosts.server]
-claude = "~/bin/claude"
-roots = ["~/developer"]
-secrets = [".env", "secret.txt"]
-forward_ssh_agent = true
-`)
+	f.taskHost()
+	f.addConfig("forward_ssh_agent = true\n")
 	f.write(f.home, "rex-api", "31")
 	f.write(f.rexState(), "api-server", api)
 	f.t.Setenv("SSH_AUTH_SOCK", filepath.Join(f.home, "agent.sock"))
@@ -41,8 +34,7 @@ func (f *fixture) agentForwards() []string {
 
 func (f *fixture) agentForwardsSettled(want int) []string {
 	f.t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); len(f.agentForwards()) != want && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-	}
+	eventually(5*time.Second, func() bool { return len(f.agentForwards()) == want })
 	return f.agentForwards()
 }
 
@@ -54,25 +46,16 @@ func TestTasksOnAHostThatGetsTheSSHAgentShareOneForwardUntilTheLastIsCollected(t
 		if i == 1 {
 			t.Setenv("SSH_AUTH_SOCK", filepath.Join(f.home, "other-login.sock"))
 		}
-		s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: `[ -f "$MAGI_TEST_REX/agent-up" ] && touch saw-agent; sleep 30`})
-		if err != nil {
-			t.Fatal(err)
-		}
+		s := f.task(TaskSpec{Kind: kindRun, Command: `[ -f "$MAGI_TEST_REX/agent-up" ] && touch saw-agent; sleep 30`})
 		if len(s.Notes) > 0 {
 			t.Errorf("task %d's notes = %q, want none", i+1, s.Notes)
 		}
 		ids = append(ids, s.Task.ID)
-		saw := filepath.Join(s.Task.RunDir, "saw-agent")
-		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-			if _, err := os.Stat(saw); err == nil {
-				break
-			}
-		}
-		if _, err := os.Stat(saw); err != nil {
-			t.Errorf("task %s ran before its SSH agent was forwarded: %v", s.Task.ID, err)
+		if !waitForFile(t, filepath.Join(s.Task.RunDir, "saw-agent"), 5*time.Second) {
+			t.Errorf("task %s ran before its SSH agent was forwarded", s.Task.ID)
 		}
 	}
-	want := f.rexSession("acme") + " ssh-agent " + filepath.Join(f.home, "agent.sock")
+	want := f.rexSession("acme").ID + " ssh-agent " + filepath.Join(f.home, "agent.sock")
 	if agents := f.agentForwards(); len(agents) != 1 || agents[0] != want {
 		t.Fatalf("agent forwards = %q, want one, %q, shared by both tasks", agents, want)
 	}
@@ -93,10 +76,7 @@ func TestTasksOnAHostThatGetsTheSSHAgentShareOneForwardUntilTheLastIsCollected(t
 	}
 	t.Setenv("SSH_AUTH_SOCK", "")
 	asked := strings.Count(f.read(f.rexState(), "calls"), "forward ls")
-	s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: "true"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := f.task(TaskSpec{Kind: kindRun, Command: "true"})
 	if notes := strings.Join(s.Notes, "\n"); !strings.Contains(notes, "forwarding this machine's SSH agent to server failed: SSH_AUTH_SOCK isn't set here") || strings.Count(f.read(f.rexState(), "calls"), "forward ls") != asked {
 		t.Errorf("with no SSH agent here, the task's notes = %q and it waited on Rex for a forward", notes)
 	}
@@ -115,10 +95,7 @@ func TestATaskThatCantGetTheSSHAgentRunsWithoutItAndSaysWhy(t *testing.T) {
 			if c.knob != "" {
 				f.write(f.home, c.knob, "")
 			}
-			s, err := startTask(context.Background(), TaskSpec{Kind: kindRun, Host: "server", Dir: f.local, Command: "true"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			s := f.task(TaskSpec{Kind: kindRun, Command: "true"})
 			if notes := strings.Join(s.Notes, "\n"); !strings.HasPrefix(notes, c.note) {
 				t.Errorf("notes = %q", notes)
 			}
@@ -139,19 +116,14 @@ func TestAMovedSessionGetsTheSSHAgentWithoutWaitingForItUntilItComesBack(t *test
 	id := "0f0f0f0f-1111-2222-3333-999999999990"
 	m := f.handoffToServer(id)
 	m.Host.ForwardAgent = true
-	res, err := agreed(t, runMove, m).Run(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	res := f.moved(m)
 	if calls := f.read(f.rexState(), "calls"); strings.Contains(calls, "forward ls") || len(res.Notes) > 0 {
 		t.Errorf("the move waited on its SSH agent forward; notes %q, calls:\n%s", res.Noted(), calls)
 	}
 	if agents := f.agentForwardsSettled(1); len(agents) != 1 {
 		t.Fatalf("after the move, agent forwards = %q, want one; notes %q", agents, res.Noted())
 	}
-	if _, err := agreed(t, runMove, Move{Kind: "pull", HostName: "server", Host: m.Host, Session: remoteSession{ID: id}, Out: io.Discard}).Run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	f.moved(takeBack(id, m.Host))
 	if agents, windows := f.agentForwardsSettled(0), f.rexWindows(); len(agents) > 0 || strings.Contains(windows, "ssh agent") {
 		t.Errorf("after the session came back, agent forwards = %q and windows %q, want none", agents, windows)
 	}
@@ -163,10 +135,7 @@ func TestAMoveWhosePortsCantBeFollowedDoesntGetTheSSHAgent(t *testing.T) {
 	f.write(f.rexState(), "start-fails", "ports · ")
 	m := f.handoffToServer("0f0f0f0f-1111-2222-3333-999999999992")
 	m.Host.ForwardAgent = true
-	res, err := agreed(t, runMove, m).Run(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	res := f.moved(m)
 	if notes := res.Noted(); !strings.Contains(notes, "forwarding its ports failed") || !strings.Contains(notes, "so this machine's SSH agent isn't forwarded to server either") {
 		t.Errorf("notes %q", notes)
 	}

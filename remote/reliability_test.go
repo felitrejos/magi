@@ -54,7 +54,7 @@ func TestAHandoffIsRefusedWhenTheSessionAlreadyRunsThere(t *testing.T) {
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-555555555553"
 	h := f.handoffToServer(id)
-	runProgram(t, "claude", "--resume", id)
+	running(t, "claude", "--resume", id)
 	_, err := h.Run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "already running on server") {
 		t.Fatalf("err = %v", err)
@@ -171,9 +171,7 @@ func TestRetireClosesTheRecordedTabWhenItsSessionBlockClosesFirst(t *testing.T) 
 	if !waitForFile(t, transcript+".handed-off-to-laptop", 10*time.Second) {
 		t.Fatal("the transcript wasn't retired")
 	}
-	for deadline := time.Now().Add(5 * time.Second); strings.Contains(f.rexWindows(), "api · claude") && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-	}
-	if strings.Contains(f.rexWindows(), "api · claude") {
+	if !eventually(5*time.Second, func() bool { return !strings.Contains(f.rexWindows(), "api · claude") }) {
 		t.Fatal("retiring the session left its window open with the project's blocks")
 	}
 	if _, err := f.rexFake().session("acme"); err == nil {
@@ -184,26 +182,18 @@ func TestRetireClosesTheRecordedTabWhenItsSessionBlockClosesFirst(t *testing.T) 
 func TestAfterAHandoffTheRexBlockTheSessionRanInCloses(t *testing.T) {
 	f := newFixture(t)
 	block := f.rexStart("work", "shell", "sleep", "60").Block
-	original := exec.Command("sleep", "60")
-	if err := original.Start(); err != nil {
-		t.Fatal(err)
-	}
-	go original.Wait()
+	original := sleeping(t)
 	transcript := filepath.Join(f.home, "session.jsonl")
 	f.write(f.home, "session.jsonl", "{}\n")
 	t.Setenv("REX_BLOCK", block)
-	if _, err := retire(f.machine(), "server", "0f0f0f0f-1111-2222-3333-555555555556", transcript, original.Process.Pid); err != nil {
+	if _, err := retire(f.machine(), "server", "0f0f0f0f-1111-2222-3333-555555555556", transcript, original); err != nil {
 		t.Fatal(err)
 	}
 	if !waitForFile(t, transcript+".handed-off-to-server", 10*time.Second) {
 		t.Fatal("the transcript wasn't marked as handed off")
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for slices.Contains(f.rexBlocks("work"), block) {
-		if time.Now().After(deadline) {
-			t.Fatalf("the original's block %s is still open", block)
-		}
-		time.Sleep(100 * time.Millisecond)
+	if !eventually(5*time.Second, func() bool { return !slices.Contains(f.rexBlocks("work"), block) }) {
+		t.Fatalf("the original's block %s is still open", block)
 	}
 }
 
@@ -211,7 +201,7 @@ func TestSessionsAndTheirDiffsAreReadOverSSH(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	id := "0f0f0f0f-1111-2222-3333-555555555558"
-	f.write(filepath.Join(f.home, ".claude", "sessions"), strconv.Itoa(os.Getpid())+".json", `{"entrypoint":"cli","pid":`+strconv.Itoa(os.Getpid())+`,"sessionId":"`+id+`","cwd":"`+f.local+`","name":"fix login"}`)
+	f.register(f.home, os.Getpid(), `"entrypoint":"cli","sessionId":"`+id+`","cwd":"`+f.local+`","name":"fix login"`)
 	f.write(f.local, "kept.txt", "changed")
 	f.write(f.local, "brand-new.txt", "new")
 	all, err := everySession(context.Background())

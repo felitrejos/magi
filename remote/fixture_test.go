@@ -6,13 +6,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -129,9 +132,14 @@ func newFixture(t *testing.T) *fixture {
 	f.write(f.local, "staged-gone.txt", "v1")
 	f.git(f.local, "add", ".")
 	f.git(f.local, "commit", "-q", "-m", "init")
-	f.git(home, "clone", "-q", f.local, f.remote)
-	f.git(f.remote, "remote", "set-url", "origin", "https://github.com/acme/api")
+	f.clone(f.remote)
 	return f
+}
+
+func (f *fixture) clone(dir string) {
+	f.t.Helper()
+	f.git(f.home, "clone", "-q", f.local, dir)
+	f.git(dir, "remote", "set-url", "origin", "https://github.com/acme/api")
 }
 
 func (f *fixture) git(dir string, args ...string) string {
@@ -228,27 +236,95 @@ func (f *fixture) messUp(dir string) {
 	f.write(dir, "node_modules/pkg/.env", "not ours")
 }
 
-func waitForFile(t *testing.T, path string, within time.Duration) bool {
-	t.Helper()
-	deadline := time.Now().Add(within)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(path); err == nil {
-			return true
+func eventually(within time.Duration, done func() bool) bool {
+	for deadline := time.Now().Add(within); !done(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			return false
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
-	return false
+	return true
 }
 
-func startFakeClaude(t *testing.T, seconds string) *exec.Cmd {
+func waitForFile(t *testing.T, path string, within time.Duration) bool {
 	t.Helper()
-	cmd := exec.Command("sleep", seconds)
+	return eventually(within, func() bool { _, err := os.Stat(path); return err == nil })
+}
+
+type sessionProc struct {
+	pid    int
+	exited <-chan struct{}
+}
+
+func startProcess(t *testing.T, cmd *exec.Cmd) sessionProc {
+	t.Helper()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	go cmd.Wait()
-	t.Cleanup(func() { cmd.Process.Kill() })
-	return cmd
+	exited := make(chan struct{})
+	go func() { cmd.Wait(); close(exited) }()
+	t.Cleanup(func() { cmd.Process.Kill(); <-exited })
+	return sessionProc{cmd.Process.Pid, exited}
+}
+
+func sleeping(t *testing.T) int {
+	t.Helper()
+	return startProcess(t, exec.Command("sleep", "60")).pid
+}
+
+func running(t *testing.T, name string, args ...string) sessionProc {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nsleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return startProcess(t, exec.Command(path, args...))
+}
+
+func stillOpen(exited <-chan struct{}) bool {
+	select {
+	case <-exited:
+		return false
+	default:
+		return true
+	}
+}
+
+type logged struct {
+	sync.Mutex
+	lines strings.Builder
+}
+
+func (l *logged) Write(p []byte) (int, error) {
+	l.Lock()
+	defer l.Unlock()
+	return l.lines.Write(p)
+}
+
+func (l *logged) String() string {
+	l.Lock()
+	defer l.Unlock()
+	return l.lines.String()
+}
+
+func (f *fixture) register(home string, pid int, fields string) {
+	f.t.Helper()
+	f.write(filepath.Join(home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,%s}`, pid, fields))
+}
+
+func (f *fixture) transcript(home, dir, id string) string {
+	f.t.Helper()
+	path, err := claudeTranscript(home, dir, id)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return path
+}
+
+func (f *fixture) quitSession(home, dir, id string) string {
+	f.t.Helper()
+	path := f.transcript(home, dir, id)
+	f.write(filepath.Dir(path), filepath.Base(path), `{"cwd":"`+dir+`","entrypoint":"cli"}`+"\n")
+	return path
 }
 
 const fakeAgents = `if [ "$1" = --version ]; then echo "$MAGI_FAKE_CLAUDE_VERSION (Claude Code)"; exit; fi
@@ -300,6 +376,11 @@ func (f *fixture) config(body string) {
 	f.write(filepath.Join(f.home, ".config", "magi"), "config.toml", body)
 }
 
+func (f *fixture) addConfig(more string) {
+	f.t.Helper()
+	f.config(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml") + more)
+}
+
 func (f *fixture) rexStart(group, label string, command ...string) sh.Tab {
 	f.t.Helper()
 	tab, err := sh.Rex{Machine: f.machine()}.Start(group, label, f.home, command, true)
@@ -318,13 +399,13 @@ func (f *fixture) rexFake() *fakeRex {
 	return r
 }
 
-func (f *fixture) rexActive(session string) string {
+func (f *fixture) rexSession(label string) *fakeSession {
 	f.t.Helper()
-	s, err := f.rexFake().session(session)
+	s, err := f.rexFake().session(label)
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return s.Active
+	return s
 }
 
 func (f *fixture) rexBlocks(session string) []string {
@@ -370,12 +451,9 @@ func (f *fixture) endRex() {
 	for _, b := range r.Blocks {
 		syscall.Kill(-b.PID, syscall.SIGHUP)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for _, b := range r.Blocks {
-		for alive(b.PID) && time.Now().Before(deadline) {
-			time.Sleep(50 * time.Millisecond)
-		}
-	}
+	eventually(5*time.Second, func() bool {
+		return !slices.ContainsFunc(r.Blocks, func(b *fakeBlock) bool { return alive(b.PID) })
+	})
 }
 
 func alive(pid int) bool {
@@ -430,22 +508,32 @@ func (f *fixture) serverHome() string {
 	return server
 }
 
+func serverHost(claude string) Host {
+	return Host{SSH: "fakehost", Claude: claude, Roots: []string{"~/developer"}, Secrets: []string{".env"}, LocalRoots: []string{"~/laptop"}}
+}
+
 func (f *fixture) handoffToServer(id string) Move {
 	f.t.Helper()
-	claude := f.tool("claude", fakeClaudeThatStarts)
-	slug, err := projectSlug(f.local)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	transcript := filepath.Join(f.home, ".claude", "projects", slug, id+".jsonl")
-	f.write(filepath.Dir(transcript), id+".jsonl", `{"cwd":"`+f.local+`","entrypoint":"cli"}`+"\n")
 	return Move{
 		Kind:     "push",
 		HostName: "server",
-		Host:     Host{SSH: "fakehost", Claude: claude, Roots: []string{"~/developer"}, Secrets: []string{".env"}, LocalRoots: []string{"~/laptop"}},
-		Session:  remoteSession{ID: id, Transcript: transcript, Cwd: f.local},
+		Host:     serverHost(f.tool("claude", fakeClaudeThatStarts)),
+		Session:  remoteSession{ID: id, Transcript: f.quitSession(f.home, f.local, id), Cwd: f.local},
 		Retire:   func() (int, error) { return 0, nil },
 	}
+}
+
+func takeBack(id string, host Host) Move {
+	return Move{Kind: "pull", HostName: "server", Host: host, Session: remoteSession{ID: id}, Out: io.Discard}
+}
+
+func (f *fixture) moved(m Move) Result {
+	f.t.Helper()
+	res, err := agreed(f.t, runMove, m).Run(context.Background())
+	if err != nil {
+		f.t.Fatalf("the move failed after %s: %v", res.Summary(), err)
+	}
+	return res
 }
 
 func agreed(t *testing.T, run func(Move) (Result, error), m Move) Move {
@@ -472,22 +560,6 @@ func digestIn(t *testing.T, text string) string {
 		t.Fatalf("no digest in\n%s", text)
 	}
 	return found[1]
-}
-
-func runProgram(t *testing.T, name string, args ...string) <-chan error {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), name)
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(path, args...)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait(); close(done) }()
-	t.Cleanup(func() { cmd.Process.Kill(); <-done })
-	return done
 }
 
 func TestMain(m *testing.M) {
