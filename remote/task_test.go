@@ -783,7 +783,8 @@ func TestADelegatedTaskKeepsItsSendersTabNameAcrossFollowUps(t *testing.T) {
 	if _, err := replyTask(context.Background(), id, "second"); err != nil {
 		t.Fatal(err)
 	}
-	if windows := f.rexWindows(); !strings.Contains(windows, label) || strings.Contains(windows, " · delegate ") {
+	windows := f.rexWindows()
+	if !slices.ContainsFunc(strings.Split(windows, "\n"), func(w string) bool { return strings.HasSuffix(w, " "+label) }) || strings.Contains(windows, " · delegate ") {
 		t.Errorf("Rex windows = %q", windows)
 	}
 	f.waitForTask(id)

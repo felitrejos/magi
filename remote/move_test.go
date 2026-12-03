@@ -126,6 +126,7 @@ func TestASessionLeftUnreapedCountsAsStopped(t *testing.T) {
 	if err != nil || !alive(n) {
 		t.Fatalf("claude %q isn't running before the stop: %v", pid, err)
 	}
+	t.Cleanup(func() { syscall.Kill(n, syscall.SIGKILL) })
 	if _, err := sh.Run(f.machine(), sessionScript, "end", pid, ""); err != nil {
 		t.Fatal(err)
 	}

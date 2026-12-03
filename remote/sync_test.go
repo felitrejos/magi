@@ -559,7 +559,7 @@ func TestTheExistingCloneIsFoundAndCountedOnce(t *testing.T) {
 			}
 			return []string{"~/code"}, f.remote
 		}},
-		{"under a root given as an absolute path", func(t *testing.T, f *fixture) ([]string, string) {
+		{"at the same absolute path as the checkout here", func(t *testing.T, f *fixture) ([]string, string) {
 			return []string{f.home + "/laptop"}, f.local
 		}},
 		{"with no remote, by its first commit", func(t *testing.T, f *fixture) ([]string, string) {
