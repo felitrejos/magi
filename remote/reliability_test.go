@@ -130,7 +130,7 @@ func TestEveryHandoffStepFitsInsideTheHooksTimeLimit(t *testing.T) {
 func TestRetireFindsRexInLocalBin(t *testing.T) {
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-999999999994"
-	f.write(filepath.Join(f.home, ".magi", "tabs"), id, "session:01\nwindow:01\n")
+	f.write(filepath.Join(f.home, ".magi", "tabs"), id, "session:01\nwindow:01\nfalse\n")
 	called := filepath.Join(f.home, "rex-called")
 	f.write(filepath.Join(f.home, ".local", "bin"), "rex", "#!/bin/sh\necho \"$*\" > "+strconv.Quote(called)+"\n")
 	if err := os.Chmod(filepath.Join(f.home, ".local", "bin", "rex"), 0o755); err != nil {

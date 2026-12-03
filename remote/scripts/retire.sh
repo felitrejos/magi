@@ -13,7 +13,6 @@ record=$HOME/.magi/tabs/$session_id
 if [ -f "$record" ]; then
   { read -r tab_session; read -r tab_window; read -r tab_created; } < "$record"
   rm -f "$record"
-  [ "$tab_created" = true ] || tab_created=false
   printf '%s' "$discard" | rex --autostart=false "do" - --args "{\"op\":\"discard\",\"session\":\"$tab_session\",\"window\":\"$tab_window\",\"created\":$tab_created}"
 elif [ -n "$rex_block" ]; then
   rex --autostart=false block close "$rex_block"

@@ -55,13 +55,7 @@ func forwardStatePath(session string) (string, error) {
 
 func readForward(path string) (forwardRecord, error) {
 	f := forwardRecord{path: path}
-	if err := store.ReadJSON(path, &f); err != nil {
-		return f, err
-	}
-	if f.RexSession == "" {
-		return f, errors.Join(os.ErrNotExist, os.Remove(path))
-	}
-	return f, nil
+	return f, store.ReadJSON(path, &f)
 }
 
 func currentForward(session string) *forwardRecord {

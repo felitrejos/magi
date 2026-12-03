@@ -19,6 +19,12 @@ Breaking, against what 1.x promised to keep:
   the SSH destination from the Rex endpoint.
 - The `ssh` input of `setup_machine` is only used for a machine that
   isn't one of your Rex hosts yet.
+- Records 1.1.1 left behind are no longer read: a move it was
+  interrupted in, a port forward it started, and a tab record without
+  the line that says whether magi created the Rex session. Settle
+  interrupted moves and close forwards with 1.1.1 before updating.
+  Otherwise `magi status` lists such a move with no machine name until
+  you remove its file from `~/.magi/moves`.
 
 Changes:
 

@@ -38,20 +38,6 @@ type moveJournal struct {
 	Where          Placement `json:"where"`
 	Tab            *sh.Tab   `json:"tab,omitempty"`
 	Retirer        int       `json:"retirer,omitempty"`
-
-	Host             string `json:"host,omitempty"`
-	LocalTranscript  string `json:"local_transcript,omitempty"`
-	RemoteTranscript string `json:"remote_transcript,omitempty"`
-}
-
-func (j *moveJournal) fromRelease(here string) {
-	switch {
-	case j.From != "":
-	case j.Kind == "push":
-		j.From, j.To, j.FromTranscript, j.ToTranscript = here, j.Host, j.LocalTranscript, j.RemoteTranscript
-	case j.Kind == "pull":
-		j.From, j.To, j.FromTranscript, j.ToTranscript = j.Host, here, j.RemoteTranscript, j.LocalTranscript
-	}
 }
 
 func movePath(id string) (string, error) {
@@ -242,7 +228,6 @@ func recoverMove(id string) recovered {
 	if err != nil {
 		return recovered{report: fmt.Sprintf("Checking the interrupted move of session %s failed: %v. magi tries again on its own.", store.ShortID(id), err)}
 	}
-	j.fromRelease(local.Name())
 	if j.Retirer > 0 {
 		if args, _ := exec.Command("ps", "-ww", "-o", "args=", "-p", strconv.Itoa(j.Retirer)).Output(); strings.Contains(string(args), path) {
 			return recovered{report: fmt.Sprintf("Session %s is still being closed here after its move to %s; magi finishes that on its own.", store.ShortID(id), j.To)}

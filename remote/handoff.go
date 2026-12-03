@@ -720,8 +720,8 @@ func closeRecordedTab(r sh.Machine, sessionID string) error {
 		return err
 	}
 	ids := strings.Fields(string(out))
-	if len(ids) < 2 {
+	if len(ids) != 3 {
 		return fmt.Errorf("unexpected tab record for session %s on %s", sessionID, r.Name())
 	}
-	return sh.Rex{Machine: r}.Discard(sh.Tab{Session: ids[0], Window: ids[1], SessionCreated: len(ids) > 2 && ids[2] == "true"})
+	return sh.Rex{Machine: r}.Discard(sh.Tab{Session: ids[0], Window: ids[1], SessionCreated: ids[2] == "true"})
 }
