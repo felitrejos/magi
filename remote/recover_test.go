@@ -158,7 +158,10 @@ func TestACutOffMoveIsSettledWhenTheToolServerStarts(t *testing.T) {
 	defer cancel()
 	serverSide, _ := mcp.NewInMemoryTransports()
 	go serveMCP(ctx, serverSide)
-	if !eventually(20*time.Second, func() bool { return !journaled(id) }) {
+	settled := func() bool {
+		return !journaled(id) && strings.Contains(f.read(filepath.Join(f.home, ".magi"), "handoffs.jsonl"), `"kind":"settled"`)
+	}
+	if !eventually(20*time.Second, settled) {
 		t.Fatal("starting the tool server didn't settle the move")
 	}
 	if !stillOpen(proc.exited) || f.runsOnServer(id) || f.read(filepath.Join(f.home, ".magi", "moved"), id) != "<missing>" {
