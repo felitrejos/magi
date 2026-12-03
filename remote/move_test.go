@@ -33,10 +33,10 @@ secrets = [".env"]
 func (f *fixture) localSession(id, status string) (sessionProc, string) {
 	f.t.Helper()
 	transcript := f.quitSession(f.home, f.local, id)
-	return f.liveIn(f.home, f.local, id, status), transcript
+	return f.runningSession(f.home, f.local, id, status), transcript
 }
 
-func (f *fixture) liveIn(home, dir, id, status string) sessionProc {
+func (f *fixture) runningSession(home, dir, id, status string) sessionProc {
 	f.t.Helper()
 	proc := running(f.t, "claude-session-"+id[:8])
 	f.register(home, proc.pid, `"entrypoint":"cli","sessionId":"`+id+`","cwd":"`+dir+`","startedAt":1,"status":"`+status+`"`)
@@ -204,7 +204,7 @@ func TestMoveSessionBringsASessionHereFromAHost(t *testing.T) {
 	f := newFixture(t)
 	id := "4d4d4d4d-1111-2222-3333-444444444444"
 	f.sessionToTakeBack(fakeClaudeThatStarts, id)
-	exited := f.liveIn(filepath.Join(f.home, "server"), f.remote, id, "idle").exited
+	exited := f.runningSession(filepath.Join(f.home, "server"), f.remote, id, "idle").exited
 
 	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": f.machine().Name(), "digest": f.yes(id[:8], f.machine().Name())})
 	if failed || !strings.Contains(text, "Brought session 4d4d4d4d back from server to "+f.local) || strings.HasSuffix(strings.TrimSpace(text), "..") {

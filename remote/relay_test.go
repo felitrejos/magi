@@ -33,7 +33,7 @@ func (f *fixture) sessionRunningOnServer(id string) (string, <-chan struct{}) {
 	f.git(f.remote, "add", "committed.txt")
 	f.git(f.remote, "commit", "-qm", "on the server")
 	f.write(f.remote, ".env", "TOKEN=server")
-	return there, f.liveIn(filepath.Join(f.home, "server"), f.remote, id, "idle").exited
+	return there, f.runningSession(filepath.Join(f.home, "server"), f.remote, id, "idle").exited
 }
 
 func TestMoveSessionMovesASessionFromOneHostToAnotherThroughThisMachine(t *testing.T) {

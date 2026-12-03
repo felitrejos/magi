@@ -50,7 +50,7 @@ func startClaude(t *testing.T, dir string, args ...string) (*exec.Cmd, *bytes.Bu
 	cmd := exec.Command("claude", append([]string{"-p", "--model", "haiku", "--output-format", "json"}, args...)...)
 	cmd.Dir, cmd.Env = dir, claudeEnv()
 	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.Stdout, cmd.Stderr = &out, os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

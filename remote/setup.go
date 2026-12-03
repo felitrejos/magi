@@ -136,9 +136,13 @@ func setupMachine(in setupInput) (string, error) {
 	}
 	plugin, note, pluginErr := installPlugin(remote, sh.ExpandHome(h.Claude, remote.Home()))
 	fmt.Fprint(&b, note)
-	setUpClaude(&b, remote, in.Host)
-	setUpHere(&b, local)
-	if err := doctor(local, in.Host, h, plugin, pluginErr, &b); err != nil {
+	setUp := setUpClaude(&b, remote, in.Host)
+	setUp = setUpHere(&b, local) && setUp
+	err = doctor(local, in.Host, h, plugin, pluginErr, &b)
+	if err == nil && !setUp {
+		err = errors.New("a setup step failed")
+	}
+	if err != nil {
 		fmt.Fprintf(&b, "\n%v. Fix what failed above, then call setup_machine again.\n", err)
 		return b.String(), nil
 	}
@@ -165,22 +169,26 @@ func installRex(local, remote sh.Machine, label, dest string, known bool, out io
 	return nil
 }
 
-func setUpClaude(b *strings.Builder, m sh.Machine, where string) {
+func setUpClaude(b *strings.Builder, m sh.Machine, where string) bool {
 	if err := (sh.Rex{Machine: m}).SetUpClaude(); err != nil {
 		failLine(b, "Rex's skill and hook for Claude Code weren't set up on "+where, err.Error())
-		return
+		return false
 	}
 	fmt.Fprintf(b, "Set up Rex's skill and hook for Claude Code on %s, so its Claude sessions resume after Rex restarts.\n", where)
+	return true
 }
 
-func setUpHere(b *strings.Builder, local *sh.Local) {
-	setUpClaude(b, local, "this machine")
+func setUpHere(b *strings.Builder, local *sh.Local) bool {
+	ok := setUpClaude(b, local, "this machine")
 	if err := installWatch(b); err != nil {
 		failLine(b, "magi watch couldn't start here", err.Error())
+		ok = false
 	}
 	if err := setUpApp(b); err != nil {
 		failLine(b, "magi's menu bar app wasn't installed", err.Error())
+		ok = false
 	}
+	return ok
 }
 
 func existing(m sh.Machine, candidates []string) []string {

@@ -299,7 +299,10 @@ func TestTakingASessionBackClosesItsForwardsAndLeavesNoneBehind(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.waitForForwards("server "+session+" 3000:localhost:3000 active", "server "+session+" 8080:localhost:8080 orphaned")
-	f.moved(takeBack(id, serverHost("claude")))
+	f.tool("claude", fakeClaudeThatStarts)
+	if res := f.moved(takeBack(id, serverHost("claude"))); len(res.Notes) > 0 {
+		t.Errorf("notes: %q", res.Notes)
+	}
 	if got := f.forwards(); len(got) > 0 {
 		t.Errorf("forwards left behind: %q", got)
 	}
