@@ -36,7 +36,7 @@ type Move struct {
 	Out         io.Writer
 	Progress    func(step string)
 	StillWanted func() error
-	Retire      func() (int, error)
+	RetirePID   int
 }
 
 type Step struct {
@@ -527,12 +527,9 @@ func (r *moveRun) push(sidecar string) error {
 }
 
 func (r *moveRun) retireHere() (int, error) {
-	if r.Retire != nil {
-		return r.Retire()
-	}
 	finish, cancel := context.WithTimeout(context.Background(), finishBudget)
 	defer cancel()
-	return retire(r.local.With(finish), r.res.To, r.Session.ID, r.Session.Transcript, 0)
+	return retire(r.local.With(finish), r.res.To, r.Session.ID, r.Session.Transcript, r.RetirePID)
 }
 
 func (r *moveRun) pull(sidecar string) error {

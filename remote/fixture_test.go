@@ -514,12 +514,13 @@ func serverHost(claude string) Host {
 
 func (f *fixture) handoffToServer(id string) Move {
 	f.t.Helper()
+	f.serverHome()
+	f.clone(f.remote)
 	return Move{
 		Kind:     "push",
 		HostName: "server",
 		Host:     serverHost(f.tool("claude", fakeClaudeThatStarts)),
 		Session:  remoteSession{ID: id, Transcript: f.quitSession(f.home, f.local, id), Cwd: f.local},
-		Retire:   func() (int, error) { return 0, nil },
 	}
 }
 

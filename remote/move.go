@@ -27,20 +27,20 @@ func moveBetween(here, from, to string, m Move) (Result, error) {
 		return pullHere(m)
 	}
 	m.Kind, m.HostName, m.Target = "relay", from, to
-	return moveHere(m)
+	return moveHere(context.Background(), m)
 }
 
 func pushHere(m Move) (Result, error) {
 	m.Kind = "push"
-	return moveHere(m)
+	return moveHere(context.Background(), m)
 }
 
 func pullHere(m Move) (Result, error) {
 	m.Kind = "pull"
-	return moveHere(m)
+	return moveHere(context.Background(), m)
 }
 
-func moveHere(m Move) (Result, error) {
+func moveHere(ctx context.Context, m Move) (Result, error) {
 	var err error
 	if m.Host, err = loadHost(m.HostName); err != nil {
 		return Result{}, err
@@ -62,7 +62,7 @@ func moveHere(m Move) (Result, error) {
 	if err := recoverBefore(m.Session.ID, from); err != nil {
 		return Result{}, err
 	}
-	return m.Run(context.Background())
+	return m.Run(ctx)
 }
 
 func lockMove(sessionID string) (func(), error) {

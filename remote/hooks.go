@@ -167,18 +167,16 @@ func stopHook(in io.Reader, out io.Writer) error {
 	if os.Getenv("CLAUDE_PID") != strconv.Itoa(a.PID) {
 		return nil
 	}
-	unlock, err := lockMove(input.SessionID)
-	if err == nil {
-		defer unlock()
-		err = recoverBefore(input.SessionID, "")
-	}
-	if err != nil {
-		return block(out, "This handoff didn't start: "+err.Error()+". Tell the user.")
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer stop()
-
-	res, err := handoff(ctx, a, input)
+	res, err := moveHere(ctx, Move{
+		Kind:      "push",
+		HostName:  a.Host,
+		Session:   remoteSession{ID: input.SessionID, Transcript: input.TranscriptPath, Cwd: input.Cwd},
+		Note:      stillRunning(a.Note, input.BackgroundTasks),
+		Digest:    a.Digest,
+		RetirePID: a.PID,
+	})
 	if yes, ok := errors.AsType[needsYes](err); ok {
 		return block(out, askAgain(a.Host, input.SessionID, yes))
 	}
@@ -276,28 +274,6 @@ func armAgain(to, sessionID string, yes needsYes) string {
 
 func block(out io.Writer, reason string) error {
 	return json.NewEncoder(out).Encode(map[string]string{"decision": "block", "reason": reason})
-}
-
-func handoff(ctx context.Context, a armed, input stopInput) (Result, error) {
-	host, err := loadHost(a.Host)
-	if err != nil {
-		return Result{}, err
-	}
-	local, err := sh.NewLocal(ctx)
-	if err != nil {
-		return Result{}, err
-	}
-	return Move{
-		Kind:     "push",
-		HostName: a.Host,
-		Host:     host,
-		Session:  remoteSession{ID: input.SessionID, Transcript: input.TranscriptPath, Cwd: input.Cwd},
-		Note:     stillRunning(a.Note, input.BackgroundTasks),
-		Digest:   a.Digest,
-		Retire: func() (int, error) {
-			return retire(local, a.Host, input.SessionID, input.TranscriptPath, a.PID)
-		},
-	}.Run(ctx)
 }
 
 func stillRunning(note string, tasks []backgroundTask) string {

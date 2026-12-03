@@ -134,7 +134,7 @@ func TestAHandoffMovesTheSessionAndOpensItInItsOwnTab(t *testing.T) {
 	if got := f.read(f.remote, ".env"); got != "SECRET=1" {
 		t.Errorf(".env on the server = %q", got)
 	}
-	if got := f.read(filepath.Dir(f.transcript(f.home, f.remote, id)), id+".jsonl"); !strings.Contains(got, f.local) {
+	if got := f.read(filepath.Dir(f.transcript(filepath.Join(f.home, "server"), f.remote, id)), id+".jsonl"); !strings.Contains(got, f.local) {
 		t.Errorf("transcript on the server = %q", got)
 	}
 	if ref := f.git(f.local, "rev-parse", "-q", "--verify", parkedRef); ref == "" {

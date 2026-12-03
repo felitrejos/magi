@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,8 +17,11 @@ import (
 
 func TestWhenTheOriginalCantBeClosedTheNewCopyIsStoppedAndNothingIsParked(t *testing.T) {
 	f := newFixture(t)
-	h := f.handoffToServer("0f0f0f0f-1111-2222-3333-555555555551")
-	h.Retire = func() (int, error) { return 0, errors.New("no shell") }
+	id := "0f0f0f0f-1111-2222-3333-555555555551"
+	h := f.handoffToServer(id)
+	if err := os.MkdirAll(filepath.Join(f.home, ".magi", "moved", id), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	_, err := h.Run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "the copy on server was stopped") {
 		t.Fatalf("err = %v", err)

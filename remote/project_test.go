@@ -112,7 +112,7 @@ func TestServicesStartOnlyAfterSetupSucceeds(t *testing.T) {
 	if got := strings.TrimSpace(f.read(f.remote, "served.txt")); got != "ready" {
 		t.Errorf("the service started before setup finished: served.txt = %q", got)
 	}
-	if got := strings.TrimSpace(f.read(filepath.Join(f.home, ".magi", "setup"), id)); got != "ok" {
+	if got := strings.TrimSpace(f.read(filepath.Join(f.home, "server", ".magi", "setup"), id)); got != "ok" {
 		t.Errorf("setup status = %q", got)
 	}
 	if windows, blocks := f.rexWindows(), f.rexBlocks("acme"); windows != "acme api · claude\nmagi ports · api" || len(blocks) != 3 {
@@ -127,7 +127,7 @@ func TestAFailedSetupKeepsServicesFromStarting(t *testing.T) {
 	id := "0f0f0f0f-1111-2222-3333-999999999992"
 	f.moved(f.handoffToServer(id))
 	if !eventually(10*time.Second, func() bool { return f.paneSaid("setup failed, so this did not start") }) {
-		t.Fatalf("the service pane never gave up on setup; setup status %q", f.read(filepath.Join(f.home, ".magi", "setup"), id))
+		t.Fatalf("the service pane never gave up on setup; setup status %q", f.read(filepath.Join(f.home, "server", ".magi", "setup"), id))
 	}
 	if f.read(f.remote, "served.txt") != "<missing>" {
 		t.Error("a service started although setup failed")
