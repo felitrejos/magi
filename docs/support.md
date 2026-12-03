@@ -126,9 +126,9 @@ network, and before the lists. It hasn't been measured since.
   to this Mac stops it, the stop waits for that turn to end, up to
   another 30 minutes, and ignores a cancel.
 - A queued move can be overtaken by a newer one.
-- Moving from the app has run in the CI suite only. Nobody has dragged a
-  session on a real Mac yet, and no move from the app has run between
-  two real machines.
+- Moving from the app has run between a Mac and a Linux server, in both
+  directions. A drag between two other machines has run only in the CI
+  suite.
 - iTerm2 and other terminal apps get "Open in" with the app's name, and
   come to the front as an app, not at the session's window.
 - A new tab from a move or task shows in your Rex app only when Remote

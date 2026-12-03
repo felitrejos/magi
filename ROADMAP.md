@@ -24,17 +24,16 @@ from here.
 
 ## Moving from the menu bar
 
-Built, and tested in CI: drag a session's row onto another machine's
-tile in the menu bar app. A move between two other machines goes
-through this Mac. The [CHANGELOG](CHANGELOG.md) has the details.
+Built, tested in CI, and dragged both ways between a Mac and a Linux
+server: drag a session's row onto another machine's tile in the menu
+bar app. A move between two other machines goes through this Mac. The
+[CHANGELOG](CHANGELOG.md) has the details.
 
 ## Still open
 
 No new work is planned. These are checks magi still owes, and
 [Known limits](docs/support.md#known-limits) has the rest.
 
-- Real moves from the menu bar, in both directions between this Mac and
-  homelab, haven't happened yet.
 - A move between two other machines has run only in tests, with three
   home folders on one machine.
 - No CI job moves a session between two real machines.
