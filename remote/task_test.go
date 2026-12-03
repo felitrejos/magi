@@ -48,9 +48,53 @@ func (f *fixture) waitForTask(id string) *taskReport {
 		}
 		return r.State.State != "running"
 	}) {
+		f.stallDiagnostics(id)
 		f.t.Fatalf("task %s still running: %s", id, describeReport(r))
 	}
 	return r
+}
+
+func (f *fixture) stallDiagnostics(id string) {
+	ps, _ := exec.Command("ps", "-A", "-o", "pid,ppid,pgid,stat,etime,time,wchan,command").CombinedOutput()
+	f.t.Logf("DIAG ps:\n%s", ps)
+	for _, line := range strings.Split(string(ps), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 9 || filepath.Base(fields[7]) != "git" || !slices.Contains(fields[8:], "status") {
+			continue
+		}
+		pid := fields[0]
+		lsof, _ := exec.Command("lsof", "-p", pid).CombinedOutput()
+		f.t.Logf("DIAG lsof %s:\n%s", pid, lsof)
+		sample, _ := exec.Command("sample", pid, "2").CombinedOutput()
+		f.t.Logf("DIAG sample %s:\n%s", pid, sample)
+		if out, err := os.ReadFile(strings.TrimSpace(lastWord(string(sample), "Analysis written to file "))); err == nil {
+			f.t.Logf("DIAG sample file %s:\n%s", pid, out)
+		}
+	}
+	dir := filepath.Join(f.home, ".magi", "tasks", id)
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		b, _ := os.ReadFile(filepath.Join(dir, e.Name()))
+		f.t.Logf("DIAG task file %s:\n%s", e.Name(), b)
+	}
+	start := time.Now()
+	finished := eventually(60*time.Second, func() bool {
+		r, err := taskStatus(id)
+		return err == nil && r.State.State != "running"
+	})
+	f.t.Logf("DIAG after the timeout: finished=%v in another %s", finished, time.Since(start))
+}
+
+func lastWord(s, after string) string {
+	i := strings.LastIndex(s, after)
+	if i < 0 {
+		return ""
+	}
+	rest := s[i+len(after):]
+	if j := strings.IndexAny(rest, "\n"); j >= 0 {
+		rest = rest[:j]
+	}
+	return rest
 }
 
 func (f *fixture) finishedTask(spec TaskSpec) (*started, *taskReport) {
