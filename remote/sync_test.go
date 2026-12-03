@@ -707,11 +707,7 @@ func (f *fixture) shallowClone(dir string) {
 	f.t.Helper()
 	upstream := filepath.Join(f.home, "upstream", "api.git")
 	f.git(f.home, "clone", "-q", "--bare", f.local, upstream)
-	for _, n := range []string{"second", "third"} {
-		f.write(f.local, n+".txt", n)
-		f.git(f.local, "add", ".")
-		f.git(f.local, "commit", "-q", "-m", n)
-	}
+	f.commits("second", "third")
 	f.git(f.local, "push", "-q", upstream, "main")
 	f.git(f.home, "clone", "-q", "--depth", "1", "file://"+upstream, dir)
 	f.git(dir, "remote", "set-url", "origin", "git@github.com:acme/unreachable.git")
@@ -752,6 +748,72 @@ func TestAShallowCloneHandsOffIntoANewFolderFilledFromOriginWhenItCanBeReached(t
 	}
 }
 
+func (f *fixture) commits(names ...string) {
+	f.t.Helper()
+	for _, n := range names {
+		f.write(f.local, n+".txt", n)
+		f.git(f.local, "add", ".")
+		f.git(f.local, "commit", "-q", "-m", n)
+	}
+}
+
+func TestABranchFromOlderHistoryArrivesInAShallowClone(t *testing.T) {
+	f := newFixture(t)
+	f.commits("second", "third")
+	there := filepath.Join(f.home, "developer", "shallow", "api")
+	f.git(f.home, "clone", "-q", "--depth", "1", "file://"+f.local, there)
+	f.git(f.local, "checkout", "-q", "-b", "fork", "main~2")
+	f.write(f.local, "kept.txt", strings.Repeat("a line kept from the first commit\n", 200)+"changed on the fork\n")
+	f.git(f.local, "commit", "-q", "-am", "fork")
+	ws := f.workspace(f.local)
+	if err := sendGit(f.machine(), f.remoteHost(), ws, there, "apply"); err != nil {
+		t.Fatalf("sending a branch from before the shallow clone's history: %v", err)
+	}
+	if out, err := exec.Command("git", "-C", there, "fsck", "--connectivity-only").CombinedOutput(); err != nil {
+		t.Errorf("the shallow clone is missing history it now points at: %s", out)
+	}
+	if got := f.git(there, "rev-parse", "HEAD"); got != ws.Git.Head {
+		t.Errorf("HEAD there = %s, want %s", got, ws.Git.Head)
+	}
+}
+
+func TestAShallowCloneGetsOnlyTheCommitsItLacks(t *testing.T) {
+	f := newFixture(t)
+	f.commits("second", "third")
+	there := filepath.Join(f.home, "developer", "shallow", "api")
+	f.git(f.home, "clone", "-q", "--depth", "1", "file://"+f.local, there)
+	older := f.git(f.local, "rev-parse", "main~1")
+	f.commits("fourth")
+	if err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), there, "apply"); err != nil {
+		t.Fatal(err)
+	}
+	if exec.Command("git", "-C", there, "cat-file", "-e", older).Run() == nil {
+		t.Error("history below the shallow clone's boundary was sent too")
+	}
+	if got := f.read(there, "fourth.txt"); got != "fourth" {
+		t.Errorf("fourth.txt there = %q", got)
+	}
+}
+
+func TestAFullCloneStaysFullWhenAShallowCloneIsSentIntoIt(t *testing.T) {
+	f := newFixture(t)
+	f.commits("second")
+	f.git(f.remote, "pull", "-q", "--ff-only", f.local, "main")
+	f.commits("third")
+	shallow := filepath.Join(f.home, "laptop", "shallow", "api")
+	f.git(f.home, "clone", "-q", "--depth", "1", "file://"+f.local, shallow)
+	ws := f.workspace(shallow)
+	if err := sendGit(f.machine(), f.remoteHost(), ws, f.remote, "apply"); err != nil {
+		t.Fatalf("sending a shallow clone into a full one: %v", err)
+	}
+	if got := f.git(f.remote, "rev-parse", "--is-shallow-repository"); got != "false" {
+		t.Error("the full clone became shallow")
+	}
+	if got := f.git(f.remote, "rev-list", "--count", "HEAD"); got != "3" {
+		t.Errorf("history there has %s commits, want 3", got)
+	}
+}
+
 func TestAShallowCloneArrivesWhereItsHistoryIsMissing(t *testing.T) {
 	f := newFixture(t)
 	shallow := filepath.Join(f.home, "developer", "shallow", "api")
@@ -785,11 +847,14 @@ func TestARefThatCannotBeWrittenLeavesNoneOfTheSnapshotSent(t *testing.T) {
 			f.write(repo, "kept.txt", "edited")
 		}
 		f.write(filepath.Join(f.remote, ".git", "refs", "magi"), "index.lock", "")
-		if err := sendGit(f.machine(), f.remoteHost(), f.workspace(repo), f.remote, "apply"); err == nil {
+		if err := sendObjects(f.machine(), f.remoteHost(), f.workspace(repo), f.remote); err == nil {
 			t.Fatalf("shallow=%v: the sync succeeded although a ref was locked", shallow)
 		}
 		if refs := f.git(f.remote, "for-each-ref", "refs/magi"); refs != "" {
 			t.Errorf("shallow=%v: the server kept part of the snapshot:\n%s", shallow, refs)
+		}
+		if got := f.git(f.remote, "rev-parse", "--is-shallow-repository"); got != "false" {
+			t.Errorf("shallow=%v: the server's clone became shallow", shallow)
 		}
 	}
 }

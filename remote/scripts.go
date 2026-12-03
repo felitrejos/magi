@@ -43,6 +43,10 @@ var (
 	trustScript string
 	//go:embed scripts/forwards.sh
 	closeForwardsScript string
+	//go:embed scripts/pack.sh
+	packScript string
+	//go:embed scripts/unpack.sh
+	unpackScript string
 
 	sessionScript  = sharedScript + sessionBody
 	taskScript     = sharedScript + loadScript + taskBody

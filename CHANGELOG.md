@@ -19,12 +19,15 @@ Breaking, against what 1.x promised to keep:
   the SSH destination from the Rex endpoint.
 - The `ssh` input of `setup_machine` is only used for a machine that
   isn't one of your Rex hosts yet.
-- Records 1.1.1 left behind are no longer read: a move it was
-  interrupted in, a port forward it started, and a tab record without
-  the line that says whether magi created the Rex session. Settle
-  interrupted moves and close forwards with 1.1.1 before updating.
-  Otherwise `magi status` lists such a move with no machine name until
-  you remove its file from `~/.magi/moves`.
+- magi no longer understands the records 1.1.1 leaves behind: a move
+  it was interrupted in, a port forward it started, and a tab record
+  without the line that says whether magi created the Rex session.
+  Settle interrupted moves and close forwards with 1.1.1 before
+  updating. Otherwise magi refuses to move that session again until you
+  remove its file from `~/.magi/moves`, opens a "ports" tab for that
+  forward that can't follow it until you remove its file from
+  `~/.magi/forwards`, and leaves that tab open when the session moves
+  away.
 
 Changes:
 
@@ -139,8 +142,10 @@ Changes:
   streamed from `git pack-objects` on one machine into `git index-pack`
   on the other, with the refs written in one transaction. Before, a move
   used `git push` or `git fetch` over SSH, or a git bundle between two
-  other machines. A first copy of a repository is about 7% faster, a
-  copy onto existing history about 9%.
+  other machines. A first copy of a repository is about 5% faster, a
+  copy onto existing history about 10%. A shallow clone on either side
+  gets only the history it lacks, and a full clone stays full when a
+  shallow one is moved into it.
 - `move_session` and the handoff skill refuse a session that isn't a
   terminal `claude` session, such as one in the Claude desktop app or a
   child of `claude rc`, or one whose Claude Code didn't record how it

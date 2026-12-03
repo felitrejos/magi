@@ -312,27 +312,8 @@ func finishGit(from, to sh.Machine, ws Workspace, repo, mode string) error {
 	return nil
 }
 
-const packScript = `cd -- "$1" || exit
-shift
-shallow=$(git rev-parse --git-path shallow) || exit
-if [ -f "$shallow" ]; then cat -- "$shallow" || exit; fi
-echo --
-{ printf '%s\n' "$@"; git cat-file --batch-check='%(objectname) %(objecttype)' | awk '$2 == "commit" { print "^" $1 }'; } | git pack-objects --stdout --revs --thin --quiet`
-
-const unpackScript = `cd -- "$1" || exit
-shift
-shallow=$(git rev-parse --git-path shallow) || exit
-while IFS= read -r line && [ "$line" != -- ]; do
-  git cat-file -e "$line^{commit}" 2>/dev/null </dev/null || printf '%s\n' "$line" >> "$shallow" || exit
-done
-git index-pack --stdin --fix-thin >/dev/null || exit
-while [ $# -gt 0 ]; do
-  printf 'update %s %s\n' "$1" "$2"
-  shift 2
-done | git update-ref --stdin`
-
 func sendObjects(from, to sh.Machine, ws Workspace, repo string) error {
-	tips, err := sh.Run(to, `git -C "$1" for-each-ref --format='%(objectname)' refs/heads refs/remotes`, repo)
+	theirs, err := sh.Run(to, `cd -- "$1" && git for-each-ref --format='%(objectname)' refs/heads refs/remotes && shallow=$(git rev-parse --git-path shallow) && if [ -f "$shallow" ]; then sed 's/^/--shallow /' "$shallow"; fi`, repo)
 	if err != nil {
 		return err
 	}
@@ -342,7 +323,7 @@ func sendObjects(from, to sh.Machine, ws Workspace, repo string) error {
 		ids, refs = append(ids, g.Head), append(refs, handoffRef, g.Head)
 	}
 	pack := from.Command(packScript, ids...)
-	pack.Stdin = bytes.NewReader(tips)
+	pack.Stdin = bytes.NewReader(theirs)
 	return sh.Pipe("git pack", from, pack, to, to.Command(unpackScript, refs...))
 }
 

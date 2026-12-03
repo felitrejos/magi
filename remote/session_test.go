@@ -457,6 +457,18 @@ func TestTheStopHookHandsOffOnlyWhatTheUserSaidYesTo(t *testing.T) {
 	if f.read(f.remote, "notes.txt") != "<missing>" {
 		t.Error("the copy went across")
 	}
+	if err := arm("server", id, "", digestIn(t, out.String()), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := stopHook(strings.NewReader(hook), &out); err != nil || !strings.Contains(out.String(), "This copy is closing") {
+		t.Fatalf("stop hook after the new yes: %q, %v", out.String(), err)
+	}
+	select {
+	case <-proc.exited:
+	case <-time.After(10 * time.Second):
+		t.Error("the session here kept running after it was handed off")
+	}
 }
 
 func TestHandoffPromptCarriesTheNoteWhatWasStillRunningAndSubagentTranscripts(t *testing.T) {
