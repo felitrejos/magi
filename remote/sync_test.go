@@ -28,10 +28,10 @@ func TestHandoffReproducesCommitsStagingAndTheWorkingTreeAndARetryIsAccepted(t *
 		if got, want := f.git(f.remote, "status", "--porcelain"), f.git(f.local, "status", "--porcelain"); got != want {
 			t.Errorf("%s: status on the host:\n%s\nwant:\n%s", attempt, got, want)
 		}
-	}
-	for _, name := range []string{"edited.txt", "new-staged.txt", "dir with space/untracked.bin", ".env", "gone.txt"} {
-		if got, want := f.read(f.remote, name), f.read(f.local, name); got != want {
-			t.Errorf("%s = %q, want %q", name, got, want)
+		for _, name := range []string{"edited.txt", "new-staged.txt", "dir with space/untracked.bin", ".env", "gone.txt"} {
+			if got, want := f.read(f.remote, name), f.read(f.local, name); got != want {
+				t.Errorf("%s: %s = %q, want %q", attempt, name, got, want)
+			}
 		}
 	}
 	if got := f.read(f.remote, "node_modules/pkg/.env"); got != "<missing>" {
@@ -495,25 +495,7 @@ func TestNormalizeRemoteMatchesSshAndHttpsForms(t *testing.T) {
 	}
 }
 
-func (f *fixture) secretArrivedAsAFile(name, body string) {
-	f.t.Helper()
-	path := filepath.Join(f.remote, name)
-	info, err := os.Lstat(path)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
-		f.t.Errorf("%s on the server is %s, want a regular file with mode -rw-------", name, info.Mode())
-	}
-	if got := f.read(f.remote, name); got != body {
-		f.t.Errorf("%s on the server = %q, want %q", name, got, body)
-	}
-}
-
 func TestSecretsAreFoundPastUnreadableFoldersAndSymlinkedOnesArriveAsFiles(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root reads every folder")
-	}
 	f := newFixture(t)
 	f.write(f.home, "shared/.env", "SHARED=1")
 	if err := os.Chmod(filepath.Join(f.home, "shared/.env"), 0o600); err != nil {
@@ -522,11 +504,13 @@ func TestSecretsAreFoundPastUnreadableFoldersAndSymlinkedOnesArriveAsFiles(t *te
 	if err := os.Symlink(filepath.Join(f.home, "shared/.env"), filepath.Join(f.local, ".env")); err != nil {
 		t.Fatal(err)
 	}
-	locked := filepath.Join(f.local, "pgdata")
-	if err := os.Mkdir(locked, 0o000); err != nil {
-		t.Fatal(err)
+	if os.Geteuid() != 0 {
+		locked := filepath.Join(f.local, "pgdata")
+		if err := os.Mkdir(locked, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(locked, 0o755) })
 	}
-	t.Cleanup(func() { os.Chmod(locked, 0o755) })
 	f.write(f.local, ".gitignore", ".env*\nnode_modules/\npgdata/\n")
 	ws := f.workspace(f.local)
 	if got := strings.Join(ws.Secrets, ","); got != ".env" {
@@ -535,7 +519,13 @@ func TestSecretsAreFoundPastUnreadableFoldersAndSymlinkedOnesArriveAsFiles(t *te
 	if err := f.push(f.remoteHost(), ws, Placement{Root: f.remote}); err != nil {
 		t.Fatal(err)
 	}
-	f.secretArrivedAsAFile(".env", "SHARED=1")
+	info, err := os.Lstat(filepath.Join(f.remote, ".env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || f.read(f.remote, ".env") != "SHARED=1" {
+		t.Errorf(".env on the server is %s with %q, want a regular -rw------- file with SHARED=1", info.Mode(), f.read(f.remote, ".env"))
+	}
 }
 
 func TestSecretsInsideIgnoredFoldersComeAlongButNotFromExcludedOnes(t *testing.T) {
@@ -552,33 +542,34 @@ func TestSecretsInsideIgnoredFoldersComeAlongButNotFromExcludedOnes(t *testing.T
 	}
 }
 
-func TestMatchCloneFindsTheClone(t *testing.T) {
-	onTheServer := func(f *fixture) string { return f.remote }
+func TestTheExistingCloneIsFoundAndCountedOnce(t *testing.T) {
 	for _, c := range []struct {
 		name  string
-		setup func(f *fixture) []string
-		want  func(f *fixture) string
+		setup func(t *testing.T, f *fixture) (roots []string, want string)
 	}{
-		{"a clone under two listed roots counts once", func(f *fixture) []string {
-			return []string{"~/developer", "~/developer/acme"}
-		}, onTheServer},
-		{"a clone at the same path on both machines", func(f *fixture) []string {
-			return []string{f.home + "/laptop"}
-		}, func(f *fixture) string { return f.local }},
-		{"a repo with no remote, by its first commit", func(f *fixture) []string {
+		{"reached directly and through a symlinked folder", func(t *testing.T, f *fixture) ([]string, string) {
+			if err := os.Symlink(f.home, filepath.Join(f.home, "via")); err != nil {
+				t.Fatal(err)
+			}
+			return []string{"~/developer", "~/via/developer"}, f.remote
+		}},
+		{"under a root given as an absolute path", func(t *testing.T, f *fixture) ([]string, string) {
+			return []string{f.home + "/laptop"}, f.local
+		}},
+		{"with no remote, by its first commit", func(t *testing.T, f *fixture) ([]string, string) {
 			f.git(f.local, "remote", "remove", "origin")
 			f.git(f.remote, "remote", "remove", "origin")
-			return []string{"~/developer"}
-		}, onTheServer},
-		{"an origin through an ssh alias", func(f *fixture) []string {
+			return []string{"~/developer"}, f.remote
+		}},
+		{"through an ssh alias in its origin", func(t *testing.T, f *fixture) ([]string, string) {
 			f.write(f.home, ".fake-ssh-hosts", "github-work github.com\n")
 			f.git(f.local, "remote", "set-url", "origin", "git@github-work:acme/api.git")
-			return []string{"~/developer"}
-		}, onTheServer},
+			return []string{"~/developer"}, f.remote
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
-			roots, want := c.setup(f), c.want(f)
+			roots, want := c.setup(t, f)
 			r := f.remoteHost()
 			clones, err := listClones(r, roots)
 			if err != nil {
@@ -778,24 +769,26 @@ func TestAFullCloneStaysFullWhenAShallowCloneIsSentIntoIt(t *testing.T) {
 
 func TestARefThatCannotBeWrittenLeavesNoneOfTheSnapshotSent(t *testing.T) {
 	for _, shallow := range []bool{false, true} {
-		f := newFixture(t)
-		repo := f.local
-		if shallow {
-			repo = filepath.Join(f.home, "laptop", "shallow", "api")
-			f.shallowClone(repo)
-		} else {
-			f.write(repo, "kept.txt", "edited")
-		}
-		f.write(filepath.Join(f.remote, ".git", "refs", "magi"), "index.lock", "")
-		if err := sendObjects(f.machine(), f.remoteHost(), f.workspace(repo), f.remote); err == nil {
-			t.Fatalf("shallow=%v: the sync succeeded although a ref was locked", shallow)
-		}
-		if refs := f.git(f.remote, "for-each-ref", "refs/magi"); refs != "" {
-			t.Errorf("shallow=%v: the server kept part of the snapshot:\n%s", shallow, refs)
-		}
-		if got := f.git(f.remote, "rev-parse", "--is-shallow-repository"); got != "false" {
-			t.Errorf("shallow=%v: the server's clone became shallow", shallow)
-		}
+		t.Run(fmt.Sprint("shallow: ", shallow), func(t *testing.T) {
+			f := newFixture(t)
+			repo := f.local
+			if shallow {
+				repo = filepath.Join(f.home, "laptop", "shallow", "api")
+				f.shallowClone(repo)
+			} else {
+				f.write(repo, "kept.txt", "edited")
+			}
+			f.write(filepath.Join(f.remote, ".git", "refs", "magi"), "index.lock", "")
+			if err := sendObjects(f.machine(), f.remoteHost(), f.workspace(repo), f.remote); err == nil {
+				t.Fatal("the sync succeeded although a ref was locked")
+			}
+			if refs := f.git(f.remote, "for-each-ref", "refs/magi"); refs != "" {
+				t.Errorf("the server kept part of the snapshot:\n%s", refs)
+			}
+			if got := f.git(f.remote, "rev-parse", "--is-shallow-repository"); got != "false" {
+				t.Error("the server's clone became shallow")
+			}
+		})
 	}
 }
 

@@ -104,15 +104,11 @@ func TestAReusedPidIsNotStopped(t *testing.T) {
 
 func TestASessionLeftUnreapedCountsAsStopped(t *testing.T) {
 	f := newFixture(t)
-	sleep, err := exec.LookPath("sleep")
-	if err != nil {
-		t.Fatal(err)
-	}
 	claude := filepath.Join(t.TempDir(), "claude")
-	if err := os.Symlink(sleep, claude); err != nil {
+	if err := os.WriteFile(claude, []byte("#!/bin/sh\nwhile :; do sleep 1; done\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	parent := exec.Command("sh", "-c", `"$1" 60 & echo $!; exec sleep 60`, "sh", claude)
+	parent := exec.Command("sh", "-c", `"$1" & echo $!; exec sleep 60`, "sh", claude)
 	out, err := parent.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -126,10 +122,14 @@ func TestASessionLeftUnreapedCountsAsStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid = strings.TrimSpace(pid)
+	n, err := strconv.Atoi(pid)
+	if err != nil || !alive(n) {
+		t.Fatalf("claude %q isn't running before the stop: %v", pid, err)
+	}
 	if _, err := sh.Run(f.machine(), sessionScript, "end", pid, ""); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := strconv.Atoi(pid); alive(n) {
+	if alive(n) {
 		t.Errorf("claude %s is still running", pid)
 	}
 }
