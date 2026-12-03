@@ -35,7 +35,9 @@ const fakeClaudeToSetUp = "#!/bin/sh\n" + fakeAgents + `case "$1 $2" in
     chmod +x "$HOME/magi-plugin/bin/magi"
     exit ;;
 esac
-` + fakeStart + "exec sleep 60\n"
+echo "unexpected claude $*" >&2
+exit 1
+`
 
 func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	f := newFixture(t)
@@ -63,15 +65,12 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 		"Installed Rex on server in ~/.local/bin", "Installed the magi plugin on fakehost",
 		"Set up Rex's skill and hook for Claude Code on server", "Set up Rex's skill and hook for Claude Code on this machine",
 		"✓ the magi plugin on server runs magi 9.9.9", "✓ logged in to claude.ai on server",
-		"✓ Rex 0.1.0-preview.25 on this machine answers, with API revision 24", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24", "Every check passed, so magi is ready to move sessions between this machine and server.",
+		"✓ Rex 0.1.0-preview.25 on this machine answers, with API revision 24", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24", "No check failed, so magi is ready to move sessions between this machine and server.",
 		"! magi can't check that Rex on server resumes Claude sessions after it restarts\n      that needs Rex API revision 31 or newer there",
 	} {
 		if failed || !strings.Contains(text, want) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
-	}
-	if strings.Contains(text, "round trip") {
-		t.Errorf("setup moved a throwaway session:\n%s", text)
 	}
 	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "server install ssh://fakehost --label server --yes\n") || f.read(server, "rex-skill") == "<missing>" || f.read(f.home, "rex-skill") == "<missing>" {
 		t.Errorf("Rex wasn't installed on the server with its skill on both machines:\n%s", calls)
@@ -150,7 +149,7 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	}
 	f.tool("launchctl", "#!/bin/sh\necho no >&2\nexit 1\n")
 	f.tool("systemctl", "#!/bin/sh\necho no >&2\nexit 1\n")
-	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "✗ magi watch couldn't start here") || !strings.Contains(text, "✓ Rex 0.1.0-preview.25 on server answers, with API revision 31\n  ✓ Rex's resume rule for Claude Code is in force on server") || !strings.Contains(text, "✓ Rex's resume rule for Claude Code is in force on this machine") || strings.Contains(text, "Every check passed") || !strings.Contains(text, "Fix what failed above, then call setup_machine again.") {
+	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "✗ magi watch couldn't start here") || !strings.Contains(text, "✓ Rex 0.1.0-preview.25 on server answers, with API revision 31\n  ✓ Rex's resume rule for Claude Code is in force on server") || !strings.Contains(text, "✓ Rex's resume rule for Claude Code is in force on this machine") || strings.Contains(text, "No check failed") || !strings.Contains(text, "Fix what failed above, then call setup_machine again.") {
 		t.Errorf("with the watcher failing to start:\n%s", text)
 	}
 	f.write(server, "rex-claude-rule-off", "")
@@ -223,6 +222,18 @@ func TestSetupMachineWithoutAHostSetsUpOnlyThisMachine(t *testing.T) {
 	if failed || !strings.Contains(text, "magi watch runs in the background") || strings.Contains(text, "Saved") || strings.Contains(text, "✗") ||
 		app != (runtime.GOOS == "darwin") || app && !strings.Contains(text, "This magi is a dev build, so it doesn't install the menu bar app.\n") {
 		t.Errorf("setup_machine without a host:\n%s", text)
+	}
+	service, err := watchServicePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(service); err != nil {
+		t.Fatal(err)
+	}
+	f.tool("launchctl", "#!/bin/sh\necho no >&2\nexit 1\n")
+	f.tool("systemctl", "#!/bin/sh\necho no >&2\nexit 1\n")
+	if text, _ := f.call("setup_machine", map[string]any{}); !strings.Contains(text, "✗ magi watch couldn't start here") || !strings.Contains(text, "Fix what failed above, then call setup_machine again.") {
+		t.Errorf("with the watcher failing to start, setup without a host:\n%s", text)
 	}
 }
 

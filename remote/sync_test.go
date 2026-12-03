@@ -179,7 +179,7 @@ func TestASessionInAnEmbeddedRepositoryHandsOffTheWholeProject(t *testing.T) {
 	}
 }
 
-func TestUnparkClearsSubmodulesAndExplainsThatPlainFoldersAreNeverParked(t *testing.T) {
+func TestUnparkClearsSubmodulesToo(t *testing.T) {
 	f := newFixture(t)
 	lib := filepath.Join(f.home, "upstream", "lib")
 	f.git(f.home, "init", "-q", "-b", "main", lib)
@@ -199,6 +199,10 @@ func TestUnparkClearsSubmodulesAndExplainsThatPlainFoldersAreNeverParked(t *test
 			t.Errorf("%s is still parked", dir)
 		}
 	}
+}
+
+func TestUnparkExplainsThatPlainFoldersAreNeverParked(t *testing.T) {
+	f := newFixture(t)
 	notes := filepath.Join(f.home, "notes")
 	f.write(notes, "todo.md", "x")
 	if text, failed := f.call("unpark", map[string]any{"dir": notes}); !failed || !strings.Contains(text, "isn't a git checkout") {

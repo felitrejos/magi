@@ -435,11 +435,10 @@ code as `move_session`. If the app quits mid-move, the move goes on.
 - When the list holds no secret file, no untracked file and less than
   50 MB, magi doesn't require the fingerprint. The app sends one
   anyway.
-- Before it stops the session, the watcher refuses three kinds of
-  session itself: one that isn't a terminal `claude` session,
-  one waiting on you, and one whose machine runs a magi too old to
-  report `entrypoint`. A terminal `claude` session has the `entrypoint`
-  `cli`. Any other value is refused, which covers the
+- Before it stops the session, the watcher refuses two kinds of
+  session itself: one that isn't a terminal `claude` session, and one
+  waiting on you. A terminal `claude` session has the `entrypoint`
+  `cli`. Any other value, or none, is refused, which covers the
   Claude desktop app and the children of `claude rc`.
 - Then, still before it stops the session, it runs every check of any
   move: tested Claude Code versions on both machines, where the session

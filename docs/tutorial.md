@@ -25,8 +25,8 @@ install and waits for your yes. Setup installs or updates Rex on a Linux
 runs `rex skill setup --agent claude` on both machines, so a Claude
 session in Rex comes back after Rex restarts. It starts a background
 watcher on your Mac, installs the menu bar app there,
-and checks both machines. When every check passes, the result ends
-with a line that starts "Every check passed". If Claude Code
+and checks both machines. When no check fails, the result ends with a
+line that starts "No check failed". If Claude Code
 isn't logged in to claude.ai on `homelab`, setup opens a "claude login"
 tab there instead. Finish the sign-in in that tab, then say "set up
 magi with my homelab" again.

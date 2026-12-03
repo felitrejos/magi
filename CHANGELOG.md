@@ -69,11 +69,6 @@ Changes:
 - `setup_machine` checks that Rex's `claude` resume rule is in force on
   each machine. It only warns, and needs Rex preview.27 (API revision
   31) or newer, saying so when it's older.
-- A session whose Claude Code didn't record how it was started is
-  refused like any session that isn't a terminal one, in the app and in
-  `move_session`. magi used to say the magi on its machine was older,
-  but this Mac sends that machine its watch script, so the other
-  magi's version can't cause it.
 - `setup_machine` no longer moves a throwaway session there and back,
   so it uses no Claude turns. It ends after its checks. That trial ran
   `claude -p`, which Claude Code records as a non-terminal session,
@@ -136,8 +131,9 @@ Changes:
   every file either machine's patterns match.
 - `move_session` and the handoff skill refuse a session that isn't a
   terminal `claude` session, such as one in the Claude desktop app or a
-  child of `claude rc`. Before, they moved it as a terminal session and
-  its conversation went on in two places.
+  child of `claude rc`, or one whose Claude Code didn't record how it
+  was started. Before, they moved it as a terminal session and its
+  conversation went on in two places.
 - After a drop the row becomes a card that lists what goes, with Cancel
   and Move. It shows on every move. A busy session moves when its turn
   ends, and Cancel is offered until the card says it's moving.

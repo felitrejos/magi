@@ -596,7 +596,7 @@ func TestMoveSessionLeavesASessionThatIsntATerminalSessionWhereItIs(t *testing.T
 			if text, failed := f.call("move_session", map[string]any{"session": id, "to": f.machine().Name()}); !failed || !strings.Contains(text, "isn't a terminal claude session") {
 				t.Fatalf("move_session:\n%s", text)
 			}
-			if f.read(filepath.Dir(transcript), filepath.Base(transcript)) == "<missing>" || !stillOpen(exited) {
+			if f.read(filepath.Dir(transcript), filepath.Base(transcript)) == "<missing>" || c.live && !stillOpen(exited) {
 				t.Error("the session was stopped or its transcript retired")
 			}
 		})

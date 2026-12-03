@@ -40,7 +40,9 @@ func setupMachine(in setupInput) (string, error) {
 	}
 	if in.Host == "" {
 		var b strings.Builder
-		setUpHere(&b, local)
+		if !setUpHere(&b, local) {
+			b.WriteString("\nA setup step failed. Fix what failed above, then call setup_machine again.\n")
+		}
 		return b.String(), nil
 	}
 	path, err := configPath()
@@ -146,7 +148,7 @@ func setupMachine(in setupInput) (string, error) {
 		fmt.Fprintf(&b, "\n%v. Fix what failed above, then call setup_machine again.\n", err)
 		return b.String(), nil
 	}
-	fmt.Fprintf(&b, "\nEvery check passed, so magi is ready to move sessions between this machine and %s.\n", in.Host)
+	fmt.Fprintf(&b, "\nNo check failed, so magi is ready to move sessions between this machine and %s.\n", in.Host)
 	return b.String(), nil
 }
 

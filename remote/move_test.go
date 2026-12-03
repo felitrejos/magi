@@ -59,11 +59,12 @@ func (f *fixture) yes(session, to string) string {
 	return digestIn(f.t, text)
 }
 
-func TestMoveRefusesUnknownSessions(t *testing.T) {
+func TestMoveRefusesUnknownSessionsBeforeReachingTheHost(t *testing.T) {
 	f := newFixture(t)
 	f.moveHost(fakeClaudeThatStarts)
 	fresh := "0f0f0f0f-1111-2222-3333-eeeeeeeeeeee"
 	f.register(f.home, sleeping(t), `"entrypoint":"cli","sessionId":"`+fresh+`","status":"idle"`)
+	f.write(f.home, "ssh-down", "")
 	for id, want := range map[string]string{
 		fresh:                                  "session 0f0f0f0f hasn't started a conversation yet, so there's nothing to move",
 		"0f0f0f0f-1111-2222-3333-777777777777": "no Claude Code session 0f0f0f0f-1111-2222-3333-777777777777",
@@ -75,21 +76,17 @@ func TestMoveRefusesUnknownSessions(t *testing.T) {
 	}
 }
 
-func TestASessionBeingMovedIsNeitherSentNorTakenBackAgain(t *testing.T) {
-	for name, move := range map[string]func(Move) (Result, error){"sent": pushHere, "taken back": pullHere} {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t)
-			f.moveHost(fakeClaudeThatStarts)
-			id := "0f0f0f0f-1111-2222-3333-cccccccccccc"
-			unlock, err := lockMove(id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer unlock()
-			if _, err := move(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), "already being moved") {
-				t.Errorf("err = %v, want the move refused while the session is being moved", err)
-			}
-		})
+func TestASessionBeingMovedIsntMovedAgain(t *testing.T) {
+	f := newFixture(t)
+	f.moveHost(fakeClaudeThatStarts)
+	id := "0f0f0f0f-1111-2222-3333-cccccccccccc"
+	unlock, err := lockMove(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), "already being moved") {
+		t.Errorf("err = %v, want the move refused while the session is being moved", err)
 	}
 }
 

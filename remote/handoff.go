@@ -328,11 +328,23 @@ func (r *moveRun) run() error {
 }
 
 func (r *moveRun) inspect(ctx context.Context) error {
+	var err error
+	if r.local, err = sh.NewLocal(ctx); err != nil {
+		return err
+	}
+	if r.source.here() && r.Session.Transcript == "" {
+		if r.Session, err = findLocalSession(r.local, r.Session.ID); err != nil {
+			return err
+		}
+	}
 	if err := r.connect(ctx); err != nil {
 		return err
 	}
-	if err := r.findSession(); err != nil {
-		return err
+	if !r.source.here() {
+		r.followed = currentForward(r.Session.ID)
+		if r.Session, err = findSession(r.from, r.Session.ID); err != nil {
+			return err
+		}
 	}
 	if !r.destination.here() {
 		if err := r.plan(); err != nil {
@@ -359,30 +371,18 @@ func (r *moveRun) refuseRunningThere() error {
 	return nil
 }
 
-func (r *moveRun) findSession() error {
-	var err error
-	switch {
-	case r.source.here() && r.Session.Transcript == "":
-		r.Session, err = findLocalSession(r.local, r.Session.ID)
-	case r.destination.here() && len(r.toRoots) == 0:
-		err = errors.New("local_roots isn't set in magi's config, so magi doesn't know where projects go on this machine; call setup_machine with local_roots")
-	case !r.source.here():
-		r.followed = currentForward(r.Session.ID)
-		r.Session, err = findSession(r.from, r.Session.ID)
-	}
-	return err
-}
-
 func (r *moveRun) connect(ctx context.Context) error {
 	var err error
-	if r.local, err = sh.NewLocal(ctx); err != nil {
-		return err
-	}
 	if r.from, r.res.From, r.fromRoots, err = r.reach(ctx, r.source); err != nil {
 		return err
 	}
-	r.to, r.res.To, r.toRoots, err = r.reach(ctx, r.destination)
-	return err
+	if r.to, r.res.To, r.toRoots, err = r.reach(ctx, r.destination); err != nil {
+		return err
+	}
+	if r.destination.here() && len(r.toRoots) == 0 {
+		return errors.New("local_roots isn't set in magi's config, so magi doesn't know where projects go on this machine; call setup_machine with local_roots")
+	}
+	return nil
 }
 
 func (r *moveRun) reach(ctx context.Context, e end) (m sh.Machine, name string, roots []string, err error) {
@@ -521,7 +521,7 @@ func (r *moveRun) push(sidecar string) error {
 		return err
 	}
 	r.res.note(appendLog(r.logEntry()))
-	retirer, err := r.retire()
+	retirer, err := r.retireHere()
 	if err != nil {
 		return r.undo(fmt.Errorf("closing the session here failed, so the copy on %s was stopped: %w", r.res.To, err))
 	}
@@ -532,7 +532,7 @@ func (r *moveRun) push(sidecar string) error {
 	return nil
 }
 
-func (r *moveRun) retire() (int, error) {
+func (r *moveRun) retireHere() (int, error) {
 	if r.Retire != nil {
 		return r.Retire()
 	}
