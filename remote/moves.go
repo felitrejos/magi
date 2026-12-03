@@ -247,7 +247,7 @@ func recoverMove(id string) recovered {
 	r := j.recovery(local, nil, nil, target.Exclude, target.ForwardAgent)
 	for _, c := range []*sessionCopy{r.from, r.to} {
 		if c.here {
-			c.m = local
+			c.m, c.name = local, local.Name()
 		} else if host, err := cfg.machine(c.name, cfgPath); err != nil {
 			c.unreached = err
 		} else {

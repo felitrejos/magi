@@ -237,6 +237,33 @@ func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatus(t *testing.T) {
 	}
 }
 
+func TestAPullCutOffBeforeThisMacWasRenamedIsFinishedUnderItsNewName(t *testing.T) {
+	f := newFixture(t)
+	id := "0f0f0f0f-1111-2222-3333-123456789016"
+	there := f.sessionToTakeBack(fakeClaude, id)
+	yes := agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}})
+	f.cutOff(id, "retire", "", "pull", "server", id, yes.Digest)
+	path, _ := movePath(id)
+	var j map[string]any
+	if err := store.ReadJSON(path, &j); err != nil {
+		t.Fatal(err)
+	}
+	j["to"] = "Old-Name"
+	if err := store.WriteJSON(path, j); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.status(); journaled(id) {
+		t.Fatalf("status:\n%s", out)
+	}
+	name := f.machine().Name()
+	if got := f.read(filepath.Join(f.home, "server", ".magi", "moved"), id); got != name+"\n" {
+		t.Errorf("the server's copy says it moved to %q, want %q", got, name)
+	}
+	if f.read(filepath.Dir(there), filepath.Base(there)+".handed-off-to-"+name) == "<missing>" {
+		t.Errorf("the server's transcript isn't labelled with %s", name)
+	}
+}
+
 func TestWhenBothCopiesWereUsedStatusWaitsUntilOneIsQuit(t *testing.T) {
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-123456789012"
