@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -86,21 +85,6 @@ roots = ["~/d"]
 	}
 	if written := f.read(filepath.Dir(path), "config.toml"); strings.Contains(written, "ssh") {
 		t.Errorf("the config keeps an ssh destination, which comes from Rex:\n%s", written)
-	}
-}
-
-func TestTheSameRootListedTwiceCountsOnce(t *testing.T) {
-	f := newFixture(t)
-	alias := filepath.Join(f.home, "dev-alias")
-	if err := os.Symlink(filepath.Join(f.home, "developer"), alias); err != nil {
-		t.Fatal(err)
-	}
-	clones, err := listClones(f.remoteHost(), []string{"~/developer", "~/dev-alias"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := matchClone(clones, f.workspace(f.local), "server"); err != nil || got != f.remote {
-		t.Fatalf("matchClone = %q, %v; want one clone", got, err)
 	}
 }
 

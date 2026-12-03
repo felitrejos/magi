@@ -157,8 +157,8 @@ func TestTheAppIsToldWhyAMoveCantGoWithoutTheStepItFailedIn(t *testing.T) {
 				t.Setenv("MAGI_FAKE_CLAUDE_VERSION", "9.9.9")
 			} else {
 				claude := filepath.Join(f.home, "bin", "claude")
-				old := f.tool("claude-9.9.9", "#!/bin/sh\nMAGI_FAKE_CLAUDE_VERSION=9.9.9 exec "+sh.Quote(claude)+" \"$@\"\n")
-				f.config(strings.Replace(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"), claude, old, 1))
+				untestedClaude := f.tool("claude-9.9.9", "#!/bin/sh\nMAGI_FAKE_CLAUDE_VERSION=9.9.9 exec "+sh.Quote(claude)+" \"$@\"\n")
+				f.config(strings.Replace(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"), claude, untestedClaude, 1))
 				machine = "fakehost"
 			}
 			e := a.ask(appRequest("preview", id, a.q.here, "server", ""))

@@ -145,7 +145,7 @@ func TestARelayedFolderThatIsntAGitRepoListsEverySecretFileItCopies(t *testing.T
 	f.quitSession(server, notes, id)
 
 	text, _ := f.call("move_session", map[string]any{"session": id, "to": "box"})
-	if !strings.Contains(text, "secret files, by name only: key.pem") {
+	if !strings.Contains(text, "secret files, by name only: key.pem") || strings.Contains(text, "only box lists these") {
 		t.Fatalf("the list for the yes:\n%s", text)
 	}
 	text, failed := f.call("move_session", map[string]any{"session": id, "to": "box", "digest": digestIn(t, text)})

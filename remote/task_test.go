@@ -586,22 +586,7 @@ func TestASecretIgnoredOnlyHereNeverReachesTheResultBranch(t *testing.T) {
 	}
 }
 
-func TestCancellingAFinishedTaskStillBringsItsChangesBack(t *testing.T) {
-	f := newFixture(t)
-	f.taskHost()
-	f.tool("claude", fakeDelegate("printf changed > kept.txt\n"))
-	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "x"})
-	f.waitForTask(s.Task.ID)
-	r, err := collectTask(s.Task.ID, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if o := r.Task.Outcome; o.State == "cancelled" || o.Branch == "" {
-		t.Errorf("outcome = %+v", o)
-	}
-}
-
-func TestACollectThatCannotFetchKeepsTheCopyForARetry(t *testing.T) {
+func TestACollectThatCannotFetchKeepsTheCopyAndACancellingRetryStillBringsTheChangesBack(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	f.tool("claude", fakeDelegate("printf changed > kept.txt\n"))
@@ -620,9 +605,12 @@ func TestACollectThatCannotFetchKeepsTheCopyForARetry(t *testing.T) {
 	if err := os.Rename(moved, f.local); err != nil {
 		t.Fatal(err)
 	}
-	r, err := collectTask(s.Task.ID, false)
-	if err != nil || r.Task.Outcome.Branch == "" {
-		t.Fatalf("retry = %+v, %v", r, err)
+	r, err := collectTask(s.Task.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := r.Task.Outcome; o.Branch == "" || o.State == "cancelled" {
+		t.Errorf("retry = %+v", o)
 	}
 }
 

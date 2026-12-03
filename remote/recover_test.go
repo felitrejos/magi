@@ -216,54 +216,46 @@ func TestAMoveCutOffAtTheStopIsSettledHere(t *testing.T) {
 	}
 }
 
-func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatus(t *testing.T) {
-	f := newFixture(t)
-	id := "0f0f0f0f-1111-2222-3333-123456789011"
-	there := f.sessionToTakeBack(fakeClaude, id)
-	yes := agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}})
-	f.cutOff(id, "retire", "", "pull", "server", id, yes.Digest)
-	os.Remove(filepath.Join(f.home, ".magi", "handoffs.jsonl"))
-	out := f.status()
-	if journaled(id) || !strings.Contains(out, "The copy here is the live one") || !strings.Contains(out, "pull   0f0f0f0f") {
-		t.Errorf("status:\n%s", out)
-	}
-	if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" || f.read(filepath.Join(f.home, "server", ".magi", "moved"), id) != f.machine().Name()+"\n" {
-		t.Error("the copy on the server still takes prompts")
-	}
-	here := f.transcript(f.home, f.local, id)
-	if f.read(filepath.Dir(here), filepath.Base(here)) == "<missing>" {
-		t.Error("the transcript here is gone")
-	}
-	entries, _ := readLog()
-	if pulls := slices.DeleteFunc(entries, func(e logEntry) bool { return e.Kind != "pull" }); len(pulls) != 1 {
-		t.Errorf("pull log entries = %+v", pulls)
-	}
-}
-
-func TestAPullCutOffBeforeThisMacWasRenamedIsFinishedUnderItsNewName(t *testing.T) {
-	f := newFixture(t)
-	id := "0f0f0f0f-1111-2222-3333-123456789016"
-	there := f.sessionToTakeBack(fakeClaude, id)
-	yes := agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}})
-	f.cutOff(id, "retire", "", "pull", "server", id, yes.Digest)
-	path, _ := movePath(id)
-	var j map[string]any
-	if err := store.ReadJSON(path, &j); err != nil {
-		t.Fatal(err)
-	}
-	j["to"] = "Old-Name"
-	if err := store.WriteJSON(path, j); err != nil {
-		t.Fatal(err)
-	}
-	if out := f.status(); journaled(id) {
-		t.Fatalf("status:\n%s", out)
-	}
-	name := f.machine().Name()
-	if got := f.read(filepath.Join(f.home, "server", ".magi", "moved"), id); got != name+"\n" {
-		t.Errorf("the server's copy says it moved to %q, want %q", got, name)
-	}
-	if f.read(filepath.Dir(there), filepath.Base(there)+".handed-off-to-"+name) == "<missing>" {
-		t.Errorf("the server's transcript isn't labelled with %s", name)
+func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatusUnderThisMacsCurrentName(t *testing.T) {
+	for _, name := range []string{"same name", "renamed since"} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			id := "0f0f0f0f-1111-2222-3333-123456789011"
+			there := f.sessionToTakeBack(fakeClaude, id)
+			yes := agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}})
+			f.cutOff(id, "retire", "", "pull", "server", id, yes.Digest)
+			if name == "renamed since" {
+				path, _ := movePath(id)
+				var j map[string]any
+				if err := store.ReadJSON(path, &j); err != nil {
+					t.Fatal(err)
+				}
+				j["to"] = "Old-Name"
+				if err := store.WriteJSON(path, j); err != nil {
+					t.Fatal(err)
+				}
+			}
+			os.Remove(filepath.Join(f.home, ".magi", "handoffs.jsonl"))
+			out := f.status()
+			if journaled(id) || !strings.Contains(out, "The copy here is the live one") || !strings.Contains(out, "pull   0f0f0f0f") {
+				t.Errorf("status:\n%s", out)
+			}
+			here := f.machine().Name()
+			if got := f.read(filepath.Join(f.home, "server", ".magi", "moved"), id); got != here+"\n" {
+				t.Errorf("the server's copy says it moved to %q, want %q", got, here)
+			}
+			if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" || f.read(filepath.Dir(there), filepath.Base(there)+".handed-off-to-"+here) == "<missing>" {
+				t.Errorf("the server's transcript wasn't set aside for %s", here)
+			}
+			transcript := f.transcript(f.home, f.local, id)
+			if f.read(filepath.Dir(transcript), filepath.Base(transcript)) == "<missing>" {
+				t.Error("the transcript here is gone")
+			}
+			entries, _ := readLog()
+			if pulls := slices.DeleteFunc(entries, func(e logEntry) bool { return e.Kind != "pull" }); len(pulls) != 1 {
+				t.Errorf("pull log entries = %+v", pulls)
+			}
+		})
 	}
 }
 

@@ -15,18 +15,19 @@ import (
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
-func TestHandoffReproducesCommitsStagingAndTheWorkingTree(t *testing.T) {
+func TestHandoffReproducesCommitsStagingAndTheWorkingTreeAndARetryIsAccepted(t *testing.T) {
 	f := newFixture(t)
 	f.messUp(f.local)
-	ws := f.workspace(f.local)
-	if err := sendGit(f.machine(), f.remoteHost(), ws, f.remote, "apply"); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := f.git(f.remote, "rev-parse", "HEAD"), f.git(f.local, "rev-parse", "HEAD"); got != want {
-		t.Errorf("HEAD = %s, want %s", got, want)
-	}
-	if got, want := f.git(f.remote, "status", "--porcelain"), f.git(f.local, "status", "--porcelain"); got != want {
-		t.Errorf("status on the host:\n%s\nwant:\n%s", got, want)
+	for _, attempt := range []string{"first", "retry"} {
+		if err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply"); err != nil {
+			t.Fatalf("%s: %v", attempt, err)
+		}
+		if got, want := f.git(f.remote, "rev-parse", "HEAD"), f.git(f.local, "rev-parse", "HEAD"); got != want {
+			t.Errorf("%s: HEAD = %s, want %s", attempt, got, want)
+		}
+		if got, want := f.git(f.remote, "status", "--porcelain"), f.git(f.local, "status", "--porcelain"); got != want {
+			t.Errorf("%s: status on the host:\n%s\nwant:\n%s", attempt, got, want)
+		}
 	}
 	for _, name := range []string{"edited.txt", "new-staged.txt", "dir with space/untracked.bin", ".env", "gone.txt"} {
 		if got, want := f.read(f.remote, name), f.read(f.local, name); got != want {
@@ -55,21 +56,6 @@ func TestSessionCannotComeBackOverWorkDoneAfterLeaving(t *testing.T) {
 	}
 	if got := f.read(f.local, "written-after.txt"); got != "keep me" {
 		t.Errorf("a file written on the laptop after the handoff was removed: %q", got)
-	}
-}
-
-func TestARetryAfterAFailedHandoffIsAccepted(t *testing.T) {
-	f := newFixture(t)
-	f.messUp(f.local)
-	ws := f.workspace(f.local)
-	if err := sendGit(f.machine(), f.remoteHost(), ws, f.remote, "apply"); err != nil {
-		t.Fatal(err)
-	}
-	if err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply"); err != nil {
-		t.Fatalf("a second attempt with the same changes was refused: %v", err)
-	}
-	if got, want := f.git(f.remote, "status", "--porcelain"), f.git(f.local, "status", "--porcelain"); got != want {
-		t.Errorf("status after the retry:\n%s\nwant:\n%s", got, want)
 	}
 }
 
@@ -289,21 +275,6 @@ func TestHandoffCreatesACloneForAProjectTheHostDoesNotHave(t *testing.T) {
 	}
 	if got := f.git(dir, "branch", "--show-current"); got != "main" {
 		t.Errorf("new clone branch = %q, want main", got)
-	}
-}
-
-func TestMatchCloneFindsARepoWithNoRemoteByItsFirstCommit(t *testing.T) {
-	f := newFixture(t)
-	f.git(f.local, "remote", "remove", "origin")
-	f.git(f.remote, "remote", "remove", "origin")
-	r := f.remoteHost()
-	clones, err := listClones(r, []string{"~/developer"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	repo, err := matchClone(clones, f.workspace(f.local), r.Name())
-	if err != nil || repo != f.remote {
-		t.Fatalf("matchClone = %q, %v; want %q", repo, err, f.remote)
 	}
 }
 
@@ -581,34 +552,50 @@ func TestSecretsInsideIgnoredFoldersComeAlongButNotFromExcludedOnes(t *testing.T
 	}
 }
 
-func TestAnOriginMatchesThroughAnSSHAliasOrByItsRawURL(t *testing.T) {
-	f := newFixture(t)
-	f.write(f.home, ".fake-ssh-hosts", "github-work github.com\n")
-	f.git(f.local, "remote", "set-url", "origin", "git@github-work:acme/api.git")
-	r := f.remoteHost()
-	clones, err := listClones(r, []string{"~/developer"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := matchClone(clones, f.workspace(f.local), r.Name()); err != nil || got != f.remote {
-		t.Errorf("matchClone = %q, %v; want %s", got, err, f.remote)
-	}
-	ws := Workspace{Git: &GitState{Origin: "git@gitea:acme/api.git", OriginKey: "homelab.tailnet/acme/api"}}
-	resolved := []Clone{{Dir: "/srv/api", Origin: "git@gitea:acme/api", OriginKey: "localhost/acme/api"}}
-	if got, err := matchClone(resolved, ws, "server"); err != nil || got != "/srv/api" {
-		t.Errorf("an origin each machine resolves differently: matchClone = %q, %v", got, err)
+func TestMatchCloneFindsTheClone(t *testing.T) {
+	onTheServer := func(f *fixture) string { return f.remote }
+	for _, c := range []struct {
+		name  string
+		setup func(f *fixture) []string
+		want  func(f *fixture) string
+	}{
+		{"a clone under two listed roots counts once", func(f *fixture) []string {
+			return []string{"~/developer", "~/developer/acme"}
+		}, onTheServer},
+		{"a clone at the same path on both machines", func(f *fixture) []string {
+			return []string{f.home + "/laptop"}
+		}, func(f *fixture) string { return f.local }},
+		{"a repo with no remote, by its first commit", func(f *fixture) []string {
+			f.git(f.local, "remote", "remove", "origin")
+			f.git(f.remote, "remote", "remove", "origin")
+			return []string{"~/developer"}
+		}, onTheServer},
+		{"an origin through an ssh alias", func(f *fixture) []string {
+			f.write(f.home, ".fake-ssh-hosts", "github-work github.com\n")
+			f.git(f.local, "remote", "set-url", "origin", "git@github-work:acme/api.git")
+			return []string{"~/developer"}
+		}, onTheServer},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			roots, want := c.setup(f), c.want(f)
+			r := f.remoteHost()
+			clones, err := listClones(r, roots)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := matchClone(clones, f.workspace(f.local), r.Name()); err != nil || got != want {
+				t.Errorf("matchClone = %q, %v; want %s", got, err, want)
+			}
+		})
 	}
 }
 
-func TestACloneAtTheSamePathOnBothMachinesIsFound(t *testing.T) {
-	f := newFixture(t)
-	r := f.remoteHost()
-	clones, err := listClones(r, []string{f.home + "/laptop"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := matchClone(clones, f.workspace(f.local), r.Name()); err != nil || got != f.local {
-		t.Fatalf("matchClone = %q, %v; want the clone at the same path", got, err)
+func TestAnOriginEachMachineResolvesDifferentlyMatchesByItsRawURL(t *testing.T) {
+	ws := Workspace{Git: &GitState{Origin: "git@gitea:acme/api.git", OriginKey: "homelab.tailnet/acme/api"}}
+	resolved := []Clone{{Dir: "/srv/api", Origin: "git@gitea:acme/api", OriginKey: "localhost/acme/api"}}
+	if got, err := matchClone(resolved, ws, "server"); err != nil || got != "/srv/api" {
+		t.Errorf("matchClone = %q, %v", got, err)
 	}
 }
 
@@ -711,6 +698,9 @@ func TestAShallowCloneHandsOffIntoANewFolderFilledFromOriginWhenItCanBeReached(t
 				t.Errorf("wip.txt = %q", got)
 			}
 			if !reachable {
+				if got := f.git(where.Root, "rev-list", "HEAD"); got != ws.Git.Head {
+					t.Errorf("history on the server = %s, want only %s", got, ws.Git.Head)
+				}
 				return
 			}
 			if got := f.git(where.Root, "rev-parse", "origin/main"); got != ws.Git.Head {
@@ -783,28 +773,6 @@ func TestAFullCloneStaysFullWhenAShallowCloneIsSentIntoIt(t *testing.T) {
 	}
 	if got := f.git(f.remote, "rev-list", "--count", "HEAD"); got != "3" {
 		t.Errorf("history there has %s commits, want 3", got)
-	}
-}
-
-func TestAShallowCloneArrivesWhereItsHistoryIsMissing(t *testing.T) {
-	f := newFixture(t)
-	shallow := filepath.Join(f.home, "developer", "shallow", "api")
-	f.shallowClone(shallow)
-	r := f.remoteHost()
-	ws, err := readWorkspace(r, shallow, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fresh := filepath.Join(f.home, "laptop", "shallow", "api")
-	f.git(f.home, "init", "-q", "-b", "main", fresh)
-	if err := sendGit(r, f.machine(), ws, fresh, "apply"); err != nil {
-		t.Fatalf("moving a shallow clone: %v", err)
-	}
-	if got := f.git(fresh, "rev-list", "HEAD"); got != ws.Git.Head {
-		t.Errorf("history where it arrived = %s, want only %s", got, ws.Git.Head)
-	}
-	if got := f.read(fresh, "wip.txt"); got != "uncommitted" {
-		t.Errorf("wip.txt = %q", got)
 	}
 }
 

@@ -129,9 +129,8 @@ func TestASessionLeftUnreapedCountsAsStopped(t *testing.T) {
 	if _, err := sh.Run(f.machine(), sessionScript, "end", pid, ""); err != nil {
 		t.Fatal(err)
 	}
-	state, _ := exec.Command("ps", "-o", "stat=", "-p", pid).Output()
-	if s := strings.TrimSpace(string(state)); s != "" && !strings.HasPrefix(s, "Z") {
-		t.Errorf("claude %s is still running (%s)", pid, s)
+	if n, _ := strconv.Atoi(pid); alive(n) {
+		t.Errorf("claude %s is still running", pid)
 	}
 }
 
@@ -235,8 +234,8 @@ func TestAMoveThatFailsAfterStoppingTheSessionReopensItHere(t *testing.T) {
 	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: f.commitOnRecheck(f.remote)}); err == nil || !strings.HasPrefix(err.Error(), "sync: ") || !strings.Contains(err.Error(), "magi reopened it here in a Rex tab") {
 		t.Fatalf("err = %v", err)
 	}
-	if !strings.Contains(f.rexWindows(), "claude") {
-		t.Errorf("no tab opened here: %q", f.rexWindows())
+	if !strings.Contains(f.rexWindows(), "claude") || journaled(id) {
+		t.Errorf("no tab opened here, or the move stayed journaled: %q", f.rexWindows())
 	}
 }
 
