@@ -5,6 +5,11 @@ import _ "embed"
 var (
 	//go:embed scripts/transfer.sh
 	transferScript string
+	// ProcScript defines the shell functions that look at processes on
+	// any machine: started, alive, same, args_of, processes and end.
+	// Scripts that need them start with it.
+	//go:embed scripts/proc.sh
+	ProcScript string
 	//go:embed rex/lib.lua
 	luaLib string
 	//go:embed rex/start.lua

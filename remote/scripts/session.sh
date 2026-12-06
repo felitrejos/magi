@@ -2,29 +2,6 @@
 command=$1
 shift
 
-same() {
-  [ -z "$2" ] || [ "$(started "$1")" = "$(printf '%s' "$2" | tr -s ' ')" ]
-}
-
-args_of() {
-  if [ -r "/proc/$1/cmdline" ]; then
-    tr '\0' ' ' < "/proc/$1/cmdline"
-  else
-    ps -o args= -p "$1"
-  fi
-}
-
-processes() {
-  if [ -d /proc/self ]; then
-    for dir in /proc/[0-9]*; do
-      args=$(args_of "${dir#/proc/}" 2>/dev/null)
-      if [ -n "$args" ]; then printf '%s %s\n' "${dir#/proc/}" "$args"; fi
-    done
-  else
-    ps -axo pid=,args=
-  fi
-}
-
 resuming() {
   processes | id=" --resume $1" awk '{
     program = $2
@@ -37,16 +14,6 @@ resuming() {
 ours() {
   kill -0 "$1" 2>/dev/null || return 1
   case $(args_of "$1") in *claude*) same "$1" "$2" ;; *) return 1 ;; esac
-}
-
-end() {
-  kill -TERM "$1" 2>/dev/null
-  i=0
-  while [ -n "$(alive "$1")" ] && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
-  if [ -n "$(alive "$1")" ]; then
-    echo "the session on this machine didn't stop" >&2
-    return 1
-  fi
 }
 
 case $command in

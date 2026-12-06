@@ -1,6 +1,10 @@
 package main
 
-import _ "embed"
+import (
+	_ "embed"
+
+	"github.com/felitrejos/magi/remote/internal/sh"
+)
 
 var (
 	//go:embed scripts/inspect.sh
@@ -48,8 +52,8 @@ var (
 	//go:embed scripts/unpack.sh
 	unpackScript string
 
-	sessionScript  = sharedScript + sessionBody
-	taskScript     = sharedScript + loadScript + taskBody
-	watchScript    = sharedScript + loadScript + watchBody
+	sessionScript  = sh.ProcScript + sharedScript + sessionBody
+	taskScript     = sh.ProcScript + sharedScript + loadScript + taskBody
+	watchScript    = sh.ProcScript + sharedScript + loadScript + watchBody
 	platformScript = loadScript + platformBody
 )
