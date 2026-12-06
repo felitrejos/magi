@@ -451,9 +451,16 @@ func (f *fixture) endRex() {
 	for _, b := range r.Blocks {
 		syscall.Kill(-b.PID, syscall.SIGHUP)
 	}
-	eventually(5*time.Second, func() bool {
-		return !slices.ContainsFunc(r.Blocks, func(b *fakeBlock) bool { return alive(b.PID) })
-	})
+	running := func(b *fakeBlock) bool { return syscall.Kill(-b.PID, 0) == nil }
+	if eventually(5*time.Second, func() bool { return !slices.ContainsFunc(r.Blocks, running) }) {
+		return
+	}
+	for _, b := range r.Blocks {
+		if running(b) {
+			f.t.Errorf("a process in Rex tab %s outlived its hang-up", b.ID)
+			syscall.Kill(-b.PID, syscall.SIGKILL)
+		}
+	}
 }
 
 func alive(pid int) bool {
