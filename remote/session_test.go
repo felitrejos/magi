@@ -473,7 +473,7 @@ func TestTheStopHookHandsOffOnlyWhatTheUserSaidYesTo(t *testing.T) {
 }
 
 func TestHandoffPromptCarriesTheNoteWhatWasStillRunningAndSubagentTranscripts(t *testing.T) {
-	var input stopInput
+	var input hookInput
 	stop := `{"session_id":"s","background_tasks":[
 		{"id":"b1","type":"shell","status":"running","description":"Start the dev server","command":"pnpm dev"},
 		{"id":"a1","type":"subagent","status":"running","description":"Migrate the billing tests","agent_type":"general-purpose"}]}`

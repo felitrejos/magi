@@ -101,7 +101,7 @@ func watchers() ([]string, error) {
 	return fresh, nil
 }
 
-func waitForPull(input stopInput, out io.Writer) error {
+func waitForPull(input hookInput, out io.Writer) error {
 	path, err := store.SessionPath("wanted", input.SessionID, ".json")
 	if err != nil {
 		return err

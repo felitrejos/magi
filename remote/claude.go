@@ -179,8 +179,12 @@ func clearMoved(m sh.Machine, sessionID string) error {
 }
 
 func retireTranscript(m sh.Machine, path, host string) error {
-	_, err := sh.Run(m, `[ ! -e "$1" ] || mv -- "$1" "$1.handed-off-to-$2" || [ ! -e "$1" ]`, path, host)
+	_, err := sh.Run(m, `[ ! -e "$1" ] || mv -- "$1" "$2" || [ ! -e "$1" ]`, path, handedOff(path, host))
 	return err
+}
+
+func handedOff(transcript, host string) string {
+	return transcript + ".handed-off-to-" + host
 }
 
 func claudeTranscript(home, dir, sessionID string) (string, error) {

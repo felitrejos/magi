@@ -134,7 +134,7 @@ func matchMachine(names []string, wanted string) string {
 	return found[0]
 }
 
-type stopInput struct {
+type hookInput struct {
 	SessionID       string           `json:"session_id"`
 	TranscriptPath  string           `json:"transcript_path"`
 	Cwd             string           `json:"cwd"`
@@ -148,7 +148,7 @@ type backgroundTask struct {
 }
 
 func stopHook(in io.Reader, out io.Writer) error {
-	var input stopInput
+	var input hookInput
 	if err := json.NewDecoder(in).Decode(&input); err != nil {
 		return err
 	}
@@ -189,7 +189,7 @@ func stopHook(in io.Reader, out io.Writer) error {
 }
 
 func startHook(in io.Reader) error {
-	var input stopInput
+	var input hookInput
 	if err := json.NewDecoder(in).Decode(&input); err != nil {
 		return err
 	}
@@ -216,7 +216,7 @@ func ignoreMissing(err error) error {
 }
 
 func promptHook(in io.Reader, out io.Writer) error {
-	var input stopInput
+	var input hookInput
 	if err := json.NewDecoder(in).Decode(&input); err != nil {
 		return err
 	}
@@ -306,10 +306,10 @@ func retire(local sh.Machine, host, sessionID, transcript string, pid int) (int,
 		return 0, err
 	}
 	if pid == 0 {
-		_, err = sh.Run(local, retireScript, "", transcript, host, sessionID, "", journal, "", sh.DiscardScript)
+		_, err = sh.Run(local, retireScript, "", transcript, handedOff(transcript, host), sessionID, "", journal, "", sh.DiscardScript)
 		return 0, err
 	}
-	cmd := exec.Command("sh", "-c", retireScript, "magi", strconv.Itoa(pid), transcript, host, sessionID, os.Getenv("REX_BLOCK"), journal, strconv.FormatFloat(retireDelay.Seconds(), 'f', -1, 64), sh.DiscardScript)
+	cmd := exec.Command("sh", "-c", retireScript, "magi", strconv.Itoa(pid), transcript, handedOff(transcript, host), sessionID, os.Getenv("REX_BLOCK"), journal, strconv.FormatFloat(retireDelay.Seconds(), 'f', -1, 64), sh.DiscardScript)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return 0, err

@@ -207,7 +207,7 @@ if [ "$(grep -c . HOOKS/pids)" = 1 ]; then echo '{"decision":"block","reason":"N
 		t.Fatalf("the Stop hook didn't run: %v", err)
 	}
 	type stopSeen struct {
-		stopInput
+		hookInput
 		LastAssistantMessage string `json:"last_assistant_message"`
 	}
 	var stops []stopSeen
@@ -222,7 +222,7 @@ if [ "$(grep -c . HOOKS/pids)" = 1 ]; then echo '{"decision":"block","reason":"N
 		t.Fatalf("the Stop hook ran %d times, want the turn and the one its block continued:\n%s", len(stops), raw)
 	}
 	if stops[0].SessionID != res.SessionID || stops[0].Cwd != dir {
-		t.Errorf("Stop hook input = %+v, want session %s in %s", stops[0].stopInput, res.SessionID, dir)
+		t.Errorf("Stop hook input = %+v, want session %s in %s", stops[0].hookInput, res.SessionID, dir)
 	}
 	if _, err := os.Stat(stops[0].TranscriptPath); err != nil {
 		t.Errorf("the Stop hook's transcript_path isn't there: %v", err)
@@ -242,7 +242,7 @@ if [ "$(grep -c . HOOKS/pids)" = 1 ]; then echo '{"decision":"block","reason":"N
 	if _, err := os.Stat(filepath.Join(hooks, "prompt.json")); err != nil {
 		t.Errorf("the UserPromptSubmit hook didn't run: %v", err)
 	}
-	var start stopInput
+	var start hookInput
 	if err := store.ReadJSON(filepath.Join(hooks, "start.json"), &start); err != nil || start.SessionID != res.SessionID {
 		t.Errorf("the SessionStart hook's input = %+v, %v, want session %s", start, err, res.SessionID)
 	}

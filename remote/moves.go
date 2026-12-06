@@ -316,7 +316,7 @@ func recoverMove(id string) recovered {
 		return recovered{report: fmt.Sprintf("%s. The copy %s is the live one, but cleaning up %s failed: %v. magi tries again on its own.", what, live.place(), other.place(), err)}
 	}
 	if other.used {
-		done += fmt.Sprintf(". The turns taken %s are kept in %s.handed-off-to-%s", other.place(), other.transcript, live.name)
+		done += fmt.Sprintf(". The turns taken %s are kept in %s", other.place(), handedOff(other.transcript, live.name))
 	}
 	report := fmt.Sprintf("%s. The copy %s is the live one, so magi %s. Continue it %s: %s.", what, live.place(), done, live.place(), r.next(live))
 	if err := appendLog(logEntry{Time: time.Now(), Kind: "settled", Session: id, Note: report}); err != nil {
