@@ -8,62 +8,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
-
-func projectSlug(dir string) (string, error) {
-	var slug strings.Builder
-	for _, r := range dir {
-		if r < 128 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
-			slug.WriteRune(r)
-			continue
-		}
-		slug.WriteString(strings.Repeat("-", utf16.RuneLen(r)))
-	}
-	if slug.Len() > 200 {
-		return "", fmt.Errorf("%s is too long for a Claude project folder name; use a shorter path", dir)
-	}
-	return slug.String(), nil
-}
-
-type sessionFileSet struct {
-	Dir       string
-	Files     []string
-	Subagents bool
-}
-
-func sessionFiles(m sh.Machine, transcriptPath string) (sessionFileSet, error) {
-	set := sessionFileSet{Dir: filepath.Dir(transcriptPath)}
-	name := filepath.Base(transcriptPath)
-	sidecar := strings.TrimSuffix(name, ".jsonl")
-	out, err := sh.Run(m, claude.Script, "transcript", transcriptPath)
-	if err != nil {
-		return set, err
-	}
-	set.Files = []string{name}
-	for _, line := range strings.Fields(string(out)) {
-		switch line {
-		case "sidecar":
-			set.Files = append(set.Files, sidecar)
-		case "subagents":
-			set.Subagents = true
-		}
-	}
-	return set, nil
-}
-
-func splitNull(out []byte) []string {
-	var items []string
-	for _, item := range strings.Split(string(out), "\x00") {
-		if item != "" {
-			items = append(items, item)
-		}
-	}
-	return items
-}
 
 func clock(m sh.Machine) (time.Time, error) {
 	out, err := sh.Run(m, "date +%s")
@@ -105,16 +53,6 @@ func markMoved(m sh.Machine, sessionID, host string) error {
 func clearMoved(m sh.Machine, sessionID string) error {
 	_, err := sh.Run(m, sessionScript, "moved", "clear", sessionID)
 	return err
-}
-
-func claudeTranscript(home, dir, sessionID string) (string, error) {
-	project, err := claudeProject(home, dir)
-	return project + "/" + sessionID + ".jsonl", err
-}
-
-func claudeProject(home, dir string) (string, error) {
-	slug, err := projectSlug(dir)
-	return home + "/.claude/projects/" + slug, err
 }
 
 func isTrusted(m sh.Machine, dir string) (bool, error) {
@@ -217,74 +155,4 @@ func handoffPrompt(p Prompt) string {
 	}
 	fmt.Fprintf(&b, "reply with one short line confirming you're on %s and wait for the next instruction.", p.To)
 	return b.String()
-}
-
-func syncMemory(from sh.Machine, fromDir string, to sh.Machine, toDir string) error {
-	listing, err := sh.Run(from, memoryScript, "list", fromDir)
-	if err != nil {
-		return err
-	}
-	var files []string
-	hasIndex := false
-	for _, f := range splitNull(listing) {
-		if f == memoryIndex {
-			hasIndex = true
-			continue
-		}
-		files = append(files, f)
-	}
-	if err := sh.Transfer(from, fromDir, sh.Archive{Paths: files, KeepNewer: true}, to, toDir); err != nil {
-		return err
-	}
-	if !hasIndex {
-		return nil
-	}
-	read := func(m sh.Machine, dir string) (string, error) {
-		out, err := sh.Run(m, memoryScript, "read", dir)
-		return string(out), err
-	}
-	incoming, err := read(from, fromDir)
-	if err != nil {
-		return err
-	}
-	existing, err := read(to, toDir)
-	if err != nil {
-		return err
-	}
-	_, err = sh.RunInput(to, memoryScript, []byte(mergeMemoryIndex(incoming, existing)), "write", toDir)
-	return err
-}
-
-const memoryIndex = "MEMORY.md"
-
-func mergeMemoryIndex(incoming, existing string) string {
-	key := func(line string) string {
-		if _, target, ok := strings.Cut(line, "]("); ok {
-			if file, _, ok := strings.Cut(target, ")"); ok {
-				return file
-			}
-		}
-		return strings.TrimSpace(line)
-	}
-	nonEmpty := func(text string) []string {
-		var lines []string
-		for _, l := range strings.Split(text, "\n") {
-			if strings.TrimSpace(l) != "" {
-				lines = append(lines, l)
-			}
-		}
-		return lines
-	}
-	merged := nonEmpty(incoming)
-	seen := map[string]bool{}
-	for _, l := range merged {
-		seen[key(l)] = true
-	}
-	for _, l := range nonEmpty(existing) {
-		if !seen[key(l)] {
-			merged = append(merged, l)
-			seen[key(l)] = true
-		}
-	}
-	return strings.Join(merged, "\n") + "\n"
 }

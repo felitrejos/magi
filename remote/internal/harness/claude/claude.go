@@ -24,9 +24,7 @@ var (
 	//go:embed scripts/session.sh
 	session string
 
-	// Script runs the shell side of this package, one verb per call. Its
-	// first argument picks the verb.
-	Script = sh.ProcScript + transcripts + session
+	script = sh.ProcScript + transcripts + session
 	// TranscriptFunctions defines newest_transcript, which prints the
 	// newest transcript of the session id it is given.
 	TranscriptFunctions = transcripts
@@ -117,7 +115,7 @@ func DecodeList(data []byte) ([]harness.Session, error) {
 // Live lists the sessions "claude agents --json" reports on m, completed
 // with what their registry files add.
 func (Harness) Live(m sh.Machine) ([]harness.Session, error) {
-	out, err := sh.Run(m, Script, "live", m.Claude())
+	out, err := sh.Run(m, script, "live", m.Claude())
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +144,7 @@ func (Harness) Live(m sh.Machine) ([]harness.Session, error) {
 // run the session, Live is the one that started last.
 func (h Harness) Find(m sh.Machine, id string) (harness.Found, error) {
 	f := harness.Found{ID: id}
-	out, err := sh.Run(m, Script, "find", id)
+	out, err := sh.Run(m, script, "find", id)
 	if err != nil {
 		return f, err
 	}
@@ -166,7 +164,7 @@ func (h Harness) Find(m sh.Machine, id string) (harness.Found, error) {
 		f.Cwd = f.Live.Cwd
 		return f, nil
 	}
-	out, err = sh.Run(m, Script, "cwd", f.Transcript)
+	out, err = sh.Run(m, script, "cwd", f.Transcript)
 	if err != nil {
 		return f, err
 	}
@@ -187,14 +185,14 @@ func (Harness) Refusal(m sh.Machine, f harness.Found) (string, error) {
 	if f.Live != nil {
 		return f.Live.Refusal, nil
 	}
-	out, err := sh.Run(m, Script, "entrypoint", f.Transcript)
+	out, err := sh.Run(m, script, "entrypoint", f.Transcript)
 	return refusal(strings.TrimSpace(string(out))), err
 }
 
 // RunningThere reports whether a claude process on m resumes session id or
 // "claude agents --json" lists it.
 func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
-	_, err := sh.Run(m, Script, "running", id, m.Claude())
+	_, err := sh.Run(m, script, "running", id, m.Claude())
 	if sh.ExitCode(err) == sh.ExitBusy {
 		return true, nil
 	}
@@ -206,7 +204,7 @@ func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
 // whether it stopped anything: a process that has exited, or that is no
 // longer the claude process it was listed as, is left alone.
 func (Harness) StopIfIdle(m sh.Machine, s harness.Session) (stopped bool, err error) {
-	out, err := sh.Run(m, Script, "stop", strconv.Itoa(s.PID), s.ID, s.Started, m.Claude())
+	out, err := sh.Run(m, script, "stop", strconv.Itoa(s.PID), s.ID, s.Started, m.Claude())
 	if sh.ExitCode(err) == sh.ExitBusy {
 		return false, harness.ErrBusy
 	}
@@ -220,13 +218,13 @@ func (Harness) Stop(m sh.Machine, sessions []harness.Session) error {
 	for _, s := range sessions {
 		args = append(args, strconv.Itoa(s.PID), s.Started)
 	}
-	_, err := sh.Run(m, Script, args...)
+	_, err := sh.Run(m, script, args...)
 	return err
 }
 
 // StopAll sends TERM to every claude process on m that resumes session id.
 func (Harness) StopAll(m sh.Machine, id string) error {
-	_, err := sh.Run(m, Script, "kill", id)
+	_, err := sh.Run(m, script, "kill", id)
 	return err
 }
 
@@ -247,7 +245,7 @@ func HandedOff(transcript, host string) string {
 // meta messages and magi's own handoff prompt. A missing transcript has
 // none.
 func (Harness) Turns(m sh.Machine, transcript string) (int, error) {
-	out, err := sh.Run(m, Script, "turns", transcript)
+	out, err := sh.Run(m, script, "turns", transcript)
 	if err != nil {
 		return 0, err
 	}

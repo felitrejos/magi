@@ -299,3 +299,14 @@ func Pipe(what string, from Machine, send *exec.Cmd, to Machine, receive *exec.C
 	}
 	return errors.Join(errs...)
 }
+
+// SplitNull splits out at NUL bytes, leaving out empty items.
+func SplitNull(out []byte) []string {
+	var items []string
+	for _, item := range strings.Split(string(out), "\x00") {
+		if item != "" {
+			items = append(items, item)
+		}
+	}
+	return items
+}

@@ -48,29 +48,3 @@ func settle(source sh.Machine, ws Workspace, exclude []string) error {
 	}
 	return registerFolder(source, ws.Root, exclude)
 }
-
-func moveTranscript(from sh.Machine, transcriptPath string, ws Workspace, to sh.Machine, where Placement, toDir string) (sidecar string, err error) {
-	toProject, err := claudeProject(to.Home(), toDir)
-	if err != nil {
-		return "", err
-	}
-	set, err := sessionFiles(from, transcriptPath)
-	if err != nil {
-		return "", err
-	}
-	if set.Subagents {
-		sidecar = toProject + "/" + set.Files[1]
-	}
-	if err := sh.Transfer(from, set.Dir, sh.Archive{Paths: set.Files}, to, toProject); err != nil {
-		return "", err
-	}
-	fromMemory, err := claudeProject(from.Home(), ws.MainRoot)
-	if err != nil {
-		return "", err
-	}
-	toMemory, err := claudeProject(to.Home(), where.Root)
-	if err != nil {
-		return "", err
-	}
-	return sidecar, syncMemory(from, fromMemory+"/memory", to, toMemory+"/memory")
-}

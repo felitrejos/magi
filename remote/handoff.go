@@ -261,7 +261,7 @@ func (r *moveRun) run() error {
 	}
 	r.toDir = filepath.Join(r.where.Root, r.ws.Subdir)
 	r.res.NewFolder, r.res.ToDir = r.where.NewFolder, r.toDir
-	toTranscript, err := claudeTranscript(r.to.Home(), r.toDir, r.Session.ID)
+	toTranscript, err := claude.H.HistoryPath(r.to.Home(), r.toDir, r.Session.ID)
 	if err != nil {
 		return err
 	}
@@ -308,7 +308,7 @@ func (r *moveRun) run() error {
 	}
 	var sidecar string
 	if err := r.st.run("transcript", func() (err error) {
-		sidecar, err = moveTranscript(r.from, r.Session.Transcript, r.ws, r.to, r.where, r.toDir)
+		sidecar, err = claude.H.CopyHistory(r.from, r.Session, r.ws.MainRoot, r.to, r.where.Root, r.toDir)
 		return err
 	}); err != nil {
 		return r.undo(err)

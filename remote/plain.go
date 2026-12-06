@@ -32,7 +32,7 @@ func listFolder(m sh.Machine, dir string, exclude []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return splitNull(out), nil
+	return sh.SplitNull(out), nil
 }
 
 func stale(keep, have []string) []string {

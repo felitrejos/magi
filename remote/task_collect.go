@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -305,7 +306,7 @@ func (t *Task) removeCopy(r *sh.Remote) error {
 	slug := ""
 	if t.Kind == kindDelegate {
 		var err error
-		if slug, err = projectSlug(t.RunDir); err != nil {
+		if slug, err = claude.ProjectSlug(t.RunDir); err != nil {
 			return err
 		}
 	}

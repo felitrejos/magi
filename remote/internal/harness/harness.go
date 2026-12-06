@@ -105,6 +105,14 @@ type Harness interface {
 	Stop(m sh.Machine, sessions []Session) error
 	// StopAll stops every process on m that runs session id.
 	StopAll(m sh.Machine, id string) error
+	// HistoryPath is where the history of session id goes on a machine
+	// whose home folder is home, when the session runs in dir.
+	HistoryPath(home, dir, id string) (string, error)
+	// CopyHistory copies f's history from one machine to another, where
+	// the session will run in toDir. fromRoot and toRoot are the project's
+	// root on each machine, for what the agent keeps per project. It
+	// returns a folder on to that the session should be told about, or "".
+	CopyHistory(from sh.Machine, f Found, fromRoot string, to sh.Machine, toRoot, toDir string) (sidecar string, err error)
 	// Retire sets f's copy on m aside once the session has moved to host,
 	// so nothing resumes that copy again. Retiring a copy twice is
 	// harmless.

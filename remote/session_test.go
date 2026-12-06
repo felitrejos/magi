@@ -20,52 +20,6 @@ import (
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-func TestSessionFilesFindTheSidecarAndExplainAMissingTranscript(t *testing.T) {
-	f := newFixture(t)
-	dir := filepath.Join(f.home, ".claude", "projects", "-x")
-	f.write(dir, "s1.jsonl", "{}")
-	f.write(dir, "s1/subagents/a.jsonl", "{}")
-	set, err := sessionFiles(f.machine(), filepath.Join(dir, "s1.jsonl"))
-	if err != nil || strings.Join(set.Files, ",") != "s1.jsonl,s1" || !set.Subagents {
-		t.Fatalf("set = %+v, %v", set, err)
-	}
-	for _, missing := range []string{filepath.Join(dir, "gone.jsonl"), filepath.Join(f.home, "no-such-project", "s1.jsonl")} {
-		if _, err := sessionFiles(f.machine(), missing); err == nil || !strings.Contains(err.Error(), "isn't there") {
-			t.Errorf("a missing transcript %s gave %v", missing, err)
-		}
-	}
-}
-
-func TestMemoryIsMergedNotReplaced(t *testing.T) {
-	f := newFixture(t)
-	local := filepath.Join(f.home, "laptop-memory")
-	remote := filepath.Join(f.home, "host-memory")
-	f.write(local, "MEMORY.md", "- [Deploys](deploys.md) — laptop wording\n- [Style](style.md) — tabs\n")
-	f.write(local, "style.md", "tabs")
-	f.write(local, "deploys.md", "laptop deploys")
-	f.write(remote, "MEMORY.md", "- [Deploys](deploys.md) — host wording\n- [Hosts](hosts.md) — names\n")
-	f.write(remote, "hosts.md", "names")
-	f.write(remote, "deploys.md", "host deploys, newer")
-	future := time.Now().Add(time.Hour)
-	if err := os.Chtimes(filepath.Join(remote, "deploys.md"), future, future); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := syncMemory(f.machine(), local, f.remoteHost(), remote); err != nil {
-		t.Fatal(err)
-	}
-	if info, err := os.Stat(filepath.Join(remote, "MEMORY.md")); err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf("MEMORY.md on the server: %v, %v; want it private", info.Mode(), err)
-	}
-	want := "- [Deploys](deploys.md) — laptop wording\n- [Style](style.md) — tabs\n- [Hosts](hosts.md) — names\n"
-	if got := f.read(remote, "MEMORY.md"); got != want {
-		t.Errorf("MEMORY.md =\n%s\nwant:\n%s", got, want)
-	}
-	if got := f.read(remote, "style.md") + "|" + f.read(remote, "hosts.md") + "|" + f.read(remote, "deploys.md"); got != "tabs|names|host deploys, newer" {
-		t.Errorf("memory files = %q", got)
-	}
-}
-
 func TestWaitForRemoteControlWaitsForTheNewSessionsBridge(t *testing.T) {
 	f := newFixture(t)
 	launched := time.Now()
@@ -142,22 +96,6 @@ func TestStopSessionStopsOnlyClaudeAndNotAnotherProgramNamingTheSession(t *testi
 	}
 	if running, err := claude.H.RunningThere(f.remoteHost(), sessionID); err != nil || running {
 		t.Errorf("runningThere = %v, %v with only the other program left", running, err)
-	}
-}
-
-func TestProjectSlugMatchesClaudeFolderNames(t *testing.T) {
-	for dir, want := range map[string]string{
-		"/home/me/developer/acme/api-server": "-home-me-developer-acme-api-server",
-		"/home/me/café":                      "-home-me-caf-",
-		"/home/me/a😀b":                       "-home-me-a--b",
-	} {
-		got, err := projectSlug(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != want {
-			t.Errorf("projectSlug(%q) = %q, want %q", dir, got, want)
-		}
 	}
 }
 

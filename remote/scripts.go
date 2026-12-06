@@ -28,8 +28,6 @@ var (
 	hostsScript string
 	//go:embed scripts/session.sh
 	sessionScript string
-	//go:embed scripts/memory.sh
-	memoryScript string
 	//go:embed scripts/retire.sh
 	retireScript string
 	//go:embed scripts/project.sh

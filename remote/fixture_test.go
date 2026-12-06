@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -316,7 +317,7 @@ func (f *fixture) register(home string, pid int, fields string) {
 
 func (f *fixture) transcript(home, dir, id string) string {
 	f.t.Helper()
-	path, err := claudeTranscript(home, dir, id)
+	path, err := claude.H.HistoryPath(home, dir, id)
 	if err != nil {
 		f.t.Fatal(err)
 	}
