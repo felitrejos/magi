@@ -63,14 +63,15 @@ struct Battery: Decodable {
 }
 
 struct Session: Decodable {
+    let harness: String?
     let id: String
     let title: String
     let folder: String
     let state: String
     let waitingOn: String?
     let since: Date?
-    let cpu: Int
-    let memoryMB: Int
+    let cpu: Int?
+    let memoryMB: Int?
     let cpuHistory: [CPUReading]?
     let remoteControl: URL?
     let hostSession: String?
@@ -81,6 +82,13 @@ struct Session: Decodable {
 
     var folderName: String {
         URL(filePath: folder).lastPathComponent
+    }
+
+    var product: String? {
+        switch harness {
+        case "codex": "Codex"
+        default: nil
+        }
     }
 }
 

@@ -427,8 +427,8 @@ type liveEntry struct {
 	Entrypoint    string    `json:"entrypoint,omitempty"`
 	Refusal       string    `json:"refusal,omitempty"`
 	location
-	CPU        int          `json:"cpu"`
-	MemoryMB   int          `json:"memoryMB"`
+	CPU        *int         `json:"cpu,omitempty"`
+	MemoryMB   *int         `json:"memoryMB,omitempty"`
 	CPUHistory []cpuReading `json:"cpuHistory,omitempty"`
 	pid        int
 }
@@ -604,7 +604,9 @@ func (w *watcher) stats(line string, now time.Time) error {
 	ids := map[int]string{}
 	cpu := map[string][]cpuReading{}
 	for _, s := range l.Sessions {
-		ids[s.pid] = s.ID
+		if s.pid > 0 {
+			ids[s.pid] = s.ID
+		}
 		cpu[s.ID] = w.cpu[s.ID]
 	}
 	usage := map[int]use{}
@@ -841,7 +843,10 @@ func writeMachines(setUp []string) error {
 func (w *watcher) save() error {
 	for i := range w.live.Sessions {
 		s := &w.live.Sessions[i]
-		s.CPU, s.MemoryMB, s.CPUHistory = w.usage[s.pid].cpu, w.usage[s.pid].memoryMB, w.cpu[s.ID]
+		s.CPU, s.MemoryMB, s.CPUHistory = nil, nil, w.cpu[s.ID]
+		if u, ok := w.usage[s.pid]; ok {
+			s.CPU, s.MemoryMB = &u.cpu, &u.memoryMB
+		}
 	}
 	path, err := livePath(w.name)
 	if err != nil {

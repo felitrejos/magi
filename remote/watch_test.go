@@ -126,8 +126,8 @@ func TestWatchStreamsWhatChanges(t *testing.T) {
 	if s.ID != id || s.State != "busy" || !s.Since.Equal(busySince) || s.Title != "api" || s.Folder != "/srv/api" {
 		t.Errorf("live session = %+v, want %s busy since %s", s, id, busySince)
 	}
-	if s.MemoryMB != 150 || s.CPU < 90 || s.CPU > 110 {
-		t.Errorf("session uses %d%% CPU and %d MB, want about 100%% and 150 MB", s.CPU, s.MemoryMB)
+	if s.MemoryMB == nil || *s.MemoryMB != 150 || s.CPU == nil || *s.CPU < 90 || *s.CPU > 110 {
+		t.Errorf("session uses %v%% CPU and %v MB, want about 100%% and 150 MB", s.CPU, s.MemoryMB)
 	}
 	if !live.Answering || live.Cores != 10 || live.Memory.TotalMB != 200 || live.Disk.TotalMB != 400 {
 		t.Errorf("live machine = %+v", live)
@@ -469,7 +469,7 @@ func TestASessionInTwoProcessesIsOneEntryWithTheLatestState(t *testing.T) {
 	}
 	w.hear("stats 10 1 100 200 300 400 0 0 1794928938 41:31:100 42:4:200", start.Add(30*time.Second))
 	live := readLive(t, "server")
-	if len(live.Sessions) != 1 || live.Sessions[0].State != "busy" || live.Sessions[0].MemoryMB != 200 || fmt.Sprint(live.Sessions[0].CPUHistory) != fmt.Sprint([]cpuReading{{At: start.Unix() + 30, CPU: 10}}) {
+	if len(live.Sessions) != 1 || live.Sessions[0].State != "busy" || live.Sessions[0].MemoryMB == nil || *live.Sessions[0].MemoryMB != 200 || fmt.Sprint(live.Sessions[0].CPUHistory) != fmt.Sprint([]cpuReading{{At: start.Unix() + 30, CPU: 10}}) {
 		t.Errorf("live sessions = %+v, want one busy entry with only its own process's CPU", live.Sessions)
 	}
 }
@@ -477,7 +477,8 @@ func TestASessionInTwoProcessesIsOneEntryWithTheLatestState(t *testing.T) {
 func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 	f := newFixture(t)
 	claudeID := "0f0f0f0f-1111-2222-3333-555555555562"
-	f.claudeSession(f.home, f.sleeper(), claudeID, "/srv/api", `"status":"idle","kind":"interactive","entrypoint":"cli"`)
+	pid := f.sleeper()
+	f.claudeSession(f.home, pid, claudeID, "/srv/api", `"status":"idle","kind":"interactive","entrypoint":"cli"`)
 	codexID := "01a24d85-2721-7c92-886e-359cffbaaa49"
 	f.write(filepath.Join(f.home, ".codex", "sessions", "2026", "12", "06"), "rollout-2026-12-06T23-41-43-"+codexID+".jsonl",
 		`{"timestamp":"2026-12-06T22:41:43.511Z","type":"session_meta","payload":{"id":"`+codexID+`","cwd":"/srv/shop","source":"cli"}}`+"\n"+
@@ -492,19 +493,25 @@ func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
-	sessionsOnce(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), ""))
+	w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
+	sessionsOnce(t, f.machine(), w)
+	w.hear(fmt.Sprintf("stats 10 1 100 200 300 400 0 0 1794928938 %d:1:50 proc=7:3:2:0:make", pid), time.Now().Add(30*time.Second))
+	live := readLive(t, "box")
 	got := map[string]liveEntry{}
-	for _, s := range readLive(t, "box").Sessions {
+	for _, s := range live.Sessions {
 		got[s.ID] = s
 	}
-	if s := got[claudeID]; s.Harness != "claude" || s.Folder != "/srv/api" || s.State != "idle" || s.Refusal != "" {
+	if s := got[claudeID]; s.Harness != "claude" || s.Folder != "/srv/api" || s.State != "idle" || s.Refusal != "" || s.CPU == nil {
 		t.Errorf("the Claude session reads as %+v", s)
 	}
-	if s := got[codexID]; s.Harness != "codex" || s.Folder != "/srv/shop" || s.State != "busy" || s.Refusal != "moving Codex sessions isn't supported yet" {
+	if s := got[codexID]; s.Harness != "codex" || s.Folder != "/srv/shop" || s.State != "busy" || s.Refusal != "moving Codex sessions isn't supported yet" || s.CPU != nil || s.MemoryMB != nil {
 		t.Errorf("the Codex session reads as %+v", s)
 	}
 	if len(got) != 2 {
 		t.Errorf("the live file lists %d sessions, want 2", len(got))
+	}
+	if live.Top == nil || len(live.Top.CPU) != 1 || live.Top.CPU[0].Session != "" {
+		t.Errorf("a process outside every session reads as %+v", live.Top)
 	}
 }
 

@@ -539,8 +539,10 @@ struct Snapshots {
     }
 
     private func machines(sessions: Bool, critical: Bool = false) -> [String: [String: Any]] {
-        func session(_ title: String, _ folder: String, _ state: String, _ minutes: Double, cpu: Int, memory: Int, waitingOn: String? = nil, runs place: [String: Any] = [:]) -> [String: Any] {
-            var session: [String: Any] = ["id": UUID().uuidString, "title": title, "folder": folder, "state": state, "since": stamp(now.addingTimeInterval(-minutes * 60)), "cpu": cpu, "memoryMB": memory]
+        func session(_ title: String, _ folder: String, _ state: String, _ minutes: Double, cpu: Int?, memory: Int?, waitingOn: String? = nil, runs place: [String: Any] = [:]) -> [String: Any] {
+            var session: [String: Any] = ["id": UUID().uuidString, "title": title, "folder": folder, "state": state, "since": stamp(now.addingTimeInterval(-minutes * 60))]
+            session["cpu"] = cpu
+            session["memoryMB"] = memory
             session["waitingOn"] = waitingOn
             return session.merging(place) { $1 }
         }
@@ -590,6 +592,7 @@ struct Snapshots {
                     session("Nightly backup audit with a long title that runs out of room", "/home/sam/ops/backups/nightly", "waiting", 11, cpu: 0, memory: 310, waitingOn: "Which retention policy should I keep for the nightly snapshots, 30 days or 90 days?", runs: ["id": "backup-audit", "rex": ["session": "session:01a1", "block": "block:01a2"]]),
                     session("shop-db migration", "/home/sam/code/shop", "busy", 20, cpu: 82, memory: 1100, runs: ["id": "shop-db", "rex": ["session": "session:01a1", "block": "block:01a3"]]),
                     session("infra notes", "/home/sam/notes", "idle", 1_500, cpu: 0, memory: 180, runs: ["remoteControl": "https://claude.ai/code/session_01"]),
+                    session("update price rounding", "/home/sam/code/shop", "idle", 35, cpu: nil, memory: nil, runs: ["harness": "codex", "refusal": "moving Codex sessions isn't supported yet"]),
                 ] : [],
             ],
             "box": [

@@ -509,8 +509,12 @@ struct SessionRow: View {
         case "busy": "working"
         default: row.session.state
         }
-        let detail = usage ? "CPU \(row.session.cpu)%, memory \(row.session.memory)" : row.elapsed(now: now).map { "for \($0)" }
-        return [row.session.title, state, "\(row.session.folderName) on \(row.machine)", detail].compactMap(\.self).joined(separator: ", ")
+        let detail = if usage, let cpu = row.session.cpu, let memoryMB = row.session.memoryMB {
+            "CPU \(cpu)%, memory \(amount(megabytes: memoryMB))"
+        } else {
+            row.elapsed(now: now).map { "for \($0)" }
+        }
+        return [row.session.title, row.session.product, state, "\(row.session.folderName) on \(row.machine)", detail].compactMap(\.self).joined(separator: ", ")
     }
 }
 
@@ -528,7 +532,7 @@ struct RowLabel: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.session.title)
                     .font(.body.weight(row.waiting ? .semibold : .regular))
-                Text(showsMachine ? "\(row.session.folderName) \u{00B7} \(row.machine)" : row.session.folderName)
+                Text([row.session.folderName, showsMachine ? row.machine : nil, row.session.product].compactMap(\.self).joined(separator: " \u{00B7} "))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 if row.waiting, let question = row.session.waitingOn {
@@ -546,8 +550,8 @@ struct RowLabel: View {
                 if let route {
                     HostIcon(host: route.host)
                 }
-                if usage {
-                    Usage(session: row.session, now: now)
+                if usage, let cpu = row.session.cpu, let memoryMB = row.session.memoryMB {
+                    Usage(cpu: cpu, memoryMB: memoryMB, history: row.session.cpuHistory, now: now)
                 } else {
                     Text(elapsed ?? "now")
                         .font(.subheadline)
