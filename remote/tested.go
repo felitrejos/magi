@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -38,17 +39,21 @@ func parseTested(data []byte) (testedVersions, error) {
 	if err := json.Unmarshal(data, &t); err != nil {
 		return nil, err
 	}
-	if _, ok := t[claude.H.Name()]; !ok {
+	r, ok := t[claude.H.Name()]
+	if !ok {
 		return nil, errors.New("no tested versions of claude")
 	}
-	for _, r := range t {
-		for _, v := range []string{r.Min, r.Max} {
-			if _, ok := parseVersion(v); !ok {
-				return nil, fmt.Errorf("unreadable tested version %q", v)
-			}
-		}
+	if !r.readable() {
+		return nil, fmt.Errorf("unreadable tested versions of claude: %q to %q", r.Min, r.Max)
 	}
+	maps.DeleteFunc(t, func(_ string, r testedRange) bool { return !r.readable() })
 	return t, nil
+}
+
+func (r testedRange) readable() bool {
+	_, low := parseVersion(r.Min)
+	_, high := parseVersion(r.Max)
+	return low && high
 }
 
 func loadTested() (testedVersions, error) {

@@ -400,7 +400,7 @@ func (r *moveRun) refuseUnmovable() error {
 	if err != nil || reason == "" {
 		return err
 	}
-	s := harness.Session{ID: r.Session.ID}
+	s := harness.Session{ID: r.Session.ID, Cwd: r.Session.Cwd}
 	if r.Session.Live != nil {
 		s = *r.Session.Live
 	}

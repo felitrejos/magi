@@ -28,6 +28,7 @@ type machineSessions struct {
 	Machine  sh.Machine
 	Sessions []harness.Session
 	Err      error
+	Unread   error
 }
 
 func everySession(ctx context.Context) ([]machineSessions, error) {
@@ -57,7 +58,12 @@ func everySession(ctx context.Context) ([]machineSessions, error) {
 				}
 				m.Machine = r
 			}
-			m.Sessions, m.Err = liveSessions(m.Machine)
+			sessions, unread := liveSessions(m.Machine)
+			if len(unread) == len(harnesses) {
+				m.Err = errors.Join(unread...)
+			} else {
+				m.Sessions, m.Unread = sessions, errors.Join(unread...)
+			}
 			m.Machine = m.Machine.With(ctx)
 		})
 	}
@@ -72,7 +78,7 @@ func describeSessions(all []machineSessions) string {
 	var b strings.Builder
 	var waiting, unchecked []string
 	for _, m := range all {
-		if m.Err != nil {
+		if m.Err != nil || m.Unread != nil {
 			unchecked = append(unchecked, m.Name)
 		}
 		for _, s := range m.Sessions {
@@ -98,6 +104,9 @@ func describeSessions(all []machineSessions) string {
 		if m.Err != nil {
 			fmt.Fprintf(&b, "%s: not reachable (%v)\n", m.Name, m.Err)
 			continue
+		}
+		if m.Unread != nil {
+			fmt.Fprintf(&b, "%s: %v\n", m.Name, m.Unread)
 		}
 		if len(m.Sessions) == 0 {
 			fmt.Fprintf(&b, "%s: no sessions running\n", m.Name)
@@ -179,11 +188,15 @@ func waitSession(query string, every time.Duration) (string, error) {
 			continue
 		}
 		i := slices.IndexFunc(all, func(o machineSessions) bool { return o.Name == m.Name })
-		if i < 0 || all[i].Err == nil {
+		if i < 0 {
+			return sessionLabel(m.Name, s) + " ended.", nil
+		}
+		failed := errors.Join(all[i].Err, all[i].Unread)
+		if failed == nil {
 			return sessionLabel(m.Name, s) + " ended.", nil
 		}
 		if failures++; failures >= waitFailures {
-			return "", fmt.Errorf("%s couldn't be checked: %w", m.Name, all[i].Err)
+			return "", fmt.Errorf("%s couldn't be checked: %w", m.Name, failed)
 		}
 	}
 	if s.Status == "waiting" {
@@ -223,7 +236,7 @@ func liveIn(machine, id string) (harness.Session, error) {
 	}
 	for _, s := range live.Sessions {
 		if s.ID == id {
-			return harness.Session{Harness: s.Harness, ID: s.ID, Name: s.Title, Cwd: s.Folder, Status: s.State, Refusal: s.Refusal}, nil
+			return harness.Session{ID: s.ID, Name: s.Title, Cwd: s.Folder, Status: s.State, Refusal: s.Refusal}, nil
 		}
 	}
 	return harness.Session{}, fmt.Errorf("session %s %w on %s", store.ShortID(id), errNotRunning, machine)

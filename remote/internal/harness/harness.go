@@ -1,10 +1,9 @@
-// Package harness describes the coding agents whose sessions magi moves,
-// such as Claude Code, and what magi needs from each of them.
+// Package harness describes the coding agents whose sessions magi shows
+// and moves, such as Claude Code and Codex, and what magi needs from each.
 //
 // Each agent is a [Harness]. Its package knows where the agent keeps its
-// sessions, how to tell whether one is running, and how to stop and resume
-// one. The rest of magi moves sessions only through this interface, so it
-// never depends on one agent's files or commands.
+// sessions and how to tell whether one is running. An agent whose sessions
+// magi can also stop, copy and resume is a [Mover].
 package harness
 
 import (
@@ -19,7 +18,7 @@ import (
 // with the id it was given.
 var ErrNoSession = errors.New("no session")
 
-// ErrBusy is returned by [Harness.StopIfIdle] when the session is in a turn
+// ErrBusy is returned by [Mover.StopIfIdle] when the session is in a turn
 // or waiting on the user.
 var ErrBusy = errors.New("busy")
 
@@ -37,7 +36,9 @@ type Session struct {
 	Name string
 	Cwd  string
 	// Status is "busy" while the agent works on a turn, "waiting" while it
-	// waits on the user, and "idle" while it waits for the next prompt.
+	// waits on the user, and "idle" while it waits for the next prompt. An
+	// agent that doesn't say when it waits on the user, such as Codex,
+	// reads as busy until the turn ends.
 	Status string
 	// WaitingFor says what a waiting session waits on, such as a
 	// permission prompt, when the agent says so.
@@ -61,7 +62,8 @@ type Session struct {
 	Refusal string
 	// PID is the process that runs the session, and Started that
 	// process's start time, which tells it apart from a later process with
-	// the same id.
+	// the same id. PID is 0 for a session with no process of its own, such
+	// as a Codex thread its shared daemon runs.
 	PID     int
 	Started string
 }

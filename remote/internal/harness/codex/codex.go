@@ -21,14 +21,16 @@ import (
 )
 
 var (
-	// ThreadFunctions defines codex_live, which prints one line for each
-	// running thread, for [Harness.Decode] to read.
+	// ThreadFunctions defines codex_watch, which a loop calls with its tick
+	// count to keep $codex up to date: one "codex " line for each running
+	// thread, for [Harness.Decode] to read. It finds running threads every
+	// 15 ticks and reads only what changed in between.
 	//
 	//go:embed scripts/threads.sh
 	ThreadFunctions string
 	script          = ThreadFunctions + `case $1 in
 live) codex_live ;;
-find) codex_rollout "$2" ;;
+find) codex_one "$2" ;;
 esac`
 )
 
@@ -51,7 +53,13 @@ var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
 // Version reads the version "codex --version" prints on m.
 func (Harness) Version(m sh.Machine) (string, error) {
 	out, err := sh.Run(m, `"$1" --version`, m.Program(name))
-	return versionPattern.FindString(string(out)), err
+	if err != nil {
+		return "", err
+	}
+	if v := versionPattern.FindString(string(out)); v != "" {
+		return v, nil
+	}
+	return "", fmt.Errorf("no version in %q", out)
 }
 
 // IsAgent reports whether the process is Codex: its native program, or
@@ -102,24 +110,24 @@ func (h Harness) Live(m sh.Machine) ([]harness.Session, error) {
 	return sessions, nil
 }
 
-// Find finds thread id's rollout on m.
+// Find finds thread id's rollout on m, and the folder of its latest turn.
 func (h Harness) Find(m sh.Machine, id string) (harness.Found, error) {
 	f := harness.Found{Harness: name, ID: id}
 	out, err := sh.Run(m, script, "find", id)
 	if err != nil {
 		return f, err
 	}
-	if f.History = strings.TrimSpace(string(out)); f.History == "" {
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) < 2 {
 		return f, fmt.Errorf("%w %s on %s", harness.ErrNoSession, id, m.Name())
 	}
-	sessions, err := h.Live(m)
+	s, err := h.Decode([]byte(lines[1]))
 	if err != nil {
-		return f, err
+		return f, fmt.Errorf("unreadable Codex thread %s on %s: %w", id, m.Name(), err)
 	}
-	for i := range sessions {
-		if sessions[i].ID == id {
-			f.Live, f.Cwd = &sessions[i], sessions[i].Cwd
-		}
+	f.History, f.Cwd = lines[0], s.Cwd
+	if len(lines) == 3 {
+		f.Live = &s
 	}
 	return f, nil
 }

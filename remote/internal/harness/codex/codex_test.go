@@ -72,8 +72,8 @@ func hold(t *testing.T, dir, id string) {
 }
 
 const (
-	started  = `{"timestamp":"2026-12-06T22:41:44.119Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}`
-	context1 = `{"timestamp":"2026-12-06T22:41:44.200Z","type":"turn_context","payload":{"cwd":"/Users/sam/code/shop \"v2\"","approval_policy":"on-request"}}`
+	started  = `{"timestamp":"2026-12-06T22:41:44.119Z","ordinal":1,"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}`
+	context1 = `{"timestamp":"2026-12-06T22:41:44.200Z","ordinal":2,"type":"turn_context","payload":{"turn_id":"t1","cwd":"/Users/sam/code/shop \"v2\"","approval_policy":"on-request"}}`
 	complete = `{"timestamp":"2026-12-06T22:41:46.994Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}`
 )
 
@@ -143,38 +143,46 @@ func TestLiveFindsTheLatestTurnBehindALongReply(t *testing.T) {
 	}
 }
 
-func TestTheWatcherRereadsAThreadOnlyWhenItOrItsNameChanges(t *testing.T) {
+func TestTheWatcherRereadsAThreadOnlyWhenItChanges(t *testing.T) {
 	dir := home(t)
 	path := rollout(t, dir, running, started, context1)
 	hold(t, dir, running)
 	index := filepath.Join(dir, "session_index.jsonl")
 	write(t, index, "")
+	reply := `{"timestamp":"2026-12-06T22:41:45.000Z","ordinal":3,"type":"response_item","payload":{"type":"message","content":"` + strings.Repeat("x", 1000) + `"}}`
 	out, err := sh.Run(local(t), ThreadFunctions+`
-codex_find
-for step in 1 2 3 4; do
-  if codex_changed; then codex_read; else echo same; fi
-  case $step in
-    1) printf '%s\n' "$2" >> "$1" ;;
-    2) printf '%s\n' "$4" >> "$3" ;;
+for tick in 0 1 2 3 4; do
+  before=${codex_seen-}
+  codex_watch $tick
+  if [ "${codex_seen-}" != "$before" ]; then
+    if [ -z "$codex" ]; then echo none; else printf '%s' "$codex" | sed 's/^codex //'; fi
+  else
+    echo same
+  fi
+  case $tick in
+    0) i=0; while [ $i -lt 300 ]; do printf '%s\n' "$5" >> "$1"; i=$((i + 1)); done; printf '%s\n' "$2" >> "$1" ;;
+    1) printf '%s\n' "$4" >> "$3" ;;
+    3) mv "$1" "$1.archived" ;;
   esac
-done`, path, complete, index, `{"id":"`+running+`","thread_name":"Cart","updated_at":"2026-12-06T22:42:00Z"}`)
+done`, path, complete, index, `{"id":"`+running+`","thread_name":"Cart","updated_at":"2026-12-06T22:42:00Z"}`, reply)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got []string
 	for line := range strings.Lines(string(out)) {
 		s, err := H.Decode([]byte(line))
-		switch {
-		case strings.TrimSpace(line) == "same":
-			got = append(got, "same")
+		switch word := strings.TrimSpace(line); {
+		case word == "same" || word == "none":
+			got = append(got, word)
 		case err != nil:
 			t.Fatalf("unreadable line %q: %v", line, err)
 		default:
-			got = append(got, s.Status+" "+s.Name)
+			got = append(got, s.Status+" "+s.Name+" "+s.Cwd)
 		}
 	}
-	if want := []string{"busy ", "idle ", "idle Cart", "same"}; !slices.Equal(got, want) {
-		t.Errorf("over four ticks the watcher read %q, want %q", got, want)
+	shop := ` /Users/sam/code/shop "v2"`
+	if want := []string{"busy " + shop, "idle " + shop, "idle Cart" + shop, "same", "none"}; !slices.Equal(got, want) {
+		t.Errorf("over five ticks the watcher read %q, want %q", got, want)
 	}
 }
 

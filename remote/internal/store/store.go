@@ -24,7 +24,7 @@ func Dir(sub string) (string, error) {
 
 func SessionPath(sub, sessionID, suffix string) (string, error) {
 	if !SessionIDPattern.MatchString(sessionID) {
-		return "", fmt.Errorf("%q is not a Claude session id", sessionID)
+		return "", fmt.Errorf("%q is not a session id", sessionID)
 	}
 	dir, err := Dir(sub)
 	if err != nil {

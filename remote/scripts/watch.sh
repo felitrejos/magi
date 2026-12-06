@@ -253,10 +253,8 @@ while :; do
 "
     pids="$pids $pid"
   done
-  if [ $((tick % 15)) -eq 0 ]; then codex_find; fi
-  if codex_changed; then codex=$(codex_read | sed 's/^/codex /'); fi
-  if [ -n "$codex" ]; then live="$live$codex
-"; fi
+  codex_watch "$tick"
+  live="$live$codex"
   if [ "$live" != "$registry" ] || [ $((tick % 15)) -eq 0 ]; then
     printf '%s' "$live" | while IFS= read -r entry; do
       case $entry in claude\ *) if archived "${entry#claude }"; then printf 'archived %s\n' "${entry#claude }"; fi ;; esac

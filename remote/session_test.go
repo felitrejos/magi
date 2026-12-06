@@ -441,9 +441,13 @@ func TestHandoffPromptCarriesTheNoteWhatWasStillRunningAndSubagentTranscripts(t 
 }
 
 func TestNothingWaitingSaysWhichMachinesWentUnchecked(t *testing.T) {
-	text := describeSessions([]machineSessions{{Name: "laptop"}, {Name: "nas", Err: errors.New("timed out")}})
-	if want := "Nothing that magi could check is waiting on you. Not checked: nas.\n"; !strings.HasPrefix(text, want) {
+	server := machineSessions{Name: "server", Sessions: []harness.Session{{ID: "0a0a0a0a-1111-2222-3333-444444444444", Name: "fix login", Status: "idle", Cwd: "/srv/api"}}, Unread: errors.New("Codex sessions couldn't be read: timed out")}
+	text := describeSessions([]machineSessions{{Name: "laptop"}, {Name: "nas", Err: errors.New("timed out")}, server})
+	if want := "Nothing that magi could check is waiting on you. Not checked: nas, server.\n"; !strings.HasPrefix(text, want) {
 		t.Fatalf("sessions start %q, want %q", text, want)
+	}
+	if want := "server: Codex sessions couldn't be read: timed out\nserver:\n  0a0a0a0a  fix login  idle  /srv/api\n"; !strings.Contains(text, want) {
+		t.Errorf("sessions lack the ones that were read:\n%s", text)
 	}
 }
 

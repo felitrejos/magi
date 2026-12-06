@@ -72,3 +72,13 @@ func TestTheTestedListIsFetchedAtMostHourlyAndTheBuiltInOneServesOffline(t *test
 		t.Errorf("a garbled answer replaced the cached list: %+v, %v", got, err)
 	}
 }
+
+func TestAnUnreadableRangeBlocksOnlyClaude(t *testing.T) {
+	got, err := parseTested([]byte(`{"claude":{"min":"2.1.300","max":"2.1.400"},"codex":{"min":"0.174","max":""}}`))
+	if _, kept := got["codex"]; err != nil || got["claude"].Max != "2.1.400" || kept {
+		t.Errorf("a garbled codex range gave %+v, %v; want Claude's range and no codex one", got, err)
+	}
+	if _, err := parseTested([]byte(`{"claude":{"min":"2.1.300","max":"soon"}}`)); err == nil {
+		t.Error("a garbled claude range was accepted")
+	}
+}

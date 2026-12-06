@@ -328,10 +328,11 @@ func (c *checks) check(err error, what, fix string) bool {
 
 func (c *checks) tested(r testedRange, h harness.Harness, where, version string) {
 	err := r.refuse(h.Product(), where, version)
+	_, moves := h.(harness.Mover)
 	switch {
 	case err == nil:
 		c.pass(h.Product() + " " + version + " on " + where + " is a version magi was tested with")
-	case h.Name() == claude.H.Name():
+	case moves:
 		c.fail(err.Error(), "magi refuses to move sessions with it until then")
 	default:
 		c.warn(h.Product()+" "+version+" on "+where+" isn't a version magi was tested with", "magi still shows its sessions")

@@ -483,6 +483,11 @@ func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 	f.codexThread(f.home, codexID, "/srv/shop", true)
 	w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
 	sessionsOnce(t, f.machine(), w)
+	for _, s := range readLive(t, "box").Sessions {
+		if s.ID == claudeID && (s.CPU == nil || *s.CPU != 0) {
+			t.Errorf("before its first reading the Claude session's CPU is %v, want 0 as the app expects", s.CPU)
+		}
+	}
 	w.hear(fmt.Sprintf("stats 10 1 100 200 300 400 0 0 1794928938 %d:1:50 proc=7:3:2:0:make", pid), time.Now().Add(30*time.Second))
 	live := readLive(t, "box")
 	got := map[string]liveEntry{}

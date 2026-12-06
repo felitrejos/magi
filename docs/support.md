@@ -120,6 +120,11 @@ network, and before the lists. It hasn't been measured since.
   only the secret files whose pattern both machines list. A folder that
   isn't a git repository goes whole, and the list names every file
   either machine's patterns match.
+- magi shows Codex sessions but doesn't move them yet. A new Codex
+  session can take up to 30 seconds to show, and one waiting on the user
+  shows as busy until its turn ends. On a Mac, a thread counts as running
+  while any process has its lock file open, since macOS doesn't say who
+  holds a lock.
 - For a busy session moved from the app, the watcher waits up to 30
   minutes for its turn to end.
 - If the session on the other machine starts a turn just before a move
@@ -176,7 +181,7 @@ the same, and breaking one needs the major version after it.
   only `machines`, `sessions`, `diff` and `task_status`. The `ssh` input
   of `setup_machine` is only used for a machine that isn't one of your
   Rex hosts yet.
-- The config keys `local_roots`, `exclude`, `claude`, `roots`,
+- The config keys `local_roots`, `exclude`, `claude`, `codex`, `roots`,
   `secrets`, `max_agents`, `min_free_memory`, `quiet_hours` and
   `forward_ssh_agent`, and
   `setup`, `services` and `ports` in `.magi.toml`. Each `[hosts.<name>]`
@@ -186,7 +191,10 @@ the same, and breaking one needs the major version after it.
   session's `rex` field holds its Rex `block` id. Its
   `entrypoint` field is how Claude Code says the session was
   started, such as `cli` for the `claude` command. Its `refusal`
-  field, when present, says why magi won't move the session.
+  field, when present, says why magi won't move the session. Its
+  `harness` field names the agent, `claude` or `codex`, and `product`
+  is that agent's name to show. `cpu` and `memoryMB` are left out for a
+  session with no process of its own, such as a Codex thread.
 - The lines of `~/.magi/handoffs.jsonl`, which can gain new fields.
 
 Anything else can change in any release. That includes message wording,

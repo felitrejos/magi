@@ -168,7 +168,7 @@ func newMCPServer() *mcp.Server {
 	addTool(server, &mcp.Tool{
 		Name:        "sessions",
 		Annotations: readOnly,
-		Description: "List the Claude Code sessions running on this machine and on every machine magi is set up on, read over SSH. The first line says which sessions are waiting on the user, so this one call answers \"does anything need me?\". Then each session's id, title, state (busy, waiting and on what, or idle), folder, and its Remote Control link when it has one. Read-only.",
+		Description: "List the Claude Code and Codex sessions running on this machine and on every machine magi is set up on, read over SSH. The first line says which sessions are waiting on the user, so this one call answers \"does anything need me?\". Then each session's id, title, state (busy, waiting and on what, or idle), folder, its Remote Control link when it has one, the agent when it isn't Claude Code, and why it can't move when it can't. A Codex session shows as busy while it waits on the user. Read-only.",
 	}, func(ctx context.Context, _ struct{}) (string, error) {
 		all, err := everySession(ctx)
 		if err != nil {
@@ -180,7 +180,7 @@ func newMCPServer() *mcp.Server {
 	addTool(server, &mcp.Tool{
 		Name:        "diff",
 		Annotations: readOnly,
-		Description: "Show a running Claude Code session's uncommitted changes (git diff against HEAD, plus new untracked files), on whichever machine it runs, read over SSH. Long diffs keep their end. Read-only.",
+		Description: "Show a running Claude Code or Codex session's uncommitted changes (git diff against HEAD, plus new untracked files), on whichever machine it runs, read over SSH. Long diffs keep their end. Read-only.",
 	}, func(ctx context.Context, in sessionQuery) (string, error) {
 		all, err := everySession(ctx)
 		if err != nil {
@@ -362,8 +362,8 @@ func moveSession(ctx context.Context, in moveInput) (string, error) {
 	}
 	if err != nil {
 		for _, o := range all {
-			if o.Err != nil {
-				err = fmt.Errorf("%w; %s couldn't be read: %w", err, o.Name, o.Err)
+			if failed := errors.Join(o.Err, o.Unread); failed != nil {
+				err = fmt.Errorf("%w; %s couldn't be read: %w", err, o.Name, failed)
 			}
 		}
 		return "", err
@@ -406,8 +406,10 @@ func findQuit(all []machineSessions, id string, notRunning error) (machineSessio
 		if m.Machine == nil {
 			continue
 		}
-		if _, err := findSession(m.Machine, id); err == nil {
-			return m, harness.Session{ID: id, Status: "idle"}, nil
+		if f, err := findSession(m.Machine, id); err == nil {
+			h, _ := harnessNamed(f.Harness)
+			reason, err := h.Refusal(m.Machine, f)
+			return m, harness.Session{Harness: f.Harness, ID: id, Cwd: f.Cwd, Status: "idle", Refusal: reason}, err
 		}
 	}
 	return machineSessions{}, harness.Session{}, notRunning

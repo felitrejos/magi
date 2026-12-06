@@ -22,6 +22,11 @@ struct LiveTests {
         #expect(box.sessions.map(\.agent) == [nil, "Codex"] && box.sessions[1].cpu == nil && box.sessions[1].memoryMB == nil && box.sessions[0].cpu == 1)
     }
 
+    @Test func readsASessionFromAnOlderWatcher() throws {
+        let older = try JSONDecoder.magi.decode(Session.self, from: Data(#"{"id":"a","title":"api","folder":"/srv/api","state":"idle"}"#.utf8))
+        #expect(older.agent == nil && older.cpu == nil && older.memoryMB == nil)
+    }
+
     @Test func stopsAnsweringWhenQuietForFortySecondsOrSaysSo() throws {
         let laptop = try JSONDecoder.magi.decode(Machine.self, from: fixture("live/laptop.json"))
         let box = try JSONDecoder.magi.decode(Machine.self, from: fixture("live/box.json"))
