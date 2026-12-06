@@ -258,12 +258,13 @@ type sessionProc struct {
 
 func startProcess(t *testing.T, cmd *exec.Cmd) sessionProc {
 	t.Helper()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	exited := make(chan struct{})
 	go func() { cmd.Wait(); close(exited) }()
-	t.Cleanup(func() { cmd.Process.Kill(); <-exited })
+	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); <-exited })
 	return sessionProc{cmd.Process.Pid, exited}
 }
 

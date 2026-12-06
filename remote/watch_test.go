@@ -85,7 +85,7 @@ func TestWatchStreamsWhatChanges(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
 	lines := make(chan string)
 	go func() {
 		for s := bufio.NewScanner(stdout); s.Scan(); {
@@ -176,7 +176,7 @@ func heardStats(t *testing.T, m sh.Machine, w *watcher, n int, apart time.Durati
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
 	at := time.Unix(1_800_000_000, 0)
 	var stats []string
 	for lines := bufio.NewScanner(stdout); lines.Scan(); {
@@ -523,10 +523,11 @@ func TestStoppingTheWatcherMarksEveryMachineAsNotAnswering(t *testing.T) {
 	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
 	cmd := exec.Command(os.Args[0])
 	cmd.Env = append(os.Environ(), "MAGI_TEST_RUN=watch")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
 	names := []string{f.machine().Name(), "server"}
 	if !eventually(15*time.Second, func() bool { return readLive(t, names[0]).Answering && readLive(t, names[1]).Answering }) {
 		t.Fatal("the machines were never marked as answering")
@@ -573,7 +574,7 @@ func sessionsOnce(t *testing.T, m sh.Machine, w *watcher) []string {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
 	var heard []string
 	for lines := bufio.NewScanner(stdout); lines.Scan(); {
 		heard = append(heard, lines.Text())
@@ -704,32 +705,30 @@ func TestANewWatchLoopStopsOrphanedLoopsForItsMachine(t *testing.T) {
 		return args[len(args)-1]
 	}
 	orphan := func(name string) int {
-		out, err := exec.Command("sh", "-c", `sh -c "$1" >/dev/null 2>&1 & echo $!`, "sh", line(name)).Output()
+		cmd := exec.Command("sh", "-c", `sh -c "$1" >/dev/null 2>&1 & echo $!`, "sh", line(name))
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		out, err := cmd.Output()
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
 		pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
 		return pid
 	}
 	old, other := orphan("laptop"), orphan("other")
-	connected := exec.Command("sh", "-c", line("laptop"))
-	if err := connected.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { connected.Process.Kill(); connected.Wait() })
+	connected := startProcess(t, exec.Command("sh", "-c", line("laptop")))
 	cmd := r.Command(watchScript, "laptop", "claude")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
 	if !eventually(10*time.Second, func() bool { return !alive(old) }) {
 		t.Fatal("the orphaned loop for this machine is still running")
 	}
-	if !alive(other) || !alive(connected.Process.Pid) {
+	if !alive(other) || !alive(connected.pid) {
 		t.Error("the new loop stopped a loop for another machine or one that still has its connection")
 	}
 }
@@ -1223,6 +1222,7 @@ func TestTheWatcherEndsASessionArchivedInTheAppOnceItIsIdleAndClosesItsTab(t *te
 func TestAZombieSessionIsNotListed(t *testing.T) {
 	f := newFixture(t)
 	parent := exec.Command("sh", "-c", `true & echo $!; exec sleep 60`)
+	parent.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdout, err := parent.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -1230,7 +1230,7 @@ func TestAZombieSessionIsNotListed(t *testing.T) {
 	if err := parent.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { parent.Process.Kill(); parent.Wait() })
+	t.Cleanup(func() { syscall.Kill(-parent.Process.Pid, syscall.SIGKILL); parent.Wait() })
 	var zombie int
 	if _, err := fmt.Fscan(stdout, &zombie); err != nil {
 		t.Fatal(err)

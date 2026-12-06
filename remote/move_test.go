@@ -109,6 +109,7 @@ func TestASessionLeftUnreapedCountsAsStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	parent := exec.Command("sh", "-c", `"$1" & echo $!; exec sleep 60`, "sh", claude)
+	parent.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	out, err := parent.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +117,7 @@ func TestASessionLeftUnreapedCountsAsStopped(t *testing.T) {
 	if err := parent.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { parent.Process.Kill(); parent.Wait() })
+	t.Cleanup(func() { syscall.Kill(-parent.Process.Pid, syscall.SIGKILL); parent.Wait() })
 	pid, err := bufio.NewReader(out).ReadString('\n')
 	if err != nil {
 		t.Fatal(err)
