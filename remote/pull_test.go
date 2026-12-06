@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -292,7 +293,7 @@ func TestAPulledSessionOpensTrustedLikeTheFolderItLeftAndRunsTheProjectsSetupHer
 	if _, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard})); err != nil {
 		t.Fatal(err)
 	}
-	if trusted, err := isTrusted(f.machine(), f.local); err != nil || !trusted {
+	if trusted, err := claude.H.Trusted(f.machine(), f.local); err != nil || !trusted {
 		t.Errorf("trusted here = %v, %v", trusted, err)
 	}
 	if !waitForFile(t, filepath.Join(f.local, "setup.txt"), 10*time.Second) {

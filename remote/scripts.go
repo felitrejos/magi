@@ -40,8 +40,6 @@ var (
 	watchBody string
 	//go:embed scripts/platform.sh
 	platformBody string
-	//go:embed scripts/trust.sh
-	trustScript string
 	//go:embed scripts/forwards.sh
 	closeForwardsScript string
 	//go:embed scripts/pack.sh

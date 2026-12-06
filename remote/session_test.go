@@ -26,7 +26,7 @@ func TestWaitForRemoteControlWaitsForTheNewSessionsBridge(t *testing.T) {
 	waitBriefly := func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 		defer cancel()
-		_, err := waitForRemoteControl(f.remoteHost().With(ctx), "s1", launched)
+		_, err := claude.H.WaitStarted(f.remoteHost().With(ctx), "s1", launched)
 		return err
 	}
 	if err := waitBriefly(); err == nil || !strings.Contains(err.Error(), "in time") {
@@ -41,7 +41,7 @@ func TestWaitForRemoteControlWaitsForTheNewSessionsBridge(t *testing.T) {
 	}
 
 	f.register(f.home, fresh, `"entrypoint":"cli","sessionId":"s1","startedAt":`+started+`,"bridgeSessionId":"cse_1"`)
-	if _, err := waitForRemoteControl(f.remoteHost(), "s1", launched); err != nil {
+	if _, err := claude.H.WaitStarted(f.remoteHost(), "s1", launched); err != nil {
 		t.Fatalf("the new session's bridge wasn't seen: %v", err)
 	}
 }
@@ -51,10 +51,10 @@ func TestTrustCarriesOverToTheOtherMachineAndKeepsEverythingElse(t *testing.T) {
 	f.write(f.home, ".claude.json", `{"numStartups":7,"projects":{"`+f.home+`/Projects":{"hasTrustDialogAccepted":true,"allowedTools":["Bash"]}}}`)
 	r := f.remoteHost()
 	local := f.remoteHost()
-	if err := carryTrust(local, r, filepath.Join(f.home, "Projects", "api"), f.remote); err != nil {
+	if err := claude.H.CarryTrust(local, r, filepath.Join(f.home, "Projects", "api"), f.remote); err != nil {
 		t.Fatal(err)
 	}
-	if trusted, err := isTrusted(r, f.remote); err != nil || !trusted {
+	if trusted, err := claude.H.Trusted(r, f.remote); err != nil || !trusted {
 		t.Fatalf("trusted = %v, err = %v", trusted, err)
 	}
 	data, _ := os.ReadFile(filepath.Join(f.home, ".claude.json"))
@@ -67,10 +67,10 @@ func TestTrustCarriesOverToTheOtherMachineAndKeepsEverythingElse(t *testing.T) {
 		t.Errorf("mode = %v, %v", info.Mode().Perm(), err)
 	}
 	untrusted := filepath.Join(f.home, "elsewhere")
-	if err := carryTrust(local, r, untrusted, filepath.Join(f.home, "copy")); err != nil {
+	if err := claude.H.CarryTrust(local, r, untrusted, filepath.Join(f.home, "copy")); err != nil {
 		t.Fatal(err)
 	}
-	if trusted, _ := isTrusted(r, filepath.Join(f.home, "copy")); trusted {
+	if trusted, _ := claude.H.Trusted(r, filepath.Join(f.home, "copy")); trusted {
 		t.Error("a folder not trusted here was trusted there")
 	}
 }

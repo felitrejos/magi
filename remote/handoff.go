@@ -585,12 +585,12 @@ func (r *moveRun) open(sidecar string) error {
 	}
 	return r.st.run("start", func() error {
 		var err error
-		if r.res.Link, err = waitForRemoteControl(launcher.Machine, r.Session.ID, r.launchedAt); err == nil {
+		if r.res.Link, err = claude.H.WaitStarted(launcher.Machine, r.Session.ID, r.launchedAt); err == nil {
 			return nil
 		}
 		check, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 		defer cancel()
-		if trusted, trustErr := isTrusted(r.to.With(check), r.toDir); trustErr == nil && !trusted {
+		if trusted, trustErr := claude.H.Trusted(r.to.With(check), r.toDir); trustErr == nil && !trusted {
 			return fmt.Errorf("%w: the new session was waiting for you to trust %s; accept that there", err, r.toDir)
 		}
 		return err
@@ -612,9 +612,9 @@ func (r *moveRun) launch(launcher sh.Rex, sidecar string) error {
 	}
 	name := baseName(r.where.Root)
 	prompt := handoffPrompt(Prompt{From: r.res.From, To: r.res.To, OldDir: r.Session.Cwd, NewDir: r.toDir, Git: r.ws.Git != nil, Note: r.Note, Sidecar: sidecar, Project: projectNote})
-	r.res.note(carryTrust(r.from, m, r.Session.Cwd, r.toDir))
+	r.res.note(claude.H.CarryTrust(r.from, m, r.Session.Cwd, r.toDir))
 	r.res.note(clearMoved(m, r.Session.ID))
-	if r.tab, err = launcher.Start(r.where.Group, tabLabel(name), r.toDir, resumeCommand(m.Claude(), r.Session.ID, name, prompt), true); err != nil {
+	if r.tab, err = launcher.Start(r.where.Group, tabLabel(name), r.toDir, claude.H.Resume(m.Claude(), r.Session.ID, name, prompt), true); err != nil {
 		return err
 	}
 	r.res.Tab = r.tab
@@ -690,7 +690,7 @@ func (r *moveRun) reopen(err error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 	defer cancel()
 	name := baseName(r.Session.Cwd)
-	command := resumeCommand(r.from.Claude(), r.Session.ID, name, fmt.Sprintf("[magi] Moving this session to %s failed (%v), so this session carries on here.", r.res.To, err))
+	command := claude.H.Resume(r.from.Claude(), r.Session.ID, name, fmt.Sprintf("[magi] Moving this session to %s failed (%v), so this session carries on here.", r.res.To, err))
 	group := groupOf(r.Session.Cwd, r.fromRoots, r.from.Home())
 	tab, openErr := (sh.Rex{Machine: r.from.With(ctx)}).Start(group, tabLabel(name), r.Session.Cwd, command, false)
 	if openErr != nil {

@@ -47,7 +47,3 @@ func stopAtTurnEnd(r sh.Machine, s harness.Found, out io.Writer) error {
 		}
 	}
 }
-
-func resumeCommand(program, sessionID, name, prompt string) []string {
-	return []string{program, "--resume", sessionID, "--remote-control", name, prompt}
-}

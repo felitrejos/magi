@@ -10,6 +10,7 @@ package harness
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
@@ -113,6 +114,19 @@ type Harness interface {
 	// root on each machine, for what the agent keeps per project. It
 	// returns a folder on to that the session should be told about, or "".
 	CopyHistory(from sh.Machine, f Found, fromRoot string, to sh.Machine, toRoot, toDir string) (sidecar string, err error)
+	// Resume is the command that resumes session id with program, gives
+	// it name where the agent shows one, and sends it prompt.
+	Resume(program, id, name, prompt string) []string
+	// WaitStarted waits until a process started at since or later serves
+	// session id on m. It returns a link that opens the session from
+	// another device, or "" when the agent has none. It gives up when m's
+	// context ends.
+	WaitStarted(m sh.Machine, id string, since time.Time) (link string, err error)
+	// Trusted reports whether the agent on m trusts dir, so it starts
+	// there without asking the user first.
+	Trusted(m sh.Machine, dir string) (bool, error)
+	// CarryTrust trusts toDir on to when the agent trusts fromDir on from.
+	CarryTrust(from, to sh.Machine, fromDir, toDir string) error
 	// Retire sets f's copy on m aside once the session has moved to host,
 	// so nothing resumes that copy again. Retiring a copy twice is
 	// harmless.

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -155,7 +156,7 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 	}
 	t.Tab, t.Where, t.Starting = tab, launcher.Where(group), false
 	if spec.Kind == kindSession {
-		if trusted, err := isTrusted(remote, t.RunDir); err == nil && !trusted {
+		if trusted, err := claude.H.Trusted(remote, t.RunDir); err == nil && !trusted {
 			res.Notes = append(res.Notes, fmt.Sprintf("Claude there first asks whether to trust the copy's folder; the user answers Yes in that tab. To skip that for later sessions, the user can run claude once in %s/.magi/tasks on %s and trust it", remote.Home(), spec.Host))
 		}
 		var showErr error
