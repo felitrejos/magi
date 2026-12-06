@@ -685,9 +685,14 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 		t.Errorf("claude was run with:\n%s", strings.Join(turns, "---\n"))
 	}
 
+	transcript := f.transcript(f.home, s.Task.RunDir, s.Task.Session)
+	f.write(filepath.Dir(transcript), filepath.Base(transcript), "{}\n")
 	closed, err := collectTask(id, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(transcript)); !os.IsNotExist(err) {
+		t.Errorf("closing kept the task's transcripts: %v", err)
 	}
 	if !strings.Contains(describeReport(closed), "has been removed") {
 		t.Errorf("closing doesn't say so:\n%s", describeReport(closed))

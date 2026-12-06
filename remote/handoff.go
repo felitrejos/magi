@@ -261,11 +261,11 @@ func (r *moveRun) run() error {
 	}
 	r.toDir = filepath.Join(r.where.Root, r.ws.Subdir)
 	r.res.NewFolder, r.res.ToDir = r.where.NewFolder, r.toDir
-	toTranscript, err := claude.H.HistoryPath(r.to.Home(), r.toDir, r.Session.ID)
+	toTranscript, err := claude.H.HistoryPath(r.to, r.Session, r.toDir)
 	if err != nil {
 		return err
 	}
-	r.j = &moveJournal{Session: r.Session.ID, Kind: r.Kind, From: r.res.From, To: r.res.To, Started: time.Now(), FromTranscript: r.Session.Transcript, ToTranscript: toTranscript, Workspace: r.ws, Where: r.where}
+	r.j = &moveJournal{Session: r.Session.ID, Kind: r.Kind, From: r.res.From, To: r.res.To, Started: time.Now(), FromTranscript: r.Session.History, ToTranscript: toTranscript, Workspace: r.ws, Where: r.where}
 	if r.StillWanted != nil {
 		if err := r.StillWanted(); err != nil {
 			return err
@@ -289,7 +289,7 @@ func (r *moveRun) run() error {
 			return r.abandon(err)
 		}
 	}
-	if r.j.Turns, err = claude.H.Turns(r.from, r.Session.Transcript); err != nil {
+	if r.j.Turns, err = claude.H.Turns(r.from, r.Session.History); err != nil {
 		return r.abandon(err)
 	}
 	if r.Out != nil {
@@ -328,7 +328,7 @@ func (r *moveRun) inspect(ctx context.Context) error {
 	if r.local, err = sh.NewLocal(ctx); err != nil {
 		return err
 	}
-	if r.source.here() && r.Session.Transcript == "" {
+	if r.source.here() && r.Session.History == "" {
 		if r.Session, err = findLocalSession(r.local, r.Session.ID); err != nil {
 			return err
 		}
@@ -525,7 +525,7 @@ func (r *moveRun) push(sidecar string) error {
 func (r *moveRun) retireHere() (int, error) {
 	finish, cancel := context.WithTimeout(context.Background(), finishBudget)
 	defer cancel()
-	return retire(r.local.With(finish), r.res.To, r.Session.ID, r.Session.Transcript, r.RetirePID)
+	return retire(r.local.With(finish), r.res.To, r.Session.ID, r.Session.History, r.RetirePID)
 }
 
 func (r *moveRun) pull(sidecar string) error {
@@ -549,7 +549,7 @@ func (r *moveRun) relay(sidecar string) error {
 func (r *moveRun) retireThere() {
 	id := r.Session.ID
 	r.res.note(appendLog(r.logEntry()))
-	retired := retireCopy(r.from, r.to, r.res.To, id, r.Session.Transcript, r.ws, r.Host.Exclude)
+	retired := retireCopy(r.from, r.to, r.res.To, id, r.Session.History, r.ws, r.Host.Exclude)
 	if err := closeRecordedTab(r.from, id); err != nil {
 		retired = append(retired, fmt.Errorf("closing the session's old tab on %s failed: %w", r.res.From, err))
 	}
@@ -614,7 +614,7 @@ func (r *moveRun) launch(launcher sh.Rex, sidecar string) error {
 	prompt := handoffPrompt(Prompt{From: r.res.From, To: r.res.To, OldDir: r.Session.Cwd, NewDir: r.toDir, Git: r.ws.Git != nil, Note: r.Note, Sidecar: sidecar, Project: projectNote})
 	r.res.note(claude.H.CarryTrust(r.from, m, r.Session.Cwd, r.toDir))
 	r.res.note(clearMoved(m, r.Session.ID))
-	if r.tab, err = launcher.Start(r.where.Group, tabLabel(name), r.toDir, claude.H.Resume(m.Program(claude.H.Name()), r.Session.ID, name, prompt), true); err != nil {
+	if r.tab, err = launcher.Start(r.where.Group, tabLabel(name), r.toDir, claude.H.Resume(m, r.Session.ID, name, prompt), true); err != nil {
 		return err
 	}
 	r.res.Tab = r.tab
@@ -690,7 +690,7 @@ func (r *moveRun) reopen(err error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 	defer cancel()
 	name := baseName(r.Session.Cwd)
-	command := claude.H.Resume(r.from.Program(claude.H.Name()), r.Session.ID, name, fmt.Sprintf("[magi] Moving this session to %s failed (%v), so this session carries on here.", r.res.To, err))
+	command := claude.H.Resume(r.from, r.Session.ID, name, fmt.Sprintf("[magi] Moving this session to %s failed (%v), so this session carries on here.", r.res.To, err))
 	group := groupOf(r.Session.Cwd, r.fromRoots, r.from.Home())
 	tab, openErr := (sh.Rex{Machine: r.from.With(ctx)}).Start(group, tabLabel(name), r.Session.Cwd, command, false)
 	if openErr != nil {

@@ -95,8 +95,8 @@ func TestAReusedPidIsNotStopped(t *testing.T) {
 	f := newFixture(t)
 	proc, _ := f.localSession("0f0f0f0f-1111-2222-3333-dddddddddddd", "idle")
 	s := harness.Session{ID: "0f0f0f0f-1111-2222-3333-dddddddddddd", PID: proc.pid, Started: "Mon Jan  1 00:00:00 2001"}
-	if _, err := claude.H.StopIfIdle(f.machine(), s); err != nil {
-		t.Fatal(err)
+	if stopped, err := claude.H.StopIfIdle(f.machine(), s); err != nil || stopped {
+		t.Fatalf("stopped = %v, %v", stopped, err)
 	}
 	if !alive(proc.pid) {
 		t.Error("stop killed a process that only had the session's pid")

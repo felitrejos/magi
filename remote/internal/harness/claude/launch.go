@@ -14,17 +14,17 @@ import (
 //go:embed scripts/trust.sh
 var trustScript string
 
-// Resume is the command that resumes session id with program, named name
-// and with Remote Control on, and sends it prompt.
-func (Harness) Resume(program, id, name, prompt string) []string {
-	return []string{program, "--resume", id, "--remote-control", name, prompt}
+// Resume is the command that resumes session id on m, named name and with
+// Remote Control on, and sends it prompt.
+func (Harness) Resume(m sh.Machine, id, name, prompt string) []string {
+	return []string{program(m), "--resume", id, "--remote-control", name, prompt}
 }
 
-// WaitStarted waits until a claude process started at launchedAt or later
-// lists session id with a Remote Control link, and returns that link. It
-// gives up when m's context ends.
-func (h Harness) WaitStarted(m sh.Machine, id string, launchedAt time.Time) (string, error) {
-	notBefore := launchedAt.Add(-10 * time.Second).UnixMilli()
+// WaitStarted waits until a claude process started at most 10 seconds
+// before since lists session id with a Remote Control link, and returns
+// that link. It gives up when m's context ends.
+func (h Harness) WaitStarted(m sh.Machine, id string, since time.Time) (string, error) {
+	notBefore := since.Add(-10 * time.Second).UnixMilli()
 	for {
 		sessions, err := h.Live(m)
 		if err != nil && m.Context().Err() == nil {

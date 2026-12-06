@@ -31,11 +31,11 @@ func projectSlug(dir string) (string, error) {
 	return slug.String(), nil
 }
 
-// HistoryPath is the transcript of session id under home when it runs in
-// dir.
-func (Harness) HistoryPath(home, dir, id string) (string, error) {
-	project, err := projectFolder(home, dir)
-	return project + "/" + id + ".jsonl", err
+// HistoryPath is the transcript of f under to's home when it runs in
+// toDir.
+func (Harness) HistoryPath(to sh.Machine, f harness.Found, toDir string) (string, error) {
+	project, err := projectFolder(to.Home(), toDir)
+	return project + "/" + f.ID + ".jsonl", err
 }
 
 func projectFolder(home, dir string) (string, error) {
@@ -53,7 +53,7 @@ func (Harness) CopyHistory(from sh.Machine, f harness.Found, fromRoot string, to
 	if err != nil {
 		return "", err
 	}
-	set, err := sessionFiles(from, f.Transcript)
+	set, err := sessionFiles(from, f.History)
 	if err != nil {
 		return "", err
 	}

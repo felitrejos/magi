@@ -74,7 +74,6 @@ struct Session: Decodable {
     let cpuHistory: [CPUReading]?
     let remoteControl: URL?
     let hostSession: String?
-    let entrypoint: String?
     let refusal: String?
     let rex: RexBlock?
     let app: String?

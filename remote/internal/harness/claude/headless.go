@@ -53,11 +53,11 @@ func (Harness) DelegateArgs(d harness.Delegation, systemPrompt string) ([]string
 	return args, nil
 }
 
-// Delegate is the command that runs a delegated task headless as session
-// id, with args from DelegateArgs. With resume it continues the session.
-// addDir is another folder the task may use, or "".
-func (Harness) Delegate(program, id, addDir string, resume bool, args []string) []string {
-	command := []string{program}
+// Delegate is the command that runs a delegated task headless on m as
+// session id, with args from DelegateArgs. With resume it continues the
+// session. addDir is another folder the task may use, or "".
+func (Harness) Delegate(m sh.Machine, id, addDir string, resume bool, args []string) []string {
+	command := []string{program(m)}
 	if addDir != "" {
 		command = append(command, "--add-dir", addDir)
 	}
@@ -93,11 +93,11 @@ func (Harness) FinalMessage(log []byte) string {
 	return ""
 }
 
-// CleanTask removes the transcripts of the tasks Claude Code ran in runDir
-// on m. It only touches a project folder of magi's own task copies.
+// CleanTask removes the project folder of transcripts Claude Code kept on
+// m for the tasks run in runDir.
 func (Harness) CleanTask(m sh.Machine, runDir string) error {
 	slug, err := projectSlug(runDir)
-	if err != nil || !strings.Contains(slug, "-magi-tasks-") {
+	if err != nil {
 		return err
 	}
 	_, err = sh.Run(m, `rm -rf -- "$HOME/.claude/projects/$1"`, slug)

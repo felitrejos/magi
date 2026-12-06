@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
-	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -317,11 +316,7 @@ func (f *fixture) register(home string, pid int, fields string) {
 
 func (f *fixture) transcript(home, dir, id string) string {
 	f.t.Helper()
-	path, err := claude.H.HistoryPath(home, dir, id)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	return path
+	return filepath.Join(home, ".claude", "projects", regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(dir, "-"), id+".jsonl")
 }
 
 func (f *fixture) quitSession(home, dir, id string) string {
@@ -560,7 +555,7 @@ func (f *fixture) handoffToServer(id string) Move {
 		Kind:     "push",
 		HostName: "server",
 		Host:     serverHost(f.tool("claude", fakeClaudeThatStarts)),
-		Session:  harness.Found{ID: id, Transcript: f.quitSession(f.home, f.local, id), Cwd: f.local},
+		Session:  harness.Found{ID: id, History: f.quitSession(f.home, f.local, id), Cwd: f.local},
 	}
 }
 

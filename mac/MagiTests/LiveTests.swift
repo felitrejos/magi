@@ -16,7 +16,7 @@ struct LiveTests {
         #expect(laptop.pressure == .warning && laptop.swap?.usedMB == 1536 && laptop.bootedAt?.timeIntervalSince1970 == 1794989525)
         #expect(laptop.battery?.percent == 64 && laptop.battery?.onBattery == true)
         #expect(laptop.history?.last.map { [$0.cpu, $0.thermal, $0.rx, $0.tx] } == [31, 1, 2_400_000, 310_000] && ghostty.cpuHistory?.map(\.cpu) == [4, 6])
-        #expect(waiting.hostSession == "local_7cbf1d10" && waiting.app == "com.anthropic.claudefordesktop" && laptop.sessions.map(\.entrypoint) == ["claude-desktop", "cli"])
+        #expect(waiting.hostSession == "local_7cbf1d10" && waiting.app == "com.anthropic.claudefordesktop" && laptop.sessions.map(\.refusal) == ["it isn't a terminal claude session", nil])
         #expect(ghostty.tty == "/dev/ttys007" && ghostty.app == "com.mitchellh.ghostty")
         #expect(box.sessions[0].rex == RexBlock(block: "block:01a2") && box.sessions[0].remoteControl?.absoluteString == "https://claude.ai/code/session_01AbCdEfGhIjKlMnOpQrStUv")
     }
@@ -105,6 +105,6 @@ struct LiveTests {
     }
 }
 
-func session(_ id: String = "a", state: String = "idle", since: TimeInterval = 0, hostSession: String? = nil, entrypoint: String? = "cli", refusal: String? = nil, rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
-    Session(id: id, title: id, folder: "/", state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, entrypoint: entrypoint, refusal: refusal, rex: rex, app: app, tty: tty)
+func session(_ id: String = "a", state: String = "idle", since: TimeInterval = 0, hostSession: String? = nil, refusal: String? = nil, rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
+    Session(id: id, title: id, folder: "/", state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, refusal: refusal, rex: rex, app: app, tty: tty)
 }

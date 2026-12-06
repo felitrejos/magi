@@ -28,11 +28,11 @@ func contractDir(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	home, err := os.UserHomeDir()
+	local, err := sh.NewLocal(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	transcript, err := claude.H.HistoryPath(home, dir, "x")
+	transcript, err := claude.H.HistoryPath(local, harness.Found{ID: "x"}, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,15 +173,14 @@ func TestContractClaudeResumesAMovedTranscript(t *testing.T) {
 	if s.Cwd != from {
 		t.Fatalf("magi read the session's folder as %q, want %q", s.Cwd, from)
 	}
-	home, _ := os.UserHomeDir()
-	if want, _ := claude.H.HistoryPath(home, from, first.SessionID); s.Transcript != want {
-		t.Fatalf("transcript at %s, want %s", s.Transcript, want)
+	if want, _ := claude.H.HistoryPath(local, s, from); s.History != want {
+		t.Fatalf("transcript at %s, want %s", s.History, want)
 	}
-	moved, _ := claude.H.HistoryPath(home, to, first.SessionID)
+	moved, _ := claude.H.HistoryPath(local, s, to)
 	if err := os.MkdirAll(filepath.Dir(moved), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(s.Transcript, moved); err != nil {
+	if err := os.Rename(s.History, moved); err != nil {
 		t.Fatal(err)
 	}
 	second := runClaude(t, to, "--resume", first.SessionID, "What word did I ask you to remember? Reply with just the word.")

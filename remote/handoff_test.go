@@ -202,7 +202,7 @@ func TestAFailedHandoffLeavesNoTabAndARetryPicksUpFromIt(t *testing.T) {
 	aside := filepath.Join(f.home, "aside.jsonl")
 	h.Progress = func(step string) {
 		if step == "transcript" {
-			if err := os.Rename(h.Session.Transcript, aside); err != nil {
+			if err := os.Rename(h.Session.History, aside); err != nil {
 				t.Error(err)
 			}
 		}
@@ -215,7 +215,7 @@ func TestAFailedHandoffLeavesNoTabAndARetryPicksUpFromIt(t *testing.T) {
 	if windows := f.rexWindows(); windows != "" {
 		t.Errorf("a failed handoff left Rex windows: %s", windows)
 	}
-	if err := os.Rename(aside, h.Session.Transcript); err != nil {
+	if err := os.Rename(aside, h.Session.History); err != nil {
 		t.Fatal(err)
 	}
 	f.write(f.local, "kept.txt", "edited while the session kept running here")

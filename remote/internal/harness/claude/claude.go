@@ -21,16 +21,18 @@ import (
 )
 
 var (
+	// TranscriptFunctions defines newest_transcript, which prints the
+	// newest transcript of the session id it is given.
+	//
 	//go:embed scripts/transcripts.sh
-	transcripts string
+	TranscriptFunctions string
 	//go:embed scripts/session.sh
 	session string
 
-	script = sh.ProcScript + transcripts + session
-	// TranscriptFunctions defines newest_transcript, which prints the
-	// newest transcript of the session id it is given.
-	TranscriptFunctions = transcripts
+	script = sh.ProcScript + TranscriptFunctions + session
 )
+
+func program(m sh.Machine) string { return m.Program(H.Name()) }
 
 // H is the Claude Code harness.
 var H Harness
@@ -100,23 +102,22 @@ func Decode(data []byte) (harness.Session, error) {
 	return r.session(), err
 }
 
-// DecodeList reads the sessions "claude agents --json" lists.
+// DecodeList reads the sessions "claude agents --json" lists. When a
+// field has an unexpected type, it still returns the sessions it read.
 func DecodeList(data []byte) ([]harness.Session, error) {
 	var records []record
-	if err := json.Unmarshal(data, &records); err != nil {
-		return nil, err
-	}
+	err := json.Unmarshal(data, &records)
 	sessions := make([]harness.Session, len(records))
 	for i, r := range records {
 		sessions[i] = r.session()
 	}
-	return sessions, nil
+	return sessions, err
 }
 
 // Live lists the sessions "claude agents --json" reports on m, completed
 // with what their registry files add.
 func (Harness) Live(m sh.Machine) ([]harness.Session, error) {
-	out, err := sh.Run(m, script, "live", m.Program(H.Name()))
+	out, err := sh.Run(m, script, "live", program(m))
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +127,7 @@ func (Harness) Live(m sh.Machine) ([]harness.Session, error) {
 		return nil, fmt.Errorf("unreadable claude agents --json on %s: %w", m.Name(), err)
 	}
 	entries := map[int]record{}
-	for _, file := range strings.Split(string(registry), "\x00") {
+	for _, file := range sh.SplitNull(registry) {
 		var entry record
 		if json.Unmarshal([]byte(file), &entry) == nil {
 			entries[entry.PID] = entry
@@ -149,7 +150,7 @@ func (h Harness) Find(m sh.Machine, id string) (harness.Found, error) {
 	if err != nil {
 		return f, err
 	}
-	if f.Transcript = strings.TrimSpace(string(out)); f.Transcript == "" {
+	if f.History = strings.TrimSpace(string(out)); f.History == "" {
 		return f, fmt.Errorf("%w %s on %s", harness.ErrNoSession, id, m.Name())
 	}
 	sessions, err := h.Live(m)
@@ -165,7 +166,7 @@ func (h Harness) Find(m sh.Machine, id string) (harness.Found, error) {
 		f.Cwd = f.Live.Cwd
 		return f, nil
 	}
-	out, err = sh.Run(m, script, "cwd", f.Transcript)
+	out, err = sh.Run(m, script, "cwd", f.History)
 	if err != nil {
 		return f, err
 	}
@@ -186,14 +187,14 @@ func (Harness) Refusal(m sh.Machine, f harness.Found) (string, error) {
 	if f.Live != nil {
 		return f.Live.Refusal, nil
 	}
-	out, err := sh.Run(m, script, "entrypoint", f.Transcript)
+	out, err := sh.Run(m, script, "entrypoint", f.History)
 	return refusal(strings.TrimSpace(string(out))), err
 }
 
 // RunningThere reports whether a claude process on m resumes session id or
 // "claude agents --json" lists it.
 func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
-	_, err := sh.Run(m, script, "running", id, m.Program(H.Name()))
+	_, err := sh.Run(m, script, "running", id, program(m))
 	if sh.ExitCode(err) == sh.ExitBusy {
 		return true, nil
 	}
@@ -205,7 +206,7 @@ func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
 // whether it stopped anything: a process that has exited, or that is no
 // longer the claude process it was listed as, is left alone.
 func (Harness) StopIfIdle(m sh.Machine, s harness.Session) (stopped bool, err error) {
-	out, err := sh.Run(m, script, "stop", strconv.Itoa(s.PID), s.ID, s.Started, m.Program(H.Name()))
+	out, err := sh.Run(m, script, "stop", strconv.Itoa(s.PID), s.ID, s.Started, program(m))
 	if sh.ExitCode(err) == sh.ExitBusy {
 		return false, harness.ErrBusy
 	}
@@ -234,7 +235,7 @@ var versionPattern = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
 // Version reads the version claude --version prints on m, or returns ""
 // when it prints none.
 func (Harness) Version(m sh.Machine) (string, error) {
-	out, err := sh.Run(m, `"$1" --version`, m.Program(H.Name()))
+	out, err := sh.Run(m, `"$1" --version`, program(m))
 	return versionPattern.FindString(string(out)), err
 }
 
@@ -247,7 +248,7 @@ func (Harness) IsAgent(argv0, script string) bool {
 // Retire renames f's transcript to [HandedOff], so claude --resume no
 // longer finds it.
 func (Harness) Retire(m sh.Machine, f harness.Found, host string) error {
-	_, err := sh.Run(m, `[ ! -e "$1" ] || mv -- "$1" "$2" || [ ! -e "$1" ]`, f.Transcript, HandedOff(f.Transcript, host))
+	_, err := sh.Run(m, `[ ! -e "$1" ] || mv -- "$1" "$2" || [ ! -e "$1" ]`, f.History, HandedOff(f.History, host))
 	return err
 }
 
@@ -260,8 +261,8 @@ func HandedOff(transcript, host string) string {
 // Turns counts the user's prompts in transcript, leaving out tool results,
 // meta messages and magi's own handoff prompt. A missing transcript has
 // none.
-func (Harness) Turns(m sh.Machine, transcript string) (int, error) {
-	out, err := sh.Run(m, script, "turns", transcript, harness.HandoffMarker)
+func (Harness) Turns(m sh.Machine, history string) (int, error) {
+	out, err := sh.Run(m, script, "turns", history, harness.HandoffMarker)
 	if err != nil {
 		return 0, err
 	}

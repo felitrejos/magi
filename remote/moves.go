@@ -83,7 +83,7 @@ func (j *moveJournal) reached(steps ...string) bool {
 }
 
 func retireCopy(from, to sh.Machine, toName, id, transcript string, ws Workspace, exclude []string) []error {
-	return []error{settle(from, ws, exclude), claude.H.Retire(from, harness.Found{ID: id, Transcript: transcript}, toName), markMoved(from, id, toName), clearMoved(to, id)}
+	return []error{settle(from, ws, exclude), claude.H.Retire(from, harness.Found{ID: id, History: transcript}, toName), markMoved(from, id, toName), clearMoved(to, id)}
 }
 
 type sessionCopy struct {
@@ -394,7 +394,7 @@ func (r *recovery) undo() (string, error) {
 			return "", err
 		}
 	}
-	errs := []error{claude.H.Retire(to.m, harness.Found{ID: j.Session, Transcript: to.transcript}, from.name)}
+	errs := []error{claude.H.Retire(to.m, harness.Found{ID: j.Session, History: to.transcript}, from.name)}
 	if !to.here && (from.here || j.reached("finish", "retire")) {
 		errs = append(errs, closeSessionForwards(r.local, j.Session))
 	}

@@ -75,8 +75,8 @@ func (s Session) Title() string {
 // Found is a session found on a machine, running or not.
 type Found struct {
 	ID string
-	// Transcript is the file the agent keeps the conversation in.
-	Transcript string
+	// History is the file the agent keeps the conversation in.
+	History string
 	// Cwd is the folder the session runs in.
 	Cwd string
 	// Live is the running session, or nil when nothing runs it.
@@ -126,19 +126,19 @@ type Harness interface {
 	Stop(m sh.Machine, sessions []Session) error
 	// StopAll stops every process on m that runs session id.
 	StopAll(m sh.Machine, id string) error
-	// HistoryPath is where the history of session id goes on a machine
-	// whose home folder is home, when the session runs in dir.
-	HistoryPath(home, dir, id string) (string, error)
+	// HistoryPath is where f's history goes on to, when the session runs
+	// in toDir there.
+	HistoryPath(to sh.Machine, f Found, toDir string) (string, error)
 	// CopyHistory copies f's history from one machine to another, where
 	// the session will run in toDir. fromRoot and toRoot are the project's
 	// root on each machine, for what the agent keeps per project. It
 	// returns a folder on to that the session should be told about, or "".
 	CopyHistory(from sh.Machine, f Found, fromRoot string, to sh.Machine, toRoot, toDir string) (sidecar string, err error)
-	// Resume is the command that resumes session id with program, gives
-	// it name where the agent shows one, and sends it prompt.
-	Resume(program, id, name, prompt string) []string
-	// WaitStarted waits until a process started at about since, or later,
-	// serves session id on m. It returns a link that opens the session from
+	// Resume is the command that resumes session id on m, gives it name
+	// where the agent shows one, and sends it prompt.
+	Resume(m sh.Machine, id, name, prompt string) []string
+	// WaitStarted waits until a process started shortly before since, or
+	// later, serves session id on m. It returns a link that opens the session from
 	// another device, or "" when the agent has none. It gives up when m's
 	// context ends.
 	WaitStarted(m sh.Machine, id string, since time.Time) (link string, err error)
@@ -151,20 +151,20 @@ type Harness interface {
 	// task headless with it, with systemPrompt added to the agent's
 	// instructions.
 	DelegateArgs(d Delegation, systemPrompt string) ([]string, error)
-	// Delegate is the command that runs a delegated task headless as
+	// Delegate is the command that runs a delegated task headless on m as
 	// session id with args from DelegateArgs, or continues it with
 	// resume. addDir is another folder the task may use, or "".
-	Delegate(program, id, addDir string, resume bool, args []string) []string
+	Delegate(m sh.Machine, id, addDir string, resume bool, args []string) []string
 	// FinalMessage reads a delegated task's final message from its log,
 	// or returns "" when it has none.
 	FinalMessage(log []byte) string
 	// CleanTask removes what the agent kept on m about the tasks run in
-	// runDir.
+	// runDir. The caller makes sure runDir is a task's copy.
 	CleanTask(m sh.Machine, runDir string) error
 	// Retire sets f's copy on m aside once the session has moved to host,
 	// so nothing resumes that copy again. Retiring a copy twice is
 	// harmless.
 	Retire(m sh.Machine, f Found, host string) error
-	// Turns counts the turns the user started in transcript.
-	Turns(m sh.Machine, transcript string) (int, error)
+	// Turns counts the turns the user started in the history file.
+	Turns(m sh.Machine, history string) (int, error)
 }

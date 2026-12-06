@@ -17,7 +17,7 @@ type Prompt struct {
 
 func handoffPrompt(p Prompt) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, harness.HandoffMarker+" from %s to %s. The project is now at %s (it was %s on %s). ", p.From, p.To, p.NewDir, p.OldDir, p.From)
+	fmt.Fprintf(&b, "%s from %s to %s. The project is now at %s (it was %s on %s). ", harness.HandoffMarker, p.From, p.To, p.NewDir, p.OldDir, p.From)
 	if p.Git {
 		b.WriteString("Branch, commits, staged and unstaged changes, secret files and project memory were synced. ")
 	} else {

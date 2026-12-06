@@ -174,7 +174,7 @@ func stopHook(in io.Reader, out io.Writer) error {
 	res, err := moveHere(ctx, Move{
 		Kind:      "push",
 		HostName:  a.Host,
-		Session:   harness.Found{ID: input.SessionID, Transcript: input.TranscriptPath, Cwd: input.Cwd},
+		Session:   harness.Found{ID: input.SessionID, History: input.TranscriptPath, Cwd: input.Cwd},
 		Note:      stillRunning(a.Note, input.BackgroundTasks),
 		Digest:    a.Digest,
 		RetirePID: a.PID,
@@ -352,7 +352,10 @@ func endProcess(pid int) {
 }
 
 func retireCopyHere(local sh.Machine, host, sessionID, transcript, rexBlock, journal string) error {
-	if err := claude.H.Retire(local, harness.Found{ID: sessionID, Transcript: transcript}, host); err != nil {
+	if _, err := os.Stat(transcript); err != nil {
+		return err
+	}
+	if err := claude.H.Retire(local, harness.Found{ID: sessionID, History: transcript}, host); err != nil {
 		return err
 	}
 	_, err := sh.Run(local, retireScript, sessionID, rexBlock, journal, sh.DiscardScript)

@@ -11,13 +11,13 @@ import (
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
-func (t *Task) delegateCommand(program, setup string, resume bool) []string {
+func (t *Task) delegateCommand(m sh.Machine, setup string, resume bool) []string {
 	addDir := ""
 	if t.RunDir != t.Checkout {
 		addDir = t.Checkout
 	}
 	command := []string{"sh", "-c", taskScript, "magi", "delegate", t.Dir, setup, "env", delegateVar + "=1"}
-	return append(command, claude.H.Delegate(program, t.Session, addDir, resume, t.Args)...)
+	return append(command, claude.H.Delegate(m, t.Session, addDir, resume, t.Args)...)
 }
 
 func replyTask(ctx context.Context, id, message string) (*started, error) {
@@ -79,7 +79,7 @@ func replyTask(ctx context.Context, id, message string) (*started, error) {
 		res.Notes = append(res.Notes, note)
 	}
 	launcher := sh.Rex{Machine: r}
-	tab, err := launcher.Start(t.Group, t.Label, t.RunDir, t.delegateCommand(r.Program(claude.H.Name()), "", true), false)
+	tab, err := launcher.Start(t.Group, t.Label, t.RunDir, t.delegateCommand(r, "", true), false)
 	if err != nil {
 		return nil, err
 	}
