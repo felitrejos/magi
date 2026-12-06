@@ -2,8 +2,8 @@
 
 ## Direction
 
-- **Move a session, send work.** magi does those two things for Claude
-  Code and nothing else.
+- **Move a session, send work.** magi does those two things, for Claude
+  Code today and for other coding agents [later](#later).
 - **Ask, don't type.** After you install the plugin, you ask Claude.
 - **Reliable before new.** A handoff should be boring.
 - **Suggest, don't act.** magi never moves or starts anything by itself.
@@ -37,6 +37,13 @@ No new work is planned. These are checks magi still owes, and
 - A move between two other machines has run only in tests, with three
   home folders on one machine.
 - No CI job moves a session between two real machines.
+
+## Later
+
+- **Codex and Gemini CLI.** Move their sessions between machines, send
+  them work, and show them in the menu bar app, as magi does for Claude
+  Code. magi supported Codex before 1.0 and dropped it to focus on
+  Claude Code.
 
 ## Not planned
 
