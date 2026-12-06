@@ -314,9 +314,11 @@ func (f *fixture) register(home string, pid int, fields string) {
 	f.write(filepath.Join(home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,%s}`, pid, fields))
 }
 
+var notInSlug = regexp.MustCompile(`[^A-Za-z0-9]`)
+
 func (f *fixture) transcript(home, dir, id string) string {
 	f.t.Helper()
-	return filepath.Join(home, ".claude", "projects", regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(dir, "-"), id+".jsonl")
+	return filepath.Join(home, ".claude", "projects", notInSlug.ReplaceAllString(dir, "-"), id+".jsonl")
 }
 
 func (f *fixture) quitSession(home, dir, id string) string {

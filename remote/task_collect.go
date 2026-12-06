@@ -285,7 +285,7 @@ func applyChanges(local *sh.Local, t *Task, o *Outcome) {
 
 func (t *Task) removeCopy(r *sh.Remote) error {
 	var cleanErr error
-	if t.Kind == kindDelegate && strings.HasPrefix(t.RunDir, t.Dir+"/") {
+	if t.Kind == kindDelegate && t.Dir == r.Home()+"/.magi/tasks/"+t.ID && strings.HasPrefix(t.RunDir, t.Dir+"/") {
 		if err := claude.H.CleanTask(r, t.RunDir); err != nil {
 			cleanErr = fmt.Errorf("removing its transcripts on %s failed: %w", t.Host, err)
 		}

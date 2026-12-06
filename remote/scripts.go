@@ -26,8 +26,6 @@ var (
 	clonesScript string
 	//go:embed scripts/hosts.sh
 	hostsScript string
-	//go:embed scripts/session.sh
-	sessionScript string
 	//go:embed scripts/retire.sh
 	retireScript string
 	//go:embed scripts/project.sh

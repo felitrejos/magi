@@ -491,11 +491,11 @@ func clock(m sh.Machine) (time.Time, error) {
 }
 
 func markMoved(m sh.Machine, sessionID, host string) error {
-	_, err := sh.Run(m, sessionScript, "moved", "mark", sessionID, host)
+	_, err := sh.Run(m, `mkdir -p "$HOME/.magi/moved" && printf '%s\n' "$2" > "$HOME/.magi/moved/$1"`, sessionID, host)
 	return err
 }
 
 func clearMoved(m sh.Machine, sessionID string) error {
-	_, err := sh.Run(m, sessionScript, "moved", "clear", sessionID)
+	_, err := sh.Run(m, `rm -f "$HOME/.magi/moved/$1"`, sessionID)
 	return err
 }

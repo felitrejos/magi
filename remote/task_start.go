@@ -130,11 +130,11 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		t.Session, t.Args = store.NewSessionID(), spec.Args
 		command = t.delegateCommand(remote, setup, false)
 	case kindSession:
-		claude := []string{remote.Program(claude.H.Name()), "--remote-control", ws.Name + " task " + id}
+		agent := []string{remote.Program(claude.H.Name()), "--remote-control", ws.Name + " task " + id}
 		if spec.Prompt != "" {
-			claude = append(claude, "--", spec.Prompt)
+			agent = append(agent, "--", spec.Prompt)
 		}
-		command = append([]string{"sh", "-c", taskScript, "magi", "session", t.Dir}, claude...)
+		command = append([]string{"sh", "-c", taskScript, "magi", "session", t.Dir}, agent...)
 	}
 
 	launcher := sh.Rex{Machine: remote}

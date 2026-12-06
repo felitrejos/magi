@@ -19,6 +19,10 @@ import (
 
 const maxDiff = 60_000
 
+const diffScript = `cd -- "$1" || exit
+git diff HEAD -- 2>/dev/null || git diff --
+git ls-files --others --exclude-standard | sed 's/^/new file: /'`
+
 type machineSessions struct {
 	Name     string
 	Machine  sh.Machine
@@ -183,7 +187,7 @@ func waitSession(query string, every time.Duration) (string, error) {
 }
 
 func sessionDiff(m sh.Machine, s harness.Session) (string, error) {
-	out, err := sh.Run(m, sessionScript, "diff", s.Cwd)
+	out, err := sh.Run(m, diffScript, s.Cwd)
 	if err != nil {
 		return "", err
 	}

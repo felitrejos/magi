@@ -127,6 +127,25 @@ func TestEveryHandoffStepFitsInsideTheHooksTimeLimit(t *testing.T) {
 	}
 }
 
+func TestTheRetirerKeepsTheMoveRecordedWhenTheHistoryIsGone(t *testing.T) {
+	f := newFixture(t)
+	id := "0f0f0f0f-1111-2222-3333-999999999995"
+	f.write(filepath.Join(f.home, ".magi", "tabs"), id, "session:01\nwindow:01\nfalse\n")
+	journal, err := movePath(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(filepath.Dir(journal), filepath.Base(journal), "{}")
+	if _, err := retire(f.machine(), "laptop", id, filepath.Join(f.home, "gone.jsonl"), 0); err == nil {
+		t.Fatal("retiring a session whose history is gone succeeded")
+	}
+	for _, kept := range []string{journal, filepath.Join(f.home, ".magi", "tabs", id)} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("%s went: %v", kept, err)
+		}
+	}
+}
+
 func TestRetireFindsRexInLocalBin(t *testing.T) {
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-999999999994"
