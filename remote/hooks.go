@@ -308,14 +308,53 @@ func retire(local sh.Machine, host, sessionID, transcript string, pid int) (int,
 		return 0, err
 	}
 	if pid == 0 {
-		_, err = sh.Run(local, retireScript, "", transcript, handedOff(transcript, host), sessionID, "", journal, "", sh.DiscardScript)
+		return 0, retireCopyHere(local, host, sessionID, transcript, "", journal)
+	}
+	self, err := os.Executable()
+	if err != nil {
 		return 0, err
 	}
-	cmd := exec.Command("sh", "-c", retireScript, "magi", strconv.Itoa(pid), transcript, handedOff(transcript, host), sessionID, os.Getenv("REX_BLOCK"), journal, strconv.FormatFloat(retireDelay.Seconds(), 'f', -1, 64), sh.DiscardScript)
+	cmd := exec.Command(self, "retire", strconv.Itoa(pid), retireDelay.String(), host, sessionID, transcript, os.Getenv("REX_BLOCK"), journal)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return 0, err
 	}
 	retirer := cmd.Process.Pid
 	return retirer, cmd.Process.Release()
+}
+
+func retireCommand(args []string) error {
+	pid, err := strconv.Atoi(args[0])
+	if err != nil {
+		return err
+	}
+	delay, err := time.ParseDuration(args[1])
+	if err != nil {
+		return err
+	}
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		return err
+	}
+	time.Sleep(delay)
+	endProcess(pid)
+	return retireCopyHere(local, args[2], args[3], args[4], args[5], args[6])
+}
+
+func endProcess(pid int) {
+	syscall.Kill(pid, syscall.SIGTERM)
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		if syscall.Kill(pid, 0) != nil {
+			return
+		}
+	}
+	syscall.Kill(pid, syscall.SIGKILL)
+}
+
+func retireCopyHere(local sh.Machine, host, sessionID, transcript, rexBlock, journal string) error {
+	if err := claude.H.Retire(local, harness.Found{ID: sessionID, Transcript: transcript}, host); err != nil {
+		return err
+	}
+	_, err := sh.Run(local, retireScript, sessionID, rexBlock, journal, sh.DiscardScript)
+	return err
 }

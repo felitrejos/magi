@@ -230,6 +230,19 @@ func (Harness) StopAll(m sh.Machine, id string) error {
 	return err
 }
 
+// Retire renames f's transcript to [HandedOff], so claude --resume no
+// longer finds it.
+func (Harness) Retire(m sh.Machine, f harness.Found, host string) error {
+	_, err := sh.Run(m, `[ ! -e "$1" ] || mv -- "$1" "$2" || [ ! -e "$1" ]`, f.Transcript, HandedOff(f.Transcript, host))
+	return err
+}
+
+// HandedOff is the name [Harness.Retire] gives transcript once its session
+// moved to host.
+func HandedOff(transcript, host string) string {
+	return transcript + ".handed-off-to-" + host
+}
+
 // Turns counts the user's prompts in transcript, leaving out tool results,
 // meta messages and magi's own handoff prompt. A missing transcript has
 // none.

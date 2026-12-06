@@ -107,15 +107,6 @@ func clearMoved(m sh.Machine, sessionID string) error {
 	return err
 }
 
-func retireTranscript(m sh.Machine, path, host string) error {
-	_, err := sh.Run(m, `[ ! -e "$1" ] || mv -- "$1" "$2" || [ ! -e "$1" ]`, path, handedOff(path, host))
-	return err
-}
-
-func handedOff(transcript, host string) string {
-	return transcript + ".handed-off-to-" + host
-}
-
 func claudeTranscript(home, dir, sessionID string) (string, error) {
 	project, err := claudeProject(home, dir)
 	return project + "/" + sessionID + ".jsonl", err

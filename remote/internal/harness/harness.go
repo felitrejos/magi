@@ -105,6 +105,10 @@ type Harness interface {
 	Stop(m sh.Machine, sessions []Session) error
 	// StopAll stops every process on m that runs session id.
 	StopAll(m sh.Machine, id string) error
+	// Retire sets f's copy on m aside once the session has moved to host,
+	// so nothing resumes that copy again. Retiring a copy twice is
+	// harmless.
+	Retire(m sh.Machine, f Found, host string) error
 	// Turns counts the turns the user started in transcript.
 	Turns(m sh.Machine, transcript string) (int, error)
 }

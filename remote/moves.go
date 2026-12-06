@@ -83,7 +83,7 @@ func (j *moveJournal) reached(steps ...string) bool {
 }
 
 func retireCopy(from, to sh.Machine, toName, id, transcript string, ws Workspace, exclude []string) []error {
-	return []error{settle(from, ws, exclude), retireTranscript(from, transcript, toName), markMoved(from, id, toName), clearMoved(to, id)}
+	return []error{settle(from, ws, exclude), claude.H.Retire(from, harness.Found{ID: id, Transcript: transcript}, toName), markMoved(from, id, toName), clearMoved(to, id)}
 }
 
 type sessionCopy struct {
@@ -305,7 +305,7 @@ func recoverMove(id string) recovered {
 		return recovered{report: fmt.Sprintf("%s. The copy %s is the live one, but cleaning up %s failed: %v. magi tries again on its own.", what, live.place(), other.place(), err)}
 	}
 	if other.used {
-		done += fmt.Sprintf(". The turns taken %s are kept in %s", other.place(), handedOff(other.transcript, live.name))
+		done += fmt.Sprintf(". The turns taken %s are kept in %s", other.place(), claude.HandedOff(other.transcript, live.name))
 	}
 	report := fmt.Sprintf("%s. The copy %s is the live one, so magi %s. Continue it %s: %s.", what, live.place(), done, live.place(), r.next(live))
 	if err := appendLog(logEntry{Time: time.Now(), Kind: "settled", Session: id, Note: report}); err != nil {
@@ -394,7 +394,7 @@ func (r *recovery) undo() (string, error) {
 			return "", err
 		}
 	}
-	errs := []error{retireTranscript(to.m, to.transcript, from.name)}
+	errs := []error{claude.H.Retire(to.m, harness.Found{ID: j.Session, Transcript: to.transcript}, from.name)}
 	if !to.here && (from.here || j.reached("finish", "retire")) {
 		errs = append(errs, closeSessionForwards(r.local, j.Session))
 	}
