@@ -97,7 +97,7 @@ func TestAReusedPidIsNotStopped(t *testing.T) {
 	if _, err := sh.Run(f.machine(), sessionScript, "stop", strconv.Itoa(s.PID), "0f0f0f0f-1111-2222-3333-dddddddddddd", s.since(), "claude"); err != nil {
 		t.Fatal(err)
 	}
-	if !stillOpen(proc.exited) {
+	if !alive(proc.pid) {
 		t.Error("stop killed a process that only had the session's pid")
 	}
 }
@@ -168,7 +168,7 @@ func TestMoveSessionMovesAnIdleSessionButNotABusyOneOrItsCaller(t *testing.T) {
 	if failed || !strings.Contains(asked, "secret files, by name only: .env") || !strings.Contains(asked, "Nothing moved: this copy needs the user's yes first.") || !strings.Contains(asked, "call move_session again with the same session and to, plus digest ") || strings.Contains(asked, "Moved") {
 		t.Errorf("an idle session with secret files, before the user's yes:\n%s", asked)
 	}
-	if !stillOpen(idleProc.exited) {
+	if !alive(idleProc.pid) {
 		t.Fatal("the idle session was stopped before the user's yes")
 	}
 	if text, failed := confirmed(idle, digestIn(t, asked)); failed || !strings.Contains(text, "What goes to server:") || !strings.Contains(text, "Moved session 1a1a1a1a to server") || !strings.Contains(text, "in the Claude apps at https://claude.ai/code/bridge") {

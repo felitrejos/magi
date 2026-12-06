@@ -407,9 +407,9 @@ func TestAFollowerWhoseSessionEndedLeavesANewerForwardAlone(t *testing.T) {
 
 func TestTheWatcherReopensAFollowerThatKeepsExitingAtMostOncePerRecheck(t *testing.T) {
 	f := newFixture(t)
-	was := forwardRecheck
-	forwardRecheck = time.Second
-	t.Cleanup(func() { forwardRecheck = was })
+	subscribing, recheck := forwardSubscribing, forwardRecheck
+	forwardSubscribing, forwardRecheck = time.Hour, time.Second
+	t.Cleanup(func() { forwardSubscribing, forwardRecheck = subscribing, recheck })
 	shell := f.rexStart("acme", "shell", "sleep", "60")
 	ctx, cancel := context.WithCancel(context.Background())
 	kept := make(chan struct{})

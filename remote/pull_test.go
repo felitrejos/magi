@@ -126,8 +126,9 @@ func TestAPullWithoutLocalRootsSaysSoBeforeLookingOnTheServer(t *testing.T) {
 
 func TestATakenBackSessionGetsTheNoteItsLastTurnLeft(t *testing.T) {
 	f := newFixture(t)
+	poll := turnEndPoll
 	turnEndPoll = 50 * time.Millisecond
-	t.Cleanup(func() { turnEndPoll = 2 * time.Second })
+	t.Cleanup(func() { turnEndPoll = poll })
 	id := "0f0f0f0f-1111-2222-3333-999999999990"
 	f.sessionToTakeBack("#!/bin/sh\n"+fakeAgents+"printf '%s\\n' \"$@\" > \"$HOME/claude-args\"\n"+fakeStart+"exec sleep 60\n", id)
 	server, pid := filepath.Join(f.home, "server"), running(t, "claude-session").pid
@@ -139,17 +140,32 @@ func TestATakenBackSessionGetsTheNoteItsLastTurnLeft(t *testing.T) {
 	}
 	live("busy")
 	request("dev server on :3000")
-	go func() {
-		time.Sleep(300 * time.Millisecond)
+	turnEnds := &onSaying{said: "Waiting for the session on", then: func() {
 		request("dev server on :3000; still running when the turn ended: pnpm dev")
 		live("idle")
-	}()
-	if _, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard})); err != nil {
+	}}
+	if _, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}, Out: turnEnds})); err != nil {
 		t.Fatal(err)
+	}
+	if turnEnds.then != nil {
+		t.Fatal("the pull never waited for the session's turn to end")
 	}
 	if args := f.read(f.home, "claude-args"); !strings.Contains(args, "still running when the turn ended: pnpm dev") {
 		t.Errorf("the session here started with %q", args)
 	}
+}
+
+type onSaying struct {
+	said string
+	then func()
+}
+
+func (w *onSaying) Write(p []byte) (int, error) {
+	if w.then != nil && strings.Contains(string(p), w.said) {
+		w.then()
+		w.then = nil
+	}
+	return len(p), nil
 }
 
 func (f *fixture) sessionToTakeBack(fake, id string) string {

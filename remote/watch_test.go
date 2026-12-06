@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -754,18 +755,23 @@ func TestTheWatcherRestartsForAnUpdateOnlyOnceNoSessionIsBeingTakenBack(t *testi
 		t.Fatal(err)
 	}
 	taking.RLock()
-	restarted := make(chan struct{})
-	go heartbeat(log.New(io.Discard, "", 0), "", func() {
+	restarted, ticked := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	var logs logged
+	go heartbeat(log.New(&logs, "", 0), "", func() {
 		taking.Unlock()
 		close(restarted)
 		runtime.Goexit()
-	}, func([]recovered) {})
-	time.Sleep(50 * time.Millisecond)
+	}, func([]recovered) { once.Do(func() { close(ticked) }) })
+	<-ticked
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("magi-2", link); err != nil {
 		t.Fatal(err)
+	}
+	if !eventually(5*time.Second, func() bool { return strings.Contains(logs.String(), "restarting once no session is being taken back") }) {
+		t.Fatal("the watcher never noticed the update")
 	}
 	select {
 	case <-restarted:
@@ -805,7 +811,6 @@ func TestTheWatcherRestartsWhenAMachineIsAddedOrRexReachesItElsewhere(t *testing
 			close(restarted)
 			runtime.Goexit()
 		}, func([]recovered) {})
-		time.Sleep(50 * time.Millisecond)
 		c.apply()
 		select {
 		case <-restarted:

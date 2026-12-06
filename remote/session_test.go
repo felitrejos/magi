@@ -252,8 +252,9 @@ func TestFindSessionPrefersTheNewestRecordAndRejectsBadIDs(t *testing.T) {
 
 func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	f := newFixture(t)
+	poll := turnEndPoll
 	turnEndPoll = 50 * time.Millisecond
-	t.Cleanup(func() { turnEndPoll = 2 * time.Second })
+	t.Cleanup(func() { turnEndPoll = poll })
 	id := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	fake := startProcess(t, exec.Command("sh", "-c", "sleep 30; : claude --resume "+id))
 	pid := strconv.Itoa(fake.pid)

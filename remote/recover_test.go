@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"os"
 	"os/exec"
@@ -44,19 +43,15 @@ func (f *fixture) cutOff(id, step, stdin string, args ...string) {
 	exited := make(chan struct{})
 	go func() { cmd.Wait(); close(exited) }()
 	path, _ := movePath(id)
-	for deadline := time.Now().Add(time.Minute); ; {
-		select {
-		case <-exited:
-			f.t.Fatalf("magi %s ended before %s:\n%s", strings.Join(args, " "), step, out.String())
-		case <-time.After(time.Millisecond):
-		}
-		if time.Now().After(deadline) {
-			f.t.Fatalf("magi %s never reached %s", strings.Join(args, " "), step)
-		}
+	held := func() bool {
 		var j moveJournal
-		if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &j) == nil && j.Step == step {
-			break
-		}
+		return !stillOpen(exited) || store.ReadJSON(path, &j) == nil && j.Step == step
+	}
+	if !eventually(time.Minute, held) {
+		f.t.Fatalf("magi %s never reached %s", strings.Join(args, " "), step)
+	}
+	if !stillOpen(exited) {
+		f.t.Fatalf("magi %s ended before %s:\n%s", strings.Join(args, " "), step, out.String())
 	}
 	cmd.Process.Signal(syscall.SIGSTOP)
 	orphans := descendants(cmd.Process.Pid)

@@ -236,20 +236,21 @@ func TestTheAppsMoveQueuesBehindAnotherAndWaitsForABusyTurnToEnd(t *testing.T) {
 	yes := a.ask(appRequest("preview", id, a.q.here, "server", "")).Digest
 	a.q.moving.Lock()
 	req := appRequest("move", id, a.q.here, "server", yes)
+	cancelled := appRequest("move", id, a.q.here, "server", yes)
 	a.write(req)
+	a.write(cancelled)
 	a.q.poll()
 	a.until(req.ID, func(e moveEntry) bool { return e.State == "queued" })
+	a.until(cancelled.ID, func(e moveEntry) bool { return e.State == "queued" })
+	if err := os.Remove(filepath.Join(a.dir, "taken", cancelled.ID+".json")); err != nil {
+		t.Fatal(err)
+	}
+	if e := a.until(cancelled.ID, finished); e.State != "cancelled" || !stillOpen(proc.exited) {
+		t.Errorf("a queued move the app cancelled: %+v", e)
+	}
 	a.live(a.q.here, cli(id, "busy"))
 	a.q.moving.Unlock()
 	a.until(req.ID, func(e moveEntry) bool { return e.State == "waiting" })
-	path, _ := livePath(a.q.here)
-	if err := store.WriteJSON(path, liveMachine{Sessions: []liveEntry{cli(id, "idle")}}); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(100 * time.Millisecond)
-	if e, _ := a.entry(req.ID); e.State != "waiting" || !stillOpen(proc.exited) {
-		t.Fatalf("a machine that stopped answering ended the wait: %+v", e)
-	}
 	a.live(a.q.here, cli(id, "idle"))
 	if e := a.until(req.ID, finished); e.State != "moved" {
 		t.Errorf("move = %+v", e)
@@ -266,31 +267,6 @@ func TestTheAppsMoveQueuesBehindAnotherAndWaitsForABusyTurnToEnd(t *testing.T) {
 	}
 }
 
-func TestTheAppCancelsAMoveQueuedBehindAnother(t *testing.T) {
-	f := newFixture(t)
-	f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
-	every := requestEvery
-	requestEvery = 20 * time.Millisecond
-	t.Cleanup(func() { requestEvery = every })
-	id := "1a1a1a1a-1111-2222-3333-999999999998"
-	a := f.app()
-	proc := a.idleSession(id)
-	yes := a.ask(appRequest("preview", id, a.q.here, "server", "")).Digest
-	a.q.moving.Lock()
-	defer a.q.moving.Unlock()
-	req := appRequest("move", id, a.q.here, "server", yes)
-	a.write(req)
-	a.q.poll()
-	a.until(req.ID, func(e moveEntry) bool { return e.State == "queued" })
-	if err := os.Remove(filepath.Join(a.dir, "taken", req.ID+".json")); err != nil {
-		t.Fatal(err)
-	}
-	if e := a.until(req.ID, finished); e.State != "cancelled" || !stillOpen(proc.exited) {
-		t.Errorf("a queued move the app cancelled: %+v", e)
-	}
-}
-
 func TestTheAppsWaitEndsWhenTheSessionWaitsOnTheUserOrEndsOrTheRequestIsDeletedOrTimeRunsOut(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()
@@ -303,25 +279,30 @@ func TestTheAppsWaitEndsWhenTheSessionWaitsOnTheUserOrEndsOrTheRequestIsDeletedO
 	proc := a.idleSession(id)
 	for _, c := range []struct {
 		name, state, err string
+		waitsItOut       bool
 		then             func(path string)
 	}{
-		{"waiting on the user", "failed", "is waiting on you", func(string) { a.live(a.q.here, cli(id, "waiting")) }},
-		{"ended", "failed", "isn't running", func(string) { a.live(a.q.here) }},
-		{"deleted", "cancelled", "", func(path string) { os.Remove(path) }},
-		{"still busy", "failed", "was still in its turn after 500ms", func(string) {}},
-		{"not answering", "failed", "isn't answering", func(string) {
+		{"waiting on the user", "failed", "is waiting on you", false, func(string) { a.live(a.q.here, cli(id, "waiting")) }},
+		{"ended", "failed", "isn't running", false, func(string) { a.live(a.q.here) }},
+		{"deleted", "cancelled", "", false, func(path string) { os.Remove(path) }},
+		{"still busy", "failed", "was still in its turn after 500ms", true, func(string) {}},
+		{"not answering", "failed", "isn't answering", true, func(string) {
 			path, _ := livePath(a.q.here)
-			store.WriteJSON(path, liveMachine{Sessions: []liveEntry{cli(id, "busy")}})
+			store.WriteJSON(path, liveMachine{Sessions: []liveEntry{cli(id, "idle")}})
 		}},
 	} {
 		a.live(a.q.here, cli(id, "busy"))
 		req := appRequest("move", id, a.q.here, "server", strings.Repeat("0", 64))
+		asked := time.Now()
 		a.write(req)
 		a.q.poll()
 		a.until(req.ID, func(e moveEntry) bool { return e.State == "waiting" })
 		c.then(filepath.Join(a.dir, "taken", req.ID+".json"))
 		if e := a.until(req.ID, finished); e.State != c.state || !strings.Contains(e.Error, c.err) {
 			t.Errorf("%s: %+v", c.name, e)
+		}
+		if waited := time.Since(asked); c.waitsItOut && waited < turnWait {
+			t.Errorf("%s: the wait gave up after %s, before its %s were up", c.name, waited, turnWait)
 		}
 	}
 	if !stillOpen(proc.exited) {

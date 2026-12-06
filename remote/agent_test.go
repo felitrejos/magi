@@ -65,8 +65,12 @@ func TestTasksOnAHostThatGetsTheSSHAgentShareOneForwardUntilTheLastIsCollected(t
 	if _, err := collectTask(ids[0], true); err != nil {
 		t.Fatal(err)
 	}
-	if agents := f.agentForwards(); len(agents) != 1 {
-		t.Errorf("after collecting one task, agent forwards = %q, want it kept for the other", agents)
+	records, err := listAgents()
+	if err != nil || len(records) != 1 || !slices.Equal(records[0].Users, ids[1:]) {
+		t.Errorf("after collecting one task, the agent's records are %+v (%v), want it kept for the other task alone", records, err)
+	}
+	if agents, windows := f.agentForwards(), f.rexWindows(); len(agents) != 1 || !strings.Contains(windows, "magi ssh agent · acme") {
+		t.Errorf("after collecting one task, agent forwards = %q and windows %q, want it kept for the other", agents, windows)
 	}
 	if _, err := collectTask(ids[1], true); err != nil {
 		t.Fatal(err)
