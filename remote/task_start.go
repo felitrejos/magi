@@ -57,7 +57,7 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		Command:  spec.Command,
 		Starting: true,
 		Prompt:   spec.Prompt,
-		Dir:      remote.Home() + "/.magi/tasks/" + id,
+		Dir:      taskDir(remote, id),
 		Label:    cmp.Or(label, fmt.Sprintf("%s · %s %s", ws.Name, spec.Kind, id)),
 		Turn:     1,
 		Keep:     spec.Keep,
@@ -251,4 +251,8 @@ func copyProject(local *sh.Local, remote *sh.Remote, ws Workspace, host Host, cl
 	}
 	_, err := sh.RunInput(remote, `cd -- "$1" && f=$(git rev-parse --path-format=absolute --git-path info/exclude) && mkdir -p -- "$(dirname -- "$f")" && cat >> "$f"`, []byte(strings.Join(lines, "\n")+"\n"), checkout)
 	return err
+}
+
+func taskDir(m sh.Machine, id string) string {
+	return m.Home() + "/.magi/tasks/" + id
 }
