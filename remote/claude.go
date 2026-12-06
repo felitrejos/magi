@@ -80,6 +80,13 @@ func (s liveSession) remoteControl() string {
 	return remoteControlLink + *s.BridgeSessionID
 }
 
+func (s liveSession) refusal() string {
+	if s.Entrypoint != "cli" {
+		return "it isn't a terminal claude session"
+	}
+	return ""
+}
+
 func (s liveSession) since() string {
 	switch v := s.ProcStart.(type) {
 	case string:

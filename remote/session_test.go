@@ -373,10 +373,17 @@ func TestArmLeavesASessionThatIsntATerminalSessionWhereItIs(t *testing.T) {
 	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
 	t.Setenv("CLAUDE_PID", strconv.Itoa(os.Getpid()))
 	f.localSession(id, "idle")
-	for _, entrypoint := range []string{`,"entrypoint":"sdk-cli"`, ""} {
-		f.register(f.home, os.Getpid(), `"sessionId":"`+id+`","cwd":"`+f.local+`","status":"idle"`+entrypoint)
-		if err := arm("server", id, "", "", io.Discard); err == nil || !strings.Contains(err.Error(), "isn't a terminal claude session") {
-			t.Errorf("arm with %q gave %v", entrypoint, err)
+	f.register(f.home, os.Getpid(), `"sessionId":"`+id+`","cwd":"`+f.local+`","status":"idle","entrypoint":"sdk-cli"`)
+	if err := arm("server", id, "", "", io.Discard); err == nil || !strings.Contains(err.Error(), "this session can't move: it isn't a terminal claude session") {
+		t.Errorf("arm gave %v", err)
+	}
+}
+
+func TestOnlyASessionStartedWithClaudeInATerminalCanMove(t *testing.T) {
+	for entrypoint, movable := range map[string]bool{"cli": true, "claude-desktop": false, "sdk-cli": false, "claude-vscode": false, "": false} {
+		s := liveSession{fromRegistry: fromRegistry{Entrypoint: entrypoint}}
+		if got := s.refusal() == ""; got != movable {
+			t.Errorf("entrypoint %q: movable %v, want %v (%q)", entrypoint, got, movable, s.refusal())
 		}
 	}
 }

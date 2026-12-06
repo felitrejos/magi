@@ -351,7 +351,7 @@ too, and the card says so.
 The card shows the session's name before this. The watcher doesn't move
 a session that waits on your answer. Answer it, then move it again.
 
-**`isn't a terminal claude session, and magi only moves those`**
+**`can't move: it isn't a terminal claude session`**
 
 magi refused the session. It was started another way, such as by
 `claude rc` or in the Claude app, or Claude Code didn't record how it

@@ -273,7 +273,8 @@ unit on Linux. It runs as you, never as root, and starts at login.
   battery, the last hour of CPU,
   temperature, thermal level and network traffic, and each session's id,
   title, folder, state, how Claude Code says it was started
-  (`entrypoint`, `cli` for the `claude` command), what it waits on,
+  (`entrypoint`, `cli` for the `claude` command), why magi won't move
+  it (`refusal`), what it waits on,
   CPU and its last hour, memory,
   Remote Control link, Claude desktop session id (`hostSession`), Rex
   session and block ids (`rex`), and on macOS the bundle id of the app

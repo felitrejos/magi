@@ -631,12 +631,12 @@ esac
 	for _, s := range readLive(t, "mac").Sessions {
 		var pid int
 		fmt.Sscanf(s.ID[len(s.ID)-12:], "%d", &pid)
-		got[pid] = fmt.Sprintf("%s|%s|%s|%s|%v", s.Entrypoint, s.HostSession, s.TTY, s.App, s.Rex)
+		got[pid] = fmt.Sprintf("%s|%s|%s|%s|%v|%s", s.Entrypoint, s.HostSession, s.TTY, s.App, s.Rex, s.Refusal)
 	}
 	want := map[int]string{
-		desktop: "claude-desktop|local_7cbf||com.anthropic.claudefordesktop|<nil>",
-		ghostty: "cli||/dev/ttys004|com.mitchellh.ghostty|<nil>",
-		alone:   "cli||/dev/ttys010||<nil>",
+		desktop: "claude-desktop|local_7cbf||com.anthropic.claudefordesktop|<nil>|it isn't a terminal claude session",
+		ghostty: "cli||/dev/ttys004|com.mitchellh.ghostty|<nil>|",
+		alone:   "cli||/dev/ttys010||<nil>|",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("sessions run in %v, want %v", got, want)

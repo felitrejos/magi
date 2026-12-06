@@ -131,7 +131,7 @@ struct Snapshots {
                 try await render("tiles-\(kind)-\(scheme == .light ? "light" : "dark")", grid, scheme)
                 let refusals: [[(String, Refusal)]] = [
                     [("homelab", .waiting), ("laptop", .alreadyHere), ("box", .notAnswering("box"))],
-                    [("homelab", .notCLI)],
+                    [("homelab", .cannot("it isn't a terminal claude session"))],
                 ]
                 let refusing = VStack(alignment: .leading, spacing: 6) {
                     Text("Tiles that can't take the dragged session")
@@ -460,7 +460,7 @@ struct Snapshots {
 
     private func movable() -> [String: [String: Any]] {
         machines(sessions: true).mapValues { machine in
-            machine.merging(["sessions": (machine["sessions"] as! [[String: Any]]).map { $0.merging(["entrypoint": "cli"]) { $1 } }]) { $1 }
+            machine.merging(["sessions": (machine["sessions"] as! [[String: Any]]).map { $0.filter { $0.key != "refusal" } }]) { $1 }
         }
     }
 

@@ -389,7 +389,7 @@ func (r *moveRun) reach(ctx context.Context, e end) (m sh.Machine, name string, 
 	return m, e.name, e.host.Roots, nil
 }
 
-func (r *moveRun) refuseNonTerminal() error {
+func (r *moveRun) refuseUnmovable() error {
 	s := liveSession{SessionID: r.Session.ID}
 	if r.Session.Live != nil {
 		s = *r.Session.Live
@@ -400,8 +400,8 @@ func (r *moveRun) refuseNonTerminal() error {
 		}
 		s.Entrypoint = strings.TrimSpace(string(out))
 	}
-	if s.Entrypoint != "cli" {
-		return notATerminalSession(sessionLabel(r.res.From, s))
+	if reason := s.refusal(); reason != "" {
+		return refused(sessionLabel(r.res.From, s), reason)
 	}
 	return nil
 }
@@ -421,7 +421,7 @@ func (r *moveRun) plan() error {
 	if err := refuseUntested(r.from, r.to); err != nil {
 		return err
 	}
-	if err := r.refuseNonTerminal(); err != nil {
+	if err := r.refuseUnmovable(); err != nil {
 		return err
 	}
 	if r.where, err = place(r.to, r.ws, r.toRoots, groupOf(r.ws.MainRoot, r.fromRoots, r.from.Home()), r.Host.Exclude); err != nil {

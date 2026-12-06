@@ -185,7 +185,8 @@ the same, and breaking one needs the major version after it.
   `ssh` is the SSH destination from the Rex host's endpoint. A
   session's `rex` field holds its Rex `block` id. Its
   `entrypoint` field is how Claude Code says the session was
-  started, such as `cli` for the `claude` command.
+  started, such as `cli` for the `claude` command. Its `refusal`
+  field, when present, says why magi won't move the session.
 - The lines of `~/.magi/handoffs.jsonl`, which can gain new fields.
 
 Anything else can change in any release. That includes message wording,

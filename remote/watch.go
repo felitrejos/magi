@@ -422,6 +422,7 @@ type liveEntry struct {
 	RemoteControl string    `json:"remoteControl,omitempty"`
 	HostSession   string    `json:"hostSession,omitempty"`
 	Entrypoint    string    `json:"entrypoint,omitempty"`
+	Refusal       string    `json:"refusal,omitempty"`
 	location
 	CPU        int          `json:"cpu"`
 	MemoryMB   int          `json:"memoryMB"`
@@ -571,7 +572,7 @@ func (w *watcher) sessions() {
 	entries := []liveEntry{}
 	at := map[string]int{}
 	for _, s := range sessions {
-		e := liveEntry{ID: s.SessionID, Title: sessionTitle(s), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.remoteControl(), Entrypoint: s.Entrypoint, location: places[s.PID], pid: s.PID}
+		e := liveEntry{ID: s.SessionID, Title: sessionTitle(s), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.remoteControl(), Entrypoint: s.Entrypoint, Refusal: s.refusal(), location: places[s.PID], pid: s.PID}
 		if s.Entrypoint == "claude-desktop" {
 			e.HostSession = s.HostSessionID
 		}

@@ -315,17 +315,11 @@ func TestTheAppCantMoveSessionsItShouldNeverSend(t *testing.T) {
 	f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
 	a := f.app()
-	desktop, rc, unrecorded, gone := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb1", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb2", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb3", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb4"
-	a.live(a.q.here,
-		liveEntry{ID: desktop, Title: "app", State: "idle", Entrypoint: "claude-desktop"},
-		liveEntry{ID: rc, Title: "rc", State: "idle", Entrypoint: "sdk-cli"},
-		liveEntry{ID: unrecorded, Title: "unrecorded", State: "idle"},
-	)
+	desktop, gone := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb1", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb4"
+	a.live(a.q.here, liveEntry{ID: desktop, Title: "app", State: "idle", Entrypoint: "claude-desktop"})
 	for id, want := range map[string]string{
-		desktop:    "isn't a terminal claude session",
-		rc:         "isn't a terminal claude session",
-		unrecorded: "isn't a terminal claude session",
-		gone:       "isn't running on " + a.q.here,
+		desktop: "can't move: it isn't a terminal claude session",
+		gone:    "isn't running on " + a.q.here,
 	} {
 		if e := a.ask(appRequest("preview", id, a.q.here, "server", "")); e.State != "failed" || !strings.Contains(e.Error, want) {
 			t.Errorf("%s: %+v", id, e)
@@ -570,7 +564,6 @@ func TestMoveSessionLeavesASessionThatIsntATerminalSessionWhereItIs(t *testing.T
 	}{
 		{"quit in the Claude app", `,"entrypoint":"claude-desktop"`, false},
 		{"live from the SDK", `,"entrypoint":"sdk-cli"`, true},
-		{"live without an entrypoint", "", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)

@@ -37,8 +37,8 @@ struct MoveTests {
     }
 
     @Test func refusesEveryMoveTheWatcherWouldRefuse() {
-        func row(_ machine: String = "laptop", state: String = "idle", entrypoint: String? = "cli") -> Row {
-            Row(machine: machine, remote: nil, session: session("s", state: state, entrypoint: entrypoint))
+        func row(_ machine: String = "laptop", state: String = "idle", refusal: String? = nil) -> Row {
+            Row(machine: machine, remote: nil, session: session("s", state: state, refusal: refusal))
         }
         let all: Set = ["laptop", "homelab", "box"]
         #expect(row().refusal(to: "homelab", here: "laptop", answering: all) == nil)
@@ -49,10 +49,8 @@ struct MoveTests {
         #expect(row().refusal(to: "homelab", here: "laptop", answering: ["laptop"]) == .notAnswering("homelab"))
         #expect(row().refusal(to: "homelab", here: "laptop", answering: ["homelab"]) == .notAnswering("laptop"))
         #expect(row(state: "waiting").refusal(to: "homelab", here: "laptop", answering: all) == .waiting)
-        #expect(row(entrypoint: "claude-desktop").refusal(to: "homelab", here: "laptop", answering: all) == .notCLI)
-        #expect(row(entrypoint: "sdk-cli").refusal(to: "homelab", here: "laptop", answering: all) == .notCLI)
-        #expect(row(entrypoint: nil).refusal(to: "homelab", here: "laptop", answering: all) == .notCLI)
-        #expect(row(state: "waiting", entrypoint: nil).refusal(to: "laptop", here: "laptop", answering: all) == .alreadyHere)
+        #expect(row(refusal: "it runs in the app").refusal(to: "homelab", here: "laptop", answering: all) == .cannot("it runs in the app"))
+        #expect(row(state: "waiting", refusal: "it runs in the app").refusal(to: "laptop", here: "laptop", answering: all) == .alreadyHere)
     }
 
     @Test func offersEveryOtherMachineWithTheReasonItRefuses() async throws {

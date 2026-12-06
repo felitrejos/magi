@@ -391,8 +391,8 @@ func (q *requests) takeTurn(req request, e *moveEntry) error {
 	}
 }
 
-func notATerminalSession(label string) error {
-	return fmt.Errorf("%s isn't a terminal claude session, and magi only moves those", label)
+func refused(label, reason string) error {
+	return fmt.Errorf("%s can't move: %s", label, reason)
 }
 
 func (q *requests) check(req request) (liveSession, error) {
@@ -400,9 +400,9 @@ func (q *requests) check(req request) (liveSession, error) {
 	if err != nil {
 		return s, err
 	}
-	switch {
-	case s.Entrypoint != "cli":
-		return s, notATerminalSession(sessionLabel(req.From, s))
+	switch reason := s.refusal(); {
+	case reason != "":
+		return s, refused(sessionLabel(req.From, s), reason)
 	case s.Status == "waiting":
 		return s, fmt.Errorf("%s is waiting on you", sessionLabel(req.From, s))
 	}

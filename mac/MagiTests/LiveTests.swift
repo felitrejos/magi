@@ -105,6 +105,6 @@ struct LiveTests {
     }
 }
 
-func session(_ id: String = "a", state: String = "idle", since: TimeInterval = 0, hostSession: String? = nil, entrypoint: String? = "cli", rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
-    Session(id: id, title: id, folder: "/", state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, entrypoint: entrypoint, rex: rex, app: app, tty: tty)
+func session(_ id: String = "a", state: String = "idle", since: TimeInterval = 0, hostSession: String? = nil, entrypoint: String? = "cli", refusal: String? = nil, rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
+    Session(id: id, title: id, folder: "/", state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, entrypoint: entrypoint, refusal: refusal, rex: rex, app: app, tty: tty)
 }
