@@ -258,6 +258,27 @@ func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatusUnderThisMacsCurr
 	}
 }
 
+func TestStatusLeavesAMoveAloneWhileItsSessionHereIsStillBeingClosed(t *testing.T) {
+	f := newFixture(t)
+	delay := retireDelay
+	retireDelay = time.Second
+	t.Cleanup(func() { retireDelay = delay })
+	id := "0f0f0f0f-1111-2222-3333-123456789019"
+	proc, hook := f.armedToMove(id)
+	var out strings.Builder
+	if err := stopHook(strings.NewReader(hook), &out); err != nil || !strings.Contains(out.String(), "This copy is closing") {
+		t.Fatalf("stop hook: %q, %v", out.String(), err)
+	}
+	if text := f.status(); !strings.Contains(text, "Session 0f0f0f0f is still being closed here after its move to server") {
+		t.Errorf("status while the session here is still being closed:\n%s", text)
+	}
+	select {
+	case <-proc.exited:
+	case <-time.After(10 * time.Second):
+		t.Error("the session here kept running after it was handed off")
+	}
+}
+
 func TestWhenBothCopiesWereUsedStatusWaitsUntilOneIsQuit(t *testing.T) {
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-123456789012"

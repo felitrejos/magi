@@ -217,6 +217,14 @@ func (j *moveJournal) what() string {
 	return fmt.Sprintf("Moving session %s to %s was interrupted", store.ShortID(j.Session), j.To)
 }
 
+func argsOf(pid int) string {
+	if args, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil {
+		return string(args)
+	}
+	args, _ := exec.Command("ps", "-ww", "-o", "args=", "-p", strconv.Itoa(pid)).Output()
+	return string(args)
+}
+
 func recoverMove(id string) recovered {
 	path, err := movePath(id)
 	if err != nil {
@@ -235,7 +243,7 @@ func recoverMove(id string) recovered {
 		return recovered{report: fmt.Sprintf("Checking the interrupted move of session %s failed: %v. magi tries again on its own.", store.ShortID(id), err)}
 	}
 	if j.Retirer > 0 {
-		if args, _ := exec.Command("ps", "-ww", "-o", "args=", "-p", strconv.Itoa(j.Retirer)).Output(); strings.Contains(string(args), path) {
+		if strings.Contains(argsOf(j.Retirer), path) {
 			return recovered{report: fmt.Sprintf("Session %s is still being closed here after its move to %s; magi finishes that on its own.", store.ShortID(id), j.To)}
 		}
 	}

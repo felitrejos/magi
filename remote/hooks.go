@@ -314,5 +314,6 @@ func retire(local sh.Machine, host, sessionID, transcript string, pid int) (int,
 	if err := cmd.Start(); err != nil {
 		return 0, err
 	}
-	return cmd.Process.Pid, cmd.Process.Release()
+	retirer := cmd.Process.Pid
+	return retirer, cmd.Process.Release()
 }
