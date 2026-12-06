@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -334,7 +335,7 @@ func (q *requests) handle(req request) {
 }
 
 func (q *requests) run(req request, e *moveEntry) error {
-	m := Move{Session: remoteSession{ID: req.Session}, Digest: req.Digest}
+	m := Move{Session: harness.Found{ID: req.Session}, Digest: req.Digest}
 	if req.Kind == "preview" {
 		if _, err := q.check(req); err != nil {
 			return err
@@ -395,12 +396,12 @@ func refused(label, reason string) error {
 	return fmt.Errorf("%s can't move: %s", label, reason)
 }
 
-func (q *requests) check(req request) (liveSession, error) {
+func (q *requests) check(req request) (harness.Session, error) {
 	s, err := liveIn(req.From, req.Session)
 	if err != nil {
 		return s, err
 	}
-	switch reason := s.refusal(); {
+	switch reason := s.Refusal; {
 	case reason != "":
 		return s, refused(sessionLabel(req.From, s), reason)
 	case s.Status == "waiting":
@@ -423,7 +424,7 @@ func (q *requests) ready(req request, e *moveEntry) error {
 	return err
 }
 
-func (q *requests) waitForTurn(req request, s liveSession) error {
+func (q *requests) waitForTurn(req request, s harness.Session) error {
 	deadline := time.Now().Add(turnWait)
 	for {
 		time.Sleep(requestEvery)

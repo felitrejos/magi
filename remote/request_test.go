@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -125,7 +126,7 @@ func TestTheAppPreviewsThenMovesASessionToTheListItsYesWasFor(t *testing.T) {
 	a := f.app()
 	proc := a.idleSession(id)
 	preview := a.ask(appRequest("preview", id, a.q.here, "server", ""))
-	if want := agreed(t, pushHere, Move{HostName: "server", Session: remoteSession{ID: id}}).Digest; preview.State != "confirm" || preview.Digest != want || preview.Error != "" || preview.List == nil || !slices.Equal(preview.List.Secrets, []string{".env"}) || !slices.Equal(preview.List.Untracked, []string{"dir with space/untracked.bin"}) {
+	if want := agreed(t, pushHere, Move{HostName: "server", Session: harness.Found{ID: id}}).Digest; preview.State != "confirm" || preview.Digest != want || preview.Error != "" || preview.List == nil || !slices.Equal(preview.List.Secrets, []string{".env"}) || !slices.Equal(preview.List.Untracked, []string{"dir with space/untracked.bin"}) {
 		t.Errorf("preview = %+v, list %+v, want digest %s", preview, preview.List, want)
 	}
 	if !stillOpen(proc.exited) || f.read(f.remote, ".env") != "<missing>" {
@@ -316,7 +317,7 @@ func TestTheAppCantMoveSessionsItShouldNeverSend(t *testing.T) {
 	f.moveHost(fakeClaudeThatStarts)
 	a := f.app()
 	desktop, gone := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb1", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb4"
-	a.live(a.q.here, liveEntry{ID: desktop, Title: "app", State: "idle", Entrypoint: "claude-desktop"})
+	a.live(a.q.here, liveEntry{ID: desktop, Title: "app", State: "idle", Entrypoint: "claude-desktop", Refusal: "it isn't a terminal claude session"})
 	for id, want := range map[string]string{
 		desktop: "can't move: it isn't a terminal claude session",
 		gone:    "isn't running on " + a.q.here,

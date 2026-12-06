@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -73,12 +75,12 @@ func lockMove(sessionID string) (func(), error) {
 	return store.Lock(path, fmt.Errorf("session %s is already being moved", store.ShortID(sessionID)))
 }
 
-func findLocalSession(local *sh.Local, id string) (remoteSession, error) {
+func findLocalSession(local *sh.Local, id string) (harness.Found, error) {
 	s, err := findSession(local, id)
-	if !errors.Is(err, errNoSession) {
+	if !errors.Is(err, harness.ErrNoSession) {
 		return s, err
 	}
-	if live, _ := liveSessions(local); slices.ContainsFunc(live, func(l liveSession) bool { return l.SessionID == id }) {
+	if live, _ := claude.H.Live(local); slices.ContainsFunc(live, func(l harness.Session) bool { return l.ID == id }) {
 		return s, fmt.Errorf("session %s hasn't started a conversation yet, so there's nothing to move", store.ShortID(id))
 	}
 	return s, fmt.Errorf("no Claude Code session %s on %s", id, local.Name())

@@ -23,6 +23,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -495,8 +497,7 @@ func (w *watcher) follow(me string) error {
 				go take(w.name, w.m, line, w.logger)
 			}
 		case kind == "archived":
-			var s liveSession
-			if json.Unmarshal([]byte(rest), &s) == nil && due(kind+" "+s.SessionID) {
+			if s, err := claude.Decode([]byte(rest)); err == nil && due(kind+" "+s.ID) {
 				go endArchived(w.name, w.m, s, w.logger)
 			}
 		default:
@@ -535,20 +536,18 @@ func (w *watcher) hear(line string, now time.Time) {
 }
 
 func (w *watcher) sessions() {
-	var sessions []liveSession
+	var sessions []harness.Session
 	waiting := map[int]string{}
 	places := map[int]location{}
 	for _, line := range w.block {
 		kind, rest, _ := strings.Cut(line, " ")
 		switch kind {
 		case "claude":
-			var s liveSession
-			if json.Unmarshal([]byte(rest), &s) == nil {
+			if s, err := claude.Decode([]byte(rest)); err == nil {
 				sessions = append(sessions, s)
 			}
 		case "waiting":
-			var listed []liveSession
-			json.Unmarshal([]byte(rest), &listed)
+			listed, _ := claude.DecodeList([]byte(rest))
 			for _, s := range listed {
 				waiting[s.PID] = s.WaitingFor
 			}
@@ -572,10 +571,7 @@ func (w *watcher) sessions() {
 	entries := []liveEntry{}
 	at := map[string]int{}
 	for _, s := range sessions {
-		e := liveEntry{ID: s.SessionID, Title: sessionTitle(s), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.remoteControl(), Entrypoint: s.Entrypoint, Refusal: s.refusal(), location: places[s.PID], pid: s.PID}
-		if s.Entrypoint == "claude-desktop" {
-			e.HostSession = s.HostSessionID
-		}
+		e := liveEntry{ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Entrypoint: s.Entrypoint, Refusal: s.Refusal, location: places[s.PID], pid: s.PID}
 		if s.StatusAt > 0 {
 			e.Since = time.UnixMilli(s.StatusAt)
 		}
@@ -883,7 +879,7 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 	progress := func(step string) {
 		logger.Printf("%s: taking session %s back: %s", name, store.ShortID(id), step)
 	}
-	res, err := pullHere(Move{HostName: name, Session: remoteSession{ID: id}, Progress: progress})
+	res, err := pullHere(Move{HostName: name, Session: harness.Found{ID: id}, Progress: progress})
 	if _, asks := errors.AsType[needsYes](err); err == nil || asks {
 		request := `rm -f "$HOME/.magi/wanted/$1.json"`
 		if asks {
@@ -900,21 +896,21 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 	logger.Print(flatten(res.Report()))
 }
 
-func endArchived(name string, m sh.Machine, s liveSession, logger *log.Logger) {
+func endArchived(name string, m sh.Machine, s harness.Session, logger *log.Logger) {
 	taking.RLock()
 	defer taking.RUnlock()
-	out, err := sh.Run(m, sessionScript, "stop", strconv.Itoa(s.PID), s.SessionID, s.since(), m.Claude())
-	if sh.ExitCode(err) == sh.ExitBusy || err == nil && string(out) != "stopped\n" {
+	stopped, err := claude.H.StopIfIdle(m, s)
+	if errors.Is(err, harness.ErrBusy) || err == nil && !stopped {
 		return
 	}
 	if err == nil {
-		err = closeRecordedTab(m, s.SessionID)
+		err = closeRecordedTab(m, s.ID)
 	}
 	if err != nil {
-		logger.Printf("%s: ending session %s, archived in the Claude app, failed: %s", name, store.ShortID(s.SessionID), flatten(err.Error()))
+		logger.Printf("%s: ending session %s, archived in the Claude app, failed: %s", name, store.ShortID(s.ID), flatten(err.Error()))
 		return
 	}
-	logger.Printf("%s: ended session %s: it was archived in the Claude app and idle", name, store.ShortID(s.SessionID))
+	logger.Printf("%s: ended session %s: it was archived in the Claude app and idle", name, store.ShortID(s.ID))
 }
 
 func flatten(s string) string {

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -408,9 +409,9 @@ func moveSession(ctx context.Context, in moveInput) (string, error) {
 	}
 	var out strings.Builder
 	progress := func(step string) {
-		fmt.Fprintf(&out, "Moving session %s to %s: %s\n", store.ShortID(s.SessionID), in.To, step)
+		fmt.Fprintf(&out, "Moving session %s to %s: %s\n", store.ShortID(s.ID), in.To, step)
 	}
-	res, err := moveBetween(here, m.Name, in.To, Move{Session: remoteSession{ID: s.SessionID}, Digest: in.Digest, Out: &out, Progress: progress})
+	res, err := moveBetween(here, m.Name, in.To, Move{Session: harness.Found{ID: s.ID}, Digest: in.Digest, Out: &out, Progress: progress})
 	if yes, ok := errors.AsType[needsYes](err); ok {
 		return fmt.Sprintf("%s%s\nNothing moved: %v. Show the user what goes, naming the untracked and secret files, and after their yes call move_session again with the same session and to, plus digest %s.", out.String(), yes.Copy, err, yes.Copy.Digest()), nil
 	}
@@ -421,28 +422,28 @@ func moveSession(ctx context.Context, in moveInput) (string, error) {
 	return out.String(), nil
 }
 
-func movable(from, here, to string, s liveSession) error {
+func movable(from, here, to string, s harness.Session) error {
 	switch {
 	case from == to:
 		return fmt.Errorf("%s already runs there", sessionLabel(from, s))
 	case from == here && s.PID == callerPID:
 		return fmt.Errorf("%s is this session; to move it, use the handoff skill", sessionLabel(from, s))
 	case s.Status == "busy" || s.Status == "waiting" || from != here && s.Status != "idle":
-		return busySession(s.SessionID)
+		return busySession(s.ID)
 	}
 	return nil
 }
 
-func findQuit(all []machineSessions, id string, notRunning error) (machineSessions, liveSession, error) {
+func findQuit(all []machineSessions, id string, notRunning error) (machineSessions, harness.Session, error) {
 	for _, m := range all {
 		if m.Machine == nil {
 			continue
 		}
 		if _, err := findSession(m.Machine, id); err == nil {
-			return m, liveSession{SessionID: id, Status: "idle"}, nil
+			return m, harness.Session{ID: id, Status: "idle"}, nil
 		}
 	}
-	return machineSessions{}, liveSession{}, notRunning
+	return machineSessions{}, harness.Session{}, notRunning
 }
 
 func said(text string) *mcp.CallToolResult {

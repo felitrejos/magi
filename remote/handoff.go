@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -29,7 +31,7 @@ type Move struct {
 	Host        Host
 	Target      string
 	TargetHost  Host
-	Session     remoteSession
+	Session     harness.Found
 	Note        string
 	Digest      string
 	Preview     bool
@@ -287,7 +289,7 @@ func (r *moveRun) run() error {
 			return r.abandon(err)
 		}
 	}
-	if r.j.Turns, err = turnsIn(r.from, r.Session.Transcript); err != nil {
+	if r.j.Turns, err = claude.H.Turns(r.from, r.Session.Transcript); err != nil {
 		return r.abandon(err)
 	}
 	if r.Out != nil {
@@ -355,7 +357,7 @@ func (r *moveRun) inspect(ctx context.Context) error {
 }
 
 func (r *moveRun) refuseRunningThere() error {
-	running, err := runningThere(r.to, r.Session.ID)
+	running, err := claude.H.RunningThere(r.to, r.Session.ID)
 	if err != nil {
 		return err
 	}
@@ -390,20 +392,15 @@ func (r *moveRun) reach(ctx context.Context, e end) (m sh.Machine, name string, 
 }
 
 func (r *moveRun) refuseUnmovable() error {
-	s := liveSession{SessionID: r.Session.ID}
+	reason, err := claude.H.Refusal(r.from, r.Session)
+	if err != nil || reason == "" {
+		return err
+	}
+	s := harness.Session{ID: r.Session.ID}
 	if r.Session.Live != nil {
 		s = *r.Session.Live
-	} else {
-		out, err := sh.Run(r.from, sessionScript, "entrypoint", r.Session.Transcript)
-		if err != nil {
-			return err
-		}
-		s.Entrypoint = strings.TrimSpace(string(out))
 	}
-	if reason := s.refusal(); reason != "" {
-		return refused(sessionLabel(r.res.From, s), reason)
-	}
-	return nil
+	return refused(sessionLabel(r.res.From, s), reason)
 }
 
 func (r *moveRun) secretPatterns() []string {
@@ -467,8 +464,7 @@ func (r *moveRun) stopHere() error {
 	if r.Session.Live = s.Live; s.Live == nil {
 		return nil
 	}
-	_, err = sh.Run(local, sessionScript, "stop", strconv.Itoa(s.Live.PID), s.ID, s.Live.since(), local.Claude())
-	if sh.ExitCode(err) == sh.ExitBusy {
+	if _, err = claude.H.StopIfIdle(local, *s.Live); errors.Is(err, harness.ErrBusy) {
 		return busySession(s.ID)
 	}
 	return err

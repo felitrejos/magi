@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -198,7 +199,7 @@ func TestARelayThatFailsAfterStoppingTheSessionReopensItOnTheSourceAndKeepsItsFo
 	if err := store.WriteJSON(path, forwardRecord{Session: id, Project: "api", Host: "server", RexSession: "session:1", Window: "window:1", Ports: []int{3000}}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := moveBetween(f.machine().Name(), "server", "box", Move{Session: remoteSession{ID: id}, Digest: f.yes(id[:8], "box"), Out: io.Discard, Progress: f.commitOnRecheck(repo)})
+	_, err := moveBetween(f.machine().Name(), "server", "box", Move{Session: harness.Found{ID: id}, Digest: f.yes(id[:8], "box"), Out: io.Discard, Progress: f.commitOnRecheck(repo)})
 	if err == nil || !strings.HasPrefix(err.Error(), "sync: ") || !strings.Contains(err.Error(), "magi reopened it on server in a Rex tab") {
 		t.Fatalf("err = %v", err)
 	}

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -99,13 +102,13 @@ func TestContractClaudeRegistersALiveSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var live *liveSession
+	var live *harness.Session
 	for deadline := time.Now().Add(20 * time.Second); live == nil && time.Now().Before(deadline); time.Sleep(300 * time.Millisecond) {
-		sessions, err := liveSessions(local)
+		sessions, err := claude.H.Live(local)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if i := slices.IndexFunc(sessions, func(s liveSession) bool { return s.Cwd == dir && s.Status == "busy" }); i >= 0 {
+		if i := slices.IndexFunc(sessions, func(s harness.Session) bool { return s.Cwd == dir && s.Status == "busy" }); i >= 0 {
 			live = &sessions[i]
 		}
 	}
@@ -113,16 +116,16 @@ func TestContractClaudeRegistersALiveSession(t *testing.T) {
 		cmd.Wait()
 		t.Fatalf("claude agents --json never listed a busy session in %s\n%s", dir, out)
 	}
-	if live.PID <= 0 || !store.SessionIDPattern.MatchString(live.SessionID) || live.StartedAt <= 0 {
+	if live.PID <= 0 || !store.SessionIDPattern.MatchString(live.ID) || live.StartedAt <= 0 {
 		t.Errorf("claude agents --json lacks what magi reads: %+v", *live)
 	}
-	if live.since() == "" {
+	if live.Started == "" {
 		t.Errorf("the registry has no procStart for pid %d: %+v", live.PID, *live)
 	}
-	if running, err := runningThere(local, live.SessionID); err != nil || !running {
+	if running, err := claude.H.RunningThere(local, live.ID); err != nil || !running {
 		t.Errorf("runningThere = %v, %v for the live session", running, err)
 	}
-	if _, err := sh.Run(local, sessionScript, "stop", strconv.Itoa(live.PID), live.SessionID, live.since(), local.Claude()); sh.ExitCode(err) != sh.ExitBusy {
+	if _, err := claude.H.StopIfIdle(local, *live); !errors.Is(err, harness.ErrBusy) {
 		t.Errorf("stopping the busy session gave %v, want it refused as busy", err)
 	}
 	probe, err := sh.Run(local, platformScript, local.Claude())
@@ -133,8 +136,8 @@ func TestContractClaudeRegistersALiveSession(t *testing.T) {
 		t.Errorf("the probe counted %d working sessions while one was busy:\n%s", m.Working, probe)
 	}
 	res := finishClaude(t, cmd, out)
-	if res.SessionID != live.SessionID {
-		t.Errorf("registry session %s, reply session %s", live.SessionID, res.SessionID)
+	if res.SessionID != live.ID {
+		t.Errorf("registry session %s, reply session %s", live.ID, res.SessionID)
 	}
 }
 

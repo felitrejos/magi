@@ -1,15 +1,13 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"slices"
-	"strconv"
-	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -21,65 +19,21 @@ var (
 	turnEndPoll = 2 * time.Second
 )
 
-var errNoSession = errors.New("no session")
-
-type remoteSession struct {
-	ID         string
-	Transcript string
-	Cwd        string
-	Live       *liveSession
-}
-
-func findSession(r sh.Machine, id string) (remoteSession, error) {
+func findSession(m sh.Machine, id string) (harness.Found, error) {
 	if !store.SessionIDPattern.MatchString(id) {
-		return remoteSession{}, fmt.Errorf("%q is not a session id", id)
+		return harness.Found{}, fmt.Errorf("%q is not a session id", id)
 	}
-	s := remoteSession{ID: id}
-	out, err := sh.Run(r, sessionScript, "find", id)
-	if err != nil {
-		return s, err
-	}
-	if s.Transcript = strings.TrimSpace(string(out)); s.Transcript == "" {
-		return s, fmt.Errorf("%w %s on %s", errNoSession, id, r.Name())
-	}
-	sessions, err := liveSessions(r)
-	if err != nil {
-		return s, err
-	}
-	for i := range sessions {
-		if sessions[i].SessionID == id && (s.Live == nil || sessions[i].StartedAt > s.Live.StartedAt) {
-			s.Live = &sessions[i]
-		}
-	}
-	if s.Live != nil {
-		s.Cwd = s.Live.Cwd
-		return s, nil
-	}
-	out, err = sh.Run(r, sessionScript, "cwd", s.Transcript)
-	if err != nil {
-		return s, err
-	}
-	for _, line := range slices.Backward(strings.Split(string(out), "\n")) {
-		var record struct {
-			Cwd string `json:"cwd"`
-		}
-		if json.Unmarshal([]byte(line), &record) == nil && record.Cwd != "" {
-			s.Cwd = record.Cwd
-			return s, nil
-		}
-	}
-	return s, fmt.Errorf("couldn't tell which folder session %s on %s ran in", id, r.Name())
+	return claude.H.Find(m, id)
 }
 
-func stopAtTurnEnd(r sh.Machine, s remoteSession, out io.Writer) error {
+func stopAtTurnEnd(r sh.Machine, s harness.Found, out io.Writer) error {
 	if s.Live == nil {
 		return nil
 	}
-	pid := strconv.Itoa(s.Live.PID)
 	told := false
 	for {
-		_, err := sh.Run(r, sessionScript, "stop", pid, s.ID, s.Live.since(), r.Claude())
-		if sh.ExitCode(err) != sh.ExitBusy {
+		_, err := claude.H.StopIfIdle(r, *s.Live)
+		if !errors.Is(err, harness.ErrBusy) {
 			return err
 		}
 		if !told && out != nil {

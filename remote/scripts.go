@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -25,10 +26,8 @@ var (
 	clonesScript string
 	//go:embed scripts/hosts.sh
 	hostsScript string
-	//go:embed scripts/shared.sh
-	sharedScript string
 	//go:embed scripts/session.sh
-	sessionBody string
+	sessionScript string
 	//go:embed scripts/memory.sh
 	memoryScript string
 	//go:embed scripts/retire.sh
@@ -52,8 +51,7 @@ var (
 	//go:embed scripts/unpack.sh
 	unpackScript string
 
-	sessionScript  = sh.ProcScript + sharedScript + sessionBody
-	taskScript     = sh.ProcScript + sharedScript + loadScript + taskBody
-	watchScript    = sh.ProcScript + sharedScript + loadScript + watchBody
+	taskScript     = sh.ProcScript + loadScript + taskBody
+	watchScript    = sh.ProcScript + claude.TranscriptFunctions + loadScript + watchBody
 	platformScript = loadScript + platformBody
 )

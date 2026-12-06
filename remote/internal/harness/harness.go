@@ -1,0 +1,110 @@
+// Package harness describes the coding agents whose sessions magi moves,
+// such as Claude Code, and what magi needs from each of them.
+//
+// Each agent is a [Harness]. Its package knows where the agent keeps its
+// sessions, how to tell whether one is running, and how to stop and resume
+// one. The rest of magi moves sessions only through this interface, so it
+// never depends on one agent's files or commands.
+package harness
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/felitrejos/magi/remote/internal/sh"
+)
+
+// ErrNoSession is wrapped by [Harness.Find] when a machine has no session
+// with the id it was given.
+var ErrNoSession = errors.New("no session")
+
+// ErrBusy is returned by [Harness.StopIfIdle] when the session is in a turn
+// or waiting on the user.
+var ErrBusy = errors.New("busy")
+
+// A Session is a session that is running on a machine, as its harness
+// reports it.
+type Session struct {
+	// Harness is the [Harness.Name] of the agent that runs the session.
+	Harness string
+	ID      string
+	// Name is the title the user or the agent gave the session, if any.
+	Name string
+	Cwd  string
+	// Status is "busy" while the agent works on a turn, "waiting" while it
+	// waits on the user, and "idle" otherwise.
+	Status string
+	// WaitingFor says what a waiting session waits on, such as a
+	// permission prompt, when the agent says so.
+	WaitingFor string
+	// StatusAt is when Status last changed, in Unix milliseconds.
+	StatusAt int64
+	// StartedAt is when the agent started serving the session, in Unix
+	// milliseconds.
+	StartedAt int64
+	// Link opens the session from another device, such as a Remote
+	// Control URL, when the agent has one.
+	Link string
+	// HostSession is the id a desktop app gave the session, when one
+	// hosts it.
+	HostSession string
+	// Entrypoint is how the agent says the session was started, such as
+	// "cli" for Claude Code's claude command.
+	Entrypoint string
+	// Refusal says why magi won't move the session, or is empty when it
+	// may.
+	Refusal string
+	// PID is the process that runs the session, and Started that
+	// process's start time, which tells it apart from a later process with
+	// the same id.
+	PID     int
+	Started string
+}
+
+// Title is the session's name, or its folder's name when it has none.
+func (s Session) Title() string {
+	if s.Name != "" {
+		return s.Name
+	}
+	return s.Cwd[strings.LastIndex(s.Cwd, "/")+1:]
+}
+
+// Found is a session found on a machine, running or not.
+type Found struct {
+	ID string
+	// Transcript is the file the agent keeps the conversation in.
+	Transcript string
+	// Cwd is the folder the session runs in.
+	Cwd string
+	// Live is the running session, or nil when nothing runs it.
+	Live *Session
+}
+
+// A Harness is one coding agent magi moves sessions for.
+type Harness interface {
+	// Name is the agent's short name, such as "claude". magi records it
+	// with each move and uses it to find the agent's program on a machine.
+	Name() string
+	// Live lists the sessions running on m.
+	Live(m sh.Machine) ([]Session, error)
+	// Find finds session id on m, running or not. It wraps ErrNoSession
+	// when m has no such session.
+	Find(m sh.Machine, id string) (Found, error)
+	// Refusal says why magi won't move f, or returns "" when it may.
+	Refusal(m sh.Machine, f Found) (string, error)
+	// RunningThere reports whether anything on m runs session id,
+	// including a process that is still starting it.
+	RunningThere(m sh.Machine, id string) (bool, error)
+	// StopIfIdle stops s unless it is in a turn or waiting on the user, in
+	// which case it returns ErrBusy and leaves s running. It reports
+	// whether it stopped anything: a process that already ended is left
+	// alone.
+	StopIfIdle(m sh.Machine, s Session) (stopped bool, err error)
+	// Stop stops each of sessions that still runs as the process it was
+	// listed with, whatever it is doing.
+	Stop(m sh.Machine, sessions []Session) error
+	// StopAll stops every process on m that runs session id.
+	StopAll(m sh.Machine, id string) error
+	// Turns counts the turns the user started in transcript.
+	Turns(m sh.Machine, transcript string) (int, error)
+}

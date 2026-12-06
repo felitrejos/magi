@@ -1,0 +1,80 @@
+#!/bin/sh
+command=$1
+shift
+
+resuming() {
+  processes | id=" --resume $1" awk '{
+    program = $2
+    if (program ~ /(^|\/)(sh|bash|dash|zsh|node)$/) program = $3
+    sub(/.*\//, "", program)
+    if (program == "claude" && index($0, ENVIRON["id"])) print $1
+  }'
+}
+
+ours() {
+  kill -0 "$1" 2>/dev/null || return 1
+  case $(args_of "$1") in *claude*) same "$1" "$2" ;; *) return 1 ;; esac
+}
+
+case $command in
+  running)
+    id=$1
+    if [ -n "$(resuming "$id")" ]; then exit 10; fi
+    listed=$("$2" agents --json) || exit
+    case $listed in *"\"sessionId\": \"$id\""*) exit 10 ;; esac
+    ;;
+  live)
+    "$1" agents --json || exit
+    for f in "$HOME"/.claude/sessions/*.json; do
+      if [ -f "$f" ]; then printf '\0'; cat "$f"; fi
+    done
+    ;;
+  transcript)
+    if [ ! -f "$1" ]; then
+      echo "the session's transcript $1 isn't there" >&2
+      exit 1
+    fi
+    sidecar=${1%.jsonl}
+    if [ -d "$sidecar" ]; then echo sidecar; fi
+    if [ -d "$sidecar/subagents" ]; then echo subagents; fi
+    ;;
+  find)
+    newest_transcript "$1"
+    ;;
+  cwd)
+    grep -F '"cwd":"' "$1" | tail -n 20
+    ;;
+  stop)
+    pid=$1 id=$2 since=$3
+    ours "$pid" "$since" || exit 0
+    listed=$("$4" agents --json) || exit
+    status=$(printf '%s\n' "$listed" | awk -v pid="$pid," '$1 == "\"pid\":" { mine = $2 == pid } mine && $1 == "\"status\":" { print $2; exit }')
+    case $status in '"busy"'* | '"waiting"'*) exit 10 ;; esac
+    end "$pid" || exit
+    if [ -n "$(resuming "$id")" ]; then
+      echo "another process is still running this session" >&2
+      exit 1
+    fi
+    echo stopped
+    ;;
+  kill)
+    for pid in $(resuming "$1"); do kill -TERM "$pid"; done
+    ;;
+  end)
+    while [ $# -gt 1 ]; do
+      if ours "$1" "$2"; then end "$1" || exit; fi
+      shift 2
+    done
+    ;;
+  entrypoint)
+    found=$(sed -n 's/.*"entrypoint":"\([^"]*\)".*/\1/p' "$1") || exit
+    printf '%s\n' "$found" | tail -n 1
+    ;;
+  turns)
+    if [ -f "$1" ]; then
+      grep -F '"type":"user"' "$1" | grep -cv -e '"tool_result"' -e '"isMeta":true' -e '"type":"progress"' -e '\[magi\] This session was just handed off' || true
+    else
+      echo 0
+    fi
+    ;;
+esac

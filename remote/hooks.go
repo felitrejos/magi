@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -69,12 +71,12 @@ func arm(hostName, sessionID, note, digest string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	live, err := liveSessions(local)
+	live, err := claude.H.Live(local)
 	if err != nil {
 		return err
 	}
-	if i := slices.IndexFunc(live, func(s liveSession) bool { return s.PID == pid }); i >= 0 && live[i].refusal() != "" {
-		return refused("this session", live[i].refusal())
+	if i := slices.IndexFunc(live, func(s harness.Session) bool { return s.PID == pid }); i >= 0 && live[i].Refusal != "" {
+		return refused("this session", live[i].Refusal)
 	}
 	list, err := describeSession(local, to, host, sessionID)
 	if err != nil {
@@ -172,7 +174,7 @@ func stopHook(in io.Reader, out io.Writer) error {
 	res, err := moveHere(ctx, Move{
 		Kind:      "push",
 		HostName:  a.Host,
-		Session:   remoteSession{ID: input.SessionID, Transcript: input.TranscriptPath, Cwd: input.Cwd},
+		Session:   harness.Found{ID: input.SessionID, Transcript: input.TranscriptPath, Cwd: input.Cwd},
 		Note:      stillRunning(a.Note, input.BackgroundTasks),
 		Digest:    a.Digest,
 		RetirePID: a.PID,

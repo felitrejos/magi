@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -118,7 +119,7 @@ func TestWatchTakesBackASessionTheServerAsksItTo(t *testing.T) {
 func TestAPullWithoutLocalRootsSaysSoBeforeLookingOnTheServer(t *testing.T) {
 	f := newFixture(t)
 	f.config("[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
-	_, err := pullHere(Move{HostName: "server", Session: remoteSession{ID: "0f0f0f0f-1111-2222-3333-777777777779"}, Out: io.Discard})
+	_, err := pullHere(Move{HostName: "server", Session: harness.Found{ID: "0f0f0f0f-1111-2222-3333-777777777779"}, Out: io.Discard})
 	if err == nil || !strings.Contains(err.Error(), "local_roots isn't set") {
 		t.Fatalf("err = %v, want the missing local_roots named", err)
 	}
@@ -144,7 +145,7 @@ func TestATakenBackSessionGetsTheNoteItsLastTurnLeft(t *testing.T) {
 		request("dev server on :3000; still running when the turn ended: pnpm dev")
 		live("idle")
 	}}
-	if _, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}, Out: turnEnds})); err != nil {
+	if _, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: harness.Found{ID: id}, Out: turnEnds})); err != nil {
 		t.Fatal(err)
 	}
 	if turnEnds.then != nil {
@@ -271,7 +272,7 @@ func TestAPullSucceedsWhenRemoteControlIsSlowToComeUp(t *testing.T) {
 	t.Cleanup(func() { launchBudget = budget })
 	id := "0f0f0f0f-1111-2222-3333-999999999989"
 	there := f.sessionToTakeBack("#!/bin/sh\n"+fakeAgents+"exec sleep 60\n", id)
-	res, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard}))
+	res, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard}))
 	if message := res.Report(); err != nil || !strings.Contains(message, "Brought session 0f0f0f0f back from server") || !strings.Contains(message, "Remote Control") {
 		t.Fatalf("message %q, err %v", message, err)
 	}
@@ -288,7 +289,7 @@ func TestAPulledSessionOpensTrustedLikeTheFolderItLeftAndRunsTheProjectsSetupHer
 	f.sessionToTakeBack(fakeClaudeThatStarts, id)
 	f.write(filepath.Join(f.home, "server"), ".claude.json", `{"projects":{"`+f.remote+`":{"hasTrustDialogAccepted":true}}}`)
 	f.write(f.home, ".claude.json", `{}`)
-	if _, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard})); err != nil {
+	if _, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard})); err != nil {
 		t.Fatal(err)
 	}
 	if trusted, err := isTrusted(f.machine(), f.local); err != nil || !trusted {

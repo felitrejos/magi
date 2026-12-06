@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -1143,11 +1144,11 @@ func TestTheScanReportsOnlyIdleSessionsWhoseRemoteControlTheAppEnded(t *testing.
 	reported := map[string]bool{}
 	for _, line := range sessionsOnce(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")) {
 		if entry, ok := strings.CutPrefix(line, "archived "); ok {
-			var s liveSession
-			if err := json.Unmarshal([]byte(entry), &s); err != nil {
+			s, err := claude.Decode([]byte(entry))
+			if err != nil {
 				t.Fatalf("unreadable report %q: %v", line, err)
 			}
-			reported[s.SessionID] = true
+			reported[s.ID] = true
 		}
 	}
 	for i, s := range sessions {

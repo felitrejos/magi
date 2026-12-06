@@ -14,7 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/felitrejos/magi/remote/internal/sh"
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -70,7 +71,7 @@ func TestMoveRefusesUnknownSessionsBeforeReachingTheHost(t *testing.T) {
 		"0f0f0f0f-1111-2222-3333-777777777777": "no Claude Code session 0f0f0f0f-1111-2222-3333-777777777777",
 		"not-an-id":                            "is not a Claude session id",
 	} {
-		if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), want) || strings.HasPrefix(err.Error(), "inspect") {
+		if _, err := pushHere(Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), want) || strings.HasPrefix(err.Error(), "inspect") {
 			t.Errorf("%s: err = %v, want %q", id, err, want)
 		}
 	}
@@ -85,7 +86,7 @@ func TestASessionBeingMovedIsntMovedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unlock()
-	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), "already being moved") {
+	if _, err := pushHere(Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), "already being moved") {
 		t.Errorf("err = %v, want the move refused while the session is being moved", err)
 	}
 }
@@ -93,8 +94,8 @@ func TestASessionBeingMovedIsntMovedAgain(t *testing.T) {
 func TestAReusedPidIsNotStopped(t *testing.T) {
 	f := newFixture(t)
 	proc, _ := f.localSession("0f0f0f0f-1111-2222-3333-dddddddddddd", "idle")
-	s := liveSession{PID: proc.pid, fromRegistry: fromRegistry{ProcStart: "Mon Jan  1 00:00:00 2001"}}
-	if _, err := sh.Run(f.machine(), sessionScript, "stop", strconv.Itoa(s.PID), "0f0f0f0f-1111-2222-3333-dddddddddddd", s.since(), "claude"); err != nil {
+	s := harness.Session{ID: "0f0f0f0f-1111-2222-3333-dddddddddddd", PID: proc.pid, Started: "Mon Jan  1 00:00:00 2001"}
+	if _, err := claude.H.StopIfIdle(f.machine(), s); err != nil {
 		t.Fatal(err)
 	}
 	if !alive(proc.pid) {
@@ -104,11 +105,11 @@ func TestAReusedPidIsNotStopped(t *testing.T) {
 
 func TestASessionLeftUnreapedCountsAsStopped(t *testing.T) {
 	f := newFixture(t)
-	claude := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(claude, []byte("#!/bin/sh\nwhile :; do sleep 1; done\n"), 0o755); err != nil {
+	program := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\nwhile :; do sleep 1; done\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	parent := exec.Command("sh", "-c", `"$1" & echo $!; exec sleep 60`, "sh", claude)
+	parent := exec.Command("sh", "-c", `"$1" & echo $!; exec sleep 60`, "sh", program)
 	parent.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	out, err := parent.StdoutPipe()
 	if err != nil {
@@ -128,7 +129,7 @@ func TestASessionLeftUnreapedCountsAsStopped(t *testing.T) {
 		t.Fatalf("claude %q isn't running before the stop: %v", pid, err)
 	}
 	t.Cleanup(func() { syscall.Kill(n, syscall.SIGKILL) })
-	if _, err := sh.Run(f.machine(), sessionScript, "end", pid, ""); err != nil {
+	if err := claude.H.Stop(f.machine(), []harness.Session{{PID: n}}); err != nil {
 		t.Fatal(err)
 	}
 	if alive(n) {
@@ -233,7 +234,7 @@ func TestAMoveThatFailsAfterStoppingTheSessionReopensItHere(t *testing.T) {
 	id := "6f6f6f6f-1111-2222-3333-444444444444"
 	f.clone(f.remote)
 	f.localSession(id, "idle")
-	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: f.commitOnRecheck(f.remote)}); err == nil || !strings.HasPrefix(err.Error(), "sync: ") || !strings.Contains(err.Error(), "magi reopened it here in a Rex tab") {
+	if _, err := pushHere(Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard, Progress: f.commitOnRecheck(f.remote)}); err == nil || !strings.HasPrefix(err.Error(), "sync: ") || !strings.Contains(err.Error(), "magi reopened it here in a Rex tab") {
 		t.Fatalf("err = %v", err)
 	}
 	if !strings.Contains(f.rexWindows(), "claude") || journaled(id) {
@@ -279,7 +280,7 @@ func TestAMoveWhoseListChangesWhileTheSessionStopsIsRefusedBeforeCopyingAndReope
 			f.write(f.local, "new-notes.txt", "written as the session stopped")
 		}
 	}
-	m := agreed(t, pushHere, Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: addFile})
+	m := agreed(t, pushHere, Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard, Progress: addFile})
 	_, err := pushHere(m)
 	if yes, ok := errors.AsType[needsYes](err); !ok || !strings.Contains(err.Error(), "what goes changed since the user's yes") || !strings.Contains(err.Error(), "magi reopened it here in a Rex tab") || !slices.Contains(yes.Copy.Untracked, "new-notes.txt") {
 		t.Fatalf("err = %v", err)
@@ -301,7 +302,7 @@ func TestAMoveNoLongerWantedStopsNothing(t *testing.T) {
 	quit := "6f6f6f6f-1111-2222-3333-bbbbbbbbbbbb"
 	f.quitSession(f.home, f.local, quit)
 	for _, session := range []string{id, quit} {
-		_, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: session}, StillWanted: func() error { return errCancelled }})
+		_, err := pushHere(Move{HostName: "server", Session: harness.Found{ID: session}, StillWanted: func() error { return errCancelled }})
 		if !errors.Is(err, errCancelled) || journaled(session) {
 			t.Errorf("%s: err = %v, journaled %v", session, err, journaled(session))
 		}
@@ -337,7 +338,7 @@ func TestAMoveInspectsOnceAndStopsTheSessionThatRunsWhenItStops(t *testing.T) {
 			recorded = journaled(id) && stillOpen(second.exited)
 		}
 	}
-	if _, err := pushHere(Move{HostName: "server", Session: remoteSession{ID: id}, Out: io.Discard, Progress: progress}); err != nil {
+	if _, err := pushHere(Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard, Progress: progress}); err != nil {
 		t.Fatal(err)
 	}
 	if len(steps) < 5 || strings.Join(steps[:5], " ") != "inspect confirm stop recheck sync" || !recorded {

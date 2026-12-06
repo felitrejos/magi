@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -103,11 +105,11 @@ func (f *fixture) status() string {
 
 func (f *fixture) runsOnServer(id string) bool {
 	f.t.Helper()
-	sessions, err := liveSessions(f.remoteHost())
+	sessions, err := claude.H.Live(f.remoteHost())
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return slices.ContainsFunc(sessions, func(s liveSession) bool { return s.SessionID == id })
+	return slices.ContainsFunc(sessions, func(s harness.Session) bool { return s.ID == id })
 }
 
 func TestStatusLeavesOneCopyWhereverTheStopHookWasKilled(t *testing.T) {
@@ -185,7 +187,7 @@ func TestAMoveWhoseUndoCantReachTheHostIsSettledOnceItAnswers(t *testing.T) {
 	if out := f.status(); !strings.Contains(out, "magi can't reach server") || !journaled(id) || !strings.Contains(f.rexWindows(), "claude") {
 		t.Fatalf("with the network down:\n%s", out)
 	}
-	if _, err := pushHere(Move{HostName: "other", Session: remoteSession{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), "magi can't reach server") || !journaled(id) {
+	if _, err := pushHere(Move{HostName: "other", Session: harness.Found{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), "magi can't reach server") || !journaled(id) {
 		t.Fatalf("a move to another host went ahead: %v", err)
 	}
 	if err := os.Remove(down); err != nil {
@@ -216,7 +218,7 @@ func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatusUnderThisMacsCurr
 			f := newFixture(t)
 			id := "0f0f0f0f-1111-2222-3333-123456789011"
 			there := f.sessionToTakeBack(fakeClaude, id)
-			yes := agreed(t, pullHere, Move{HostName: "server", Session: remoteSession{ID: id}})
+			yes := agreed(t, pullHere, Move{HostName: "server", Session: harness.Found{ID: id}})
 			f.cutOff(id, "retire", "", "pull", "server", id, yes.Digest)
 			if name == "renamed since" {
 				path, _ := movePath(id)

@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -125,7 +127,7 @@ func TestStopSessionStopsOnlyClaudeAndNotAnotherProgramNamingTheSession(t *testi
 	sessionID := "11111111-2222-3333-4444-555555555555"
 	other := running(t, "tail", "--resume", sessionID).exited
 	session := running(t, "claude", "--resume", sessionID).exited
-	if err := stopSession(f.remoteHost(), sessionID); err != nil {
+	if err := claude.H.StopAll(f.remoteHost(), sessionID); err != nil {
 		t.Fatalf("stopSession failed: %v", err)
 	}
 	select {
@@ -138,7 +140,7 @@ func TestStopSessionStopsOnlyClaudeAndNotAnotherProgramNamingTheSession(t *testi
 		t.Fatal("another program naming the session was killed too")
 	case <-time.After(300 * time.Millisecond):
 	}
-	if running, err := runningThere(f.remoteHost(), sessionID); err != nil || running {
+	if running, err := claude.H.RunningThere(f.remoteHost(), sessionID); err != nil || running {
 		t.Errorf("runningThere = %v, %v with only the other program left", running, err)
 	}
 }
@@ -268,7 +270,7 @@ func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	}()
 	var out strings.Builder
 	started := time.Now()
-	if err := stopAtTurnEnd(f.remoteHost(), remoteSession{ID: id, Live: &liveSession{PID: fake.pid}}, &out); err != nil {
+	if err := stopAtTurnEnd(f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: fake.pid}}, &out); err != nil {
 		t.Fatal(err)
 	}
 	if time.Since(started) < 500*time.Millisecond || !strings.Contains(out.String(), "Waiting") {
@@ -281,7 +283,7 @@ func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	}
 
 	other := sleeping(t)
-	if err := stopAtTurnEnd(f.remoteHost(), remoteSession{ID: id, Live: &liveSession{PID: other}}, &out); err != nil {
+	if err := stopAtTurnEnd(f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: other}}, &out); err != nil {
 		t.Fatal(err)
 	}
 	if !alive(other) {
@@ -376,15 +378,6 @@ func TestArmLeavesASessionThatIsntATerminalSessionWhereItIs(t *testing.T) {
 	f.register(f.home, os.Getpid(), `"sessionId":"`+id+`","cwd":"`+f.local+`","status":"idle","entrypoint":"sdk-cli"`)
 	if err := arm("server", id, "", "", io.Discard); err == nil || !strings.Contains(err.Error(), "this session can't move: it isn't a terminal claude session") {
 		t.Errorf("arm gave %v", err)
-	}
-}
-
-func TestOnlyASessionStartedWithClaudeInATerminalCanMove(t *testing.T) {
-	for entrypoint, movable := range map[string]bool{"cli": true, "claude-desktop": false, "sdk-cli": false, "claude-vscode": false, "": false} {
-		s := liveSession{fromRegistry: fromRegistry{Entrypoint: entrypoint}}
-		if got := s.refusal() == ""; got != movable {
-			t.Errorf("entrypoint %q: movable %v, want %v (%q)", entrypoint, got, movable, s.refusal())
-		}
 	}
 }
 

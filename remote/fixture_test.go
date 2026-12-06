@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -558,12 +559,12 @@ func (f *fixture) handoffToServer(id string) Move {
 		Kind:     "push",
 		HostName: "server",
 		Host:     serverHost(f.tool("claude", fakeClaudeThatStarts)),
-		Session:  remoteSession{ID: id, Transcript: f.quitSession(f.home, f.local, id), Cwd: f.local},
+		Session:  harness.Found{ID: id, Transcript: f.quitSession(f.home, f.local, id), Cwd: f.local},
 	}
 }
 
 func takeBack(id string, host Host) Move {
-	return Move{Kind: "pull", HostName: "server", Host: host, Session: remoteSession{ID: id}, Out: io.Discard}
+	return Move{Kind: "pull", HostName: "server", Host: host, Session: harness.Found{ID: id}, Out: io.Discard}
 }
 
 func (f *fixture) moved(m Move) Result {
@@ -622,12 +623,12 @@ func TestMain(m *testing.M) {
 		os.Args = append([]string{"magi"}, strings.Fields(args)...)
 		switch os.Args[1] {
 		case "pull":
-			pullHere(Move{HostName: os.Args[2], Session: remoteSession{ID: os.Args[3]}, Digest: os.Args[4], Out: os.Stdout})
+			pullHere(Move{HostName: os.Args[2], Session: harness.Found{ID: os.Args[3]}, Digest: os.Args[4], Out: os.Stdout})
 		case "relay":
 			local, _ := sh.NewLocal(context.Background())
-			moveBetween(local.Name(), os.Args[3], os.Args[4], Move{Session: remoteSession{ID: os.Args[2]}, Digest: os.Args[5], Out: os.Stdout})
+			moveBetween(local.Name(), os.Args[3], os.Args[4], Move{Session: harness.Found{ID: os.Args[2]}, Digest: os.Args[5], Out: os.Stdout})
 		case "move":
-			pushHere(Move{HostName: os.Args[3], Session: remoteSession{ID: os.Args[2]}, Out: os.Stdout})
+			pushHere(Move{HostName: os.Args[3], Session: harness.Found{ID: os.Args[2]}, Out: os.Stdout})
 		default:
 			main()
 		}

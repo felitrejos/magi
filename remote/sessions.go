@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -20,7 +22,7 @@ const maxDiff = 60_000
 type machineSessions struct {
 	Name     string
 	Machine  sh.Machine
-	Sessions []liveSession
+	Sessions []harness.Session
 	Err      error
 }
 
@@ -51,7 +53,7 @@ func everySession(ctx context.Context) ([]machineSessions, error) {
 				}
 				m.Machine = r
 			}
-			m.Sessions, m.Err = liveSessions(m.Machine)
+			m.Sessions, m.Err = claude.H.Live(m.Machine)
 			m.Machine = m.Machine.With(ctx)
 		})
 	}
@@ -99,8 +101,8 @@ func describeSessions(all []machineSessions) string {
 		}
 		fmt.Fprintf(&b, "%s:\n", m.Name)
 		for _, s := range m.Sessions {
-			line := fmt.Sprintf("  %s  %s  %s  %s", store.ShortID(s.SessionID), sessionTitle(s), s.Status+waitingOn(s), s.Cwd)
-			if link := s.remoteControl(); link != "" {
+			line := fmt.Sprintf("  %s  %s  %s  %s", store.ShortID(s.ID), s.Title(), s.Status+waitingOn(s), s.Cwd)
+			if link := s.Link; link != "" {
 				line += "  " + link
 			}
 			fmt.Fprintln(&b, line)
@@ -109,31 +111,24 @@ func describeSessions(all []machineSessions) string {
 	return b.String()
 }
 
-func sessionTitle(s liveSession) string {
-	if s.Name != "" {
-		return s.Name
-	}
-	return baseName(s.Cwd)
+func sessionLabel(machine string, s harness.Session) string {
+	return s.Title() + " (" + store.ShortID(s.ID) + ") on " + machine
 }
 
-func sessionLabel(machine string, s liveSession) string {
-	return sessionTitle(s) + " (" + store.ShortID(s.SessionID) + ") on " + machine
-}
-
-func waitingOn(s liveSession) string {
+func waitingOn(s harness.Session) string {
 	if s.WaitingFor == "" {
 		return ""
 	}
 	return " (" + s.WaitingFor + ")"
 }
 
-func findAnySession(all []machineSessions, query string) (machineSessions, liveSession, error) {
+func findAnySession(all []machineSessions, query string) (machineSessions, harness.Session, error) {
 	var matches []string
 	var foundOn machineSessions
-	var found liveSession
+	var found harness.Session
 	for _, m := range all {
 		for _, s := range m.Sessions {
-			if strings.HasPrefix(s.SessionID, query) || len(query) >= 4 && strings.Contains(strings.ToLower(sessionTitle(s)), strings.ToLower(query)) {
+			if strings.HasPrefix(s.ID, query) || len(query) >= 4 && strings.Contains(strings.ToLower(s.Title()), strings.ToLower(query)) {
 				matches = append(matches, sessionLabel(m.Name, s))
 				foundOn, found = m, s
 			}
@@ -165,7 +160,7 @@ func waitSession(query string, every time.Duration) (string, error) {
 		}
 		found := false
 		for _, o := range all {
-			if _, now, err := findAnySession([]machineSessions{o}, s.SessionID); err == nil && (!found || now.Status == "busy") {
+			if _, now, err := findAnySession([]machineSessions{o}, s.ID); err == nil && (!found || now.Status == "busy") {
 				m, s, found = o, now, true
 			}
 		}
@@ -187,7 +182,7 @@ func waitSession(query string, every time.Duration) (string, error) {
 	return sessionLabel(m.Name, s) + " is " + s.Status + ".", nil
 }
 
-func sessionDiff(m sh.Machine, s liveSession) (string, error) {
+func sessionDiff(m sh.Machine, s harness.Session) (string, error) {
 	out, err := sh.Run(m, sessionScript, "diff", s.Cwd)
 	if err != nil {
 		return "", err
@@ -204,22 +199,22 @@ func sessionDiff(m sh.Machine, s liveSession) (string, error) {
 
 var errNotRunning = errors.New("isn't running")
 
-func liveIn(machine, id string) (liveSession, error) {
+func liveIn(machine, id string) (harness.Session, error) {
 	path, err := livePath(machine)
 	if err != nil {
-		return liveSession{}, err
+		return harness.Session{}, err
 	}
 	var live liveMachine
 	if err := store.ReadJSON(path, &live); err != nil {
-		return liveSession{}, err
+		return harness.Session{}, err
 	}
 	if !live.Answering {
-		return liveSession{}, fmt.Errorf("%s isn't answering", machine)
+		return harness.Session{}, fmt.Errorf("%s isn't answering", machine)
 	}
 	for _, s := range live.Sessions {
 		if s.ID == id {
-			return liveSession{SessionID: s.ID, Name: s.Title, Cwd: s.Folder, Status: s.State, fromRegistry: fromRegistry{Entrypoint: s.Entrypoint}}, nil
+			return harness.Session{ID: s.ID, Name: s.Title, Cwd: s.Folder, Status: s.State, Entrypoint: s.Entrypoint, Refusal: s.Refusal}, nil
 		}
 	}
-	return liveSession{}, fmt.Errorf("session %s %w on %s", store.ShortID(id), errNotRunning, machine)
+	return harness.Session{}, fmt.Errorf("session %s %w on %s", store.ShortID(id), errNotRunning, machine)
 }

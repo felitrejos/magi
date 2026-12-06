@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -38,7 +39,7 @@ func sessionFiles(m sh.Machine, transcriptPath string) (sessionFileSet, error) {
 	set := sessionFileSet{Dir: filepath.Dir(transcriptPath)}
 	name := filepath.Base(transcriptPath)
 	sidecar := strings.TrimSuffix(name, ".jsonl")
-	out, err := sh.Run(m, sessionScript, "transcript", transcriptPath)
+	out, err := sh.Run(m, claude.Script, "transcript", transcriptPath)
 	if err != nil {
 		return set, err
 	}
@@ -52,75 +53,6 @@ func sessionFiles(m sh.Machine, transcriptPath string) (sessionFileSet, error) {
 		}
 	}
 	return set, nil
-}
-
-type liveSession struct {
-	PID           int    `json:"pid"`
-	SessionID     string `json:"sessionId"`
-	Cwd           string `json:"cwd"`
-	StartedAt     int64  `json:"startedAt"`
-	Status        string `json:"status"`
-	WaitingFor    string `json:"waitingFor"`
-	Name          string `json:"name"`
-	StatusAt      int64  `json:"statusUpdatedAt"`
-	HostSessionID string `json:"hostSessionId"`
-	fromRegistry
-}
-
-type fromRegistry struct {
-	Entrypoint      string  `json:"entrypoint"`
-	BridgeSessionID *string `json:"bridgeSessionId"`
-	ProcStart       any     `json:"procStart"`
-}
-
-func (s liveSession) remoteControl() string {
-	if s.BridgeSessionID == nil || *s.BridgeSessionID == "" {
-		return ""
-	}
-	return remoteControlLink + *s.BridgeSessionID
-}
-
-func (s liveSession) refusal() string {
-	if s.Entrypoint != "cli" {
-		return "it isn't a terminal claude session"
-	}
-	return ""
-}
-
-func (s liveSession) since() string {
-	switch v := s.ProcStart.(type) {
-	case string:
-		return v
-	case float64:
-		return strconv.FormatFloat(v, 'f', -1, 64)
-	}
-	return ""
-}
-
-func liveSessions(m sh.Machine) ([]liveSession, error) {
-	out, err := sh.Run(m, sessionScript, "live", m.Claude())
-	if err != nil {
-		return nil, err
-	}
-	listed, registry, _ := bytes.Cut(out, []byte{0})
-	var sessions []liveSession
-	if err := json.Unmarshal(listed, &sessions); err != nil {
-		return nil, fmt.Errorf("unreadable claude agents --json on %s: %w", m.Name(), err)
-	}
-	entries := map[int]fromRegistry{}
-	for _, file := range splitNull(registry) {
-		var entry struct {
-			PID int `json:"pid"`
-			fromRegistry
-		}
-		if json.Unmarshal([]byte(file), &entry) == nil {
-			entries[entry.PID] = entry.fromRegistry
-		}
-	}
-	for i := range sessions {
-		sessions[i].fromRegistry = entries[sessions[i].PID]
-	}
-	return sessions, nil
 }
 
 func splitNull(out []byte) []string {
@@ -145,17 +77,15 @@ func clock(m sh.Machine) (time.Time, error) {
 	return time.Unix(seconds, 0), nil
 }
 
-const remoteControlLink = "https://claude.ai/code/"
-
 func waitForRemoteControl(m sh.Machine, sessionID string, launchedAt time.Time) (string, error) {
 	notBefore := launchedAt.Add(-10 * time.Second).UnixMilli()
 	for {
-		sessions, err := liveSessions(m)
+		sessions, err := claude.H.Live(m)
 		if err != nil && m.Context().Err() == nil {
 			return "", err
 		}
 		for _, s := range sessions {
-			if link := s.remoteControl(); s.SessionID == sessionID && s.StartedAt >= notBefore && link != "" {
+			if link := s.Link; s.ID == sessionID && s.StartedAt >= notBefore && link != "" {
 				return link, nil
 			}
 		}
@@ -165,14 +95,6 @@ func waitForRemoteControl(m sh.Machine, sessionID string, launchedAt time.Time) 
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
-}
-
-func runningThere(m sh.Machine, sessionID string) (bool, error) {
-	_, err := sh.Run(m, sessionScript, "running", sessionID, m.Claude())
-	if sh.ExitCode(err) == sh.ExitBusy {
-		return true, nil
-	}
-	return false, err
 }
 
 func markMoved(m sh.Machine, sessionID, host string) error {
@@ -202,11 +124,6 @@ func claudeTranscript(home, dir, sessionID string) (string, error) {
 func claudeProject(home, dir string) (string, error) {
 	slug, err := projectSlug(dir)
 	return home + "/.claude/projects/" + slug, err
-}
-
-func stopSession(m sh.Machine, sessionID string) error {
-	_, err := sh.Run(m, sessionScript, "kill", sessionID)
-	return err
 }
 
 func isTrusted(m sh.Machine, dir string) (bool, error) {

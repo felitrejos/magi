@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -80,18 +82,6 @@ func (j *moveJournal) reached(steps ...string) bool {
 	return slices.Contains(steps, j.Step)
 }
 
-func turnsIn(m sh.Machine, transcript string) (int, error) {
-	out, err := sh.Run(m, sessionScript, "turns", transcript)
-	if err != nil {
-		return 0, err
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil {
-		return 0, fmt.Errorf("unexpected turn count %q from %s", out, m.Name())
-	}
-	return n, nil
-}
-
 func retireCopy(from, to sh.Machine, toName, id, transcript string, ws Workspace, exclude []string) []error {
 	return []error{settle(from, ws, exclude), retireTranscript(from, transcript, toName), markMoved(from, id, toName), clearMoved(to, id)}
 }
@@ -102,7 +92,7 @@ type sessionCopy struct {
 	name       string
 	dir        string
 	transcript string
-	procs      []string
+	procs      []harness.Session
 	used       bool
 	unreached  error
 }
@@ -126,16 +116,16 @@ func (c *sessionCopy) running() bool {
 }
 
 func (c *sessionCopy) look(j *moveJournal) error {
-	sessions, err := liveSessions(c.m)
+	sessions, err := claude.H.Live(c.m)
 	if err != nil {
 		return err
 	}
 	for _, s := range sessions {
-		if s.SessionID == j.Session {
-			c.procs = append(c.procs, strconv.Itoa(s.PID), s.since())
+		if s.ID == j.Session {
+			c.procs = append(c.procs, s)
 		}
 	}
-	turns, err := turnsIn(c.m, c.transcript)
+	turns, err := claude.H.Turns(c.m, c.transcript)
 	c.used = turns > j.Turns
 	return err
 }
@@ -144,8 +134,7 @@ func (c *sessionCopy) stop() error {
 	if !c.running() {
 		return nil
 	}
-	_, err := sh.Run(c.m, sessionScript, append([]string{"end"}, c.procs...)...)
-	return err
+	return claude.H.Stop(c.m, c.procs)
 }
 
 type recovery struct {
@@ -396,7 +385,7 @@ func (r *recovery) undo() (string, error) {
 		return "", err
 	}
 	if to.procs == nil && !to.here {
-		if err := stopSession(to.m, j.Session); err != nil {
+		if err := claude.H.StopAll(to.m, j.Session); err != nil {
 			return "", err
 		}
 	}
