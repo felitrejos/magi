@@ -226,8 +226,8 @@ EOF
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m := parsePlatform("here", string(out)); m.Working != 1 {
-		t.Errorf("the probe counted %d working sessions, want the one claude agents calls busy", m.Working)
+	if m := parsePlatform("here", string(out)); !m.measured() || m.MemoryTotal <= 0 || m.Working != 1 {
+		t.Errorf("this machine's own probe = %+v from %q, want its load and memory and the one session claude agents calls busy", m, out)
 	}
 }
 

@@ -71,15 +71,15 @@ struct CarryTests {
         #expect(pose == Pose(origin: CGPoint(x: 60, y: 298), angle: 0, scale: 1))
     }
 
-    @Test func dropsOnAnAcceptingTileAndOpensTheMove() {
-        let carry = carried(to: CGPoint(x: 60, y: 320))
+    @Test(arguments: [false, true]) func dropsOnAnAcceptingTileAndOpensTheMove(reduced: Bool) {
+        let carry = carried(to: CGPoint(x: 60, y: 320), reduced: reduced)
         #expect(carry.over == "homelab")
         var moved: [String] = []
         carry.release { moved.append("\($0.id) to \($1)") }
         #expect(moved == ["blog to homelab"])
         #expect(carry.row == nil)
         #expect(carry.over == nil)
-        #expect(carry.landings == ["homelab": 1])
+        #expect(carry.landings == (reduced ? [:] : ["homelab": 1]))
     }
 
     @Test func cancelsAnywhereElseAndOverARefusingTile() {
@@ -94,14 +94,6 @@ struct CarryTests {
             #expect(!carry.lifts(row))
             #expect(carry.landings.isEmpty)
         }
-    }
-
-    @Test func dropsWithoutABounceWithReduceMotion() {
-        let carry = carried(to: CGPoint(x: 60, y: 320), reduced: true)
-        var moved = 0
-        carry.release { _, _ in moved += 1 }
-        #expect(moved == 1)
-        #expect(carry.landings.isEmpty)
     }
 
     @Test func endsAGestureOnlyOnce() {

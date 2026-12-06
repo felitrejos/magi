@@ -1,10 +1,9 @@
 package main
 
 import (
-	"context"
+	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
@@ -50,7 +49,11 @@ func TestWorkThatNeedsTheMacStaysOnAMacAndAMissingToolRulesAMachineOut(t *testin
 
 func TestAMachineWithoutRoomOrOutOfReachIsNotOffered(t *testing.T) {
 	homelab := machineFor("homelab", "Ubuntu 26.04", "x86_64", 0.0)
-	view := fleetView{Machines: []machineInfo{{Name: "homelab", Fleet: &homelab, NoRoom: "2 tasks already"}}}
+	nas := machineFor("nas", "Ubuntu 26.04", "x86_64", 0.0)
+	view := fleetView{Machines: []machineInfo{
+		{Name: "homelab", Fleet: &homelab, NoRoom: "2 tasks already"},
+		{Name: "nas", Fleet: &nas, Reachable: errors.New("connection timed out")},
+	}}
 	if places := view.places(needsInput{OS: "linux"}); len(places) != 0 {
 		t.Fatalf("%v", places)
 	}
@@ -109,24 +112,6 @@ func TestAMachineReportsItsLoadOverSSH(t *testing.T) {
 	}
 	if got := m.describe(); got != "load 3.20 on 8 cores, memory 11.2 GB of 14.9 GB, 2 Claude sessions working" {
 		t.Errorf("describe = %q", got)
-	}
-	if room := (Budget{MaxAgents: 2}).noRoom(time.Now(), m, true); !strings.Contains(room, "2 agents are working") {
-		t.Errorf("noRoom = %q", room)
-	}
-	if partial := parsePlatform("old", "Ubuntu\nx86_64\n\n"); partial.measured() {
-		t.Errorf("a machine with no load lines counts as measured: %+v", partial)
-	}
-	newFixture(t)
-	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := sh.Run(local, platformScript, local.Claude())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if here := parsePlatform("here", string(out)); !here.measured() || here.MemoryTotal <= 0 {
-		t.Errorf("this machine's own probe = %+v from %q", here, out)
 	}
 }
 

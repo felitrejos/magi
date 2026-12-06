@@ -37,79 +37,68 @@ func (f *fixture) sessionRunningOnServer(id string) (string, <-chan struct{}) {
 }
 
 func TestMoveSessionMovesASessionFromOneHostToAnotherThroughThisMachine(t *testing.T) {
-	f := newFixture(t)
-	id := "5e5e5e5e-1111-2222-3333-444444444444"
-	there, exited := f.sessionRunningOnServer(id)
-	box, repo := f.boxHome(`".env"`)
-	f.git(f.home, "clone", "-q", f.local, repo)
-	f.git(repo, "remote", "set-url", "origin", "git@github.com:acme/api.git")
-	path, _ := forwardPath(id)
-	if err := store.WriteJSON(path, forwardRecord{Session: id, Project: "api", Host: "server", RexSession: "session:1", Window: "window:1", Ports: []int{3000}}); err != nil {
-		t.Fatal(err)
-	}
-	laptop := f.git(f.local, "status", "--porcelain") + f.read(f.local, "edited.txt")
+	for _, c := range []struct {
+		name            string
+		boxHasTheCommit bool
+	}{{"box lacks the session's commit", false}, {"box already has it", true}} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			id := "5e5e5e5e-1111-2222-3333-444444444444"
+			there, exited := f.sessionRunningOnServer(id)
+			box, repo := f.boxHome(`".env"`)
+			f.git(f.home, "clone", "-q", f.local, repo)
+			f.git(repo, "remote", "set-url", "origin", "git@github.com:acme/api.git")
+			if c.boxHasTheCommit {
+				f.git(repo, "fetch", "-q", f.remote, "HEAD:refs/remotes/origin/pushed")
+			}
+			path, _ := forwardPath(id)
+			if err := store.WriteJSON(path, forwardRecord{Session: id, Project: "api", Host: "server", RexSession: "session:1", Window: "window:1", Ports: []int{3000}}); err != nil {
+				t.Fatal(err)
+			}
+			laptop := f.git(f.local, "status", "--porcelain") + f.read(f.local, "edited.txt")
 
-	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "box", "digest": f.yes(id[:8], "box")})
-	if failed || !strings.Contains(text, "Moved session 5e5e5e5e from server to box") {
-		t.Fatalf("move_session:\n%s", text)
-	}
-	select {
-	case <-exited:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the session on the server wasn't stopped")
-	}
-	if got, want := f.git(repo, "rev-parse", "HEAD"), f.git(f.remote, "rev-parse", "HEAD"); got != want {
-		t.Errorf("box is at %s, the server at %s", got, want)
-	}
-	if got := f.read(repo, "edited.txt") + "|" + f.read(repo, "committed.txt") + "|" + f.read(repo, ".env"); got != "finished on the server|a commit made on the server|TOKEN=server" {
-		t.Errorf("files on box = %q", got)
-	}
-	if got, want := f.git(repo, "status", "--porcelain"), f.git(f.remote, "status", "--porcelain"); got != want {
-		t.Errorf("box status:\n%s\nwant:\n%s", got, want)
-	}
-	if got := f.read(filepath.Dir(f.transcript(box, repo, id)), id+".jsonl"); !strings.Contains(got, f.remote) {
-		t.Errorf("transcript on box = %q", got)
-	}
-	if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" || f.read(filepath.Dir(there), filepath.Base(there)+".handed-off-to-box") == "<missing>" {
-		t.Error("the server's transcript wasn't retired")
-	}
-	if f.git(f.remote, "rev-parse", "-q", "--verify", parkedRef) == "" {
-		t.Error("the server checkout wasn't marked as handed off")
-	}
-	for _, dir := range []string{f.remote, repo, f.local} {
-		if refs := f.git(dir, "for-each-ref", "refs/magi"); refs != "" {
-			t.Errorf("%s kept refs: %s", dir, refs)
-		}
-	}
-	if got := f.git(f.local, "status", "--porcelain") + f.read(f.local, "edited.txt"); got != laptop {
-		t.Errorf("the move touched this machine's checkout:\n%s\nwas:\n%s", got, laptop)
-	}
-	if journaled(id) {
-		t.Error("the move's journal was left behind")
-	}
-	if record, err := readForward(path); err != nil || record.Host != "box" || !slices.Equal(record.Ports, []int{3000}) {
-		t.Errorf("this machine follows %+v (%v), want the session's port 3000 on box", record, err)
-	}
-}
-
-func TestARelayArrivesWhenTheTargetAlreadyHasTheSessionsCommit(t *testing.T) {
-	f := newFixture(t)
-	id := "5e5e5e5e-1111-2222-3333-999999999999"
-	f.sessionRunningOnServer(id)
-	_, repo := f.boxHome(`".env"`)
-	f.git(f.home, "clone", "-q", f.local, repo)
-	f.git(repo, "remote", "set-url", "origin", "git@github.com:acme/api.git")
-	f.git(repo, "fetch", "-q", f.remote, "HEAD:refs/remotes/origin/pushed")
-
-	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "box", "digest": f.yes(id[:8], "box")})
-	if failed || !strings.Contains(text, "Moved session 5e5e5e5e from server to box") {
-		t.Fatalf("move_session:\n%s", text)
-	}
-	if got, want := f.git(repo, "rev-parse", "HEAD"), f.git(f.remote, "rev-parse", "HEAD"); got != want {
-		t.Errorf("box is at %s, the server at %s", got, want)
-	}
-	if got := f.read(repo, "edited.txt"); got != "finished on the server" {
-		t.Errorf("edited.txt on box = %q", got)
+			text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "box", "digest": f.yes(id[:8], "box")})
+			if failed || !strings.Contains(text, "Moved session 5e5e5e5e from server to box") {
+				t.Fatalf("move_session:\n%s", text)
+			}
+			select {
+			case <-exited:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the session on the server wasn't stopped")
+			}
+			if got, want := f.git(repo, "rev-parse", "HEAD"), f.git(f.remote, "rev-parse", "HEAD"); got != want {
+				t.Errorf("box is at %s, the server at %s", got, want)
+			}
+			if got := f.read(repo, "edited.txt") + "|" + f.read(repo, "committed.txt") + "|" + f.read(repo, ".env"); got != "finished on the server|a commit made on the server|TOKEN=server" {
+				t.Errorf("files on box = %q", got)
+			}
+			if got, want := f.git(repo, "status", "--porcelain"), f.git(f.remote, "status", "--porcelain"); got != want {
+				t.Errorf("box status:\n%s\nwant:\n%s", got, want)
+			}
+			if got := f.read(filepath.Dir(f.transcript(box, repo, id)), id+".jsonl"); !strings.Contains(got, f.remote) {
+				t.Errorf("transcript on box = %q", got)
+			}
+			if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" || f.read(filepath.Dir(there), filepath.Base(there)+".handed-off-to-box") == "<missing>" {
+				t.Error("the server's transcript wasn't retired")
+			}
+			if f.git(f.remote, "rev-parse", "-q", "--verify", parkedRef) == "" {
+				t.Error("the server checkout wasn't marked as handed off")
+			}
+			for _, dir := range []string{f.remote, repo, f.local} {
+				if refs := f.git(dir, "for-each-ref", "refs/magi"); refs != "" {
+					t.Errorf("%s kept refs: %s", dir, refs)
+				}
+			}
+			if got := f.git(f.local, "status", "--porcelain") + f.read(f.local, "edited.txt"); got != laptop {
+				t.Errorf("the move touched this machine's checkout:\n%s\nwas:\n%s", got, laptop)
+			}
+			if journaled(id) {
+				t.Error("the move's journal was left behind")
+			}
+			if record, err := readForward(path); err != nil || record.Host != "box" || !slices.Equal(record.Ports, []int{3000}) {
+				t.Errorf("this machine follows %+v (%v), want the session's port 3000 on box", record, err)
+			}
+		})
 	}
 }
 

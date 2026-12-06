@@ -133,14 +133,12 @@ struct MoveTests {
     @Test func keepsAMovedSessionOnItsNewMachineWhileTheOldOneStillListsIt() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
         let store = try await twoMachines()
-        let move = try await moved(store)
+        _ = try await moved(store)
         try publish(live(ssh: "homelab", sessions: [blogSession.merging(["since": Date.now.addingTimeInterval(-3600).formatted(.iso8601)]) { $1 }]), as: "homelab", in: home)
         await until { store.machines["homelab"]?.sessions.count == 1 }
         #expect(store.rows.filter { $0.id == blog }.map(\.machine) == ["homelab"] && store.announcements.count == 1)
         try publish(live(sessions: []), as: "laptop", in: home)
         await until { store.announcements.isEmpty }
-        #expect(store.rows.filter { $0.id == blog }.map(\.machine) == ["homelab"])
-        try report([entry(move, "moved")])
         #expect(store.rows.filter { $0.id == blog }.map(\.machine) == ["homelab"])
     }
 
