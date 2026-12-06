@@ -93,7 +93,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("MAGI_FAKE_CLAUDE_VERSION", builtin.Max)
+	t.Setenv("MAGI_FAKE_CLAUDE_VERSION", builtin["claude"].Max)
 	f.write(filepath.Join(home, ".magi"), "tested.json", string(builtinTested))
 	f.tool("claude", fakeClaude)
 	f.tool("docker", "#!/bin/sh\nexit 1\n")
@@ -121,6 +121,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("CODEX_HOME", "")
 	t.Setenv("GIT_AUTHOR_NAME", "t")
 	t.Setenv("GIT_AUTHOR_EMAIL", "t@t")
 	t.Setenv("GIT_COMMITTER_NAME", "t")

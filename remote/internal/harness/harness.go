@@ -99,11 +99,14 @@ type Delegation struct {
 	Model string
 }
 
-// A Harness is one coding agent magi moves sessions for.
+// A Harness is one coding agent magi shows sessions for.
 type Harness interface {
 	// Name is the agent's short name, such as "claude". magi finds the
 	// agent's program on a machine by it.
 	Name() string
+	// Product is the agent's name as people know it, such as "Claude
+	// Code".
+	Product() string
 	// Live lists the sessions running on m.
 	Live(m sh.Machine) ([]Session, error)
 	// Decode reads one session from a line the watcher printed for this
@@ -120,6 +123,12 @@ type Harness interface {
 	Find(m sh.Machine, id string) (Found, error)
 	// Refusal says why magi won't move f, or returns "" when it may.
 	Refusal(m sh.Machine, f Found) (string, error)
+}
+
+// A Mover is a Harness whose sessions magi can move, resume and delegate
+// to.
+type Mover interface {
+	Harness
 	// RunningThere reports whether anything on m runs session id,
 	// including a process that is still starting it.
 	RunningThere(m sh.Machine, id string) (bool, error)

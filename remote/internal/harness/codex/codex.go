@@ -1,0 +1,132 @@
+// Package codex is the [harness.Harness] for Codex CLI.
+//
+// Codex keeps each thread's history in a rollout file under
+// $CODEX_HOME/sessions, which defaults to ~/.codex. A thread is running
+// while a process, usually Codex's shared app-server daemon, holds the
+// thread's lock under $CODEX_HOME/thread-writer-locks.
+package codex
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/sh"
+)
+
+var (
+	// ThreadFunctions defines codex_live, which prints one line for each
+	// running thread, for [Harness.Decode] to read.
+	//
+	//go:embed scripts/threads.sh
+	ThreadFunctions string
+	script          = ThreadFunctions + `case $1 in
+live) codex_live ;;
+find) codex_rollout "$2" ;;
+esac`
+)
+
+const name = "codex"
+
+// H is the Codex CLI harness.
+var H Harness
+
+// Harness is the type of [H].
+type Harness struct{}
+
+// Name returns "codex".
+func (Harness) Name() string { return name }
+
+// Product returns "Codex".
+func (Harness) Product() string { return "Codex" }
+
+var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
+
+// Version reads the version "codex --version" prints on m.
+func (Harness) Version(m sh.Machine) (string, error) {
+	out, err := sh.Run(m, `"$1" --version`, m.Program(name))
+	return versionPattern.FindString(string(out)), err
+}
+
+// IsAgent reports whether the process is Codex: its native program, or
+// the script the npm package runs it with.
+func (Harness) IsAgent(argv0, script string) bool {
+	return path.Base(argv0) == name || strings.Contains(script, "/@openai/codex/")
+}
+
+type thread struct {
+	ID     string `json:"id"`
+	Cwd    string `json:"cwd"`
+	Status string `json:"status"`
+	At     string `json:"at"`
+	Name   string `json:"name"`
+}
+
+func (t thread) session() harness.Session {
+	s := harness.Session{Harness: name, ID: t.ID, Name: t.Name, Cwd: t.Cwd, Status: t.Status, Refusal: refusal}
+	if at, err := time.Parse(time.RFC3339Nano, t.At); err == nil {
+		s.StatusAt = at.UnixMilli()
+	}
+	return s
+}
+
+const refusal = "moving Codex sessions isn't supported yet"
+
+// Decode reads one line codex_live printed.
+func (Harness) Decode(line []byte) (harness.Session, error) {
+	var t thread
+	err := json.Unmarshal(line, &t)
+	return t.session(), err
+}
+
+// Live lists the threads that a process holds on m.
+func (h Harness) Live(m sh.Machine) ([]harness.Session, error) {
+	out, err := sh.Run(m, script, "live")
+	if err != nil {
+		return nil, err
+	}
+	var sessions []harness.Session
+	for line := range bytes.Lines(out) {
+		s, err := h.Decode(line)
+		if err != nil {
+			return nil, fmt.Errorf("unreadable Codex thread on %s: %w", m.Name(), err)
+		}
+		sessions = append(sessions, s)
+	}
+	return sessions, nil
+}
+
+// Find finds thread id's rollout on m.
+func (h Harness) Find(m sh.Machine, id string) (harness.Found, error) {
+	f := harness.Found{Harness: name, ID: id}
+	out, err := sh.Run(m, script, "find", id)
+	if err != nil {
+		return f, err
+	}
+	if f.History = strings.TrimSpace(string(out)); f.History == "" {
+		return f, fmt.Errorf("%w %s on %s", harness.ErrNoSession, id, m.Name())
+	}
+	sessions, err := h.Live(m)
+	if err != nil {
+		return f, err
+	}
+	for i := range sessions {
+		if sessions[i].ID == id {
+			f.Live, f.Cwd = &sessions[i], sessions[i].Cwd
+		}
+	}
+	return f, nil
+}
+
+// Refusal refuses every thread: magi can't move Codex sessions yet.
+func (Harness) Refusal(sh.Machine, harness.Found) (string, error) {
+	return refusal, nil
+}
+
+var _ harness.Harness = H

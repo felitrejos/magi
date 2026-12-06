@@ -1,4 +1,4 @@
-// Package claude is the [harness.Harness] for Claude Code.
+// Package claude is the [harness.Mover] for Claude Code.
 //
 // Claude Code lists its running sessions with "claude agents --json" and
 // keeps a registry file for each one under ~/.claude/sessions. It keeps each
@@ -44,6 +44,9 @@ const name = "claude"
 
 // Name returns "claude".
 func (Harness) Name() string { return name }
+
+// Product returns "Claude Code".
+func (Harness) Product() string { return "Claude Code" }
 
 const remoteControlLink = "https://claude.ai/code/"
 
@@ -276,4 +279,4 @@ func (Harness) Turns(m sh.Machine, history string) (int, error) {
 	return n, nil
 }
 
-var _ harness.Harness = H
+var _ harness.Mover = H

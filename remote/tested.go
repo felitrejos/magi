@@ -31,30 +31,35 @@ type testedRange struct {
 	Broken []string `json:"broken"`
 }
 
-func parseTested(data []byte) (testedRange, error) {
-	var t struct {
-		Claude testedRange `json:"claude"`
-	}
+type testedVersions map[string]testedRange
+
+func parseTested(data []byte) (testedVersions, error) {
+	var t testedVersions
 	if err := json.Unmarshal(data, &t); err != nil {
-		return t.Claude, err
+		return nil, err
 	}
-	for _, v := range []string{t.Claude.Min, t.Claude.Max} {
-		if _, ok := parseVersion(v); !ok {
-			return t.Claude, fmt.Errorf("unreadable tested version %q", v)
+	if _, ok := t[claude.H.Name()]; !ok {
+		return nil, errors.New("no tested versions of claude")
+	}
+	for _, r := range t {
+		for _, v := range []string{r.Min, r.Max} {
+			if _, ok := parseVersion(v); !ok {
+				return nil, fmt.Errorf("unreadable tested version %q", v)
+			}
 		}
 	}
-	return t.Claude, nil
+	return t, nil
 }
 
-func loadTested() (testedRange, error) {
+func loadTested() (testedVersions, error) {
 	path, err := store.Dir("tested.json")
 	if err != nil {
-		return testedRange{}, err
+		return nil, err
 	}
 	if info, err := os.Stat(path); err != nil || time.Since(info.ModTime()) > testedFresh {
 		if data, err := fetchTested(); err == nil {
 			if err := store.WriteAtomic(path, data); err != nil {
-				return testedRange{}, err
+				return nil, err
 			}
 		}
 	}
@@ -62,7 +67,7 @@ func loadTested() (testedRange, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		data = builtinTested
 	} else if err != nil {
-		return testedRange{}, err
+		return nil, err
 	}
 	return parseTested(data)
 }
@@ -85,19 +90,19 @@ func fetchTested() ([]byte, error) {
 	return data, err
 }
 
-func (r testedRange) refuse(where, version string) error {
+func (r testedRange) refuse(product, where, version string) error {
 	v, ok := parseVersion(version)
 	low, _ := parseVersion(r.Min)
 	high, _ := parseVersion(r.Max)
 	switch {
 	case !ok:
-		return fmt.Errorf("couldn't read the Claude Code version on %s, so magi can't tell whether it was tested", where)
+		return fmt.Errorf("couldn't read the %s version on %s, so magi can't tell whether it was tested", product, where)
 	case compareVersions(v, low) < 0:
-		return fmt.Errorf("%s has Claude Code %s, older than magi supports; update it to %s or newer", where, version, r.Min)
+		return fmt.Errorf("%s has %s %s, older than magi supports; update it to %s or newer", where, product, version, r.Min)
 	case slices.Contains(r.Broken, version):
-		return fmt.Errorf("%s has Claude Code %s, which fails magi's tests, so magi doesn't move sessions with it; update it", where, version)
+		return fmt.Errorf("%s has %s %s, which fails magi's tests, so magi doesn't move sessions with it; update it", where, product, version)
 	case compareVersions(v, high) > 0:
-		return fmt.Errorf("%s has Claude Code %s, which hasn't passed magi's nightly tests yet (tested up to %s); a new version usually passes within a day, so try again later", where, version, r.Max)
+		return fmt.Errorf("%s has %s %s, which hasn't passed magi's nightly tests yet (tested up to %s); a new version usually passes within a day, so try again later", where, product, version, r.Max)
 	}
 	return nil
 }
@@ -112,7 +117,7 @@ func refuseUntested(machines ...sh.Machine) error {
 		if err != nil {
 			return fmt.Errorf("reading the Claude Code version on %s failed: %w", m.Name(), err)
 		}
-		if err := tested.refuse(m.Name(), version); err != nil {
+		if err := tested[claude.H.Name()].refuse(claude.H.Product(), m.Name(), version); err != nil {
 			return err
 		}
 	}

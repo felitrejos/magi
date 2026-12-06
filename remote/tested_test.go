@@ -22,7 +22,7 @@ func TestOnlyTestedVersionsAreAccepted(t *testing.T) {
 		"2.1.328": "homelab has Claude Code 2.1.328, which hasn't passed magi's nightly tests yet (tested up to 2.1.327)",
 		"":        "couldn't read",
 	} {
-		err := r.refuse("homelab", version)
+		err := r.refuse("Claude Code", "homelab", version)
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Errorf("version %q: err = %v, want %q", version, err, want)
 		}
@@ -45,7 +45,7 @@ func TestTheTestedListIsFetchedAtMostHourlyAndTheBuiltInOneServesOffline(t *test
 	server.Config.Handler = http.NotFoundHandler()
 	got, err := loadTested()
 	builtin, _ := parseTested(builtinTested)
-	if err != nil || got.Max != builtin.Max {
+	if err != nil || got["claude"].Max != builtin["claude"].Max {
 		t.Fatalf("offline: %+v, %v; want the built-in list", got, err)
 	}
 
@@ -55,7 +55,7 @@ func TestTheTestedListIsFetchedAtMostHourlyAndTheBuiltInOneServesOffline(t *test
 	})
 	testedURL = server.URL
 	for range 2 {
-		if got, err = loadTested(); err != nil || got.Max != "2.1.400" {
+		if got, err = loadTested(); err != nil || got["claude"].Max != "2.1.400" {
 			t.Fatalf("online: %+v, %v", got, err)
 		}
 	}
@@ -68,7 +68,7 @@ func TestTheTestedListIsFetchedAtMostHourlyAndTheBuiltInOneServesOffline(t *test
 		t.Fatal(err)
 	}
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("<html>")) })
-	if got, err = loadTested(); err != nil || got.Max != "2.1.400" {
+	if got, err = loadTested(); err != nil || got["claude"].Max != "2.1.400" {
 		t.Errorf("a garbled answer replaced the cached list: %+v, %v", got, err)
 	}
 }

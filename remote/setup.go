@@ -13,7 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -22,7 +24,7 @@ var minGit = [3]int{2, 31, 0}
 
 var projectFolders = []string{"~/Developer", "~/developer", "~/Projects", "~/projects", "~/code", "~/src", "~/dev"}
 
-const findClaudeScript = `for c in "$HOME/.local/bin/claude" "$(command -v claude 2>/dev/null)" /opt/homebrew/bin/claude /usr/local/bin/claude; do if [ -x "$c" ]; then printf '%s' "$c" | sed "s|^$HOME/|~/|"; break; fi; done`
+const findProgramScript = `for c in "$HOME/.local/bin/$1" "$(command -v "$1" 2>/dev/null)" "/opt/homebrew/bin/$1" "/usr/local/bin/$1"; do if [ -x "$c" ]; then printf '%s' "$c" | sed "s|^$HOME/|~/|"; break; fi; done`
 
 type setupInput struct {
 	Host            string   `json:"host,omitempty" jsonschema:"the name the user calls that machine by, for example homelab; it's how they'll say \"hand this off to my homelab\", and its label in the user's Rex hosts. Leave out to set up only this machine, such as installing the menu bar app on this Mac"`
@@ -84,13 +86,17 @@ func setupMachine(in setupInput) (string, error) {
 			return fmt.Sprintf("%s runs in WSL (kernel %s), which magi doesn't support. Set magi up between macOS and Linux machines instead.\n", m.name, kernel), nil
 		}
 	}
-	found, err := sh.Run(remote, findClaudeScript)
+	found, err := sh.Run(remote, findProgramScript, claude.H.Name())
 	if err != nil {
 		return "", err
 	}
 	if h.Claude = cmp.Or(string(found), h.Claude); h.Claude == "" {
 		return fmt.Sprintf("Claude Code isn't installed on %s. Only the user can install it and log in there. Then call setup_machine again.\n", in.Host), nil
 	}
+	if found, err = sh.Run(remote, findProgramScript, codex.H.Name()); err != nil {
+		return "", err
+	}
+	h.Codex = cmp.Or(string(found), h.Codex)
 	if len(in.Roots) > 0 {
 		h.Roots = in.Roots
 	}
@@ -320,12 +326,16 @@ func (c *checks) check(err error, what, fix string) bool {
 	return true
 }
 
-func (c *checks) tested(r testedRange, where, version string) {
-	if err := r.refuse(where, version); err != nil {
+func (c *checks) tested(r testedRange, h harness.Harness, where, version string) {
+	err := r.refuse(h.Product(), where, version)
+	switch {
+	case err == nil:
+		c.pass(h.Product() + " " + version + " on " + where + " is a version magi was tested with")
+	case h.Name() == claude.H.Name():
 		c.fail(err.Error(), "magi refuses to move sessions with it until then")
-		return
+	default:
+		c.warn(err.Error(), "magi still shows its sessions")
 	}
-	c.pass("Claude Code " + version + " on " + where + " is a version magi was tested with")
 }
 
 func (c *checks) gitVersion(where, text string, err error) {
@@ -531,7 +541,7 @@ func (c *checks) resume(m sh.Machine, where string, api int) {
 	}
 }
 
-func doctorMachine(c *checks, versions testedRange, m sh.Machine, name string, roots []string, login *loginTab) {
+func doctorMachine(c *checks, versions testedVersions, m sh.Machine, name string, roots []string, login *loginTab) {
 	gitOut, gitErr := c.run(m, "git --version")
 	c.gitVersion(name, string(gitOut), gitErr)
 	_, err := c.run(m, "command -v tar >/dev/null")
@@ -540,9 +550,15 @@ func doctorMachine(c *checks, versions testedRange, m sh.Machine, name string, r
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
 	if v, err := claude.H.Version(m.With(ctx)); c.check(err, "claude at "+program+" on "+name, "call setup_machine again so it finds claude there") {
-		c.tested(versions, name, v)
+		c.tested(versions[claude.H.Name()], claude.H, name, v)
 		status, err := c.run(m, `"$1" auth status`, program)
 		c.login(name, string(status), err, login)
+	}
+	if found, err := c.run(m, findProgramScript, codex.H.Name()); err == nil && len(found) > 0 {
+		v, err := codex.H.Version(m.With(ctx))
+		if c.check(err, "codex at "+string(found)+" on "+name, "check that codex --version runs there") {
+			c.tested(versions[codex.H.Name()], codex.H, name, v)
+		}
 	}
 	for _, root := range roots {
 		_, err := c.run(m, `[ -d "$1" ]`, sh.ExpandHome(root, m.Home()))
