@@ -34,7 +34,7 @@ func (f *fixture) armedToMove(id string) (sessionProc, string) {
 func (f *fixture) cutOff(id, step, stdin string, args ...string) {
 	f.t.Helper()
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), "MAGI_TEST_RUN="+strings.Join(args, " "))
+	cmd.Env = append(os.Environ(), "MAGI_TEST_RUN="+strings.Join(args, " "), "MAGI_TEST_HOLD_AT="+step)
 	cmd.Stdin = strings.NewReader(stdin)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -128,7 +128,6 @@ func TestStatusLeavesOneCopyWhereverTheStopHookWasKilled(t *testing.T) {
 					t.Fatal("killing the hook after launch should leave a copy on each machine")
 				}
 			}
-			recorded := journaled(id)
 			out := f.status()
 			there := step == "retire"
 			if here, server := stillOpen(proc.exited), f.runsOnServer(id); here == there || server != there || journaled(id) {
@@ -136,7 +135,7 @@ func TestStatusLeavesOneCopyWhereverTheStopHookWasKilled(t *testing.T) {
 			}
 			moved := f.read(filepath.Join(f.home, ".magi", "moved"), id)
 			if there {
-				if moved != "server\n" || recorded && !strings.Contains(out, "The copy on server is the live one") {
+				if moved != "server\n" || !strings.Contains(out, "The copy on server is the live one") {
 					t.Errorf("moved marker %q\n%s", moved, out)
 				}
 				return

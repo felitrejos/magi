@@ -580,6 +580,14 @@ func TestMain(m *testing.M) {
 		forwardSubscribing, forwardRecheck = time.Hour, time.Hour
 	}
 	if args := os.Getenv("MAGI_TEST_RUN"); args != "" {
+		if hold := os.Getenv("MAGI_TEST_HOLD_AT"); hold != "" {
+			os.Unsetenv("MAGI_TEST_HOLD_AT")
+			reachedStep = func(step string) {
+				if step == hold {
+					syscall.Kill(os.Getpid(), syscall.SIGSTOP)
+				}
+			}
+		}
 		os.Args = append([]string{"magi"}, strings.Fields(args)...)
 		switch os.Args[1] {
 		case "pull":
