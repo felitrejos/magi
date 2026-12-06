@@ -148,6 +148,7 @@ cat <<'EOF'
 ]
 EOF
 `)
+	f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa49", "/srv/shop", true)
 	all, err := everySession(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +156,8 @@ EOF
 	text := describeSessions(all)
 	for _, want := range []string{
 		"  0a0a0a0a  fix login  busy  /srv/api  https://claude.ai/code/cse_1\n",
-		"  0b0b0b0b  deploy  waiting (permission)  /srv/web\n",
+		"  01a24d85  shop  busy  /srv/shop  Codex  can't move: moving Codex sessions isn't supported yet\n",
+		"  0b0b0b0b  deploy  waiting (permission)  /srv/web  can't move: it isn't a terminal claude session\n",
 		"Waiting on you: deploy (0b0b0b0b) on " + f.machine().Name() + " (permission).\n",
 	} {
 		if !strings.Contains(text, want) {

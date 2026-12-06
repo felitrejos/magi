@@ -12,7 +12,7 @@ for job; do
       docker run --rm -e GOTEST_SHARDS -v "$PWD":/src -v "$cache":/cache -w /src/remote golang:1.27 sh -ec "
         apt-get update -qq >/dev/null && apt-get install -y -qq fish tcsh git-lfs shellcheck >/dev/null
         useradd -m -u $uid ci
-        su ci -c 'export PATH=/usr/local/go/bin:\$PATH GOTOOLCHAIN=auto; $setup; shellcheck --severity=style scripts/*.sh internal/*/scripts/*.sh ../ci/*.sh ../mac/release.sh ../plugin/bin/magi && go vet ./... && ../ci/gotest.sh'
+        su ci -c 'export PATH=/usr/local/go/bin:\$PATH GOTOOLCHAIN=auto; $setup; shellcheck --severity=style scripts/*.sh internal/*/scripts/*.sh internal/*/*/scripts/*.sh ../ci/*.sh ../mac/release.sh ../plugin/bin/magi && go vet ./... && ../ci/gotest.sh'
       "
       ;;
     busybox)

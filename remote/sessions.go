@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -99,7 +100,7 @@ func describeSessions(all []machineSessions) string {
 			continue
 		}
 		if len(m.Sessions) == 0 {
-			fmt.Fprintf(&b, "%s: no Claude Code sessions running\n", m.Name)
+			fmt.Fprintf(&b, "%s: no sessions running\n", m.Name)
 			continue
 		}
 		fmt.Fprintf(&b, "%s:\n", m.Name)
@@ -107,6 +108,12 @@ func describeSessions(all []machineSessions) string {
 			line := fmt.Sprintf("  %s  %s  %s  %s", store.ShortID(s.ID), s.Title(), s.Status+waitingOn(s), s.Cwd)
 			if link := s.Link; link != "" {
 				line += "  " + link
+			}
+			if h, ok := harnessNamed(s.Harness); ok && s.Harness != claude.H.Name() {
+				line += "  " + h.Product()
+			}
+			if s.Refusal != "" {
+				line += "  can't move: " + s.Refusal
 			}
 			fmt.Fprintln(&b, line)
 		}
@@ -139,7 +146,7 @@ func findAnySession(all []machineSessions, query string) (machineSessions, harne
 	}
 	switch len(matches) {
 	case 0:
-		return foundOn, found, fmt.Errorf("no running Claude Code session matches %q", query)
+		return foundOn, found, fmt.Errorf("no running session matches %q", query)
 	case 1:
 		return foundOn, found, nil
 	}

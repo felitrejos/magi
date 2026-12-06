@@ -71,7 +71,7 @@ func arm(hostName, sessionID, note, digest string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	live, err := liveSessions(local)
+	live, err := claude.H.Live(local)
 	if err != nil {
 		return err
 	}

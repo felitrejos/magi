@@ -392,7 +392,10 @@ func (r *moveRun) reach(ctx context.Context, e end) (m sh.Machine, name string, 
 }
 
 func (r *moveRun) refuseUnmovable() error {
-	h, _ := harnessNamed(r.Session.Harness)
+	h, ok := harnessNamed(r.Session.Harness)
+	if !ok {
+		return fmt.Errorf("magi doesn't know the agent %q that session %s runs in", r.Session.Harness, store.ShortID(r.Session.ID))
+	}
 	reason, err := h.Refusal(r.from, r.Session)
 	if err != nil || reason == "" {
 		return err
@@ -412,14 +415,14 @@ func (r *moveRun) secretPatterns() []string {
 }
 
 func (r *moveRun) plan() error {
+	if err := r.refuseUnmovable(); err != nil {
+		return err
+	}
 	var err error
 	if r.ws, err = sourceWorkspace(r.from, r.res.From, r.Session.Cwd, r.secretPatterns(), r.Host.Exclude); err != nil {
 		return err
 	}
 	if err := refuseUntested(r.from, r.to); err != nil {
-		return err
-	}
-	if err := r.refuseUnmovable(); err != nil {
 		return err
 	}
 	if r.where, err = place(r.to, r.ws, r.toRoots, groupOf(r.ws.MainRoot, r.fromRoots, r.from.Home()), r.Host.Exclude); err != nil {

@@ -393,6 +393,8 @@ func movable(from, here, to string, s harness.Session) error {
 		return fmt.Errorf("%s already runs there", sessionLabel(from, s))
 	case from == here && s.PID == callerPID:
 		return fmt.Errorf("%s is this session; to move it, use the handoff skill", sessionLabel(from, s))
+	case s.Refusal != "":
+		return refused(sessionLabel(from, s), s.Refusal)
 	case s.Status == "busy" || s.Status == "waiting" || from != here && s.Status != "idle":
 		return busySession(s.ID)
 	}

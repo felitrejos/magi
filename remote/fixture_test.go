@@ -94,8 +94,10 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Setenv("MAGI_FAKE_CLAUDE_VERSION", builtin["claude"].Max)
+	t.Setenv("MAGI_FAKE_CODEX_VERSION", builtin["codex"].Max)
 	f.write(filepath.Join(home, ".magi"), "tested.json", string(builtinTested))
 	f.tool("claude", fakeClaude)
+	f.tool("codex", "#!/bin/sh\necho \"codex-cli $MAGI_FAKE_CODEX_VERSION\"\n")
 	f.tool("docker", "#!/bin/sh\nexit 1\n")
 	f.tool("podman", "#!/bin/sh\nexit 1\n")
 	self, err := os.Executable()
@@ -314,6 +316,27 @@ func (l *logged) String() string {
 func (f *fixture) register(home string, pid int, fields string) {
 	f.t.Helper()
 	f.write(filepath.Join(home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,%s}`, pid, fields))
+}
+
+func (f *fixture) codexThread(home, id, cwd string, held bool) string {
+	f.t.Helper()
+	dir := filepath.Join(home, ".codex", "sessions", "2026", "12", "06")
+	f.write(dir, "rollout-2026-12-06T23-41-43-"+id+".jsonl",
+		`{"timestamp":"2026-12-06T22:41:43.511Z","type":"session_meta","payload":{"id":"`+id+`","cwd":"`+cwd+`","source":"cli"}}`+"\n"+
+			`{"timestamp":"2026-12-06T22:41:44.119Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}`+"\n")
+	if held {
+		locks := filepath.Join(home, ".codex", "thread-writer-locks")
+		f.write(locks, id+".lock", "")
+		lock, err := os.Open(filepath.Join(locks, id+".lock"))
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		f.t.Cleanup(func() { lock.Close() })
+		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	return filepath.Join(dir, "rollout-2026-12-06T23-41-43-"+id+".jsonl")
 }
 
 var notInSlug = regexp.MustCompile(`[^A-Za-z0-9]`)

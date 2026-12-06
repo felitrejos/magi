@@ -480,19 +480,7 @@ func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 	pid := f.sleeper()
 	f.claudeSession(f.home, pid, claudeID, "/srv/api", `"status":"idle","kind":"interactive","entrypoint":"cli"`)
 	codexID := "01a24d85-2721-7c92-886e-359cffbaaa49"
-	f.write(filepath.Join(f.home, ".codex", "sessions", "2026", "12", "06"), "rollout-2026-12-06T23-41-43-"+codexID+".jsonl",
-		`{"timestamp":"2026-12-06T22:41:43.511Z","type":"session_meta","payload":{"id":"`+codexID+`","cwd":"/srv/shop","source":"cli"}}`+"\n"+
-			`{"timestamp":"2026-12-06T22:41:44.119Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}`+"\n")
-	locks := filepath.Join(f.home, ".codex", "thread-writer-locks")
-	f.write(locks, codexID+".lock", "")
-	lock, err := os.Open(filepath.Join(locks, codexID+".lock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { lock.Close() })
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		t.Fatal(err)
-	}
+	f.codexThread(f.home, codexID, "/srv/shop", true)
 	w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
 	sessionsOnce(t, f.machine(), w)
 	w.hear(fmt.Sprintf("stats 10 1 100 200 300 400 0 0 1794928938 %d:1:50 proc=7:3:2:0:make", pid), time.Now().Add(30*time.Second))
@@ -501,10 +489,10 @@ func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 	for _, s := range live.Sessions {
 		got[s.ID] = s
 	}
-	if s := got[claudeID]; s.Harness != "claude" || s.Folder != "/srv/api" || s.State != "idle" || s.Refusal != "" || s.CPU == nil {
+	if s := got[claudeID]; s.Harness != "claude" || s.Product != "Claude Code" || s.Folder != "/srv/api" || s.State != "idle" || s.Refusal != "" || s.CPU == nil {
 		t.Errorf("the Claude session reads as %+v", s)
 	}
-	if s := got[codexID]; s.Harness != "codex" || s.Folder != "/srv/shop" || s.State != "busy" || s.Refusal != "moving Codex sessions isn't supported yet" || s.CPU != nil || s.MemoryMB != nil {
+	if s := got[codexID]; s.Harness != "codex" || s.Product != "Codex" || s.Folder != "/srv/shop" || s.State != "busy" || s.Refusal != "moving Codex sessions isn't supported yet" || s.CPU != nil || s.MemoryMB != nil {
 		t.Errorf("the Codex session reads as %+v", s)
 	}
 	if len(got) != 2 {

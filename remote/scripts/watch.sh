@@ -259,7 +259,7 @@ while :; do
 "; fi
   if [ "$live" != "$registry" ] || [ $((tick % 15)) -eq 0 ]; then
     printf '%s' "$live" | while IFS= read -r entry; do
-      if archived "${entry#claude }"; then printf 'archived %s\n' "${entry#claude }"; fi
+      case $entry in claude\ *) if archived "${entry#claude }"; then printf 'archived %s\n' "${entry#claude }"; fi ;; esac
     done
     found=$(places "$pids")
     if [ "$live$found" != "$registry$placed" ]; then

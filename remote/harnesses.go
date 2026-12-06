@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
@@ -20,6 +21,10 @@ func harnessNamed(name string) (harness.Harness, bool) {
 		}
 	}
 	return nil, false
+}
+
+func isAgent(argv0, script string) bool {
+	return slices.ContainsFunc(harnesses, func(h harness.Harness) bool { return h.IsAgent(argv0, script) })
 }
 
 func liveSessions(m sh.Machine) ([]harness.Session, error) {

@@ -514,7 +514,7 @@ struct SessionRow: View {
         } else {
             row.elapsed(now: now).map { "for \($0)" }
         }
-        return [row.session.title, row.session.product, state, "\(row.session.folderName) on \(row.machine)", detail].compactMap(\.self).joined(separator: ", ")
+        return [row.session.title, row.session.agent, state, "\(row.session.folderName) on \(row.machine)", detail].compactMap(\.self).joined(separator: ", ")
     }
 }
 
@@ -532,7 +532,7 @@ struct RowLabel: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.session.title)
                     .font(.body.weight(row.waiting ? .semibold : .regular))
-                Text([row.session.folderName, showsMachine ? row.machine : nil, row.session.product].compactMap(\.self).joined(separator: " \u{00B7} "))
+                Text([row.session.folderName, showsMachine ? row.machine : nil, row.session.agent].compactMap(\.self).joined(separator: " \u{00B7} "))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 if row.waiting, let question = row.session.waitingOn {

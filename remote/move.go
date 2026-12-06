@@ -82,5 +82,5 @@ func findLocalSession(local *sh.Local, id string) (harness.Found, error) {
 	if live, _ := liveSessions(local); slices.ContainsFunc(live, func(l harness.Session) bool { return l.ID == id }) {
 		return s, fmt.Errorf("session %s hasn't started a conversation yet, so there's nothing to move", store.ShortID(id))
 	}
-	return s, fmt.Errorf("no Claude Code session %s on %s", id, local.Name())
+	return s, fmt.Errorf("no session %s on %s", id, local.Name())
 }

@@ -61,17 +61,24 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, failed := f.call("setup_machine", setup)
+	tested := os.Getenv("MAGI_FAKE_CODEX_VERSION")
 	for _, want := range []string{
 		"Installed Rex on server in ~/.local/bin", "Installed the magi plugin on fakehost",
 		"Set up Rex's skill and hook for Claude Code on server", "Set up Rex's skill and hook for Claude Code on this machine",
 		"✓ the magi plugin on server runs magi 9.9.9", "✓ logged in to claude.ai on server",
-		"✓ Rex 0.1.0-preview.25 on this machine answers, with API revision 24", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24", "No check failed, so magi is ready to move sessions between this machine and server.",
+		"✓ Rex 0.1.0-preview.25 on this machine answers, with API revision 24",
+		"✓ Codex " + tested + " on this machine is a version magi was tested with", "✓ Codex " + tested + " on server is a version magi was tested with", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24", "No check failed, so magi is ready to move sessions between this machine and server.",
 		"! magi can't check that Rex on server resumes Claude sessions after it restarts\n      that needs Rex API revision 31 or newer there",
 	} {
 		if failed || !strings.Contains(text, want) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
 	}
+	t.Setenv("MAGI_FAKE_CODEX_VERSION", "0.175.0")
+	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "! Codex 0.175.0 on server isn't a version magi was tested with\n      magi still shows its sessions") || !strings.Contains(text, "No check failed") {
+		t.Errorf("an untested Codex failed the check or wasn't mentioned:\n%s", text)
+	}
+	t.Setenv("MAGI_FAKE_CODEX_VERSION", tested)
 	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "server install ssh://fakehost --label server --yes\n") || f.read(server, "rex-skill") == "<missing>" || f.read(f.home, "rex-skill") == "<missing>" {
 		t.Errorf("Rex wasn't installed on the server with its skill on both machines:\n%s", calls)
 	}

@@ -638,7 +638,6 @@ struct Usage: View {
     }
 }
 
-
 func tenths(_ value: Double) -> String {
     value.formatted(.number.precision(.fractionLength(1)))
 }

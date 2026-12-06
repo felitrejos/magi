@@ -334,7 +334,7 @@ func (c *checks) tested(r testedRange, h harness.Harness, where, version string)
 	case h.Name() == claude.H.Name():
 		c.fail(err.Error(), "magi refuses to move sessions with it until then")
 	default:
-		c.warn(err.Error(), "magi still shows its sessions")
+		c.warn(h.Product()+" "+version+" on "+where+" isn't a version magi was tested with", "magi still shows its sessions")
 	}
 }
 
@@ -555,8 +555,9 @@ func doctorMachine(c *checks, versions testedVersions, m sh.Machine, name string
 		c.login(name, string(status), err, login)
 	}
 	if found, err := c.run(m, findProgramScript, codex.H.Name()); err == nil && len(found) > 0 {
-		v, err := codex.H.Version(m.With(ctx))
-		if c.check(err, "codex at "+string(found)+" on "+name, "check that codex --version runs there") {
+		if v, err := codex.H.Version(m.With(ctx)); err != nil {
+			c.warn("codex at "+string(found)+" on "+name+" didn't say its version", fmt.Sprintf("magi still shows its sessions (%v)", err))
+		} else {
 			c.tested(versions[codex.H.Name()], codex.H, name, v)
 		}
 	}

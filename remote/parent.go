@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -18,7 +19,7 @@ func delegatorLabel(pid int, project string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sessions, err := liveSessions(local)
+	sessions, err := claude.H.Live(local)
 	if err != nil {
 		return "", err
 	}

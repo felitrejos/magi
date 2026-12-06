@@ -416,6 +416,7 @@ type battery struct {
 
 type liveEntry struct {
 	Harness       string    `json:"harness"`
+	Product       string    `json:"product"`
 	ID            string    `json:"id"`
 	Title         string    `json:"title"`
 	Folder        string    `json:"folder"`
@@ -553,7 +554,9 @@ func (w *watcher) sessions() {
 		case "waiting":
 			listed, _ := claude.DecodeList([]byte(rest))
 			for _, s := range listed {
-				waiting[s.PID] = s.WaitingFor
+				if s.PID > 0 {
+					waiting[s.PID] = s.WaitingFor
+				}
 			}
 		case "place":
 			pid, rest, _ := strings.Cut(rest, " ")
@@ -575,7 +578,8 @@ func (w *watcher) sessions() {
 	entries := []liveEntry{}
 	at := map[string]int{}
 	for _, s := range sessions {
-		e := liveEntry{Harness: s.Harness, ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Entrypoint: s.Entrypoint, Refusal: s.Refusal, location: places[s.PID], pid: s.PID}
+		h, _ := harnessNamed(s.Harness)
+		e := liveEntry{Harness: s.Harness, Product: h.Product(), ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Entrypoint: s.Entrypoint, Refusal: s.Refusal, location: places[s.PID], pid: s.PID}
 		if s.StatusAt > 0 {
 			e.Since = time.UnixMilli(s.StatusAt)
 		}

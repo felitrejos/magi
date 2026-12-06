@@ -64,6 +64,7 @@ struct Battery: Decodable {
 
 struct Session: Decodable {
     let harness: String?
+    let product: String?
     let id: String
     let title: String
     let folder: String
@@ -84,11 +85,8 @@ struct Session: Decodable {
         URL(filePath: folder).lastPathComponent
     }
 
-    var product: String? {
-        switch harness {
-        case "codex": "Codex"
-        default: nil
-        }
+    var agent: String? {
+        harness == "claude" ? nil : product
     }
 }
 
