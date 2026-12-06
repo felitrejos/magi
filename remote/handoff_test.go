@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -94,6 +95,23 @@ func TestTheRexLauncherOpensShowsAndClosesOnlyItsOwnTabs(t *testing.T) {
 	}
 	if got := f.rexWindows(); got != "Acme shell\nmy.group \"x\" notes" {
 		t.Errorf("windows = %q, want only the user's own tabs left", got)
+	}
+}
+
+func TestEndingTheFakeRexWaitsForEveryProcessInItsTabs(t *testing.T) {
+	f := newFixture(t)
+	pidFile := filepath.Join(f.home, "child")
+	f.rexStart("acme", "shell", "sh", "-c", `trap 'sleep 0.5; exit' HUP; echo $$ > "$0"; while :; do sleep 0.1; done`, pidFile)
+	if !waitForFile(t, pidFile, 5*time.Second) {
+		t.Fatal("the tab's command never started")
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(f.read(f.home, "child")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.endRex()
+	if alive(pid) {
+		t.Error("endRex returned while a process in the tab was still running, so it can still write into the test's folder")
 	}
 }
 

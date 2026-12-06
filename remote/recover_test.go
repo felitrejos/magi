@@ -34,7 +34,7 @@ func (f *fixture) armedToMove(id string) (sessionProc, string) {
 func (f *fixture) cutOff(id, step, stdin string, args ...string) {
 	f.t.Helper()
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), "MAGI_TEST_RUN="+strings.Join(args, " "))
+	cmd.Env = append(os.Environ(), "MAGI_TEST_RUN="+strings.Join(args, " "), "MAGI_TEST_HOLD_AT="+step)
 	cmd.Stdin = strings.NewReader(stdin)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out

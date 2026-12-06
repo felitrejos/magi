@@ -452,7 +452,7 @@ func (f *fixture) endRex() {
 		syscall.Kill(-b.PID, syscall.SIGHUP)
 	}
 	eventually(5*time.Second, func() bool {
-		return !slices.ContainsFunc(r.Blocks, func(b *fakeBlock) bool { return alive(b.PID) })
+		return !slices.ContainsFunc(r.Blocks, func(b *fakeBlock) bool { return syscall.Kill(-b.PID, 0) == nil })
 	})
 }
 
@@ -573,6 +573,13 @@ func TestMain(m *testing.M) {
 		forwardSubscribing, forwardRecheck = time.Hour, time.Hour
 	}
 	if args := os.Getenv("MAGI_TEST_RUN"); args != "" {
+		if hold := os.Getenv("MAGI_TEST_HOLD_AT"); hold != "" {
+			reachedStep = func(step string) {
+				if step == hold {
+					select {}
+				}
+			}
+		}
 		os.Args = append([]string{"magi"}, strings.Fields(args)...)
 		switch os.Args[1] {
 		case "pull":

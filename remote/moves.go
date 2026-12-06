@@ -44,13 +44,19 @@ func movePath(id string) (string, error) {
 	return store.SessionPath("moves", id, ".json")
 }
 
+var reachedStep = func(string) {}
+
 func (j *moveJournal) at(step string) error {
 	j.Step = step
 	path, err := movePath(j.Session)
 	if err != nil {
 		return err
 	}
-	return store.WriteJSON(path, j)
+	if err := store.WriteJSON(path, j); err != nil {
+		return err
+	}
+	reachedStep(step)
+	return nil
 }
 
 func journaled(id string) bool {
