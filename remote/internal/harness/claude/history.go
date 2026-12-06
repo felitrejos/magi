@@ -14,9 +14,9 @@ import (
 //go:embed scripts/memory.sh
 var memoryScript string
 
-// ProjectSlug is the name Claude Code gives the folder under
+// projectSlug is the name Claude Code gives the folder under
 // ~/.claude/projects that keeps the transcripts of sessions run in dir.
-func ProjectSlug(dir string) (string, error) {
+func projectSlug(dir string) (string, error) {
 	var slug strings.Builder
 	for _, r := range dir {
 		if r < 128 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
@@ -39,7 +39,7 @@ func (Harness) HistoryPath(home, dir, id string) (string, error) {
 }
 
 func projectFolder(home, dir string) (string, error) {
-	slug, err := ProjectSlug(dir)
+	slug, err := projectSlug(dir)
 	return home + "/.claude/projects/" + slug, err
 }
 

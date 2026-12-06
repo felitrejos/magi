@@ -32,11 +32,11 @@ func contractDir(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	slug, err := claude.ProjectSlug(dir)
+	transcript, err := claude.H.HistoryPath(home, dir, "x")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(filepath.Join(home, ".claude", "projects", slug)) })
+	t.Cleanup(func() { os.RemoveAll(filepath.Dir(transcript)) })
 	return dir
 }
 
@@ -174,12 +174,10 @@ func TestContractClaudeResumesAMovedTranscript(t *testing.T) {
 		t.Fatalf("magi read the session's folder as %q, want %q", s.Cwd, from)
 	}
 	home, _ := os.UserHomeDir()
-	fromSlug, _ := claude.ProjectSlug(from)
-	if want := filepath.Join(home, ".claude", "projects", fromSlug, first.SessionID+".jsonl"); s.Transcript != want {
+	if want, _ := claude.H.HistoryPath(home, from, first.SessionID); s.Transcript != want {
 		t.Fatalf("transcript at %s, want %s", s.Transcript, want)
 	}
-	toSlug, _ := claude.ProjectSlug(to)
-	moved := filepath.Join(home, ".claude", "projects", toSlug, first.SessionID+".jsonl")
+	moved, _ := claude.H.HistoryPath(home, to, first.SessionID)
 	if err := os.MkdirAll(filepath.Dir(moved), 0o700); err != nil {
 		t.Fatal(err)
 	}

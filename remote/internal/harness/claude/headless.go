@@ -96,7 +96,7 @@ func (Harness) FinalMessage(log []byte) string {
 // CleanTask removes the transcripts of the tasks Claude Code ran in runDir
 // on m. It only touches a project folder of magi's own task copies.
 func (Harness) CleanTask(m sh.Machine, runDir string) error {
-	slug, err := ProjectSlug(runDir)
+	slug, err := projectSlug(runDir)
 	if err != nil || !strings.Contains(slug, "-magi-tasks-") {
 		return err
 	}

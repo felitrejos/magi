@@ -72,7 +72,7 @@ case $command in
     ;;
   turns)
     if [ -f "$1" ]; then
-      grep -F '"type":"user"' "$1" | grep -cv -e '"tool_result"' -e '"isMeta":true' -e '"type":"progress"' -e '\[magi\] This session was just handed off' || true
+      grep -F '"type":"user"' "$1" | grep -cv -e '"tool_result"' -e '"isMeta":true' -e '"type":"progress"' -F -e "$2" || true
     else
       echo 0
     fi

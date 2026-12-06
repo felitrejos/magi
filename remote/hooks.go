@@ -325,8 +325,8 @@ func retire(local sh.Machine, host, sessionID, transcript string, pid int) (int,
 
 func retireCommand(args []string) error {
 	pid, err := strconv.Atoi(args[0])
-	if err != nil {
-		return err
+	if err != nil || pid <= 0 {
+		return fmt.Errorf("retire needs the pid of the session's process, got %q", args[0])
 	}
 	delay, err := time.ParseDuration(args[1])
 	if err != nil {

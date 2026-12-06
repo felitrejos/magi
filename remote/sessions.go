@@ -213,7 +213,7 @@ func liveIn(machine, id string) (harness.Session, error) {
 	}
 	for _, s := range live.Sessions {
 		if s.ID == id {
-			return harness.Session{ID: s.ID, Name: s.Title, Cwd: s.Folder, Status: s.State, Entrypoint: s.Entrypoint, Refusal: s.Refusal}, nil
+			return harness.Session{ID: s.ID, Name: s.Title, Cwd: s.Folder, Status: s.State, Refusal: s.Refusal}, nil
 		}
 	}
 	return harness.Session{}, fmt.Errorf("session %s %w on %s", store.ShortID(id), errNotRunning, machine)

@@ -284,13 +284,14 @@ func applyChanges(local *sh.Local, t *Task, o *Outcome) {
 }
 
 func (t *Task) removeCopy(r *sh.Remote) error {
-	if t.Kind == kindDelegate {
-		if err := claude.H.CleanTask(r, t.RunDir); err != nil {
-			return err
-		}
-	}
 	if _, err := sh.Run(r, taskScript, "remove", t.Dir); err != nil {
 		return fmt.Errorf("removing its copy at %s on %s failed: %w", t.Dir, t.Host, err)
+	}
+	if t.Kind != kindDelegate || !strings.HasPrefix(t.RunDir, t.Dir+"/") {
+		return nil
+	}
+	if err := claude.H.CleanTask(r, t.RunDir); err != nil {
+		return fmt.Errorf("removing its transcripts on %s failed: %w", t.Host, err)
 	}
 	return nil
 }

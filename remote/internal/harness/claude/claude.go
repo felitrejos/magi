@@ -60,7 +60,6 @@ type record struct {
 
 func (r record) session() harness.Session {
 	s := harness.Session{
-		Harness:    H.Name(),
 		ID:         r.SessionID,
 		Name:       r.Name,
 		Cwd:        r.Cwd,
@@ -232,17 +231,11 @@ func (Harness) StopAll(m sh.Machine, id string) error {
 
 var versionPattern = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
 
-// Version reads the version claude --version prints on m.
+// Version reads the version claude --version prints on m, or returns ""
+// when it prints none.
 func (Harness) Version(m sh.Machine) (string, error) {
 	out, err := sh.Run(m, `"$1" --version`, m.Program(H.Name()))
-	if err != nil {
-		return "", err
-	}
-	version := versionPattern.FindString(string(out))
-	if version == "" {
-		return "", fmt.Errorf("claude --version printed no version on %s: %q", m.Name(), out)
-	}
-	return version, nil
+	return versionPattern.FindString(string(out)), err
 }
 
 // IsAgent reports whether a process is Claude Code: the claude binary, or
@@ -268,7 +261,7 @@ func HandedOff(transcript, host string) string {
 // meta messages and magi's own handoff prompt. A missing transcript has
 // none.
 func (Harness) Turns(m sh.Machine, transcript string) (int, error) {
-	out, err := sh.Run(m, script, "turns", transcript)
+	out, err := sh.Run(m, script, "turns", transcript, harness.HandoffMarker)
 	if err != nil {
 		return 0, err
 	}

@@ -89,12 +89,12 @@ func TestProjectSlugMatchesClaudeFolderNames(t *testing.T) {
 		"/home/me/café":                      "-home-me-caf-",
 		"/home/me/a😀b":                       "-home-me-a--b",
 	} {
-		got, err := ProjectSlug(dir)
+		got, err := projectSlug(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got != want {
-			t.Errorf("ProjectSlug(%q) = %q, want %q", dir, got, want)
+			t.Errorf("projectSlug(%q) = %q, want %q", dir, got, want)
 		}
 	}
 }

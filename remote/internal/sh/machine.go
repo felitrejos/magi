@@ -84,8 +84,9 @@ func ExitCode(err error) int {
 type Machine interface {
 	Name() string
 	Home() string
-	// Program is the path of the named agent's program on the machine,
-	// such as claude for Claude Code, or "" when it has none set up.
+	// Program is the named agent's program on the machine, such as claude
+	// for Claude Code. On a remote machine it is the path setup_machine
+	// found there, or "" when it found none.
 	Program(name string) string
 	Context() context.Context
 	With(context.Context) Machine

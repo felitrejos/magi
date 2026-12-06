@@ -23,17 +23,19 @@ var ErrNoSession = errors.New("no session")
 // or waiting on the user.
 var ErrBusy = errors.New("busy")
 
+// HandoffMarker starts the prompt magi sends a session it just moved, so
+// a harness can leave that prompt out when it counts the user's turns.
+const HandoffMarker = "[magi] This session was just handed off"
+
 // A Session is a session that is running on a machine, as its harness
 // reports it.
 type Session struct {
-	// Harness is the [Harness.Name] of the agent that runs the session.
-	Harness string
-	ID      string
+	ID string
 	// Name is the title the user or the agent gave the session, if any.
 	Name string
 	Cwd  string
 	// Status is "busy" while the agent works on a turn, "waiting" while it
-	// waits on the user, and "idle" otherwise.
+	// waits on the user, and "idle" while it waits for the next prompt.
 	Status string
 	// WaitingFor says what a waiting session waits on, such as a
 	// permission prompt, when the agent says so.
@@ -95,8 +97,8 @@ type Delegation struct {
 
 // A Harness is one coding agent magi moves sessions for.
 type Harness interface {
-	// Name is the agent's short name, such as "claude". magi records it
-	// with each move and uses it to find the agent's program on a machine.
+	// Name is the agent's short name, such as "claude". magi finds the
+	// agent's program on a machine by it.
 	Name() string
 	// Live lists the sessions running on m.
 	Live(m sh.Machine) ([]Session, error)
@@ -135,8 +137,8 @@ type Harness interface {
 	// Resume is the command that resumes session id with program, gives
 	// it name where the agent shows one, and sends it prompt.
 	Resume(program, id, name, prompt string) []string
-	// WaitStarted waits until a process started at since or later serves
-	// session id on m. It returns a link that opens the session from
+	// WaitStarted waits until a process started at about since, or later,
+	// serves session id on m. It returns a link that opens the session from
 	// another device, or "" when the agent has none. It gives up when m's
 	// context ends.
 	WaitStarted(m sh.Machine, id string, since time.Time) (link string, err error)

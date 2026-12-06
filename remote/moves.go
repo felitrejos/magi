@@ -477,3 +477,25 @@ func reportMoves(w io.Writer) error {
 	fmt.Fprintln(w)
 	return nil
 }
+
+func clock(m sh.Machine) (time.Time, error) {
+	out, err := sh.Run(m, "date +%s")
+	if err != nil {
+		return time.Time{}, err
+	}
+	seconds, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("unexpected time %q from %s", out, m.Name())
+	}
+	return time.Unix(seconds, 0), nil
+}
+
+func markMoved(m sh.Machine, sessionID, host string) error {
+	_, err := sh.Run(m, sessionScript, "moved", "mark", sessionID, host)
+	return err
+}
+
+func clearMoved(m sh.Machine, sessionID string) error {
+	_, err := sh.Run(m, sessionScript, "moved", "clear", sessionID)
+	return err
+}
