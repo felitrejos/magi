@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -24,10 +23,6 @@ Starting work on another machine is the user's call. Before run_elsewhere, deleg
 To be told when a run_elsewhere or delegate task is done, run magi tasks wait <task id> as a background shell command: it exits when the task finishes, and then you collect it with task_result. When a delegated Claude should keep going until something passes, such as running CI and fixing what fails, say so in its task. If task_result shows it isn't fully done, send what's left with task_reply and wait again. If it says the changes couldn't be applied, merge them in yourself from its branch, then tell the user what changed. To be told when a session isn't busy any more, such as one you'd move, run magi wait <session id> as a background shell command. Don't poll in a loop.`
 
 const delegateSystemPrompt = `You are a delegated task started by magi from another machine. You work in a throwaway copy of the project on this machine; nobody is watching to answer questions or approve permission prompts. Tools that would need approval are denied: work around them, and say what you couldn't do. Work only inside this folder. Don't commit, push, open pull requests or change git configuration: leave your changes in the working tree, and magi brings them back to the caller. Finish with a short report: what you did, which files you changed, how you checked it, and anything left undone.`
-
-var modelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:\[\]-]*$`)
-
-var delegateModes = []string{"acceptEdits", "dontAsk", "auto"}
 
 const delegateVar = "MAGI_DELEGATE"
 
@@ -121,37 +116,7 @@ func setupWanted(setup *bool) bool {
 }
 
 func delegateArgs(in delegateInput) ([]string, error) {
-	mode := in.PermissionMode
-	if mode == "" {
-		mode = "acceptEdits"
-	}
-	if !slices.Contains(delegateModes, mode) {
-		return nil, fmt.Errorf("permission_mode %q isn't allowed; use one of %s", mode, strings.Join(delegateModes, ", "))
-	}
-	var allowed []string
-	for _, tool := range in.AllowedTools {
-		if tool = strings.TrimSpace(tool); tool != "" {
-			if strings.HasPrefix(tool, "-") || strings.ContainsFunc(tool, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-				return nil, fmt.Errorf("allowed_tools: %q isn't a permission rule", tool)
-			}
-			allowed = append(allowed, tool)
-		}
-	}
-	prompt := delegateSystemPrompt
-	if len(allowed) > 0 {
-		prompt += " You may run these without approval: " + strings.Join(allowed, ", ") + ". Run each as its own simple command, not chained with && or ; to anything else, since a chained command needs every part allowed. A denied command doesn't block these: keep going with them."
-	}
-	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", mode, "--permission-prompts", "none", "--append-system-prompt", prompt}
-	if in.Model != "" {
-		if !modelPattern.MatchString(in.Model) {
-			return nil, fmt.Errorf("model %q isn't a model name", in.Model)
-		}
-		args = append(args, "--model", in.Model)
-	}
-	if len(allowed) > 0 {
-		args = append(append(args, "--allowedTools"), allowed...)
-	}
-	return args, nil
+	return claude.H.DelegateArgs(harness.Delegation{PermissionMode: in.PermissionMode, AllowedTools: in.AllowedTools, Model: in.Model}, delegateSystemPrompt)
 }
 
 func startElsewhere(ctx context.Context, host string, spec TaskSpec) (string, error) {
@@ -293,7 +258,7 @@ func newMCPServer() *mcp.Server {
 		if err != nil {
 			return "", err
 		}
-		return startElsewhere(ctx, in.Host, TaskSpec{Kind: kindDelegate, Dir: dir, Prompt: in.Task, Claude: args, Setup: setupWanted(in.Setup), Keep: in.KeepBranch})
+		return startElsewhere(ctx, in.Host, TaskSpec{Kind: kindDelegate, Dir: dir, Prompt: in.Task, Args: args, Setup: setupWanted(in.Setup), Keep: in.KeepBranch})
 	})
 
 	addTool(server, &mcp.Tool{

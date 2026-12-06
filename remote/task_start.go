@@ -127,7 +127,7 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		if _, err := sh.RunInput(remote, `cat > "$1"`, []byte(spec.Prompt), t.Dir+"/prompt"); err != nil {
 			return nil, removeCopy(err)
 		}
-		t.Session, t.Claude = store.NewSessionID(), spec.Claude
+		t.Session, t.Args = store.NewSessionID(), spec.Args
 		command = t.delegateCommand(remote.Claude(), setup, false)
 	case kindSession:
 		claude := []string{remote.Claude(), "--remote-control", ws.Name + " task " + id}

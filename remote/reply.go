@@ -7,21 +7,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
 func (t *Task) delegateCommand(program, setup string, resume bool) []string {
-	claude := []string{"env", delegateVar + "=1", program}
+	addDir := ""
 	if t.RunDir != t.Checkout {
-		claude = append(claude, "--add-dir", t.Checkout)
+		addDir = t.Checkout
 	}
-	if resume {
-		claude = append(claude, "--resume", t.Session)
-	} else {
-		claude = append(claude, "--session-id", t.Session)
-	}
-	claude = append(claude, t.Claude...)
-	return append([]string{"sh", "-c", taskScript, "magi", "delegate", t.Dir, setup}, claude...)
+	command := []string{"sh", "-c", taskScript, "magi", "delegate", t.Dir, setup, "env", delegateVar + "=1"}
+	return append(command, claude.H.Delegate(program, t.Session, addDir, resume, t.Args)...)
 }
 
 func replyTask(ctx context.Context, id, message string) (*started, error) {

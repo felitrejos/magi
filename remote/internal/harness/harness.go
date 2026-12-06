@@ -81,6 +81,18 @@ type Found struct {
 	Live *Session
 }
 
+// A Delegation says how a delegated task may run.
+type Delegation struct {
+	// PermissionMode is how the agent handles what would need approval,
+	// or "" for the harness's default.
+	PermissionMode string
+	// AllowedTools are permission rules for what the task may do without
+	// approval.
+	AllowedTools []string
+	// Model is the model to run, or "" for the agent's default.
+	Model string
+}
+
 // A Harness is one coding agent magi moves sessions for.
 type Harness interface {
 	// Name is the agent's short name, such as "claude". magi records it
@@ -127,6 +139,20 @@ type Harness interface {
 	Trusted(m sh.Machine, dir string) (bool, error)
 	// CarryTrust trusts toDir on to when the agent trusts fromDir on from.
 	CarryTrust(from, to sh.Machine, fromDir, toDir string) error
+	// DelegateArgs checks d and returns the arguments that run a delegated
+	// task headless with it, with systemPrompt added to the agent's
+	// instructions.
+	DelegateArgs(d Delegation, systemPrompt string) ([]string, error)
+	// Delegate is the command that runs a delegated task headless as
+	// session id with args from DelegateArgs, or continues it with
+	// resume. addDir is another folder the task may use, or "".
+	Delegate(program, id, addDir string, resume bool, args []string) []string
+	// FinalMessage reads a delegated task's final message from its log,
+	// or returns "" when it has none.
+	FinalMessage(log []byte) string
+	// CleanTask removes what the agent kept on m about the tasks run in
+	// runDir.
+	CleanTask(m sh.Machine, runDir string) error
 	// Retire sets f's copy on m aside once the session has moved to host,
 	// so nothing resumes that copy again. Retiring a copy twice is
 	// harmless.

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -214,25 +213,7 @@ func finalMessage(logPath string) string {
 	if err != nil {
 		return ""
 	}
-	lines := strings.Split(string(data), "\n")
-	for _, line := range slices.Backward(lines) {
-		var m struct {
-			Type    string  `json:"type"`
-			Subtype string  `json:"subtype"`
-			Result  string  `json:"result"`
-			IsError bool    `json:"is_error"`
-			Turns   int     `json:"num_turns"`
-			Cost    float64 `json:"total_cost_usd"`
-		}
-		if json.Unmarshal([]byte(line), &m) != nil || m.Type != "result" {
-			continue
-		}
-		if m.IsError || m.Subtype != "success" {
-			return fmt.Sprintf("Claude stopped with %s after %d turns ($%.2f). %s", m.Subtype, m.Turns, m.Cost, m.Result)
-		}
-		return fmt.Sprintf("%s\n\n(%d turns, $%.2f)", m.Result, m.Turns, m.Cost)
-	}
-	return ""
+	return claude.H.FinalMessage(data)
 }
 
 func bringChanges(local *sh.Local, r *sh.Remote, host Host, t *Task, o *Outcome) error {
@@ -303,14 +284,12 @@ func applyChanges(local *sh.Local, t *Task, o *Outcome) {
 }
 
 func (t *Task) removeCopy(r *sh.Remote) error {
-	slug := ""
 	if t.Kind == kindDelegate {
-		var err error
-		if slug, err = claude.ProjectSlug(t.RunDir); err != nil {
+		if err := claude.H.CleanTask(r, t.RunDir); err != nil {
 			return err
 		}
 	}
-	if _, err := sh.Run(r, taskScript, "remove", t.Dir, slug); err != nil {
+	if _, err := sh.Run(r, taskScript, "remove", t.Dir); err != nil {
 		return fmt.Errorf("removing its copy at %s on %s failed: %w", t.Dir, t.Host, err)
 	}
 	return nil

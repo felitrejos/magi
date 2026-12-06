@@ -162,7 +162,7 @@ func TestADelegatedTaskAppliesItsChangesHereAndKeepsThemOnABranch(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, r := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "tidy up", Claude: args})
+	s, r := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "tidy up", Args: args})
 	id := s.Task.ID
 	o := r.Task.Outcome
 	if !strings.HasPrefix(o.Message, "Did: tidy up") || !strings.Contains(o.Message, "3 turns") {
@@ -643,7 +643,7 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 	f.taskHost()
 	f.tool("claude", fakeTurnsClaude)
 	args, _ := delegateArgs(delegateInput{})
-	s, first := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "first", Claude: args})
+	s, first := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "first", Args: args})
 	id := s.Task.ID
 	if !first.Task.Outcome.Kept || !strings.Contains(describeReport(first), "task_reply") {
 		t.Fatalf("the copy wasn't kept for follow-ups:\n%s", describeReport(first))
@@ -774,7 +774,7 @@ func TestADelegatedTaskKeepsItsSendersTabNameAcrossFollowUps(t *testing.T) {
 	sender := sleeping(t)
 	f.register(f.home, sender, `"sessionId":"9fb6fe92","name":"fix login"`)
 	args, _ := delegateArgs(delegateInput{})
-	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "first", Claude: args, Caller: sender})
+	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "first", Args: args, Caller: sender})
 	id := s.Task.ID
 	label := f.machine().Name() + " ← fix login"
 	if !strings.Contains(describeStarted(s, "why"), "tab \""+label+"\"") {
@@ -834,12 +834,12 @@ func TestRemovingACopyThatCantBeFullyDeletedSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(locked, 0o700) })
-	_, err := sh.Run(f.remoteHost(), taskScript, "remove", dir, "")
+	_, err := sh.Run(f.remoteHost(), taskScript, "remove", dir)
 	if err == nil || !strings.Contains(err.Error(), "couldn't be removed") {
 		t.Fatalf("removing reported %v", err)
 	}
 	os.Chmod(locked, 0o700)
-	if _, err := sh.Run(f.remoteHost(), taskScript, "remove", dir, ""); err != nil {
+	if _, err := sh.Run(f.remoteHost(), taskScript, "remove", dir); err != nil {
 		t.Fatalf("removing a plain copy: %v", err)
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {

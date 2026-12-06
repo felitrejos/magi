@@ -188,12 +188,7 @@ case $command in
     fi
     ;;
   remove)
-    slug=$1
     rm -rf -- "$dir" 2>/dev/null
-    case $slug in
-      */* | *..*) ;;
-      *-magi-tasks-"${dir##*/}"-*) rm -rf -- "$HOME/.claude/projects/$slug" ;;
-    esac
     if [ -e "$dir" ]; then
       echo "some of $dir couldn't be removed; files a container wrote there as root need sudo or the container to delete" >&2
       exit 1

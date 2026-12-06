@@ -49,7 +49,7 @@ type Task struct {
 	Outcome  *Outcome  `json:"outcome,omitempty"`
 	Group    string    `json:"group,omitempty"`
 	Session  string    `json:"claude_session,omitempty"`
-	Claude   []string  `json:"claude_args,omitempty"`
+	Args     []string  `json:"claude_args,omitempty"`
 	Turn     int       `json:"turn,omitempty"`
 	Reply    string    `json:"reply,omitempty"`
 	Tip      string    `json:"tip,omitempty"`
@@ -81,7 +81,7 @@ type TaskSpec struct {
 	Command string
 	Prompt  string
 	Setup   bool
-	Claude  []string
+	Args    []string
 	Keep    bool
 	Caller  int
 }
