@@ -6,11 +6,12 @@ import (
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-var harnesses = []harness.Harness{claude.H}
+var harnesses = []harness.Harness{claude.H, codex.H}
 
 func harnessNamed(name string) (harness.Harness, bool) {
 	for _, h := range harnesses {

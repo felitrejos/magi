@@ -9,7 +9,7 @@ if [ -n "$name" ]; then
     index($0, ENVIRON["loop"]) && index($0, ".magi/watchers") { parent[$1] = $2 }
     END { for (p in parent) { top = p; while (parent[top] in parent) top = parent[top]; if (parent[top] == 1) print p } }' | while read -r pid; do kill "$pid"; done
 fi
-tick=0 registry=- placed='' was='' listed='' living='' os=$(uname -s) nl='
+tick=0 registry=- placed='' was='' listed='' living='' codex='' os=$(uname -s) nl='
 '
 battery() {
   if [ "$os" = Darwin ]; then
@@ -253,6 +253,10 @@ while :; do
 "
     pids="$pids $pid"
   done
+  if [ $((tick % 15)) -eq 0 ]; then codex_find; fi
+  if codex_changed; then codex=$(codex_read | sed 's/^/codex /'); fi
+  if [ -n "$codex" ]; then live="$live$codex
+"; fi
   if [ "$live" != "$registry" ] || [ $((tick % 15)) -eq 0 ]; then
     printf '%s' "$live" | while IFS= read -r entry; do
       if archived "${entry#claude }"; then printf 'archived %s\n' "${entry#claude }"; fi

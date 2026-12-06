@@ -4,6 +4,7 @@ import (
 	_ "embed"
 
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -46,6 +47,6 @@ var (
 	unpackScript string
 
 	taskScript     = sh.ProcScript + loadScript + taskBody
-	watchScript    = sh.ProcScript + claude.TranscriptFunctions + loadScript + watchBody
+	watchScript    = sh.ProcScript + claude.TranscriptFunctions + codex.ThreadFunctions + loadScript + watchBody
 	platformScript = loadScript + platformBody
 )

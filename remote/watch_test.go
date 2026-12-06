@@ -474,6 +474,40 @@ func TestASessionInTwoProcessesIsOneEntryWithTheLatestState(t *testing.T) {
 	}
 }
 
+func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
+	f := newFixture(t)
+	claudeID := "0f0f0f0f-1111-2222-3333-555555555562"
+	f.claudeSession(f.home, f.sleeper(), claudeID, "/srv/api", `"status":"idle","kind":"interactive","entrypoint":"cli"`)
+	codexID := "01a24d85-2721-7c92-886e-359cffbaaa49"
+	f.write(filepath.Join(f.home, ".codex", "sessions", "2026", "12", "06"), "rollout-2026-12-06T23-41-43-"+codexID+".jsonl",
+		`{"timestamp":"2026-12-06T22:41:43.511Z","type":"session_meta","payload":{"id":"`+codexID+`","cwd":"/srv/shop","source":"cli"}}`+"\n"+
+			`{"timestamp":"2026-12-06T22:41:44.119Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}`+"\n")
+	locks := filepath.Join(f.home, ".codex", "thread-writer-locks")
+	f.write(locks, codexID+".lock", "")
+	lock, err := os.Open(filepath.Join(locks, codexID+".lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lock.Close() })
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	sessionsOnce(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), ""))
+	got := map[string]liveEntry{}
+	for _, s := range readLive(t, "box").Sessions {
+		got[s.ID] = s
+	}
+	if s := got[claudeID]; s.Harness != "claude" || s.Folder != "/srv/api" || s.State != "idle" || s.Refusal != "" {
+		t.Errorf("the Claude session reads as %+v", s)
+	}
+	if s := got[codexID]; s.Harness != "codex" || s.Folder != "/srv/shop" || s.State != "busy" || s.Refusal != "moving Codex sessions isn't supported yet" {
+		t.Errorf("the Codex session reads as %+v", s)
+	}
+	if len(got) != 2 {
+		t.Errorf("the live file lists %d sessions, want 2", len(got))
+	}
+}
+
 func TestTheWatcherListsTheRexHostsForTheAppsSettings(t *testing.T) {
 	f := newFixture(t)
 	f.rexHost("studio", "https://studio.tail1.ts.net")
