@@ -10,6 +10,8 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -115,7 +117,7 @@ func DecodeList(data []byte) ([]harness.Session, error) {
 // Live lists the sessions "claude agents --json" reports on m, completed
 // with what their registry files add.
 func (Harness) Live(m sh.Machine) ([]harness.Session, error) {
-	out, err := sh.Run(m, script, "live", m.Claude())
+	out, err := sh.Run(m, script, "live", m.Program(H.Name()))
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +194,7 @@ func (Harness) Refusal(m sh.Machine, f harness.Found) (string, error) {
 // RunningThere reports whether a claude process on m resumes session id or
 // "claude agents --json" lists it.
 func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
-	_, err := sh.Run(m, script, "running", id, m.Claude())
+	_, err := sh.Run(m, script, "running", id, m.Program(H.Name()))
 	if sh.ExitCode(err) == sh.ExitBusy {
 		return true, nil
 	}
@@ -204,7 +206,7 @@ func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
 // whether it stopped anything: a process that has exited, or that is no
 // longer the claude process it was listed as, is left alone.
 func (Harness) StopIfIdle(m sh.Machine, s harness.Session) (stopped bool, err error) {
-	out, err := sh.Run(m, script, "stop", strconv.Itoa(s.PID), s.ID, s.Started, m.Claude())
+	out, err := sh.Run(m, script, "stop", strconv.Itoa(s.PID), s.ID, s.Started, m.Program(H.Name()))
 	if sh.ExitCode(err) == sh.ExitBusy {
 		return false, harness.ErrBusy
 	}
@@ -226,6 +228,27 @@ func (Harness) Stop(m sh.Machine, sessions []harness.Session) error {
 func (Harness) StopAll(m sh.Machine, id string) error {
 	_, err := sh.Run(m, script, "kill", id)
 	return err
+}
+
+var versionPattern = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
+
+// Version reads the version claude --version prints on m.
+func (Harness) Version(m sh.Machine) (string, error) {
+	out, err := sh.Run(m, `"$1" --version`, m.Program(H.Name()))
+	if err != nil {
+		return "", err
+	}
+	version := versionPattern.FindString(string(out))
+	if version == "" {
+		return "", fmt.Errorf("claude --version printed no version on %s: %q", m.Name(), out)
+	}
+	return version, nil
+}
+
+// IsAgent reports whether a process is Claude Code: the claude binary, or
+// node running Claude Code's package.
+func (Harness) IsAgent(argv0, script string) bool {
+	return path.Base(argv0) == "claude" || strings.Contains(script, "/@anthropic-ai/claude-code/")
 }
 
 // Retire renames f's transcript to [HandedOff], so claude --resume no

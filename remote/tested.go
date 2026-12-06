@@ -8,12 +8,12 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -24,8 +24,6 @@ var builtinTested []byte
 var testedURL = "https://raw.githubusercontent.com/felitrejos/magi/main/remote/tested.json"
 
 const testedFresh = time.Hour
-
-var versionPattern = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
 
 type testedRange struct {
 	Min    string   `json:"min"`
@@ -110,11 +108,11 @@ func refuseUntested(machines ...sh.Machine) error {
 		return fmt.Errorf("reading which versions magi was tested with failed: %w", err)
 	}
 	for _, m := range machines {
-		out, err := sh.Run(m, `"$1" --version`, m.Claude())
+		version, err := claude.H.Version(m)
 		if err != nil {
 			return fmt.Errorf("reading the Claude Code version on %s failed: %w", m.Name(), err)
 		}
-		if err := tested.refuse(m.Name(), versionPattern.FindString(string(out))); err != nil {
+		if err := tested.refuse(m.Name(), version); err != nil {
 			return err
 		}
 	}

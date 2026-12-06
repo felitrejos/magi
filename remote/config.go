@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -51,7 +52,7 @@ func configPath() (string, error) {
 }
 
 func newRemote(ctx context.Context, h Host) (*sh.Remote, error) {
-	return sh.NewRemote(ctx, h.SSH, h.Claude)
+	return sh.NewRemote(ctx, h.SSH, map[string]string{claude.H.Name(): h.Claude})
 }
 
 var errNoHost = errors.New("isn't a machine magi can reach")

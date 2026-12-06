@@ -100,6 +100,12 @@ type Harness interface {
 	Name() string
 	// Live lists the sessions running on m.
 	Live(m sh.Machine) ([]Session, error)
+	// Version reads the version of the agent's program on m.
+	Version(m sh.Machine) (string, error)
+	// IsAgent reports whether a process started as argv0, running script
+	// when argv0 is an interpreter, is the agent itself. magi doesn't
+	// forward the ports the agent listens on.
+	IsAgent(argv0, script string) bool
 	// Find finds session id on m, running or not. It wraps ErrNoSession
 	// when m has no such session.
 	Find(m sh.Machine, id string) (Found, error)

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -319,8 +320,7 @@ func (c *checks) check(err error, what, fix string) bool {
 	return true
 }
 
-func (c *checks) tested(r testedRange, where, text string) {
-	version := versionPattern.FindString(text)
+func (c *checks) tested(r testedRange, where, version string) {
 	if err := r.refuse(where, version); err != nil {
 		c.fail(err.Error(), "magi refuses to move sessions with it until then")
 		return
@@ -395,7 +395,7 @@ func (l *loginTab) open() string {
 		if err := store.ReadJSON(path, &rec); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		opened, err := rex.Keep(&rec, "magi", "claude login", l.m.Home(), []string{l.m.Claude(), "auth", "login", "--claudeai"}, true, func() error {
+		opened, err := rex.Keep(&rec, "magi", "claude login", l.m.Home(), []string{l.m.Program(claude.H.Name()), "auth", "login", "--claudeai"}, true, func() error {
 			return store.WriteJSON(path, rec)
 		})
 		if err != nil {
@@ -536,9 +536,12 @@ func doctorMachine(c *checks, versions testedRange, m sh.Machine, name string, r
 	c.gitVersion(name, string(gitOut), gitErr)
 	_, err := c.run(m, "command -v tar >/dev/null")
 	c.check(err, "tar on "+name, "install tar there")
-	if v, err := c.run(m, `"$1" --version`, m.Claude()); c.check(err, "claude at "+m.Claude()+" on "+name, "call setup_machine again so it finds claude there") {
-		c.tested(versions, name, string(v))
-		status, err := c.run(m, `"$1" auth status`, m.Claude())
+	program := m.Program(claude.H.Name())
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	defer cancel()
+	if v, err := claude.H.Version(m.With(ctx)); c.check(err, "claude at "+program+" on "+name, "call setup_machine again so it finds claude there") {
+		c.tested(versions, name, v)
+		status, err := c.run(m, `"$1" auth status`, program)
 		c.login(name, string(status), err, login)
 	}
 	for _, root := range roots {

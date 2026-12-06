@@ -84,7 +84,9 @@ func ExitCode(err error) int {
 type Machine interface {
 	Name() string
 	Home() string
-	Claude() string
+	// Program is the path of the named agent's program on the machine,
+	// such as claude for Claude Code, or "" when it has none set up.
+	Program(name string) string
 	Context() context.Context
 	With(context.Context) Machine
 	Command(script string, args ...string) *exec.Cmd
@@ -151,10 +153,10 @@ func NewLocal(ctx context.Context) (*Local, error) {
 	return &Local{ctx: ctx, name: strings.TrimSuffix(name, ".local"), home: home}, nil
 }
 
-func (l *Local) Name() string             { return l.name }
-func (l *Local) Home() string             { return l.home }
-func (l *Local) Claude() string           { return "claude" }
-func (l *Local) Context() context.Context { return l.ctx }
+func (l *Local) Name() string               { return l.name }
+func (l *Local) Home() string               { return l.home }
+func (l *Local) Program(name string) string { return name }
+func (l *Local) Context() context.Context   { return l.ctx }
 func (l *Local) With(ctx context.Context) Machine {
 	c := *l
 	c.ctx = ctx
@@ -165,15 +167,17 @@ func (l *Local) Command(script string, args ...string) *exec.Cmd {
 }
 
 type Remote struct {
-	ctx    context.Context
-	host   string
-	dest   string
-	opts   []string
-	home   string
-	claude string
+	ctx      context.Context
+	host     string
+	dest     string
+	opts     []string
+	home     string
+	programs map[string]string
 }
 
-func NewRemote(ctx context.Context, ssh, claude string) (*Remote, error) {
+// NewRemote connects to the machine at ssh. programs maps each agent's
+// name to its program there, which may start with ~/.
+func NewRemote(ctx context.Context, ssh string, programs map[string]string) (*Remote, error) {
 	sockets, err := store.Dir("ssh")
 	if err != nil {
 		return nil, err
@@ -205,14 +209,17 @@ func NewRemote(ctx context.Context, ssh, claude string) (*Remote, error) {
 	if err != nil {
 		return nil, err
 	}
-	r.home, r.claude = string(home), ExpandHome(claude, string(home))
+	r.home, r.programs = string(home), map[string]string{}
+	for name, program := range programs {
+		r.programs[name] = ExpandHome(program, r.home)
+	}
 	return r, nil
 }
 
-func (r *Remote) Name() string             { return r.host }
-func (r *Remote) Home() string             { return r.home }
-func (r *Remote) Claude() string           { return r.claude }
-func (r *Remote) Context() context.Context { return r.ctx }
+func (r *Remote) Name() string               { return r.host }
+func (r *Remote) Home() string               { return r.home }
+func (r *Remote) Program(name string) string { return r.programs[name] }
+func (r *Remote) Context() context.Context   { return r.ctx }
 func (r *Remote) With(ctx context.Context) Machine {
 	c := *r
 	c.ctx = ctx

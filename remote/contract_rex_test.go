@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -328,14 +329,14 @@ func TestContractRexReportsPortsAndForwardsTheAgentAsMagiReadsThem(t *testing.T)
 	if runtime.GOOS == "linux" {
 		awaitEvent(t, session, fmt.Sprintf("ports_changed with port %d for the new pane", port), func(e rexEvent) bool {
 			event := e.Payload.Event
-			return event.Type == "block_event" && event.Payload.Name == "ports_changed" && event.Payload.BlockID == pane && event.Payload.Ports.Complete() && event.Payload.Ports.Listening()[port] == "localhost"
+			return event.Type == "block_event" && event.Payload.Name == "ports_changed" && event.Payload.BlockID == pane && event.Payload.Ports.Complete() && event.Payload.Ports.Listening(claude.H.IsAgent)[port] == "localhost"
 		})
-		if ports, err := rex.Ports("self", tab.Session, pane); err != nil || !ports.Complete() || ports.Listening()[port] != "localhost" {
+		if ports, err := rex.Ports("self", tab.Session, pane); err != nil || !ports.Complete() || ports.Listening(claude.H.IsAgent)[port] != "localhost" {
 			t.Errorf("the pane's ports = %+v, %v, want port %d on localhost, complete", ports, err, port)
 		}
 	} else {
 		ports, err := rex.Ports("self", tab.Session, pane)
-		for deadline := time.Now().Add(5 * time.Second); err == nil && ports.Status == "ok" && len(ports.Listening()) == 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		for deadline := time.Now().Add(5 * time.Second); err == nil && ports.Status == "ok" && len(ports.Listening(claude.H.IsAgent)) == 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 			ports, err = rex.Ports("self", tab.Session, pane)
 		}
 		if err != nil || ports.Status != "unsupported" || ports.Complete() {

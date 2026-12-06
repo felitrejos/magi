@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -115,7 +116,7 @@ var probeMachine = func(ctx context.Context, name string, h Host) (*fleetMachine
 }
 
 func probePlatform(m sh.Machine, name string) (*fleetMachine, error) {
-	out, err := sh.Run(m, platformScript, m.Claude())
+	out, err := sh.Run(m, platformScript, m.Program(claude.H.Name()))
 	if err != nil {
 		return nil, err
 	}

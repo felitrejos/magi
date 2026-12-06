@@ -470,7 +470,7 @@ func recent[T any](readings []T, at func(T) int64, now time.Time) []T {
 
 func (w *watcher) follow(me string) error {
 	w.block, w.measured = nil, false
-	cmd := w.m.Command(watchScript, me, w.m.Claude(), w.copies)
+	cmd := w.m.Command(watchScript, me, w.m.Program(claude.H.Name()), w.copies)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err

@@ -614,7 +614,7 @@ func (r *moveRun) launch(launcher sh.Rex, sidecar string) error {
 	prompt := handoffPrompt(Prompt{From: r.res.From, To: r.res.To, OldDir: r.Session.Cwd, NewDir: r.toDir, Git: r.ws.Git != nil, Note: r.Note, Sidecar: sidecar, Project: projectNote})
 	r.res.note(claude.H.CarryTrust(r.from, m, r.Session.Cwd, r.toDir))
 	r.res.note(clearMoved(m, r.Session.ID))
-	if r.tab, err = launcher.Start(r.where.Group, tabLabel(name), r.toDir, claude.H.Resume(m.Claude(), r.Session.ID, name, prompt), true); err != nil {
+	if r.tab, err = launcher.Start(r.where.Group, tabLabel(name), r.toDir, claude.H.Resume(m.Program(claude.H.Name()), r.Session.ID, name, prompt), true); err != nil {
 		return err
 	}
 	r.res.Tab = r.tab
@@ -690,7 +690,7 @@ func (r *moveRun) reopen(err error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 	defer cancel()
 	name := baseName(r.Session.Cwd)
-	command := claude.H.Resume(r.from.Claude(), r.Session.ID, name, fmt.Sprintf("[magi] Moving this session to %s failed (%v), so this session carries on here.", r.res.To, err))
+	command := claude.H.Resume(r.from.Program(claude.H.Name()), r.Session.ID, name, fmt.Sprintf("[magi] Moving this session to %s failed (%v), so this session carries on here.", r.res.To, err))
 	group := groupOf(r.Session.Cwd, r.fromRoots, r.from.Home())
 	tab, openErr := (sh.Rex{Machine: r.from.With(ctx)}).Start(group, tabLabel(name), r.Session.Cwd, command, false)
 	if openErr != nil {

@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -240,7 +241,7 @@ func (w *follower) look() error {
 }
 
 func (w *follower) saw(block string, ports sh.Ports) {
-	listening := ports.Listening()
+	listening := ports.Listening(claude.H.IsAgent)
 	if !ports.Complete() {
 		maps.Insert(listening, maps.All(w.detected[block]))
 	}

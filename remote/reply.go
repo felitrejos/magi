@@ -79,7 +79,7 @@ func replyTask(ctx context.Context, id, message string) (*started, error) {
 		res.Notes = append(res.Notes, note)
 	}
 	launcher := sh.Rex{Machine: r}
-	tab, err := launcher.Start(t.Group, t.Label, t.RunDir, t.delegateCommand(r.Claude(), "", true), false)
+	tab, err := launcher.Start(t.Group, t.Label, t.RunDir, t.delegateCommand(r.Program(claude.H.Name()), "", true), false)
 	if err != nil {
 		return nil, err
 	}

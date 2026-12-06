@@ -214,14 +214,16 @@ func (p Ports) Complete() bool {
 	return p.Status == "ok" && !p.Truncated
 }
 
-func (p Ports) Listening() map[int]string {
-	claude := map[int]bool{}
+// Listening maps each TCP port in p to the address it listens on, leaving
+// out the ports of processes agent says are a coding agent itself.
+func (p Ports) Listening(agent func(argv0, script string) bool) map[int]string {
+	agents := map[int]bool{}
 	for _, process := range p.Processes {
-		claude[process.PID] = filepath.Base(process.Argv0) == "claude" || strings.Contains(process.Script, "/@anthropic-ai/claude-code/")
+		agents[process.PID] = agent(process.Argv0, process.Script)
 	}
 	listening := map[int]string{}
 	for _, port := range p.Ports {
-		if port.Protocol != "tcp" || claude[port.PID] {
+		if port.Protocol != "tcp" || agents[port.PID] {
 			continue
 		}
 		switch address := port.Address; {

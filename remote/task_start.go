@@ -128,9 +128,9 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 			return nil, removeCopy(err)
 		}
 		t.Session, t.Args = store.NewSessionID(), spec.Args
-		command = t.delegateCommand(remote.Claude(), setup, false)
+		command = t.delegateCommand(remote.Program(claude.H.Name()), setup, false)
 	case kindSession:
-		claude := []string{remote.Claude(), "--remote-control", ws.Name + " task " + id}
+		claude := []string{remote.Program(claude.H.Name()), "--remote-control", ws.Name + " task " + id}
 		if spec.Prompt != "" {
 			claude = append(claude, "--", spec.Prompt)
 		}
@@ -205,7 +205,7 @@ func checkRoom(remote *sh.Remote, host Host, t *Task, action string) error {
 	if reason := b.noRoom(time.Now(), nil, false); reason != "" {
 		return &noRoomError{Host: t.Host, Reason: reason}
 	}
-	_, err := sh.Run(remote, taskScript, action, t.Dir, t.Kind, strconv.Itoa(b.MaxAgents), fmt.Sprintf("%.0f", b.MinFree), remote.Claude())
+	_, err := sh.Run(remote, taskScript, action, t.Dir, t.Kind, strconv.Itoa(b.MaxAgents), fmt.Sprintf("%.0f", b.MinFree), remote.Program(claude.H.Name()))
 	var ce *sh.Error
 	if sh.ExitCode(err) == sh.ExitNoRoom && errors.As(err, &ce) {
 		return &noRoomError{Host: t.Host, Reason: ce.Stderr}

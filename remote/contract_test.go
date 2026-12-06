@@ -128,7 +128,7 @@ func TestContractClaudeRegistersALiveSession(t *testing.T) {
 	if _, err := claude.H.StopIfIdle(local, *live); !errors.Is(err, harness.ErrBusy) {
 		t.Errorf("stopping the busy session gave %v, want it refused as busy", err)
 	}
-	probe, err := sh.Run(local, platformScript, local.Claude())
+	probe, err := sh.Run(local, platformScript, local.Program(claude.H.Name()))
 	if err != nil {
 		t.Fatal(err)
 	}
