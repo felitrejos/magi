@@ -415,6 +415,7 @@ type battery struct {
 }
 
 type liveEntry struct {
+	Harness       string    `json:"harness"`
 	ID            string    `json:"id"`
 	Title         string    `json:"title"`
 	Folder        string    `json:"folder"`
@@ -497,7 +498,7 @@ func (w *watcher) follow(me string) error {
 				go take(w.name, w.m, line, w.logger)
 			}
 		case kind == "archived":
-			if s, err := claude.Decode([]byte(rest)); err == nil && due(kind+" "+s.ID) {
+			if s, err := claude.H.Decode([]byte(rest)); err == nil && due(kind+" "+s.ID) {
 				go endArchived(w.name, w.m, s, w.logger)
 			}
 		default:
@@ -511,10 +512,11 @@ func (w *watcher) follow(me string) error {
 
 func (w *watcher) hear(line string, now time.Time) {
 	kind, rest, _ := strings.Cut(line, " ")
-	switch kind {
-	case "claude", "waiting", "place":
+	if _, ok := harnessNamed(kind); ok || kind == "waiting" || kind == "place" {
 		w.block = append(w.block, line)
 		return
+	}
+	switch kind {
 	case "sessions":
 		w.sessions()
 	case "stats":
@@ -541,11 +543,13 @@ func (w *watcher) sessions() {
 	places := map[int]location{}
 	for _, line := range w.block {
 		kind, rest, _ := strings.Cut(line, " ")
-		switch kind {
-		case "claude":
-			if s, err := claude.Decode([]byte(rest)); err == nil {
+		if h, ok := harnessNamed(kind); ok {
+			if s, err := h.Decode([]byte(rest)); err == nil {
 				sessions = append(sessions, s)
 			}
+			continue
+		}
+		switch kind {
 		case "waiting":
 			listed, _ := claude.DecodeList([]byte(rest))
 			for _, s := range listed {
@@ -571,7 +575,7 @@ func (w *watcher) sessions() {
 	entries := []liveEntry{}
 	at := map[string]int{}
 	for _, s := range sessions {
-		e := liveEntry{ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Entrypoint: s.Entrypoint, Refusal: s.Refusal, location: places[s.PID], pid: s.PID}
+		e := liveEntry{Harness: s.Harness, ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Entrypoint: s.Entrypoint, Refusal: s.Refusal, location: places[s.PID], pid: s.PID}
 		if s.StatusAt > 0 {
 			e.Since = time.UnixMilli(s.StatusAt)
 		}

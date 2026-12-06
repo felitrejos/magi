@@ -40,8 +40,10 @@ var H Harness
 // Harness is the type of [H].
 type Harness struct{}
 
+const name = "claude"
+
 // Name returns "claude".
-func (Harness) Name() string { return "claude" }
+func (Harness) Name() string { return name }
 
 const remoteControlLink = "https://claude.ai/code/"
 
@@ -62,6 +64,7 @@ type record struct {
 
 func (r record) session() harness.Session {
 	s := harness.Session{
+		Harness:    name,
 		ID:         r.SessionID,
 		Name:       r.Name,
 		Cwd:        r.Cwd,
@@ -96,7 +99,7 @@ func refusal(entrypoint string) string {
 }
 
 // Decode reads one session from a registry file under ~/.claude/sessions.
-func Decode(data []byte) (harness.Session, error) {
+func (Harness) Decode(data []byte) (harness.Session, error) {
 	var r record
 	err := json.Unmarshal(data, &r)
 	return r.session(), err
@@ -145,7 +148,7 @@ func (Harness) Live(m sh.Machine) ([]harness.Session, error) {
 // Find finds session id's newest transcript on m. When several processes
 // run the session, Live is the one that started last.
 func (h Harness) Find(m sh.Machine, id string) (harness.Found, error) {
-	f := harness.Found{ID: id}
+	f := harness.Found{Harness: name, ID: id}
 	out, err := sh.Run(m, script, "find", id)
 	if err != nil {
 		return f, err
@@ -242,7 +245,7 @@ func (Harness) Version(m sh.Machine) (string, error) {
 // IsAgent reports whether a process is Claude Code: the claude binary, or
 // node running Claude Code's package.
 func (Harness) IsAgent(argv0, script string) bool {
-	return path.Base(argv0) == "claude" || strings.Contains(script, "/@anthropic-ai/claude-code/")
+	return path.Base(argv0) == name || strings.Contains(script, "/@anthropic-ai/claude-code/")
 }
 
 // Retire renames f's transcript to [HandedOff], so claude --resume no

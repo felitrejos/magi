@@ -1144,7 +1144,7 @@ func TestTheScanReportsOnlyIdleSessionsWhoseRemoteControlTheAppEnded(t *testing.
 	reported := map[string]bool{}
 	for _, line := range sessionsOnce(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")) {
 		if entry, ok := strings.CutPrefix(line, "archived "); ok {
-			s, err := claude.Decode([]byte(entry))
+			s, err := claude.H.Decode([]byte(entry))
 			if err != nil {
 				t.Fatalf("unreadable report %q: %v", line, err)
 			}

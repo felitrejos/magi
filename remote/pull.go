@@ -9,7 +9,6 @@ import (
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
-	"github.com/felitrejos/magi/remote/internal/store"
 )
 
 const pullBudget = 3 * time.Minute
@@ -18,13 +17,6 @@ var (
 	turnWait    = 30 * time.Minute
 	turnEndPoll = 2 * time.Second
 )
-
-func findSession(m sh.Machine, id string) (harness.Found, error) {
-	if !store.SessionIDPattern.MatchString(id) {
-		return harness.Found{}, fmt.Errorf("%q is not a session id", id)
-	}
-	return claude.H.Find(m, id)
-}
 
 func stopAtTurnEnd(r sh.Machine, s harness.Found, out io.Writer) error {
 	if s.Live == nil {

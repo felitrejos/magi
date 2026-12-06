@@ -71,7 +71,7 @@ func arm(hostName, sessionID, note, digest string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	live, err := claude.H.Live(local)
+	live, err := liveSessions(local)
 	if err != nil {
 		return err
 	}
@@ -174,7 +174,7 @@ func stopHook(in io.Reader, out io.Writer) error {
 	res, err := moveHere(ctx, Move{
 		Kind:      "push",
 		HostName:  a.Host,
-		Session:   harness.Found{ID: input.SessionID, History: input.TranscriptPath, Cwd: input.Cwd},
+		Session:   harness.Found{Harness: claude.H.Name(), ID: input.SessionID, History: input.TranscriptPath, Cwd: input.Cwd},
 		Note:      stillRunning(a.Note, input.BackgroundTasks),
 		Digest:    a.Digest,
 		RetirePID: a.PID,

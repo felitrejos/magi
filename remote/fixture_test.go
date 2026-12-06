@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -557,7 +558,7 @@ func (f *fixture) handoffToServer(id string) Move {
 		Kind:     "push",
 		HostName: "server",
 		Host:     serverHost(f.tool("claude", fakeClaudeThatStarts)),
-		Session:  harness.Found{ID: id, History: f.quitSession(f.home, f.local, id), Cwd: f.local},
+		Session:  harness.Found{Harness: claude.H.Name(), ID: id, History: f.quitSession(f.home, f.local, id), Cwd: f.local},
 	}
 }
 

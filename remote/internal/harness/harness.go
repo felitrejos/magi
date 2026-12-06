@@ -30,7 +30,9 @@ const HandoffMarker = "[magi] This session was just handed off"
 // A Session is a session that is running on a machine, as its harness
 // reports it.
 type Session struct {
-	ID string
+	// Harness is the Name of the harness that runs the session.
+	Harness string
+	ID      string
 	// Name is the title the user or the agent gave the session, if any.
 	Name string
 	Cwd  string
@@ -74,7 +76,9 @@ func (s Session) Title() string {
 
 // Found is a session found on a machine, running or not.
 type Found struct {
-	ID string
+	// Harness is the Name of the harness the session belongs to.
+	Harness string
+	ID      string
 	// History is the file the agent keeps the conversation in.
 	History string
 	// Cwd is the folder the session runs in.
@@ -102,6 +106,9 @@ type Harness interface {
 	Name() string
 	// Live lists the sessions running on m.
 	Live(m sh.Machine) ([]Session, error)
+	// Decode reads one session from a line the watcher printed for this
+	// harness, after the harness's name.
+	Decode(line []byte) (Session, error)
 	// Version reads the version of the agent's program on m.
 	Version(m sh.Machine) (string, error)
 	// IsAgent reports whether a process started as argv0, running script

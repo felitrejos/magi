@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
-	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -80,7 +79,7 @@ func findLocalSession(local *sh.Local, id string) (harness.Found, error) {
 	if !errors.Is(err, harness.ErrNoSession) {
 		return s, err
 	}
-	if live, _ := claude.H.Live(local); slices.ContainsFunc(live, func(l harness.Session) bool { return l.ID == id }) {
+	if live, _ := liveSessions(local); slices.ContainsFunc(live, func(l harness.Session) bool { return l.ID == id }) {
 		return s, fmt.Errorf("session %s hasn't started a conversation yet, so there's nothing to move", store.ShortID(id))
 	}
 	return s, fmt.Errorf("no Claude Code session %s on %s", id, local.Name())

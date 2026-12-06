@@ -116,7 +116,7 @@ func (c *sessionCopy) running() bool {
 }
 
 func (c *sessionCopy) look(j *moveJournal) error {
-	sessions, err := claude.H.Live(c.m)
+	sessions, err := liveSessions(c.m)
 	if err != nil {
 		return err
 	}

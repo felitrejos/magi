@@ -392,7 +392,8 @@ func (r *moveRun) reach(ctx context.Context, e end) (m sh.Machine, name string, 
 }
 
 func (r *moveRun) refuseUnmovable() error {
-	reason, err := claude.H.Refusal(r.from, r.Session)
+	h, _ := harnessNamed(r.Session.Harness)
+	reason, err := h.Refusal(r.from, r.Session)
 	if err != nil || reason == "" {
 		return err
 	}

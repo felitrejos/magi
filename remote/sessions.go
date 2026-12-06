@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
-	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -57,7 +56,7 @@ func everySession(ctx context.Context) ([]machineSessions, error) {
 				}
 				m.Machine = r
 			}
-			m.Sessions, m.Err = claude.H.Live(m.Machine)
+			m.Sessions, m.Err = liveSessions(m.Machine)
 			m.Machine = m.Machine.With(ctx)
 		})
 	}
@@ -217,7 +216,7 @@ func liveIn(machine, id string) (harness.Session, error) {
 	}
 	for _, s := range live.Sessions {
 		if s.ID == id {
-			return harness.Session{ID: s.ID, Name: s.Title, Cwd: s.Folder, Status: s.State, Refusal: s.Refusal}, nil
+			return harness.Session{Harness: s.Harness, ID: s.ID, Name: s.Title, Cwd: s.Folder, Status: s.State, Refusal: s.Refusal}, nil
 		}
 	}
 	return harness.Session{}, fmt.Errorf("session %s %w on %s", store.ShortID(id), errNotRunning, machine)
