@@ -115,6 +115,25 @@ func TestEndingTheFakeRexWaitsForEveryProcessInATabsGroup(t *testing.T) {
 	}
 }
 
+func TestEndingAFixtureWaitsForMagisRetirerToFinish(t *testing.T) {
+	delay := retireDelay
+	retireDelay = 500 * time.Millisecond
+	t.Cleanup(func() { retireDelay = delay })
+	var retirer int
+	t.Run("retire", func(t *testing.T) {
+		session := sleeping(t)
+		f := newFixture(t)
+		f.write(f.home, "s.jsonl", "{}")
+		var err error
+		if retirer, err = retire(f.machine(), "server", "0f0f0f0f-1111-2222-3333-999999999992", filepath.Join(f.home, "s.jsonl"), session); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if alive(retirer) {
+		t.Error("the test's folder went while magi's retirer was still running, so it could still write there")
+	}
+}
+
 func TestTabsOpenedAtOnceInANewGroupShareOneRexSession(t *testing.T) {
 	f := newFixture(t)
 	f.write(f.rexState(), "slow-start", "")

@@ -111,6 +111,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(f.endRex)
+	t.Cleanup(f.awaitRetirers)
 	f.rexHost("server", "https://server.tail1.ts.net", "ssh://fakehost")
 	f.tool("launchctl", launchctlFake)
 	f.tool("systemctl", "#!/bin/sh\necho \"$*\" >> \"$HOME/service-calls\"\n")
@@ -460,6 +461,35 @@ func (f *fixture) endRex() {
 			f.t.Errorf("a process in Rex tab %s outlived its hang-up", b.ID)
 			syscall.Kill(-b.PID, syscall.SIGKILL)
 		}
+	}
+}
+
+func (f *fixture) awaitRetirers() {
+	moves := filepath.Join(f.home, ".magi", "moves") + "/"
+	retirers := func() []int {
+		var pids []int
+		if cmdlines, _ := filepath.Glob("/proc/[0-9]*/cmdline"); len(cmdlines) > 0 {
+			for _, path := range cmdlines {
+				if args, err := os.ReadFile(path); err == nil && bytes.Contains(args, []byte(moves)) {
+					pid, _ := strconv.Atoi(filepath.Base(filepath.Dir(path)))
+					pids = append(pids, pid)
+				}
+			}
+			return pids
+		}
+		out, _ := exec.Command("pgrep", "-f", regexp.QuoteMeta(moves)).Output()
+		for _, field := range strings.Fields(string(out)) {
+			pid, _ := strconv.Atoi(field)
+			pids = append(pids, pid)
+		}
+		return pids
+	}
+	if eventually(10*time.Second, func() bool { return len(retirers()) == 0 }) {
+		return
+	}
+	for _, pid := range retirers() {
+		f.t.Errorf("magi's retirer %d outlived the test", pid)
+		syscall.Kill(-pid, syscall.SIGKILL)
 	}
 }
 
