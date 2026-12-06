@@ -96,7 +96,11 @@ func TestARunElsewhereTaskRunsOnACopyOfTheWorkingTreeAndReturnsItsOutput(t *test
 	before := f.git(f.local, "status", "--porcelain")
 	f.rexStart("acme", "shell", "sleep", "60")
 
-	task := f.task(TaskSpec{Kind: kindRun, Command: `cat edited.txt; echo; cat .env; echo; git status --porcelain; ls node_modules 2>&1; exit 3`}).Task
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := f.task(TaskSpec{Kind: kindRun, Command: `cat edited.txt; echo; cat .env; echo; ` + sh.Quote(git) + ` status --porcelain; ls node_modules 2>&1; exit 3`}).Task
 	if !strings.HasPrefix(task.Checkout, f.home+"/.magi/tasks/"+task.ID+"/") {
 		t.Errorf("checkout at %s", task.Checkout)
 	}
