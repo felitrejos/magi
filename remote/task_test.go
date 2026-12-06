@@ -48,9 +48,66 @@ func (f *fixture) waitForTask(id string) *taskReport {
 		}
 		return r.State.State != "running"
 	}) {
+		f.stallDiagnostics(id)
 		f.t.Fatalf("task %s still running: %s", id, describeReport(r))
 	}
 	return r
+}
+
+func (f *fixture) stallDiagnostics(id string) {
+	dir := filepath.Join(f.home, ".magi", "tasks", id)
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		b, _ := os.ReadFile(filepath.Join(dir, e.Name()))
+		f.t.Logf("DIAG task file %s:\n%s", e.Name(), b)
+	}
+	pidFile, _ := os.ReadFile(filepath.Join(dir, "pid"))
+	root, _, _ := strings.Cut(string(pidFile), "\n")
+	ps, _ := exec.Command("ps", "-A", "-o", "pid,ppid,pgid,stat,etime,time,wchan,command").CombinedOutput()
+	f.t.Logf("DIAG ps:\n%s", ps)
+	parent := map[string]string{}
+	for _, line := range strings.Split(string(ps), "\n") {
+		if fields := strings.Fields(line); len(fields) > 1 {
+			parent[fields[0]] = fields[1]
+		}
+	}
+	for pid := range parent {
+		inside := false
+		for p := pid; p != "" && p != "1" && p != "0"; p = parent[p] {
+			if p == root {
+				inside = true
+				break
+			}
+		}
+		if !inside {
+			continue
+		}
+		lsof, _ := exec.Command("lsof", "-p", pid).CombinedOutput()
+		f.t.Logf("DIAG lsof %s:\n%s", pid, lsof)
+		sample, _ := exec.Command("sample", pid, "1").CombinedOutput()
+		f.t.Logf("DIAG sample %s:\n%s", pid, sample)
+		if out, err := os.ReadFile(strings.TrimSpace(lastWord(string(sample), "written to file "))); err == nil {
+			f.t.Logf("DIAG sample file %s:\n%s", pid, out)
+		}
+	}
+	started := time.Now()
+	finished := eventually(60*time.Second, func() bool {
+		r, err := taskStatus(id)
+		return err == nil && r.State.State != "running"
+	})
+	f.t.Logf("DIAG after the timeout: finished=%v in another %s", finished, time.Since(started))
+}
+
+func lastWord(s, after string) string {
+	i := strings.LastIndex(s, after)
+	if i < 0 {
+		return ""
+	}
+	rest := s[i+len(after):]
+	if j := strings.IndexAny(rest, "\n"); j >= 0 {
+		rest = rest[:j]
+	}
+	return rest
 }
 
 func (f *fixture) finishedTask(spec TaskSpec) (*started, *taskReport) {
