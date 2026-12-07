@@ -11,6 +11,7 @@ import (
 
 	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
+	"github.com/felitrejos/magi/remote/internal/store"
 )
 
 func (f *fixture) agentHost(api string) {
@@ -103,11 +104,22 @@ func TestMagiUnderCodexNeverForwardsThisMachinesSSHAgent(t *testing.T) {
 	}
 	id := "1a1a1a1a-1111-2222-3333-555555555555"
 	f.localSession(id, "idle")
+	var kept []string
+	reachedStep = func(string) {
+		path, _ := movePath(id)
+		var j moveJournal
+		store.ReadJSON(path, &j)
+		kept = append(kept, j.KeptAgent)
+	}
+	t.Cleanup(func() { reachedStep = func(string) {} })
 	if text, failed = f.call("move_session", map[string]any{"session": id[:8], "to": "server"}); !failed && strings.Contains(text, "digest ") {
 		text, failed = f.call("move_session", map[string]any{"session": id[:8], "to": "server", "digest": digestIn(t, text)})
 	}
 	if failed || !strings.Contains(text, "Moved session 1a1a1a1a to server") || !strings.Contains(text, want) {
 		t.Errorf("move_session from Codex:\n%s", text)
+	}
+	if len(kept) == 0 || slices.ContainsFunc(kept, func(by string) bool { return by != "Codex" }) {
+		t.Errorf("the move's journal kept the agent for %q, want Codex at every step, so its recovery doesn't forward it", kept)
 	}
 	if agents, calls := f.agentForwards(), f.read(f.rexState(), "calls"); len(agents) > 0 || strings.Contains(calls, "ssh-agent") {
 		t.Errorf("agent forwards = %q; Rex calls:\n%s", agents, calls)
