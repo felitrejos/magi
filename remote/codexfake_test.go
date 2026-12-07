@@ -308,6 +308,34 @@ func (c fakeCodex) answer(req fakeRequest, line []byte) (any, error) {
 			return nil, fmt.Errorf("thread not loaded: %s", params.ThreadID)
 		}
 		return map[string]any{"thread": map[string]string{"id": params.ThreadID, "path": path}}, nil
+	case "thread/name/set":
+		var params struct {
+			ThreadID string `json:"threadId"`
+			Name     string `json:"name"`
+		}
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(params.Name) == "" {
+			return nil, errors.New("thread name must not be empty")
+		}
+		if exists(c.dir, "thread-name-fails") {
+			return nil, errors.New("failed to update thread metadata: the state database is locked")
+		}
+		if c.rollout("sessions", params.ThreadID) == "" {
+			return nil, fmt.Errorf("thread not found: %s", params.ThreadID)
+		}
+		entry, err := json.Marshal(map[string]string{"id": params.ThreadID, "thread_name": params.Name})
+		if err != nil {
+			return nil, err
+		}
+		index, err := os.OpenFile(filepath.Join(c.dir, "session_index.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		defer index.Close()
+		_, err = index.Write(append(entry, '\n'))
+		return map[string]any{}, err
 	}
 	return nil, fmt.Errorf("the fake codex doesn't answer %s", req.Method)
 }

@@ -152,7 +152,7 @@ func (h Harness) Find(m sh.Machine, id string) (harness.Found, error) {
 	if err != nil {
 		return f, err
 	}
-	f.History, f.Cwd = rollout, s.Cwd
+	f.History, f.Cwd, f.Name = rollout, s.Cwd, s.Name
 	if held {
 		f.Live = &s
 	}

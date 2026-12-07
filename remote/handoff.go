@@ -625,6 +625,7 @@ func (r *moveRun) launch(launcher sh.Rex, sidecar string) error {
 	name := baseName(r.where.Root)
 	prompt := handoffPrompt(Prompt{From: r.res.From, To: r.res.To, OldDir: r.Session.Cwd, NewDir: r.toDir, Git: r.ws.Git != nil, Memory: r.mover.KeepsMemory(), Note: r.Note, Sidecar: sidecar, Project: projectNote})
 	r.res.note(r.mover.CarryTrust(r.from, m, r.Session.Cwd, r.toDir))
+	r.res.note(r.mover.CarryName(m, r.Session))
 	r.res.note(clearMoved(m, r.Session.ID))
 	if r.tab, err = launcher.Start(r.where.Group, tabLabel(name, r.mover), r.toDir, r.mover.Resume(m, r.Session.ID, name, r.toDir, prompt), true); err != nil {
 		return err

@@ -88,6 +88,9 @@ type Found struct {
 	History string
 	// Cwd is the folder the session runs in.
 	Cwd string
+	// Name is the title the user gave the session, for an agent that keeps
+	// it apart from History, or "".
+	Name string
 	// Live is the running session, or nil when nothing runs it.
 	Live *Session
 	// Copied is how many bytes of History [Mover.CopyHistory] carried to
@@ -312,6 +315,9 @@ type Mover interface {
 	Trusted(m sh.Machine, dir string) (bool, error)
 	// CarryTrust trusts toDir on to when the agent trusts fromDir on from.
 	CarryTrust(from, to sh.Machine, fromDir, toDir string) error
+	// CarryName gives f's copy on to the session's name, for an agent that
+	// keeps names apart from the history it copies.
+	CarryName(to sh.Machine, f Found) error
 	// Retire sets f's copy on m aside once the session has moved to host,
 	// so nothing resumes that copy again. Retiring a copy twice is
 	// harmless.

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -68,6 +69,10 @@ func (Harness) Trusted(m sh.Machine, dir string) (bool, error) {
 		}
 	}
 }
+
+// CarryName does nothing: Claude Code keeps a session's name in its
+// transcript, which goes across with the session.
+func (Harness) CarryName(sh.Machine, harness.Found) error { return nil }
 
 // CarryTrust trusts toDir on to when fromDir is trusted on from. It
 // changes only that folder's entry in to's ~/.claude.json, and refuses to

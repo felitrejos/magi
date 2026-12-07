@@ -452,6 +452,7 @@ func TestACodexThreadMovesToAHostAndBackWithItsRolloutOnlyGrowing(t *testing.T) 
 	id := "01a24d85-2721-7c92-886e-359cffbaaa4a"
 	here := f.idleCodexThread(f.home, id, f.local)
 	sent := f.read(filepath.Dir(here), filepath.Base(here))
+	f.write(filepath.Join(f.home, ".codex"), "session_index.jsonl", `{"id":"`+id+`","thread_name":"Fix the \"cart\"","updated_at":"2026-12-06T22:42:00Z"}`+"\n")
 	var tui sessionProc
 	showing := func(step string) {
 		if step == "stop" {
@@ -477,6 +478,10 @@ func TestACodexThreadMovesToAHostAndBackWithItsRolloutOnlyGrowing(t *testing.T) 
 	if !strings.HasPrefix(got, sent) || !strings.Contains(got, harness.HandoffMarker) || !strings.Contains(got, `"cwd":"`+f.remote+`"`) {
 		t.Errorf("the rollout on the server is\n%s", got)
 	}
+	if index := f.read(filepath.Join(server, ".codex"), "session_index.jsonl"); index != `{"id":"`+id+`","thread_name":"Fix the \"cart\""}`+"\n" {
+		t.Errorf("the server's thread index is %q, want the thread's name", index)
+	}
+	f.write(filepath.Join(server, ".codex"), "session_index.jsonl", f.read(filepath.Join(server, ".codex"), "session_index.jsonl")+`{"id":"`+id+`","thread_name":"Cart totals"}`+"\n")
 	f.quitCodexTUIs(id)
 	if text, failed := f.moveSession(id[:8], f.machine().Name()); failed || !strings.Contains(text, "Brought session ffbaaa4a back from server") {
 		t.Fatalf("move_session back here:\n%s", text)
@@ -492,6 +497,9 @@ func TestACodexThreadMovesToAHostAndBackWithItsRolloutOnlyGrowing(t *testing.T) 
 	}
 	if calls, want := f.codexCalls(server), "resume "+id+"\narchive "+id; calls != want {
 		t.Errorf("codex calls on the server:\n%s\nwant:\n%s", calls, want)
+	}
+	if index := f.read(filepath.Join(f.home, ".codex"), "session_index.jsonl"); !strings.HasSuffix(index, `{"id":"`+id+`","thread_name":"Cart totals"}`+"\n") {
+		t.Errorf("the thread index here is %q, want the name it was given on the server last", index)
 	}
 	if back := f.read(filepath.Dir(here), filepath.Base(here)); !strings.HasPrefix(back, got) || f.read(filepath.Dir(archivedRollout(here)), filepath.Base(here)) != "<missing>" {
 		t.Errorf("the rollout here is\n%s", back)
@@ -632,8 +640,10 @@ func TestACodexThreadNoProcessHoldsMovesWithoutThisMachinesSSHAgent(t *testing.T
 	rollout := f.codexThread(f.home, id, f.local, false)
 	whole := f.read(filepath.Dir(rollout), filepath.Base(rollout))
 	f.write(filepath.Dir(rollout), filepath.Base(rollout), whole+`{"timestamp":"2026-12-06T22:41:45.000Z","type":"event_msg","payload":{"type":"agent_mess`)
+	f.write(filepath.Join(f.home, ".codex"), "session_index.jsonl", `{"id":"`+id+`","thread_name":"Cart"}`+"\n")
+	f.write(filepath.Join(f.home, "server", ".codex"), "thread-name-fails", "")
 	text, failed := f.moveSession(id, "server")
-	if failed || !strings.Contains(text, "Moved session ffbaaa4d to server") || !strings.Contains(text, "magi doesn't forward this machine's SSH agent to server for this session, since Codex runs it in a background server shared with other sessions") {
+	if failed || !strings.Contains(text, "Moved session ffbaaa4d to server") || !strings.Contains(text, "magi doesn't forward this machine's SSH agent to server for this session, since Codex runs it in a background server shared with other sessions") || !strings.Contains(text, "naming thread "+id) {
 		t.Fatalf("move_session:\n%s", text)
 	}
 	if f.read(filepath.Dir(archivedRollout(rollout)), filepath.Base(rollout)) == "<missing>" || f.codexCalls(f.home) != "archive "+id {

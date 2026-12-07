@@ -249,6 +249,22 @@ func trustRoot(m sh.Machine, dir string) (string, error) {
 	return strings.TrimSuffix(string(out), "\n"), err
 }
 
+// CarryName names f's thread on to as it is named where f was found,
+// through an app server of its own, so Codex's daemon there and the apps
+// it serves show the new name only once they list the thread again.
+func (Harness) CarryName(to sh.Machine, f harness.Found) error {
+	if strings.TrimSpace(f.Name) == "" {
+		return nil
+	}
+	err := withAppServer(to, func(rpc *appServer) error {
+		return rpc.call("thread/name/set", map[string]any{"threadId": f.ID, "name": f.Name}, nil)
+	})
+	if err != nil {
+		return fmt.Errorf("naming thread %s on %s failed: %w", f.ID, to.Name(), err)
+	}
+	return nil
+}
+
 // CarryTrust trusts toDir's project in Codex's config on to when Codex on
 // from trusts fromDir.
 func (h Harness) CarryTrust(from, to sh.Machine, fromDir, toDir string) error {
