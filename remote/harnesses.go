@@ -40,6 +40,16 @@ func delegatorNamed(name string) (harness.Delegator, error) {
 	return nil, fmt.Errorf("agent %q isn't one magi delegates to; use %s", name, strings.Join(names, " or "))
 }
 
+func agentsOn(m sh.Machine) []harness.Harness {
+	var on []harness.Harness
+	for _, h := range harnesses {
+		if m.Program(h.Name()) != "" {
+			on = append(on, h)
+		}
+	}
+	return on
+}
+
 func isAgent(argv0, script string) bool {
 	return slices.ContainsFunc(harnesses, func(h harness.Harness) bool { return h.IsAgent(argv0, script) })
 }

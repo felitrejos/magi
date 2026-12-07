@@ -53,16 +53,9 @@ func (Harness) Product() string { return "Codex" }
 
 var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
 
-// Version reads the version that program, a path to codex, prints on m.
-func (Harness) Version(m sh.Machine, program string) (string, error) {
-	out, err := sh.Run(m, `"$1" --version`, program)
-	if err != nil {
-		return "", err
-	}
-	if v := versionPattern.FindString(string(out)); v != "" {
-		return v, nil
-	}
-	return "", fmt.Errorf("no version in %q", out)
+// Version reads the version codex --version prints on m.
+func (h Harness) Version(m sh.Machine) (string, error) {
+	return harness.ProgramVersion(h, m, versionPattern)
 }
 
 // IsAgent reports whether the process is Codex: its native program, or

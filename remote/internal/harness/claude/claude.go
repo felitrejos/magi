@@ -242,11 +242,9 @@ func (Harness) StopAll(m sh.Machine, id string) error {
 
 var versionPattern = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
 
-// Version reads the version claude --version prints on m, or returns ""
-// when it prints none.
-func (Harness) Version(m sh.Machine) (string, error) {
-	out, err := sh.Run(m, `"$1" --version`, program(m))
-	return versionPattern.FindString(string(out)), err
+// Version reads the version claude --version prints on m.
+func (h Harness) Version(m sh.Machine) (string, error) {
+	return harness.ProgramVersion(h, m, versionPattern)
 }
 
 // IsAgent reports whether a process is Claude Code: the claude binary, or

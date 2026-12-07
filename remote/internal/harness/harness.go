@@ -138,6 +138,27 @@ type Harness interface {
 	Find(m sh.Machine, id string) (Found, error)
 	// Refusal says why magi won't move f, or returns "" when it may.
 	Refusal(m sh.Machine, f Found) (string, error)
+	// Version is the agent's version on m. It fails when m doesn't have
+	// the agent or its program doesn't say its version.
+	Version(m sh.Machine) (string, error)
+}
+
+// ProgramVersion runs program --version on m, where program is h's, and
+// returns the first match of pattern in what it prints. It is how a
+// harness implements Version.
+func ProgramVersion(h Harness, m sh.Machine, pattern *regexp.Regexp) (string, error) {
+	program := m.Program(h.Name())
+	if program == "" {
+		return "", fmt.Errorf("%s isn't installed on %s", h.Product(), m.Name())
+	}
+	out, err := sh.Run(m, `"$1" --version`, program)
+	if err != nil {
+		return "", err
+	}
+	if v := pattern.FindString(string(out)); v != "" {
+		return v, nil
+	}
+	return "", fmt.Errorf("%s --version on %s printed no version: %q", program, m.Name(), out)
 }
 
 // A Delegator is a Harness that can run a task headless, with no one
