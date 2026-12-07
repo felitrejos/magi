@@ -64,7 +64,7 @@ func fakeCodex(t *testing.T, script string) string {
 func rollout(t *testing.T, dir, id string, lines ...string) string {
 	t.Helper()
 	path := filepath.Join(dir, "sessions", "2026", "12", "06", "rollout-2026-12-06T23-41-43-"+id+".jsonl")
-	content := `{"timestamp":"2026-12-06T22:41:43.511Z","type":"session_meta","payload":{"id":"` + id + `","timestamp":"2026-12-06T22:41:43.500Z","cwd":"/Users/sam/started","originator":"codex_exec","cli_version":"0.174.0","source":"cli","history_mode":"paginated","base_instructions":{"text":"You are Codex."}}}` + "\n"
+	content := `{"timestamp":"2026-12-06T22:41:43.511Z","type":"session_meta","payload":{"id":"` + id + `","timestamp":"2026-12-06T22:41:43.500Z","cwd":"/Users/sam/started","originator":"codex-tui","cli_version":"0.174.0","source":"vscode","thread_source":"user","history_mode":"paginated","base_instructions":{"text":"You are Codex."}}}` + "\n"
 	for _, line := range lines {
 		content += line + "\n"
 	}
@@ -230,6 +230,48 @@ func TestFindGivesTheRolloutAndTheRunningThread(t *testing.T) {
 	}
 	if _, err := H.Find(local(t), "01a24d99-0000-7000-8000-000000000000"); !errors.Is(err, harness.ErrNoSession) {
 		t.Fatalf("Find of a missing thread gave %v", err)
+	}
+}
+
+func TestRefusalSaysWhyAThreadCantMove(t *testing.T) {
+	const (
+		exec     = "it isn't a terminal Codex thread (codex_exec started it)"
+		ide      = "it isn't a terminal Codex thread (codex_vscode started it)"
+		subagent = "Codex started it itself (subagent)"
+		forked   = "its history continues another thread's, as a fork, a rewind or a subagent's does"
+		split    = "Codex keeps its history in more than one file"
+		packed   = "Codex compressed its history"
+	)
+	base := `"history_base":{"thread_id":"01a24d85-0000-7000-8000-000000000000","ordinal":4}`
+	for _, c := range []struct {
+		name, meta string
+		files      []string
+		want       string
+	}{
+		{name: "a TUI thread in Codex's daemon", meta: `"originator":"codex-tui","source":"vscode","thread_source":"user"`, want: refusal},
+		{name: "a TUI thread of its own", meta: `"originator":"codex-tui","source":"cli","thread_source":"user"`, want: refusal},
+		{name: "a TUI thread from before thread_source", meta: `"originator":"codex-tui","source":"cli"`, want: refusal},
+		{name: "an exec thread", meta: `"originator":"codex_exec","source":"exec"`, want: exec},
+		{name: "an IDE's thread", meta: `"originator":"codex_vscode","source":"vscode","thread_source":"user"`, want: ide},
+		{name: "a fork", meta: `"originator":"codex-tui","source":"vscode","thread_source":"user",` + base, want: forked},
+		{name: "a subagent", meta: `"originator":"codex-tui","source":{"subagent":"review"},"thread_source":"subagent",` + base, want: forked},
+		{name: "a thread Codex started", meta: `"originator":"codex-tui","source":"vscode","thread_source":"subagent"`, want: subagent},
+		{name: "a rewound thread", meta: `"originator":"codex-tui","source":"vscode","thread_source":"user"`, files: []string{"sessions/2026/12/06/rollout-2026-12-06T23-41-43-ID_01a24d90-0000-7000-8000-000000000000.jsonl"}, want: split},
+		{name: "a compressed thread", files: []string{"sessions/2026/12/06/rollout-2026-12-06T23-41-43-ID.jsonl.zst"}, want: packed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := home(t)
+			if c.meta != "" {
+				write(t, filepath.Join(dir, "sessions", "2026", "12", "06", "rollout-2026-12-06T23-41-43-"+stopped+".jsonl"),
+					`{"timestamp":"2026-12-06T22:41:43.511Z","type":"session_meta","payload":{"id":"`+stopped+`","cwd":"/Users/sam/started",`+c.meta+`,"base_instructions":{"text":"You are Codex, \"originator\":\"elsewhere\"."}}}`+"\n"+started+"\n")
+			}
+			for _, file := range c.files {
+				write(t, filepath.Join(dir, strings.ReplaceAll(file, "ID", stopped)), "\x28\xb5\x2f\xfd")
+			}
+			if got, err := H.Refusal(local(t), harness.Found{Harness: "codex", ID: stopped}); err != nil || got != c.want {
+				t.Errorf("Refusal = %q, %v, want %q", got, err, c.want)
+			}
+		})
 	}
 }
 

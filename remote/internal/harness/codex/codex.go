@@ -77,15 +77,20 @@ func (Harness) IsAgent(argv0, script string) bool {
 }
 
 type thread struct {
-	ID     string `json:"id"`
-	Cwd    string `json:"cwd"`
-	Status string `json:"status"`
-	At     string `json:"at"`
-	Name   string `json:"name"`
+	ID           string `json:"id"`
+	Cwd          string `json:"cwd"`
+	Status       string `json:"status"`
+	At           string `json:"at"`
+	Name         string `json:"name"`
+	Originator   string `json:"originator"`
+	ThreadSource string `json:"thread_source"`
+	Forked       bool   `json:"forked"`
+	Files        int    `json:"files"`
+	Compressed   bool   `json:"compressed"`
 }
 
 func (t thread) session() harness.Session {
-	s := harness.Session{Harness: name, ID: t.ID, Name: t.Name, Cwd: t.Cwd, Status: t.Status, Refusal: refusal}
+	s := harness.Session{Harness: name, ID: t.ID, Name: t.Name, Cwd: t.Cwd, Status: t.Status, Refusal: t.refusal()}
 	if at, err := time.Parse(time.RFC3339Nano, t.At); err == nil {
 		s.StatusAt = at.UnixMilli()
 	}
@@ -93,6 +98,22 @@ func (t thread) session() harness.Session {
 }
 
 const refusal = "moving Codex sessions isn't supported yet"
+
+func (t thread) refusal() string {
+	switch {
+	case t.Compressed:
+		return "Codex compressed its history"
+	case t.Files > 1:
+		return "Codex keeps its history in more than one file"
+	case t.Forked:
+		return "its history continues another thread's, as a fork, a rewind or a subagent's does"
+	case t.ThreadSource != "" && t.ThreadSource != "user":
+		return fmt.Sprintf("Codex started it itself (%s)", t.ThreadSource)
+	case t.Originator != "codex-tui":
+		return fmt.Sprintf("it isn't a terminal Codex thread (%s started it)", t.Originator)
+	}
+	return refusal
+}
 
 // Decode reads one line codex_live printed.
 func (Harness) Decode(line []byte) (harness.Session, error) {
@@ -124,28 +145,41 @@ func (h Harness) Live(m sh.Machine) ([]harness.Session, error) {
 // Find finds thread id's rollout on m, and the folder of its latest turn.
 func (h Harness) Find(m sh.Machine, id string) (harness.Found, error) {
 	f := harness.Found{Harness: name, ID: id}
-	out, err := sh.Run(m, script, "find", id)
+	rollout, s, held, err := h.thread(m, id)
 	if err != nil {
 		return f, err
 	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(lines) < 2 {
-		return f, fmt.Errorf("%w %s on %s", harness.ErrNoSession, id, m.Name())
-	}
-	s, err := h.Decode([]byte(lines[1]))
-	if err != nil {
-		return f, fmt.Errorf("unreadable Codex thread %s on %s: %w", id, m.Name(), err)
-	}
-	f.History, f.Cwd = lines[0], s.Cwd
-	if len(lines) == 3 {
+	f.History, f.Cwd = rollout, s.Cwd
+	if held {
 		f.Live = &s
 	}
 	return f, nil
 }
 
-// Refusal refuses every thread: magi can't move Codex sessions yet.
-func (Harness) Refusal(sh.Machine, harness.Found) (string, error) {
-	return refusal, nil
+func (h Harness) thread(m sh.Machine, id string) (rollout string, s harness.Session, held bool, err error) {
+	out, err := sh.Run(m, script, "find", id)
+	if err != nil {
+		return "", s, false, err
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) < 2 {
+		return "", s, false, fmt.Errorf("%w %s on %s", harness.ErrNoSession, id, m.Name())
+	}
+	if s, err = h.Decode([]byte(lines[1])); err != nil {
+		return "", s, false, fmt.Errorf("unreadable Codex thread %s on %s: %w", id, m.Name(), err)
+	}
+	return lines[0], s, len(lines) == 3, nil
+}
+
+// Refusal says why f can't move: magi moves only a thread a person
+// started in Codex's terminal app, whose whole history is in one plain
+// rollout file.
+func (h Harness) Refusal(m sh.Machine, f harness.Found) (string, error) {
+	_, s, _, err := h.thread(m, f.ID)
+	if err != nil {
+		return "", err
+	}
+	return s.Refusal, nil
 }
 
 var _ harness.Delegator = H

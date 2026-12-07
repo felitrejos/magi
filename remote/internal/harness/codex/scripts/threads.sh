@@ -24,7 +24,21 @@ codex_held() {
   done | sort -u
 }
 codex_rollout() {
-  find -H "$codex_dir/sessions" -name "rollout-*-$1.jsonl" 2>/dev/null | head -n 1
+  find -H "$codex_dir/sessions" \( -name "rollout-*-$1.jsonl" -o -name "rollout-*-$1.jsonl.zst" \) 2>/dev/null | sort | head -n 1
+}
+codex_about() {
+  codex_files=$(find -H "$codex_dir/sessions" "$codex_dir/archived_sessions" -name "rollout-*-$1[._]*" 2>/dev/null | sed 's/[.]zst$//' | sort -u | wc -l)
+  case $2 in
+  *.zst) codex_about="\"compressed\":true,\"files\":${codex_files##* }" ;;
+  *)
+    codex_head=$(head -n 1 "$2")
+    codex_by=$(printf '%s\n' "$codex_head" | codex_string originator)
+    codex_source=$(printf '%s\n' "$codex_head" | codex_string thread_source)
+    codex_by=${codex_by:-'""'} codex_source=${codex_source:-'""'}
+    codex_about="\"originator\":$codex_by,\"thread_source\":$codex_source,\"files\":${codex_files##* }"
+    case $codex_head in *'"history_base":{'*) codex_about="$codex_about,\"forked\":true" ;; esac
+    ;;
+  esac
 }
 codex_string() {
   grep -oE "\"$1\":\"([^\"\\\\]|\\\\.)*\"" | head -n 1 | cut -d: -f2-
@@ -44,8 +58,11 @@ codex_read() {
 }
 codex_thread() {
   if [ "${3:-0}" -lt "$codex_from" ]; then codex_from=0; fi
-  if [ "$codex_from" -eq 0 ]; then codex_cwd='""' codex_status=idle codex_at='""' codex_name=; fi
-  if [ "$3" != "$codex_from" ]; then
+  if [ "$codex_from" -eq 0 ]; then
+    codex_cwd='""' codex_status=idle codex_at='""' codex_name=
+    codex_about "$1" "$2"
+  fi
+  if [ "$3" != "$codex_from" ] && [ "${2%.zst}" = "$2" ]; then
     codex_read "$2" "$codex_from"
     codex_hit=$(codex_last "$codex_context" | codex_string cwd)
     if [ -n "$codex_hit" ]; then codex_cwd=$codex_hit; fi
@@ -62,7 +79,7 @@ codex_thread() {
     codex_name=$(grep -F "\"id\":\"$1\"" "$codex_index" 2>/dev/null | tail -n 1 | codex_string thread_name)
   fi
   codex_cwd=${codex_cwd:-'""'} codex_at=${codex_at:-'""'} codex_name=${codex_name:-'""'}
-  codex_json="{\"id\":\"$1\",\"cwd\":$codex_cwd,\"status\":\"$codex_status\",\"at\":$codex_at,\"name\":$codex_name}"
+  codex_json="{\"id\":\"$1\",\"cwd\":$codex_cwd,\"status\":\"$codex_status\",\"at\":$codex_at,\"name\":$codex_name,$codex_about}"
 }
 codex_find() {
   codex_known=$(codex_held | while read -r codex_id; do
@@ -102,16 +119,16 @@ codex_scan() {
     codex_size_of "$codex_file"
     if [ -z "$codex_size" ]; then continue; fi
     codex_from=0
-    while IFS=$codex_tab read -r codex_was_id codex_was_from codex_was_cwd codex_was_status codex_was_at codex_was_name; do
+    while IFS=$codex_tab read -r codex_was_id codex_was_from codex_was_cwd codex_was_status codex_was_at codex_was_about codex_was_name; do
       if [ "$codex_was_id" = "$codex_id" ]; then
-        codex_from=$codex_was_from codex_cwd=$codex_was_cwd codex_status=$codex_was_status codex_at=$codex_was_at codex_name=$codex_was_name
+        codex_from=$codex_was_from codex_cwd=$codex_was_cwd codex_status=$codex_was_status codex_at=$codex_was_at codex_about=$codex_was_about codex_name=$codex_was_name
       fi
     done <<EOT
 $codex_old
 EOT
     if [ -n "$codex_renamed" ]; then codex_name=; fi
     codex_thread "$codex_id" "$codex_file" "$codex_size"
-    codex_cache="$codex_cache$codex_id$codex_tab$codex_from$codex_tab$codex_cwd$codex_tab$codex_status$codex_tab$codex_at$codex_tab$codex_name
+    codex_cache="$codex_cache$codex_id$codex_tab$codex_from$codex_tab$codex_cwd$codex_tab$codex_status$codex_tab$codex_at$codex_tab$codex_about$codex_tab$codex_name
 "
     codex="${codex}codex $codex_json
 "

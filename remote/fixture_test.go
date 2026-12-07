@@ -325,7 +325,7 @@ func (f *fixture) codexThread(home, id, cwd string, held bool) string {
 	f.t.Helper()
 	dir := filepath.Join(home, ".codex", "sessions", "2026", "12", "06")
 	f.write(dir, "rollout-2026-12-06T23-41-43-"+id+".jsonl",
-		`{"timestamp":"2026-12-06T22:41:43.511Z","type":"session_meta","payload":{"id":"`+id+`","cwd":"`+cwd+`","source":"cli"}}`+"\n"+
+		`{"timestamp":"2026-12-06T22:41:43.511Z","type":"session_meta","payload":{"id":"`+id+`","cwd":"`+cwd+`","originator":"codex-tui","source":"vscode","thread_source":"user"}}`+"\n"+
 			`{"timestamp":"2026-12-06T22:41:44.119Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}`+"\n")
 	if held {
 		locks := filepath.Join(home, ".codex", "thread-writer-locks")
