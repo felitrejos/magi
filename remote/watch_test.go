@@ -518,6 +518,22 @@ func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 	}
 }
 
+func TestAWatcherOnAMachineWithOnlyCodexListsItsThreadsAndLogsNoError(t *testing.T) {
+	f := newFixture(t)
+	if err := os.Remove(filepath.Join(f.home, "bin", "claude")); err != nil {
+		t.Fatal(err)
+	}
+	codexID := "01a24d85-2721-7c92-886e-359cffbaaa49"
+	f.codexThread(f.home, codexID, "/srv/shop", true)
+	var logged strings.Builder
+	w := newWatcher("box", "", nil, log.New(&logged, "", 0), "")
+	sessionsOnce(t, f.machine(), w)
+	live := readLive(t, "box")
+	if len(live.Sessions) != 1 || live.Sessions[0].ID != codexID || logged.Len() > 0 {
+		t.Errorf("the live file lists %+v, and the watcher logged:\n%s", live.Sessions, logged.String())
+	}
+}
+
 func TestTheWatcherListsTheRexHostsForTheAppsSettings(t *testing.T) {
 	f := newFixture(t)
 	f.rexHost("studio", "https://studio.tail1.ts.net")
@@ -612,7 +628,7 @@ func TestTheLiveFileSaysHowToOpenASession(t *testing.T) {
 
 func sessionsOnce(t *testing.T, m sh.Machine, w *watcher) []string {
 	t.Helper()
-	cmd := m.Command(watchScript, "", "claude")
+	cmd := m.Command(watchScript, "", m.Program(claude.H.Name()))
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

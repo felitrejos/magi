@@ -84,6 +84,9 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	programDirs := sh.ProgramDirs
+	sh.ProgramDirs = []string{"~/.local/bin", bin}
+	t.Cleanup(func() { sh.ProgramDirs = programDirs })
 	t.Setenv("MAGI_TEST_REX", filepath.Join(home, "rex"))
 	t.Setenv("REX_BLOCK", "")
 	t.Setenv("REX_SERVER", "")

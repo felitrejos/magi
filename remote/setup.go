@@ -24,8 +24,6 @@ var minGit = [3]int{2, 31, 0}
 
 var projectFolders = []string{"~/Developer", "~/developer", "~/Projects", "~/projects", "~/code", "~/src", "~/dev"}
 
-const findProgramScript = `for c in "$HOME/.local/bin/$1" "$(command -v "$1" 2>/dev/null)" "/opt/homebrew/bin/$1" "/usr/local/bin/$1"; do if [ -x "$c" ]; then printf '%s' "$c" | sed "s|^$HOME/|~/|"; break; fi; done`
-
 type setupInput struct {
 	Host            string   `json:"host,omitempty" jsonschema:"the name the user calls that machine by, for example homelab; it's how they'll say \"hand this off to my homelab\", and its label in the user's Rex hosts. Leave out to set up only this machine, such as installing the menu bar app on this Mac"`
 	SSH             string   `json:"ssh,omitempty" jsonschema:"for a machine that isn't one of the user's Rex hosts yet: the ssh destination magi installs Rex over, such as user@homelab or user@homelab:2222; defaults to host. A Rex host is reached at its ssh:// endpoint instead"`
@@ -86,14 +84,14 @@ func setupMachine(in setupInput) (string, error) {
 			return fmt.Sprintf("%s runs in WSL (kernel %s), which magi doesn't support. Set magi up between macOS and Linux machines instead.\n", m.name, kernel), nil
 		}
 	}
-	found, err := sh.Run(remote, findProgramScript, claude.H.Name())
+	found, err := sh.Run(remote, sh.FindProgram(), claude.H.Name())
 	if err != nil {
 		return "", err
 	}
 	if h.Claude = cmp.Or(string(found), h.Claude); h.Claude == "" {
 		return fmt.Sprintf("Claude Code isn't installed on %s. Only the user can install it and log in there. Then call setup_machine again.\n", in.Host), nil
 	}
-	if found, err = sh.Run(remote, findProgramScript, codex.H.Name()); err != nil {
+	if found, err = sh.Run(remote, sh.FindProgram(), codex.H.Name()); err != nil {
 		return "", err
 	}
 	h.Codex = cmp.Or(string(found), h.Codex)
@@ -555,7 +553,7 @@ func doctorMachine(c *checks, versions testedVersions, m sh.Machine, name string
 		status, err := c.run(m, `"$1" auth status`, program)
 		c.login(name, string(status), err, login)
 	}
-	if found, err := c.run(m, findProgramScript, codex.H.Name()); err == nil && len(found) > 0 {
+	if found, err := c.run(m, sh.FindProgram(), codex.H.Name()); err == nil && len(found) > 0 {
 		program := sh.ExpandHome(string(found), m.Home())
 		if v, err := codex.H.Version(m.With(ctx), program); err != nil {
 			c.warn("codex at "+string(found)+" on "+name+" didn't say its version", fmt.Sprintf("magi still shows its sessions and delegates to it (%v)", err))

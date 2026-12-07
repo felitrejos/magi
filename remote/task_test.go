@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -977,5 +978,32 @@ func TestForgettingATaskRemovesEveryTurnsLog(t *testing.T) {
 	left, _ := filepath.Glob(filepath.Join(dir, "*"))
 	if len(left) != 1 || filepath.Base(left[0]) != "9f9f9f9f-2.log" {
 		t.Errorf("left %v", left)
+	}
+}
+
+func TestAMachineWithOnlyCodexIsListedAndItsBudgetCountsMagisTasks(t *testing.T) {
+	f := newFixture(t)
+	server := f.serverHome()
+	f.config("[hosts.server]\ncodex = \"~/bin/codex\"\nroots = [\"~/developer\"]\nmax_agents = 1\n")
+	if text, failed := f.call("machines", nil); failed || !strings.Contains(text, "agents: Codex\n") {
+		t.Errorf("machines with a Codex-only host:\n%s", text)
+	}
+	if text, failed := f.call("sessions", nil); failed || strings.Contains(text, "Not checked") {
+		t.Errorf("sessions with a Codex-only host:\n%s", text)
+	}
+	running := filepath.Join(server, ".magi", "tasks", "0a0b0c0d")
+	f.write(running, "kind", "delegate")
+	f.write(running, "pid", strconv.Itoa(os.Getpid()))
+	host, err := loadHost("server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, err := newRemote(context.Background(), host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var full *noRoomError
+	if err := checkRoom(remote, host, &Task{Host: "server", Kind: kindDelegate, Dir: filepath.Join(server, ".magi", "tasks", "0e0f0a0b")}, "room"); !errors.As(err, &full) || !strings.HasPrefix(full.Reason, "1 agents are already running there") {
+		t.Errorf("checking room next to a running delegate on a Codex-only host = %v, want no room", err)
 	}
 }

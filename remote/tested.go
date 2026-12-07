@@ -118,6 +118,9 @@ func refuseUntested(machines ...sh.Machine) error {
 		return fmt.Errorf("reading which versions magi was tested with failed: %w", err)
 	}
 	for _, m := range machines {
+		if m.Program(claude.H.Name()) == "" {
+			return fmt.Errorf("%s doesn't have %s, so a %s session can't move there or from there", m.Name(), claude.H.Product(), claude.H.Product())
+		}
 		version, err := claude.H.Version(m)
 		if err != nil {
 			return fmt.Errorf("reading the Claude Code version on %s failed: %w", m.Name(), err)

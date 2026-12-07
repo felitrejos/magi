@@ -269,8 +269,9 @@ func TestADelegatedCodexGetsItsSandboxAndRefusesClaudeOptions(t *testing.T) {
 }
 
 func TestAFollowUpGivesItsFolderAndOptionsBeforeTheThread(t *testing.T) {
-	command := H.Delegate(local(t), running, "/copy", []string{"--json"})
-	if want := []string{"codex", "exec", "--json", "--add-dir", "/copy", "resume", running, "-"}; !slices.Equal(command, want) {
+	m := local(t)
+	command := H.Delegate(m, running, "/copy", []string{"--json"})
+	if want := []string{m.Program(name), "exec", "--json", "--add-dir", "/copy", "resume", running, "-"}; !slices.Equal(command, want) {
 		t.Errorf("command = %q, want %q", command, want)
 	}
 }

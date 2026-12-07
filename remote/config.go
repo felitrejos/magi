@@ -30,7 +30,7 @@ type Config struct {
 
 type Host struct {
 	SSH           string   `toml:"-"`
-	Claude        string   `toml:"claude"`
+	Claude        string   `toml:"claude,omitempty"`
 	Codex         string   `toml:"codex,omitempty"`
 	Roots         []string `toml:"roots"`
 	Secrets       []string `toml:"secrets"`
@@ -166,8 +166,8 @@ func (h Host) validate(name string) error {
 		return fmt.Errorf("host %q: %s is required", name, field)
 	}
 	switch {
-	case h.Claude == "":
-		return missing("claude")
+	case h.Claude == "" && h.Codex == "":
+		return missing("claude or codex")
 	case len(h.Roots) == 0:
 		return missing("roots")
 	}

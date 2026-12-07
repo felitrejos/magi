@@ -84,13 +84,36 @@ func ExitCode(err error) int {
 type Machine interface {
 	Name() string
 	Home() string
-	// Program is the named agent's program on the machine, such as claude
-	// for Claude Code. On a remote machine it is the path setup_machine
-	// found there, or "" when it found none.
+	// Program is the path of the named agent's program on the machine, such
+	// as claude for Claude Code, or "" when the machine doesn't have it. On
+	// this machine it is looked up in ProgramDirs; on a remote machine it is
+	// the path setup_machine found there.
 	Program(name string) string
 	Context() context.Context
 	With(context.Context) Machine
 	Command(script string, args ...string) *exec.Cmd
+}
+
+// ProgramDirs lists the folders an agent's program is looked for in, in
+// order. An empty entry stands for the folders on PATH.
+var ProgramDirs = []string{"~/.local/bin", "", "/opt/homebrew/bin", "/usr/local/bin"}
+
+// FindProgram returns a script that prints where in ProgramDirs the program
+// named $1 is, starting with ~/ when it's in the home folder, or nothing when
+// it isn't there.
+func FindProgram() string {
+	candidates := make([]string, len(ProgramDirs))
+	for i, dir := range ProgramDirs {
+		switch rest, home := strings.CutPrefix(dir, "~/"); {
+		case dir == "":
+			candidates[i] = `"$(command -v "$1" 2>/dev/null)"`
+		case home:
+			candidates[i] = `"$HOME"/` + Quote(rest) + `/"$1"`
+		default:
+			candidates[i] = Quote(dir) + `/"$1"`
+		}
+	}
+	return `for c in ` + strings.Join(candidates, " ") + `; do if [ -x "$c" ]; then printf '%s' "$c" | sed "s|^$HOME/|~/|"; break; fi; done`
 }
 
 func ExpandHome(path, home string) string {
@@ -154,10 +177,21 @@ func NewLocal(ctx context.Context) (*Local, error) {
 	return &Local{ctx: ctx, name: strings.TrimSuffix(name, ".local"), home: home}, nil
 }
 
-func (l *Local) Name() string               { return l.name }
-func (l *Local) Home() string               { return l.home }
-func (l *Local) Program(name string) string { return name }
-func (l *Local) Context() context.Context   { return l.ctx }
+func (l *Local) Name() string { return l.name }
+func (l *Local) Home() string { return l.home }
+func (l *Local) Program(name string) string {
+	for _, dir := range ProgramDirs {
+		path := name
+		if dir != "" {
+			path = filepath.Join(ExpandHome(dir, l.home), name)
+		}
+		if found, err := exec.LookPath(path); err == nil {
+			return found
+		}
+	}
+	return ""
+}
+func (l *Local) Context() context.Context { return l.ctx }
 func (l *Local) With(ctx context.Context) Machine {
 	c := *l
 	c.ctx = ctx

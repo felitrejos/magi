@@ -226,3 +226,27 @@ func TestAFailedHandoffLeavesNoTabAndARetryPicksUpFromIt(t *testing.T) {
 		t.Errorf("kept.txt on the server = %q", got)
 	}
 }
+
+func TestASessionDoesntMoveToOrFromAMachineWithoutClaudeCode(t *testing.T) {
+	f := newFixture(t)
+	push := f.handoffToServer("0f0f0f0f-1111-2222-3333-121212121212")
+	push.Host.Claude, push.Host.Codex = "", "codex"
+	push.Preview = true
+	if _, err := push.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "fakehost doesn't have Claude Code") {
+		t.Errorf("moving a Claude Code session to a Codex-only host: %v", err)
+	}
+	if status := f.git(f.remote, "status", "--porcelain"); status != "" {
+		t.Errorf("the refused move still changed the server's clone:\n%s", status)
+	}
+
+	id := "0f0f0f0f-1111-2222-3333-343434343434"
+	f.sessionLeftOnServer(filepath.Join(f.home, "server"), id)
+	if err := os.Remove(filepath.Join(f.home, "bin", "claude")); err != nil {
+		t.Fatal(err)
+	}
+	pull := takeBack(id, serverHost("claude"))
+	pull.Preview = true
+	if _, err := pull.Run(context.Background()); err == nil || !strings.Contains(err.Error(), f.machine().Name()+" doesn't have Claude Code") {
+		t.Errorf("taking a session back to a machine without Claude Code: %v", err)
+	}
+}

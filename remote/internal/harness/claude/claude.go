@@ -122,8 +122,11 @@ func DecodeList(data []byte) ([]harness.Session, error) {
 }
 
 // Live lists the sessions "claude agents --json" reports on m, completed
-// with what their registry files add.
+// with what their registry files add, or none when m has no claude.
 func (Harness) Live(m sh.Machine) ([]harness.Session, error) {
+	if program(m) == "" {
+		return nil, nil
+	}
 	out, err := sh.Run(m, script, "live", program(m))
 	if err != nil {
 		return nil, err
