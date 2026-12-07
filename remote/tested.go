@@ -10,11 +10,10 @@ import (
 	"net/http"
 	"os"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/semver"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -51,8 +50,8 @@ func parseTested(data []byte) (testedVersions, error) {
 }
 
 func (r testedRange) readable() bool {
-	_, low := parseVersion(r.Min)
-	_, high := parseVersion(r.Max)
+	_, low := semver.Parse(r.Min)
+	_, high := semver.Parse(r.Max)
 	return low && high
 }
 
@@ -96,17 +95,17 @@ func fetchTested() ([]byte, error) {
 }
 
 func (r testedRange) refuse(product, where, version string) error {
-	v, ok := parseVersion(version)
-	low, _ := parseVersion(r.Min)
-	high, _ := parseVersion(r.Max)
+	v, ok := semver.Parse(version)
+	low, _ := semver.Parse(r.Min)
+	high, _ := semver.Parse(r.Max)
 	switch {
 	case !ok:
 		return fmt.Errorf("couldn't read the %s version on %s, so magi can't tell whether it was tested", product, where)
-	case compareVersions(v, low) < 0:
+	case semver.Compare(v, low) < 0:
 		return fmt.Errorf("%s has %s %s, older than magi supports; update it to %s or newer", where, product, version, r.Min)
 	case slices.Contains(r.Broken, version):
 		return fmt.Errorf("%s has %s %s, which fails magi's tests, so magi doesn't move sessions with it; update it", where, product, version)
-	case compareVersions(v, high) > 0:
+	case semver.Compare(v, high) > 0:
 		return fmt.Errorf("%s has %s %s, which hasn't passed magi's nightly tests yet (tested up to %s); a new version usually passes within a day, so try again later", where, product, version, r.Max)
 	}
 	return nil
@@ -130,33 +129,4 @@ func refuseUntested(machines ...sh.Machine) error {
 		}
 	}
 	return nil
-}
-
-func parseVersion(text string) ([3]int, bool) {
-	var v [3]int
-	words := strings.Fields(text)
-	if len(words) == 0 {
-		return v, false
-	}
-	parts := strings.SplitN(words[0], ".", 3)
-	if len(parts) != 3 {
-		return v, false
-	}
-	for i, p := range parts {
-		n, err := strconv.Atoi(p)
-		if err != nil {
-			return v, false
-		}
-		v[i] = n
-	}
-	return v, true
-}
-
-func compareVersions(a, b [3]int) int {
-	for i := range a {
-		if a[i] != b[i] {
-			return a[i] - b[i]
-		}
-	}
-	return 0
 }

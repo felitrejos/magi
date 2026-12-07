@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/semver"
 	"github.com/felitrejos/magi/remote/internal/store"
 	"golang.org/x/sys/unix"
 )
@@ -50,7 +51,7 @@ type appCopies struct {
 }
 
 func setUpApp(out io.Writer) error {
-	if _, ok := parseVersion(version); !ok {
+	if _, ok := semver.Parse(version); !ok {
 		fmt.Fprintf(out, "This magi is a %s build, so it doesn't install the menu bar app.\n", version)
 		return nil
 	}
@@ -95,7 +96,7 @@ func setUpApp(out io.Writer) error {
 }
 
 func updateApp(logger *log.Logger) bool {
-	if _, ok := parseVersion(version); !ok {
+	if _, ok := semver.Parse(version); !ok {
 		return true
 	}
 	var b strings.Builder
@@ -142,9 +143,9 @@ func atLeast(macOS string, major int) bool {
 }
 
 func newer(installed string) bool {
-	have, ok := parseVersion(installed)
-	want, wantOK := parseVersion(version)
-	return ok && wantOK && compareVersions(have, want) > 0
+	have, ok := semver.Parse(installed)
+	want, wantOK := semver.Parse(version)
+	return ok && wantOK && semver.Compare(have, want) > 0
 }
 
 func installedApp() (string, error) {

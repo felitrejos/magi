@@ -66,7 +66,7 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	for _, want := range []string{
 		"Installed Rex on server in ~/.local/bin", "Installed the magi plugin on fakehost",
 		"Set up Rex's skill and hook for Claude Code and Codex on server", "Set up Rex's skill and hook for Claude Code and Codex on this machine",
-		"✓ the magi plugin on server runs magi 9.9.9", "✓ logged in to claude.ai on server",
+		"✓ Claude Code on server runs magi 9.9.9 through its plugin", "✓ logged in to claude.ai on server",
 		"✓ Rex 0.1.0-preview.25 on this machine answers, with API revision 24",
 		"✓ Codex " + tested + " on this machine is a version magi was tested with", "✓ Codex " + tested + " on server is a version magi was tested with", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24", "No check failed, so magi is ready to move sessions between this machine and server.",
 		"! magi can't check that Rex on server resumes sessions after it restarts\n      that needs Rex API revision 31 or newer there",
@@ -89,7 +89,7 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	version = "1.1.0"
 	t.Cleanup(func() { version = newer })
 	f.write(filepath.Join(server, ".claude"), "settings.json", `{"env": {"MAGI_VERSION": "dev"}}`)
-	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "magi watch already runs here") || !strings.Contains(text, "Updated the magi plugin on fakehost") || !strings.Contains(text, "the magi plugin on server runs magi dev") {
+	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "magi watch already runs here") || !strings.Contains(text, "Updated the magi plugin on fakehost") || !strings.Contains(text, "Claude Code on server runs magi dev through its plugin") {
 		t.Errorf("checking again with a newer plugin here:\n%s", text)
 	}
 	if calls := f.read(server, "claude-calls"); !strings.Contains(calls, "plugin marketplace update magi") || !strings.Contains(calls, "plugin update magi@magi") {
@@ -175,7 +175,7 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	f.write(f.rexState(), "down", "")
 	f.tool("codex", "#!/bin/sh\nif [ \"$1\" = login ]; then exit 1; fi\necho \"codex-cli $MAGI_FAKE_CODEX_VERSION\"\n")
 	var checked strings.Builder
-	if err := doctor(f.machine(), "server", h, magiPlugin{}, nil, &checked); err == nil || !strings.Contains(checked.String(), "✗ Rex isn't answering on server") || !strings.Contains(checked.String(), "! Codex on server isn't logged in") {
+	if err := doctor(f.machine(), "server", h, &checked); err == nil || !strings.Contains(checked.String(), "✗ Rex isn't answering on server") || !strings.Contains(checked.String(), "! Codex on server isn't logged in") {
 		t.Errorf("with Rex down on the server, %v:\n%s", err, checked.String())
 	}
 }

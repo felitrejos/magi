@@ -16,11 +16,12 @@ import (
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/harness/codex"
+	"github.com/felitrejos/magi/remote/internal/semver"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-var minGit = [3]int{2, 31, 0}
+var minGit = semver.Version{2, 31, 0}
 
 var projectFolders = []string{"~/Developer", "~/developer", "~/Projects", "~/projects", "~/code", "~/src", "~/dev"}
 
@@ -142,16 +143,18 @@ func setupMachine(in setupInput) (string, error) {
 	if h.ForwardAgent {
 		fmt.Fprintf(&b, "Tasks and moved sessions on %s get this machine's SSH agent.\n%s", in.Host, agentKeys(local, in.Host))
 	}
-	var plugin magiPlugin
-	var pluginErr error
+	setUp := true
 	if h.Claude != "" {
-		var note string
-		plugin, note, pluginErr = installPlugin(remote, remote.Program(claude.H.Name()))
+		note, err := claude.H.Install(remote, version)
+		if err != nil {
+			failLine(&b, "the magi plugin wasn't installed or updated on "+in.Host, err.Error())
+			setUp = false
+		}
 		fmt.Fprint(&b, note)
 	}
-	setUp := setUpRex(&b, remote, in.Host)
+	setUp = setUpRex(&b, remote, in.Host) && setUp
 	setUp = setUpHere(&b, local) && setUp
-	err = doctor(local, in.Host, h, plugin, pluginErr, &b)
+	err = doctor(local, in.Host, h, &b)
 	if err == nil && !setUp {
 		err = errors.New("a setup step failed")
 	}
@@ -236,70 +239,6 @@ func existing(m sh.Machine, candidates []string) []string {
 	return found
 }
 
-type magiPlugin struct {
-	ID          string `json:"id"`
-	Version     string `json:"version"`
-	Enabled     bool   `json:"enabled"`
-	InstallPath string `json:"installPath"`
-}
-
-func findPlugin(m sh.Machine, claude string) (magiPlugin, error) {
-	var plugins []magiPlugin
-	if err := runJSON(m, &plugins, `"$1" plugin list --json`, claude); err != nil {
-		return magiPlugin{}, err
-	}
-	for _, p := range plugins {
-		if strings.HasPrefix(p.ID, "magi@") {
-			return p, nil
-		}
-	}
-	return magiPlugin{}, nil
-}
-
-func runJSON(m sh.Machine, into any, script string, args ...string) error {
-	out, err := sh.Run(m, script, args...)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(out, into)
-}
-
-func installPlugin(m sh.Machine, claude string) (magiPlugin, string, error) {
-	p, err := findPlugin(m, claude)
-	if err != nil {
-		return p, "", err
-	}
-	script, did := `"$1" plugin update "$2"`, "Updated"
-	switch {
-	case p.ID == "":
-		var markets []struct{ Name string }
-		if err := runJSON(m, &markets, `"$1" plugin marketplace list --json`, claude); err != nil {
-			return p, "", err
-		}
-		script, did = `"$1" plugin install magi@magi`, "Installed"
-		if !slices.ContainsFunc(markets, func(market struct{ Name string }) bool { return market.Name == "magi" }) {
-			script = `"$1" plugin marketplace add felitrejos/magi && ` + script
-		}
-	case !p.Enabled:
-		script, did = `"$1" plugin enable "$2"`, "Turned on"
-	case olderThanThis(p.Version):
-		script = `"$1" plugin marketplace update "${2#*@}" && ` + script
-	default:
-		return p, "", nil
-	}
-	if _, err := sh.Run(m, script, claude, p.ID); err != nil {
-		return p, "", err
-	}
-	p, err = findPlugin(m, claude)
-	return p, fmt.Sprintf("%s the magi plugin on %s.\n", did, m.Name()), err
-}
-
-func olderThanThis(installed string) bool {
-	there, ok := parseVersion(installed)
-	here, ours := parseVersion(version)
-	return ok && ours && compareVersions(there, here) < 0
-}
-
 func sshFailed(dest string, err error) string {
 	msg := err.Error()
 	switch {
@@ -369,11 +308,11 @@ func (c *checks) gitVersion(where, text string, err error) {
 		return
 	}
 	words := append(strings.Fields(text), "", "", "")
-	v, ok := parseVersion(words[2])
+	v, ok := semver.Parse(words[2])
 	switch {
 	case !ok:
 		c.warn("git's version on "+where+" is unreadable: "+strings.TrimSpace(text), "magi needs git 2.31 or newer.")
-	case compareVersions(v, minGit) < 0:
+	case semver.Compare(v, minGit) < 0:
 		c.fail("git on "+where+" is "+words[2], "magi needs git 2.31 or newer; update it there")
 	default:
 		c.pass("git " + words[2] + " on " + where)
@@ -480,23 +419,21 @@ func (l *loginTab) hold(fn func(path string, rex sh.Rex) error) error {
 	})
 }
 
-const pluginVersionScript = `version=$(sed -n 's/.*"MAGI_VERSION"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HOME/.claude/settings.json" 2>/dev/null | head -n 1)
-if [ -n "$version" ]; then MAGI_VERSION=$version; export MAGI_VERSION; fi
-exec "$1/bin/magi" version`
-
-func (c *checks) plugin(m sh.Machine, where string, p magiPlugin, err error) {
-	switch {
-	case err != nil:
-		c.fail("installing or updating the magi plugin on "+where+" failed", err.Error())
-	case p.ID == "":
-		c.fail("the magi plugin isn't installed on "+where, "call setup_machine again to install it")
-	default:
-		v, err := c.run(m, pluginVersionScript, p.InstallPath)
-		c.check(err, "the magi plugin on "+where+" runs "+strings.TrimSpace(string(v)), "it couldn't fetch magi's binary there")
+func (c *checks) client(m sh.Machine, where string, h interface {
+	harness.Harness
+	Check(sh.Machine) (string, error)
+}) {
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	defer cancel()
+	runs, err := h.Check(m.With(ctx))
+	if err != nil {
+		c.fail("magi isn't set up in "+h.Product()+" on "+where, err.Error())
+		return
 	}
+	c.pass(h.Product() + " on " + where + " runs " + runs)
 }
 
-func doctor(local sh.Machine, name string, h Host, plugin magiPlugin, pluginErr error, out io.Writer) error {
+func doctor(local sh.Machine, name string, h Host, out io.Writer) error {
 	c := &checks{out: out}
 	fmt.Fprintf(out, "\nThis machine (%s)\n", local.Name())
 	versions, err := loadTested()
@@ -519,7 +456,7 @@ func doctor(local sh.Machine, name string, h Host, plugin magiPlugin, pluginErr 
 	if remote, err := newRemote(context.Background(), h); c.check(err, "ssh "+h.SSH+" works without a password prompt", "only the user can do this: set up key-based SSH to "+h.SSH) {
 		doctorMachine(c, versions, remote, name, h.Roots, &loginTab{m: remote, name: name})
 		if h.Claude != "" {
-			c.plugin(remote, name, plugin, pluginErr)
+			c.client(remote, name, claude.H)
 		}
 		c.rex(remote, name, "call setup_machine again, which installs or updates Rex there with rex server install ssh://"+h.SSH)
 	}
