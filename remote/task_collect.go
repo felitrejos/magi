@@ -303,6 +303,13 @@ func (t *Task) removeCopy(r *sh.Remote) error {
 			}
 		}
 	}
+	if t.Kind == kindSession {
+		if c, err := clientNamed(t.agent()); err == nil {
+			if err := c.ForgetCopy(r, t.trustedDir()); err != nil {
+				cleanErr = fmt.Errorf("removing %s's trust in its copy on %s failed: %w", c.Product(), t.Host, err)
+			}
+		}
+	}
 	if _, err := sh.Run(r, taskScript, "remove", t.Dir); err != nil {
 		return errors.Join(cleanErr, fmt.Errorf("removing its copy at %s on %s failed: %w", t.Dir, t.Host, err))
 	}

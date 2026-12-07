@@ -69,6 +69,8 @@ type fixture struct {
 	answer string
 	asked  []string
 	parent int
+	agent  harness.Client
+	meta   map[string]any
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -101,7 +103,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Setenv("MAGI_FAKE_CODEX_VERSION", builtin["codex"].Max)
 	f.write(filepath.Join(home, ".magi"), "tested.json", string(builtinTested))
 	f.tool("claude", fakeClaude)
-	f.tool("codex", "#!/bin/sh\necho \"codex-cli $MAGI_FAKE_CODEX_VERSION\"\n")
+	f.tool("codex", fakeCodex)
 	f.tool("docker", "#!/bin/sh\nexit 1\n")
 	f.tool("podman", "#!/bin/sh\nexit 1\n")
 	self, err := os.Executable()
@@ -111,10 +113,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := os.Symlink(self, filepath.Join(bin, "rex")); err != nil {
 		t.Fatal(err)
 	}
-	f.write(filepath.Join(home, ".magi", "bin"), "magi", "#!/bin/sh\nMAGI_TEST_RUN=\"$*\" exec "+sh.Quote(self)+"\n")
-	if err := os.Chmod(filepath.Join(home, ".magi", "bin", "magi"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	f.installMagi(home)
 	if err := os.MkdirAll(f.rexState("hosts"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -380,6 +379,34 @@ fi
 
 const fakeClaude = "#!/bin/sh\n" + fakeAgents
 
+const fakeCodex = `#!/bin/sh
+case "$1 $2" in
+  "mcp list")
+    cat "$HOME/codex-mcp.json" 2>/dev/null || echo '[]'
+    exit ;;
+  "mcp remove")
+    rm -f "$HOME/codex-mcp.json"
+    exit ;;
+esac
+case " $* " in
+  *" app-server "*)
+    read -r _
+    printf '{"method":"remoteControl/status/changed","params":{}}\n{"id":1,"result":{}}\n'
+    read -r write
+    printf '%s\n' "$write" >> "$HOME/codex-writes"
+    value=$(printf '%s' "$write" | sed -n 's/.*"keyPath":"mcp_servers.magi","value":\({[^}]*}\).*/\1/p')
+    if [ -n "$value" ]; then
+      timeout=$(printf '%s' "$value" | sed -n 's/.*"tool_timeout_sec":\([0-9]*\).*/\1/p')
+      enabled=true
+      if [ -e "$HOME/codex-magi-off" ]; then enabled=false; fi
+      printf '[{"name":"magi","enabled":%s,"transport":%s,"tool_timeout_sec":%s.0}]\n' "$enabled" "$value" "$timeout" > "$HOME/codex-mcp.json"
+    fi
+    printf '{"id":2,"result":{"status":"ok"}}\n'
+    exit ;;
+esac
+echo "codex-cli $MAGI_FAKE_CODEX_VERSION"
+`
+
 const fakeStart = `mkdir -p "$HOME/.claude/sessions"
 printf '{"pid":%s,"sessionId":"%s","cwd":"%s","startedAt":%s000,"bridgeSessionId":"bridge","entrypoint":"cli"}' $$ "$2" "$PWD" "$(date +%s)" > "$HOME/.claude/sessions/$$.json"
 `
@@ -390,6 +417,18 @@ const fakeClaudeThatAnswers = "#!/bin/sh\n" + fakeAgents + fakeStart + `sleep 1
 printf '%s\n' '{"type":"user","message":{"content":"[magi] This session was just handed off"}}' '{"type":"assistant","message":{"content":"on server"}}' >> "$HOME/.claude/projects/$(printf '%s' "$PWD" | sed 's/[^A-Za-z0-9]/-/g')/$2.jsonl"
 exec sleep 60
 `
+
+func (f *fixture) installMagi(home string) {
+	f.t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.write(filepath.Join(home, ".magi", "bin"), "magi", "#!/bin/sh\nMAGI_TEST_RUN=\"$*\" exec "+sh.Quote(self)+"\n")
+	if err := os.Chmod(filepath.Join(home, ".magi", "bin", "magi"), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+}
 
 func (f *fixture) tool(name, body string) string {
 	f.t.Helper()
@@ -547,7 +586,11 @@ func (f *fixture) call(tool string, args map[string]any) (string, bool) {
 	f.t.Helper()
 	serverSide, clientSide := mcp.NewInMemoryTransports()
 	ctx := context.Background()
-	if _, err := newMCPServer(claude.H, f.parent).Connect(ctx, serverSide, nil); err != nil {
+	agent := f.agent
+	if agent == nil {
+		agent = claude.H
+	}
+	if _, err := newMCPServer(agent, f.parent).Connect(ctx, serverSide, nil); err != nil {
 		f.t.Fatal(err)
 	}
 	ask := func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
@@ -559,7 +602,7 @@ func (f *fixture) call(tool string, args map[string]any) (string, bool) {
 		f.t.Fatal(err)
 	}
 	defer session.Close()
-	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Meta: f.meta, Name: tool, Arguments: args})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -570,6 +613,7 @@ func (f *fixture) serverHome() string {
 	f.t.Helper()
 	server := filepath.Join(f.home, "server")
 	f.t.Setenv("MAGI_TEST_REMOTE_HOME", server)
+	f.installMagi(server)
 	f.remote = filepath.Join(server, "developer", "acme", "api")
 	return server
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -160,6 +161,11 @@ func TestMoveSessionMovesAnIdleSessionButNotABusyOneOrItsCaller(t *testing.T) {
 	if text, failed := move(busy); !failed || !strings.Contains(text, "magi wait 2b2b2b2b") {
 		t.Errorf("a busy session: %q", text)
 	}
+	f.agent = codex.H
+	if text, failed := move(busy); !failed || !strings.Contains(text, "check session 2b2b2b2b with sessions now and then") || strings.Contains(text, "magi wait") {
+		t.Errorf("a busy session, asked from Codex: %q", text)
+	}
+	f.agent = nil
 	armedPath, _ := store.SessionPath("armed", busy, ".json")
 	if _, err := os.Stat(armedPath); !os.IsNotExist(err) || !stillOpen(busyProc.exited) {
 		t.Error("the busy session was armed or stopped")

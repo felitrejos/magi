@@ -14,8 +14,12 @@ import (
 type busySession string
 
 func (s busySession) Error() string {
+	return s.advise(waits{shell: true})
+}
+
+func (s busySession) advise(w waits) string {
 	id := store.ShortID(string(s))
-	return fmt.Sprintf("session %s is in the middle of a turn or waiting on the user, so it wasn't moved; run magi wait %s as a background shell command, then move it if that says it's idle, or ask the user to answer it first if that says it's waiting on them", id, id)
+	return fmt.Sprintf("session %s is in the middle of a turn or waiting on the user, so it wasn't moved; %s, then move it if it's idle, or ask the user to answer it first if it's waiting on them", id, w.session(id))
 }
 
 func moveBetween(here, from, to string, m Move) (Result, error) {

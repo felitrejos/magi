@@ -179,7 +179,24 @@ type Client interface {
 	// dir, a fresh copy of a project on m, when a session starts there. It
 	// is "" when the agent won't ask.
 	TrustNote(m sh.Machine, dir string) (string, error)
+	// ForgetCopy removes what the agent keeps on m about dir, the copy of a
+	// project a session started by Start ran in, once that copy is gone.
+	ForgetCopy(m sh.Machine, dir string) error
+	// ShellRunsMagi says the agent's sessions can run magi from their
+	// shell tool, so magi tells them to wait on a task or a session with
+	// magi wait as a background command rather than checking back later.
+	ShellRunsMagi() bool
+	// SessionEnv says magi's MCP server gets the calling session's own
+	// environment. When it doesn't, magi uses the SSH agent it finds but
+	// never forwards it to another machine, since it may not be the
+	// session's.
+	SessionEnv() bool
 }
+
+// DelegateVar is the environment variable magi sets for an agent it runs
+// as a delegated task. magi's MCP server under that agent offers only its
+// read-only tools.
+const DelegateVar = "MAGI_DELEGATE"
 
 // ProgramVersion runs program --version on m, where program is h's, and
 // returns the first match of pattern in what it prints. It is how a

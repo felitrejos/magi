@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -137,9 +138,12 @@ func unshareAgent(local sh.Machine, user string) error {
 	})
 }
 
-func wantAgent(local, remote sh.Machine, host Host, name, dir string) (bool, string, error) {
+func wantAgent(local, remote sh.Machine, host Host, name, dir string, from harness.Client) (bool, string, error) {
 	if !host.ForwardAgent {
 		return false, "", nil
+	}
+	if !from.SessionEnv() {
+		return false, fmt.Sprintf("this machine's SSH agent isn't forwarded to %s for work %s sends, since the agent magi finds under %s may not be this session's", name, from.Product(), from.Product()), nil
 	}
 	if err := agentSupported(local, name); err != nil {
 		return false, agentUnsupported(name, err), nil

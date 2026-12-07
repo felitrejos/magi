@@ -51,7 +51,23 @@ func fence(text string) string {
 	return ticks + "\n" + text + "\n" + ticks + "\n"
 }
 
-func describeStarted(s *started, why string) string {
+type waits struct{ shell bool }
+
+func (w waits) task(id string) string {
+	if w.shell {
+		return fmt.Sprintf("run `magi tasks wait %s` as a background shell command, which exits when the task finishes", id)
+	}
+	return fmt.Sprintf("check on task %s with task_status now and then while you carry on with other work", id)
+}
+
+func (w waits) session(id string) string {
+	if w.shell {
+		return fmt.Sprintf("run `magi wait %s` as a background shell command, which exits once the session is idle or waiting on the user", id)
+	}
+	return fmt.Sprintf("check session %s with sessions now and then while you carry on with other work", id)
+}
+
+func describeStarted(s *started, why string, w waits) string {
 	t := s.Task
 	var b strings.Builder
 	fmt.Fprintf(&b, "Started task %s (%s) on %s: %s.\n", t.ID, t.Kind, t.Host, why)
@@ -66,7 +82,7 @@ func describeStarted(s *started, why string) string {
 	case kindSession:
 		b.WriteString("When the user quits that session, task_result brings its changes back as a branch.\n")
 	default:
-		fmt.Fprintf(&b, "It doesn't block this session. To be told when it's done, run `magi tasks wait %s` as a background shell command: it exits when the task finishes. Then collect it with task_result.\n", t.ID)
+		fmt.Fprintf(&b, "It doesn't block this session. Now %s; then collect it with task_result.\n", w.task(t.ID))
 	}
 	return b.String()
 }

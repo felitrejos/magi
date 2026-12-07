@@ -89,6 +89,7 @@ type TaskSpec struct {
 	Args    []string
 	Keep    bool
 	Sender  *harness.Session
+	From    harness.Client
 }
 
 func taskPath(name string) (string, error) {
@@ -168,8 +169,19 @@ func oneLine(text string) string {
 	return text
 }
 
+func (t *Task) agent() string {
+	return cmp.Or(t.Harness, claude.H.Name())
+}
+
 func (t *Task) delegator() (harness.Delegator, error) {
-	return delegatorNamed(cmp.Or(t.Harness, claude.H.Name()))
+	return delegatorNamed(t.agent())
+}
+
+func (t *Task) trustedDir() string {
+	if t.Git {
+		return t.Checkout
+	}
+	return t.RunDir
 }
 
 func (t *Task) neverStarted() bool {

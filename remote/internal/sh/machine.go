@@ -242,13 +242,25 @@ func NewRemote(ctx context.Context, ssh string, programs map[string]string) (*Re
 	}
 	home, err := Run(r, `printf '%s' "$HOME"`)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, deadAgent())
 	}
 	r.home, r.programs = string(home), map[string]string{}
 	for name, program := range programs {
 		r.programs[name] = ExpandHome(program, r.home)
 	}
 	return r, nil
+}
+
+func deadAgent() error {
+	sock := os.Getenv("SSH_AUTH_SOCK")
+	if sock == "" {
+		return nil
+	}
+	var exit *exec.ExitError
+	if err := exec.Command("ssh-add", "-l").Run(); !errors.As(err, &exit) || exit.ExitCode() != 2 {
+		return nil
+	}
+	return fmt.Errorf("the SSH agent at %s doesn't answer. Under Codex, magi gets the agent of the terminal that started Codex's daemon: the user can stop the daemon with codex app-server daemon stop, then start Codex again from a terminal whose agent works", sock)
 }
 
 func (r *Remote) Name() string               { return r.host }

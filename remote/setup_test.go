@@ -342,7 +342,7 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(server, "code"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if text, failed := f.call("setup_machine", nil); failed || !strings.Contains(text, "Set up Rex's skill and hook for Codex on this machine") || strings.Contains(text, "Claude Code") {
+	if text, failed := f.call("setup_machine", nil); failed || !strings.Contains(text, "Set up Rex's skill and hook for Codex on this machine") || !strings.Contains(text, "Registered magi as an MCP server in Codex's config on "+f.machine().Name()) || strings.Contains(text, "Claude Code") {
 		t.Errorf("setting up only this machine, with only Codex:\n%s", text)
 	}
 	text, failed := f.call("setup_machine", map[string]any{"host": "server", "local_roots": []string{"~/laptop"}})
@@ -366,6 +366,43 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 	}
 	if f.read(server, "rex-skill") != "codex\n" {
 		t.Errorf("Rex's skill on the server was set up for %q, want Codex", f.read(server, "rex-skill"))
+	}
+	for _, home := range []string{f.home, server} {
+		entry := f.read(home, "codex-mcp.json")
+		if !strings.Contains(entry, `"command":"`+home+`/.magi/bin/magi","args":["mcp","--harness","codex"],"env_vars":["SSH_AUTH_SOCK",`) || !strings.Contains(entry, `"tool_timeout_sec":900.0`) {
+			t.Errorf("magi's entry in Codex's config in %s: %s", home, entry)
+		}
+	}
+	for _, want := range []string{"Registered magi as an MCP server in Codex's config on fakehost", "✓ Codex on server runs magi dev through its config", "✓ Codex on this machine runs magi dev through its config"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("setup_machine lacks %q:\n%s", want, text)
+		}
+	}
+	writes := f.read(server, "codex-writes")
+	setUpAgain := func() string {
+		t.Helper()
+		text, failed := f.call("setup_machine", map[string]any{"host": "server"})
+		if failed {
+			t.Fatal(text)
+		}
+		return text
+	}
+	if text := setUpAgain(); strings.Contains(text, "Registered") || f.read(server, "codex-writes") != writes {
+		t.Errorf("setting up again rewrote an unchanged entry:\n%s", text)
+	}
+	f.write(server, "codex-mcp.json", strings.Replace(f.read(server, "codex-mcp.json"), "900.0", "300.0", 1))
+	if text := setUpAgain(); !strings.Contains(text, "Registered magi as an MCP server in Codex's config on fakehost") || !strings.Contains(f.read(server, "codex-mcp.json"), "900.0") {
+		t.Errorf("a changed entry wasn't rewritten:\n%s", text)
+	}
+	f.write(server, "codex-mcp.json", strings.Replace(f.read(server, "codex-mcp.json"), `"enabled":true`, `"enabled":false`, 1))
+	if text := setUpAgain(); !strings.Contains(text, "✓ Codex on server runs magi dev through its config, which is turned off there") || strings.Contains(text, "Registered") {
+		t.Errorf("an entry the user turned off:\n%s", text)
+	}
+	if text, failed := f.call("uninstall", nil); failed || !strings.Contains(text, "Removed magi from Codex's MCP servers.") || strings.Contains(text, "/plugin") {
+		t.Errorf("uninstall:\n%s", text)
+	}
+	if _, err := os.Stat(filepath.Join(f.home, "codex-mcp.json")); !os.IsNotExist(err) {
+		t.Errorf("uninstall left magi in Codex's config here: %v", err)
 	}
 
 	if err := os.Remove(filepath.Join(f.home, "bin", "codex")); err != nil {

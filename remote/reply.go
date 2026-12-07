@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -19,11 +20,11 @@ func (t *Task) delegateCommand(m sh.Machine, setup string) ([]string, error) {
 	if t.RunDir != t.Checkout {
 		addDir = t.Checkout
 	}
-	command := []string{"sh", "-c", taskScript, "magi", "delegate", t.Dir, d.View(), setup, "env", delegateVar + "=1"}
+	command := []string{"sh", "-c", taskScript, "magi", "delegate", t.Dir, d.View(), setup, "env", harness.DelegateVar + "=1"}
 	return append(command, d.Delegate(m, t.Session, addDir, t.Args)...), nil
 }
 
-func replyTask(ctx context.Context, id, message string) (*started, error) {
+func replyTask(ctx context.Context, from harness.Client, id, message string) (*started, error) {
 	if strings.TrimSpace(message) == "" {
 		return nil, errors.New("message is empty")
 	}
@@ -81,7 +82,7 @@ func replyTask(ctx context.Context, id, message string) (*started, error) {
 		return nil, err
 	}
 	res := &started{}
-	agent, note, err := wantAgent(local, r, host, t.Host, t.Dir)
+	agent, note, err := wantAgent(local, r, host, t.Host, t.Dir, from)
 	if err != nil {
 		return nil, err
 	}

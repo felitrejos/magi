@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -83,6 +84,35 @@ func TestTasksOnAHostThatGetsTheSSHAgentShareOneForwardUntilTheLastIsCollected(t
 	s := f.task(TaskSpec{Kind: kindRun, Command: "true"})
 	if notes := strings.Join(s.Notes, "\n"); !strings.Contains(notes, "forwarding this machine's SSH agent to server failed: SSH_AUTH_SOCK isn't set here") || strings.Count(f.read(f.rexState(), "calls"), "forward ls") != asked {
 		t.Errorf("with no SSH agent here, the task's notes = %q and it waited on Rex for a forward", notes)
+	}
+}
+
+func TestWorkCodexSendsNeverGetsThisMachinesSSHAgent(t *testing.T) {
+	f := newFixture(t)
+	f.agentHost("31")
+	s := f.task(TaskSpec{Kind: kindRun, Command: "true", From: codex.H})
+	if notes := strings.Join(s.Notes, "\n"); !strings.Contains(notes, "this machine's SSH agent isn't forwarded to server for work Codex sends") {
+		t.Errorf("notes = %q", notes)
+	}
+	if agents, calls := f.agentForwards(), f.read(f.rexState(), "calls"); len(agents) > 0 || strings.Contains(calls, "forward ls") {
+		t.Errorf("agent forwards = %q; Rex calls:\n%s", agents, calls)
+	}
+	if r := f.waitForTask(s.Task.ID); r.State.State != "done" {
+		t.Errorf("the task ended %+v", r.State)
+	}
+}
+
+func TestAnSSHAgentThatDoesntAnswerIsNamedWhenSSHFails(t *testing.T) {
+	f := newFixture(t)
+	f.taskHost()
+	f.write(f.home, "ssh-down-fakehost", "")
+	t.Setenv("SSH_AUTH_SOCK", filepath.Join(f.home, "gone.sock"))
+	if _, err := newRemote(context.Background(), serverHost("")); err == nil || !strings.Contains(err.Error(), "the SSH agent at "+filepath.Join(f.home, "gone.sock")+" doesn't answer") {
+		t.Errorf("with a dead agent: %v", err)
+	}
+	t.Setenv("SSH_AUTH_SOCK", "")
+	if _, err := newRemote(context.Background(), serverHost("")); err == nil || strings.Contains(err.Error(), "SSH agent") {
+		t.Errorf("with no agent: %v", err)
 	}
 }
 

@@ -8,6 +8,10 @@ var (
 	// ProcScript defines the shell functions that look at processes on
 	// any machine: started, alive, same, args_of, processes and end.
 	// Scripts that need them start with it.
+	//go:embed scripts/launcher.sh
+	launcherScript string
+	//go:embed scripts/install.sh
+	installScript string
 	//go:embed scripts/proc.sh
 	ProcScript string
 	//go:embed rex/lib.lua

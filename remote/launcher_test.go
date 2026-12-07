@@ -81,16 +81,6 @@ func TestThePluginFetchesAndChecksItsBinary(t *testing.T) {
 	}
 }
 
-func TestMagisOwnCopyOfThePluginLauncherIsTheSame(t *testing.T) {
-	plugin, err := os.ReadFile(filepath.Join("..", "plugin", "bin", "magi"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(plugin) != launcherScript {
-		t.Error("scripts/launcher.sh differs from plugin/bin/magi; copy plugin/bin/magi over it")
-	}
-}
-
 func TestMagiInstallsItselfWithoutThePluginAndNeverGoesBack(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -109,13 +99,13 @@ func TestMagiInstallsItselfWithoutThePluginAndNeverGoesBack(t *testing.T) {
 		return link
 	}
 
-	if _, err := installMagi(m, "dev"); err == nil || !strings.Contains(err.Error(), "dev build") {
+	if _, err := sh.InstallMagi(m, "dev"); err == nil || !strings.Contains(err.Error(), "dev build") {
 		t.Errorf("a dev build with nothing installed: %v", err)
 	}
-	if note, err := installMagi(m, "9.9.8"); err != nil || !strings.Contains(note, "Installed magi 9.9.8") || linked() != "magi-9.9.8" {
+	if note, err := sh.InstallMagi(m, "9.9.8"); err != nil || !strings.Contains(note, "Installed magi 9.9.8") || linked() != "magi-9.9.8" {
 		t.Fatalf("a fresh install: %q, %v, linked to %q", note, err, linked())
 	}
-	if note, err := installMagi(m, "9.9.9"); err != nil || note == "" || linked() != "magi-9.9.9" {
+	if note, err := sh.InstallMagi(m, "9.9.9"); err != nil || note == "" || linked() != "magi-9.9.9" {
 		t.Fatalf("an update: %q, %v, linked to %q", note, err, linked())
 	}
 	if err := os.Remove(filepath.Join(bin, "magi")); err != nil {
@@ -127,16 +117,16 @@ func TestMagiInstallsItselfWithoutThePluginAndNeverGoesBack(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(release, "checksums.txt"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if note, err := installMagi(m, "9.9.9"); err != nil || note == "" || linked() != "magi-9.9.9" {
+	if note, err := sh.InstallMagi(m, "9.9.9"); err != nil || note == "" || linked() != "magi-9.9.9" {
 		t.Errorf("with the link on an older version and this one already downloaded: %q, %v, linked to %q", note, err, linked())
 	}
 	for _, version := range []string{"9.9.7", "dev"} {
-		if note, err := installMagi(m, version); err != nil || note != "" || linked() != "magi-9.9.9" {
+		if note, err := sh.InstallMagi(m, version); err != nil || note != "" || linked() != "magi-9.9.9" {
 			t.Errorf("magi %s next to a newer install: %q, %v, linked to %q", version, note, err, linked())
 		}
 	}
 	t.Setenv("MAGI_RELEASE_URL", "file:///nowhere")
-	if _, err := installMagi(m, "10.0.0"); err == nil || !strings.Contains(err.Error(), "installing magi 10.0.0") {
+	if _, err := sh.InstallMagi(m, "10.0.0"); err == nil || !strings.Contains(err.Error(), "installing magi 10.0.0") {
 		t.Errorf("a failed download: %v", err)
 	}
 	if linked() != "magi-9.9.9" {

@@ -36,6 +36,9 @@ secrets = [".env", "secret.txt"]
 func (f *fixture) task(spec TaskSpec) *started {
 	f.t.Helper()
 	spec.Host, spec.Dir = "server", cmp.Or(spec.Dir, f.local)
+	if spec.From == nil {
+		spec.From = claude.H
+	}
 	s, err := startTask(context.Background(), spec)
 	if err != nil {
 		f.t.Fatal(err)
@@ -524,9 +527,9 @@ func TestADelegateTakesOnlyAnAgentMagiKnowsAndAModelName(t *testing.T) {
 func TestTheToolServerOffersItsTools(t *testing.T) {
 	f := newFixture(t)
 	f.threeHosts()
-	connect := func() *mcp.ClientSession {
+	connect := func(agent harness.Client) *mcp.ClientSession {
 		serverSide, clientSide := mcp.NewInMemoryTransports()
-		if _, err := newMCPServer(claude.H, 0).Connect(context.Background(), serverSide, nil); err != nil {
+		if _, err := newMCPServer(agent, 0).Connect(context.Background(), serverSide, nil); err != nil {
 			t.Fatal(err)
 		}
 		session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(context.Background(), clientSide, nil)
@@ -547,12 +550,29 @@ func TestTheToolServerOffersItsTools(t *testing.T) {
 		}
 		return strings.Join(names, " ")
 	}
-	session := connect()
-	if !strings.Contains(session.InitializeResult().Instructions, "run it here instead, or don't run it") {
-		t.Errorf("instructions = %q", session.InitializeResult().Instructions)
+	session := connect(claude.H)
+	if text := session.InitializeResult().Instructions; !strings.Contains(text, "run it here instead, or don't run it") || !strings.Contains(text, "run `magi tasks wait <task id>` as a background shell command") || !strings.Contains(text, "the handoff skill") {
+		t.Errorf("instructions = %q", text)
 	}
-	if got := names(session); got != "allow_project cancel_task delegate diff machines move_session run_elsewhere session_elsewhere sessions setup_machine status task_reply task_result task_status uninstall unpark" {
+	all := "allow_project cancel_task delegate diff machines move_session run_elsewhere session_elsewhere sessions setup_machine status task_reply task_result task_status uninstall unpark"
+	if got := names(session); got != all {
 		t.Errorf("tools = %s", got)
+	}
+	underCodex := connect(codex.H)
+	if text := underCodex.InitializeResult().Instructions; !strings.Contains(text, "check on task <task id> with task_status now and then") || strings.Contains(text, "magi tasks wait") || strings.Contains(text, "magi wait") || strings.Contains(text, "handoff skill") {
+		t.Errorf("instructions for Codex = %q", text)
+	}
+	if got := names(underCodex); got != all {
+		t.Errorf("tools for Codex = %s", got)
+	}
+	tools, err := underCodex.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tools.Tools {
+		if strings.Contains(tool.Description, "magi wait") || strings.Contains(tool.Description, "magi tasks wait") || strings.Contains(tool.Description, "handoff skill") || strings.Contains(tool.Description, "Remote Control so") {
+			t.Errorf("%s tells Codex what it can't do: %s", tool.Name, tool.Description)
+		}
 	}
 	ctx := context.Background()
 	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "machines"})
@@ -567,7 +587,7 @@ func TestTheToolServerOffersItsTools(t *testing.T) {
 		t.Errorf("task_result for a bad id = %+v, %v", res, err)
 	}
 	t.Setenv("MAGI_DELEGATE", "1")
-	if got := names(connect()); got != "diff machines sessions task_status" {
+	if got := names(connect(claude.H)); got != "diff machines sessions task_status" {
 		t.Errorf("a delegated Claude is offered %s", got)
 	}
 }
@@ -578,7 +598,7 @@ func TestASessionTaskBringsItsChangesBackOnceTheUserQuits(t *testing.T) {
 	f.tool("claude", "#!/bin/sh\n"+fakeAgents+"printf '%s\\n' \"$@\" > \"$HOME/claude-args\"\nwhile [ ! -f \"$HOME/quit\" ]; do sleep 0.1; done\nprintf done > session.txt\n")
 	f.write(f.home, ".claude.json", `{"projects":{}}`)
 	s := f.task(TaskSpec{Kind: kindSession, Harness: "claude", Prompt: "hello there"})
-	if text := describeStarted(s, "test"); !strings.Contains(text, "trust the copy's folder") {
+	if text := describeStarted(s, "test", waits{shell: true}); !strings.Contains(text, "trust the copy's folder") {
 		t.Errorf("start report doesn't mention the trust prompt:\n%s", text)
 	}
 	if !waitForFile(t, filepath.Join(f.home, "claude-args"), 10*time.Second) {
@@ -689,7 +709,7 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 	}
 	tip := f.git(f.local, "rev-parse", "magi/task-"+id)
 
-	if _, err := replyTask(context.Background(), id, "second"); err != nil {
+	if _, err := replyTask(context.Background(), claude.H, id, "second"); err != nil {
 		t.Fatal(err)
 	}
 	f.waitForTask(id)
@@ -736,7 +756,7 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 	if _, err := os.Stat(s.Task.Dir); !os.IsNotExist(err) {
 		t.Errorf("cancelling didn't remove the kept copy: %v", err)
 	}
-	if _, err := replyTask(context.Background(), id, "third"); err == nil || !strings.Contains(err.Error(), "is gone") {
+	if _, err := replyTask(context.Background(), claude.H, id, "third"); err == nil || !strings.Contains(err.Error(), "is gone") {
 		t.Errorf("a reply after closing = %v", err)
 	}
 }
@@ -784,7 +804,7 @@ func TestADelegatedCodexRunsAndContinuesItsThread(t *testing.T) {
 			t.Errorf("the tab shows:\n%s", view)
 		}
 	}
-	if _, err := replyTask(context.Background(), id, "second"); err != nil {
+	if _, err := replyTask(context.Background(), claude.H, id, "second"); err != nil {
 		t.Fatal(err)
 	}
 	f.waitForTask(id)
@@ -808,18 +828,18 @@ func TestOnlyADelegatedAgentWhoseSessionIsKnownTakesFollowUps(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	s := f.task(TaskSpec{Kind: kindRun, Command: "true"})
-	if _, err := replyTask(context.Background(), s.Task.ID, "more"); err == nil || !strings.Contains(err.Error(), "only a delegated agent") {
+	if _, err := replyTask(context.Background(), claude.H, s.Task.ID, "more"); err == nil || !strings.Contains(err.Error(), "only a delegated agent") {
 		t.Errorf("reply to a run task = %v", err)
 	}
 	f.tool("claude", "#!/bin/sh\ncat >/dev/null\nsleep 30\n")
 	d := f.task(TaskSpec{Kind: kindDelegate, Prompt: "x"})
-	if _, err := replyTask(context.Background(), d.Task.ID, "more"); err == nil || !strings.Contains(err.Error(), "still working") {
+	if _, err := replyTask(context.Background(), claude.H, d.Task.ID, "more"); err == nil || !strings.Contains(err.Error(), "still working") {
 		t.Errorf("reply to a running delegate = %v", err)
 	}
 	collectTask(d.Task.ID, true)
 	f.tool("claude", "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"--dangerously-skip-permissions\"}'\necho 'claude: not logged in'\n")
 	_, quiet := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "x"})
-	if _, err := replyTask(context.Background(), quiet.Task.ID, "more"); quiet.Task.Session != "" || quiet.Task.Outcome.Kept || !strings.Contains(describeReport(quiet), "never started a session") || err == nil || !strings.Contains(err.Error(), "never started a session") {
+	if _, err := replyTask(context.Background(), claude.H, quiet.Task.ID, "more"); quiet.Task.Session != "" || quiet.Task.Outcome.Kept || !strings.Contains(describeReport(quiet), "never started a session") || err == nil || !strings.Contains(err.Error(), "never started a session") {
 		t.Errorf("a delegate whose log names no session took %q, kept its copy (%v), and a reply = %v", quiet.Task.Session, quiet.Task.Outcome.Kept, err)
 	}
 	collectTask(quiet.Task.ID, true)
@@ -865,7 +885,7 @@ func TestAFollowUpLeavesATaskBranchCheckedOutHereAlone(t *testing.T) {
 	branch := first.Task.Outcome.Branch
 	f.git(f.local, "worktree", "add", "-q", f.local+"-review", branch)
 	before := f.git(f.local, "rev-parse", branch)
-	if _, err := replyTask(context.Background(), id, "more"); err != nil {
+	if _, err := replyTask(context.Background(), claude.H, id, "more"); err != nil {
 		t.Fatal(err)
 	}
 	f.waitForTask(id)
@@ -891,14 +911,14 @@ func TestADelegatedTaskKeepsItsSendersTabNameAcrossFollowUps(t *testing.T) {
 	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "first", Args: args, Sender: from})
 	id := s.Task.ID
 	label := f.machine().Name() + " ← fix login"
-	if !strings.Contains(describeStarted(s, "why"), "tab \""+label+"\"") {
-		t.Errorf("started:\n%s", describeStarted(s, "why"))
+	if !strings.Contains(describeStarted(s, "why", waits{shell: true}), "tab \""+label+"\"") {
+		t.Errorf("started:\n%s", describeStarted(s, "why", waits{shell: true}))
 	}
 	f.waitForTask(id)
 	if _, err := collectTask(id, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := replyTask(context.Background(), id, "second"); err != nil {
+	if _, err := replyTask(context.Background(), claude.H, id, "second"); err != nil {
 		t.Fatal(err)
 	}
 	windows := f.rexWindows()
@@ -934,7 +954,7 @@ func TestWaitingOnATaskReturnsOnceItFinishes(t *testing.T) {
 	if _, err := waitTask("nosuchtask", time.Millisecond); err == nil {
 		t.Error("waiting on an unknown task succeeded")
 	}
-	if text := describeStarted(s, "the first machine with room"); !strings.Contains(text, "magi tasks wait "+s.Task.ID) {
+	if text := describeStarted(s, "the first machine with room", waits{shell: true}); !strings.Contains(text, "magi tasks wait "+s.Task.ID) {
 		t.Errorf("the start message doesn't say how to wait:\n%s", text)
 	}
 }
