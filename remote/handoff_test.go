@@ -240,11 +240,15 @@ func TestASessionDoesntMoveToOrFromAMachineWithoutClaudeCode(t *testing.T) {
 	}
 
 	id := "0f0f0f0f-1111-2222-3333-343434343434"
-	f.sessionLeftOnServer(filepath.Join(f.home, "server"), id)
-	if err := os.Remove(filepath.Join(f.home, "bin", "claude")); err != nil {
+	server := filepath.Join(f.home, "server")
+	f.sessionLeftOnServer(server, id)
+	if err := os.MkdirAll(filepath.Join(server, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	pull := takeBack(id, serverHost("claude"))
+	if err := os.Rename(filepath.Join(f.home, "bin", "claude"), filepath.Join(server, "bin", "claude")); err != nil {
+		t.Fatal(err)
+	}
+	pull := takeBack(id, serverHost("~/bin/claude"))
 	pull.Preview = true
 	if _, err := pull.Run(context.Background()); err == nil || !strings.Contains(err.Error(), f.machine().Name()+" doesn't have Claude Code") {
 		t.Errorf("taking a session back to a machine without Claude Code: %v", err)
