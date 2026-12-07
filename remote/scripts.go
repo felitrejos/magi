@@ -45,6 +45,10 @@ var (
 	packScript string
 	//go:embed scripts/unpack.sh
 	unpackScript string
+	//go:embed scripts/launcher.sh
+	launcherScript string
+	//go:embed scripts/install.sh
+	installScript string
 
 	taskScript     = sh.ProcScript + loadScript + taskBody
 	watchScript    = sh.ProcScript + claude.TranscriptFunctions + codex.ThreadFunctions + loadScript + watchBody
