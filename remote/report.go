@@ -213,7 +213,13 @@ func describeMachines(view fleetView, needs needsInput) string {
 				fmt.Fprintf(&b, "; has %s", strings.Join(m.Fleet.Tools, ", "))
 			}
 		}
-		b.WriteString("\n")
+		var agents []string
+		for _, h := range harnesses {
+			if m.Host.programs()[h.Name()] != "" {
+				agents = append(agents, h.Product())
+			}
+		}
+		fmt.Fprintf(&b, "; agents: %s\n", strings.Join(agents, ", "))
 		for _, t := range m.Tasks {
 			fmt.Fprintf(&b, "    task %s (%s, started %s): %s\n", t.ID, t.Kind, ago(t.Created), t.summary())
 		}

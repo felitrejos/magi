@@ -1,4 +1,4 @@
-// Package codex is the [harness.Harness] for Codex CLI.
+// Package codex is the [harness.Delegator] for Codex CLI.
 //
 // Codex keeps each thread's history in a rollout file under
 // $CODEX_HOME/sessions, which defaults to ~/.codex. A thread is running
@@ -36,6 +36,8 @@ esac`
 )
 
 const name = "codex"
+
+func program(m sh.Machine) string { return m.Program(name) }
 
 // H is the Codex CLI harness.
 var H Harness
@@ -141,4 +143,4 @@ func (Harness) Refusal(sh.Machine, harness.Found) (string, error) {
 	return refusal, nil
 }
 
-var _ harness.Harness = H
+var _ harness.Delegator = H

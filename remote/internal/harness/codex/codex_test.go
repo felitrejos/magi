@@ -227,3 +227,77 @@ func TestIsAgentKnowsCodexByItsProgramOrItsPackage(t *testing.T) {
 		}
 	}
 }
+
+func TestATaskResultIsTheThreadAndItsMessageOnceTheTurnEnds(t *testing.T) {
+	started := `{"type":"thread.started","thread_id":"` + running + `"}` + "\n" + `{"type":"turn.started"}` + "\n"
+	for _, c := range []struct{ name, log, session, message string }{
+		{"finished", started + `{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Looking."}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"go test ./...","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Fixed the test."}}
+{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":5}}
+`, running, "Fixed the test."},
+		{"failed", started + `{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Halfway."}}
+{"type":"error","message":"You've hit your usage limit."}
+{"type":"turn.failed","error":{"message":"You've hit your usage limit."}}
+`, running, "Codex stopped: You've hit your usage limit. Halfway."},
+		{"cut off", started + `{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Looking."}}
+`, running, ""},
+		{"setup named another thread", `{"type":"thread.started","thread_id":"` + stopped + `"}` + "\n" + started + `{"type":"turn.completed","usage":{}}
+`, running, ""},
+		{"never started", "magi: setting up: npm ci\nnpm ERR! missing script\n", "", ""},
+	} {
+		if session, message := H.TaskResult([]byte(c.log)); session != c.session || message != c.message {
+			t.Errorf("%s: session %q, message %q; want %q, %q", c.name, session, message, c.session, c.message)
+		}
+	}
+}
+
+func TestADelegatedCodexGetsItsSandboxAndRefusesClaudeOptions(t *testing.T) {
+	args, err := H.DelegateArgs(harness.Delegation{Model: "gpt-5.5"}, `Say "done".`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=false", "-c", `approval_policy="never"`, "-c", `developer_instructions="Say \"done\"."`, "--model", "gpt-5.5"}
+	if !slices.Equal(args, want) {
+		t.Errorf("args = %q\nwant %q", args, want)
+	}
+	for _, d := range []harness.Delegation{{PermissionMode: "acceptEdits"}, {AllowedTools: []string{"Bash(go test:*)"}}} {
+		if _, err := H.DelegateArgs(d, ""); err == nil || !strings.Contains(err.Error(), "workspace-write sandbox") {
+			t.Errorf("%+v: %v", d, err)
+		}
+	}
+}
+
+func TestAFollowUpGivesItsFolderAndOptionsBeforeTheThread(t *testing.T) {
+	command := H.Delegate(local(t), running, "/copy", []string{"--json"})
+	if want := []string{"codex", "exec", "--json", "--add-dir", "/copy", "resume", running, "-"}; !slices.Equal(command, want) {
+		t.Errorf("command = %q, want %q", command, want)
+	}
+}
+
+func TestCleaningATaskDeletesOnlyAThreadThatRanInItsCopy(t *testing.T) {
+	dir := home(t)
+	copy := t.TempDir()
+	physical, err := filepath.EvalSymlinks(copy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rollout(t, dir, running, `{"timestamp":"2026-12-06T22:41:44.200Z","type":"turn_context","payload":{"turn_id":"t1","cwd":"`+physical+`"}}`)
+	rollout(t, dir, stopped)
+	bin, calls := t.TempDir(), filepath.Join(t.TempDir(), "calls")
+	write(t, filepath.Join(bin, "codex"), "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '"+calls+"'\n")
+	if err := os.Chmod(filepath.Join(bin, "codex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	for _, id := range []string{stopped, "01a24d99-0000-7000-8000-000000000000", running} {
+		if err := H.CleanTask(local(t), copy, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ := os.ReadFile(calls)
+	if want := "delete\n" + running + "\n--force\n"; string(got) != want {
+		t.Errorf("codex ran with %q, want only %q", got, want)
+	}
+}

@@ -51,7 +51,7 @@ func startClaude(t *testing.T, dir string, args ...string) (*exec.Cmd, *bytes.Bu
 	t.Helper()
 	needClaude(t)
 	cmd := exec.Command("claude", append([]string{"-p", "--model", "haiku", "--output-format", "json"}, args...)...)
-	cmd.Dir, cmd.Env = dir, claudeEnv()
+	cmd.Dir, cmd.Env = dir, agentEnv()
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, os.Stderr
 	if err := cmd.Start(); err != nil {
@@ -84,7 +84,7 @@ type claudeReply struct {
 	IsError   bool   `json:"is_error"`
 }
 
-func claudeEnv() []string {
+func agentEnv() []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		if strings.HasPrefix(kv, "CLAUDE_CODE_") || strings.HasPrefix(kv, "CLAUDECODE=") {

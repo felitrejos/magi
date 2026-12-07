@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -165,12 +166,13 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 		t.Errorf("setup froze the default secrets and exclude into the config:\n%s", saved)
 	}
 	h, err := loadHost("server")
-	if err != nil || h.SSH != "fakehost" || strings.Join(h.Roots, ",") != "~/code" || strings.Join(h.LocalRoots, ",") != "~/laptop" {
+	if err != nil || h.SSH != "fakehost" || strings.Join(h.Roots, ",") != "~/code" || strings.Join(h.LocalRoots, ",") != "~/laptop" || path.Base(h.Codex) != "codex" {
 		t.Errorf("host = %+v, %v", h, err)
 	}
 	f.write(f.rexState(), "down", "")
+	f.tool("codex", "#!/bin/sh\nif [ \"$1\" = login ]; then exit 1; fi\necho \"codex-cli $MAGI_FAKE_CODEX_VERSION\"\n")
 	var checked strings.Builder
-	if err := doctor(f.machine(), "server", h, magiPlugin{}, nil, &checked); err == nil || !strings.Contains(checked.String(), "✗ Rex isn't answering on server") {
+	if err := doctor(f.machine(), "server", h, magiPlugin{}, nil, &checked); err == nil || !strings.Contains(checked.String(), "✗ Rex isn't answering on server") || !strings.Contains(checked.String(), "! Codex on server isn't logged in") {
 		t.Errorf("with Rex down on the server, %v:\n%s", err, checked.String())
 	}
 }

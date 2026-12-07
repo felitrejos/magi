@@ -15,6 +15,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -30,6 +31,7 @@ type Config struct {
 type Host struct {
 	SSH           string   `toml:"-"`
 	Claude        string   `toml:"claude"`
+	Codex         string   `toml:"codex,omitempty"`
 	Roots         []string `toml:"roots"`
 	Secrets       []string `toml:"secrets"`
 	MaxAgents     int      `toml:"max_agents,omitempty"`
@@ -51,8 +53,12 @@ func configPath() (string, error) {
 	return filepath.Join(home, ".config", "magi", "config.toml"), nil
 }
 
+func (h Host) programs() map[string]string {
+	return map[string]string{claude.H.Name(): h.Claude, codex.H.Name(): h.Codex}
+}
+
 func newRemote(ctx context.Context, h Host) (*sh.Remote, error) {
-	return sh.NewRemote(ctx, h.SSH, map[string]string{claude.H.Name(): h.Claude})
+	return sh.NewRemote(ctx, h.SSH, h.programs())
 }
 
 var errNoHost = errors.New("isn't a machine magi can reach")

@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -23,6 +26,7 @@ func (f *fixture) taskHost() {
 exclude = ["node_modules"]
 [hosts.server]
 claude = "~/bin/claude"
+codex = "~/bin/codex"
 roots = ["~/developer"]
 secrets = [".env", "secret.txt"]
 `)
@@ -325,6 +329,7 @@ roots = ["~/developer"]
 
 [hosts.gpu]
 claude = "claude"
+codex = "codex"
 roots = ["~/developer"]
 `
 
@@ -354,7 +359,7 @@ func TestTheFirstMachineInConfigOrderWithRoomIsChosen(t *testing.T) {
 	f := newFixture(t)
 	f.threeHosts()
 	f.probesEach(map[string]string{"homelab": strings.Replace(quietLinux, "\n0\n", "\n1\n", 1)}, quietLinux)
-	picks, skipped, err := chooseHosts(context.Background(), "", true)
+	picks, skipped, err := chooseHosts(context.Background(), "", claude.H)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,19 +369,25 @@ func TestTheFirstMachineInConfigOrderWithRoomIsChosen(t *testing.T) {
 	if !strings.Contains(picks[0].Why, "first machine in your list with room") {
 		t.Errorf("reasons = %+v", picks)
 	}
-	if picks, _, err := chooseHosts(context.Background(), "gpu", true); err != nil || len(picks) != 1 || picks[0].Host != "gpu" {
+	if picks, _, err := chooseHosts(context.Background(), "gpu", claude.H); err != nil || len(picks) != 1 || picks[0].Host != "gpu" {
 		t.Errorf("asking for gpu gave %+v, %v", picks, err)
 	}
-	if _, _, err := chooseHosts(context.Background(), "nowhere", true); err == nil || !strings.Contains(err.Error(), "configured hosts: gpu, homelab, small") {
+	if picks, skipped, err := chooseHosts(context.Background(), "", codex.H); err != nil || len(picks) != 1 || picks[0].Host != "gpu" || strings.Join(skipped, "; ") != "homelab doesn't have Codex set up; small doesn't have Codex set up" {
+		t.Errorf("a Codex task gave %+v, skipped %v, %v", picks, skipped, err)
+	}
+	if _, _, err := chooseHosts(context.Background(), "small", codex.H); err == nil || !strings.Contains(err.Error(), "Codex isn't set up on small") {
+		t.Errorf("asking for a Codex task on small: %v", err)
+	}
+	if _, _, err := chooseHosts(context.Background(), "nowhere", claude.H); err == nil || !strings.Contains(err.Error(), "configured hosts: gpu, homelab, small") {
 		t.Errorf("asking for an unknown host: %v", err)
 	}
 
 	f.config(strings.Replace(threeHosts, "[hosts.homelab]\n", "[hosts.homelab]\nmax_agents = 1\n", 1))
-	picks, skipped, _ = chooseHosts(context.Background(), "", true)
+	picks, skipped, _ = chooseHosts(context.Background(), "", claude.H)
 	if picks[0].Host != "small" || len(skipped) != 1 || !strings.Contains(skipped[0], "homelab has no room: 1 agents are working there, its budget is 1") {
 		t.Errorf("with homelab full: picks %+v, skipped %v", picks, skipped)
 	}
-	if picks, _, _ := chooseHosts(context.Background(), "", false); picks[0].Host != "homelab" {
+	if picks, _, _ := chooseHosts(context.Background(), "", nil); picks[0].Host != "homelab" {
 		t.Errorf("a command isn't an agent, so homelab still has room: %+v", picks)
 	}
 
@@ -385,6 +396,8 @@ func TestTheFirstMachineInConfigOrderWithRoomIsChosen(t *testing.T) {
 	for _, want := range []string{
 		"- homelab (ssh homelab): reachable; budget: at most 1 working agents; NO ROOM now: 1 agents are working there",
 		"- gpu (ssh gpu): reachable; budget: no budget; ",
+		"; agents: Claude Code, Codex\n",
+		"; agents: Claude Code\n",
 		"1 Claude sessions working",
 		"Suggested: small,",
 	} {
@@ -401,7 +414,7 @@ func TestMachinesWhoseLoadIsUnknownAreTriedInConfigOrder(t *testing.T) {
 	f := newFixture(t)
 	f.threeHosts()
 	f.probesEach(nil, "Ubuntu 24.04\nx86_64\n\n")
-	picks, _, err := chooseHosts(context.Background(), "", true)
+	picks, _, err := chooseHosts(context.Background(), "", claude.H)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -490,6 +503,20 @@ func TestADelegatedClaudeNeverBypassesPermissions(t *testing.T) {
 	}
 	if strings.Contains(args[9], "without approval") {
 		t.Errorf("a delegate with nothing allowed is told it has rules: %s", args[9])
+	}
+}
+
+func TestADelegateTakesOnlyAnAgentMagiKnowsAndAModelName(t *testing.T) {
+	inputs := []delegateInput{{Agent: "gemini"}}
+	for _, h := range harnesses {
+		if _, ok := h.(harness.Delegator); ok {
+			inputs = append(inputs, delegateInput{Agent: h.Name(), Model: "--yolo"})
+		}
+	}
+	for _, in := range inputs {
+		if _, err := delegateArgs(in); err == nil {
+			t.Errorf("%+v was accepted", in)
+		}
 	}
 }
 
@@ -710,6 +737,69 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 	}
 	if _, err := replyTask(context.Background(), id, "third"); err == nil || !strings.Contains(err.Error(), "is gone") {
 		t.Errorf("a reply after closing = %v", err)
+	}
+}
+
+const codexThread = "01a24d85-2721-7c92-886e-359cffbaaa49"
+
+const fakeDelegateCodex = `#!/bin/sh
+{ printf '%s\n' "$@"; echo ---; } >> "$HOME/codex-calls"
+rollout=$HOME/.codex/sessions/2026/12/07/rollout-2026-12-07T10-00-00-` + codexThread + `.jsonl
+case $1 in
+  delete) rm "$rollout"; exit ;;
+  exec) ;;
+  *) exit ;;
+esac
+prompt=$(cat)
+mkdir -p "${rollout%/*}"
+printf '{"type":"session_meta","payload":{"id":"` + codexThread + `","cwd":"%s","source":"exec"}}\n' "$(pwd -P)" >> "$rollout"
+printf '{"type":"thread.started","thread_id":"` + codexThread + `"}\n{"type":"turn.started"}\n'
+case " $* " in
+  *" resume "*) printf two > two.txt ;;
+  *) printf one > one.txt ;;
+esac
+printf '{"type":"item.completed","item":{"id":"item_0","type":"file_change","changes":[{"path":"one.txt","kind":"add"}],"status":"completed"}}\n'
+printf '{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"did: %s"}}\n{"type":"turn.completed","usage":{}}\n' "$prompt"
+`
+
+func TestADelegatedCodexRunsAndContinuesItsThread(t *testing.T) {
+	f := newFixture(t)
+	f.taskHost()
+	f.tool("codex", fakeDelegateCodex)
+	args, err := delegateArgs(delegateInput{Agent: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, first := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "first", Harness: "codex", Args: args})
+	id, thread := s.Task.ID, codexThread
+	if o := first.Task.Outcome; o.Message != "did: first" || first.Task.Session != thread || !o.Applied || f.read(f.local, "one.txt") != "one" {
+		t.Fatalf("first turn: session %q, outcome %+v", first.Task.Session, o)
+	}
+	if text := describeReport(first); !strings.Contains(text, "Codex's final message:\ndid: first") {
+		t.Errorf("report:\n%s", text)
+	}
+	if _, err := exec.LookPath("jq"); err == nil {
+		if view := f.read(s.Task.Dir, "view"); !strings.Contains(view, "did: first") || !strings.Contains(view, "→ edit one.txt") || !strings.Contains(view, "magi: Codex finished") {
+			t.Errorf("the tab shows:\n%s", view)
+		}
+	}
+	if _, err := replyTask(context.Background(), id, "second"); err != nil {
+		t.Fatal(err)
+	}
+	f.waitForTask(id)
+	second, err := collectTask(id, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := second.Task.Outcome; o.Message != "did: second" || f.read(f.local, "two.txt") != "two" {
+		t.Errorf("second turn: %+v", o)
+	}
+	if _, err := collectTask(id, true); err != nil {
+		t.Fatal(err)
+	}
+	calls := strings.Split(f.read(f.home, "codex-calls"), "---\n")
+	if len(calls) != 4 || !strings.HasPrefix(calls[0], "exec\n") || strings.Contains(calls[0], "resume") || !strings.HasSuffix(calls[1], "resume\n"+thread+"\n-\n") || calls[2] != "delete\n"+thread+"\n--force\n" {
+		t.Errorf("codex was run with:\n%s", strings.Join(calls, "---\n"))
 	}
 }
 

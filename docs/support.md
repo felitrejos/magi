@@ -17,8 +17,10 @@ Release builds exist for macOS and Linux on arm64 and amd64. The
 [README](../README.md#install) lists what each machine needs. magi accepts
 the Claude Code versions in `remote/tested.json`, from the oldest
 supported to the newest the nightly passed with. The Codex range there is
-raised by hand, and `setup_machine` warns about a Codex outside that range
-without refusing it.
+raised by hand, after `TestCodexDelegateNamesItsThreadAndContinuesIt`
+passes with a logged-in Codex (`go test -tags contract -run
+TestCodexDelegate` in `remote/`), and `setup_machine` warns about a Codex
+outside that range without refusing it.
 
 The menu bar app needs macOS 26 or later, on Apple silicon or Intel. It
 is built and tested on macOS 27, and hasn't run on macOS 26. It opens a
@@ -128,6 +130,10 @@ network, and before the lists. It hasn't been measured since.
   turn ends. On a Mac, a thread counts as running
   while any process has its lock file open, since macOS doesn't say who
   holds a lock.
+- A delegate runs Codex only on a machine where `setup_machine` found
+  it, so a machine set up before Codex was installed needs
+  `setup_machine` again. A delegated Codex's commands have no network
+  access, and `permission_mode` and `allowed_tools` are refused for it.
 - For a busy session moved from the app, the watcher waits up to 30
   minutes for its turn to end.
 - If the session on the other machine starts a turn just before a move
@@ -184,9 +190,9 @@ the same, and breaking one needs the major version after it.
   only `machines`, `sessions`, `diff` and `task_status`. The `ssh` input
   of `setup_machine` is only used for a machine that isn't one of your
   Rex hosts yet.
-- The config keys `local_roots`, `exclude`, `claude`, `roots`,
-  `secrets`, `max_agents`, `min_free_memory`, `quiet_hours` and
-  `forward_ssh_agent`, and
+- The config keys `local_roots`, `exclude`, `claude`, `codex`,
+  `roots`, `secrets`, `max_agents`, `min_free_memory`, `quiet_hours`
+  and `forward_ssh_agent`, and
   `setup`, `services` and `ports` in `.magi.toml`. Each `[hosts.<name>]`
   is the label of a Rex host. A key magi no longer uses is ignored.
 - The fields of `~/.magi/live/<machine>.json`, which can gain new ones.

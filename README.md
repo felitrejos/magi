@@ -35,9 +35,9 @@ Claude asks first when secret files, untracked files or 50 MB or more
 would go. Nothing that is running moves, and a handoff that fails leaves
 the session running where it was.
 
-You can also ask Claude to run a command or a background Claude on
-another machine. It proposes a machine, waits for your yes, and brings
-the changes back into your working tree.
+You can also ask Claude to run a command, or a background Claude or
+Codex, on another machine. It proposes a machine, waits for your yes,
+and brings the changes back into your working tree.
 
 ## The menu bar app
 

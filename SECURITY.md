@@ -63,8 +63,9 @@ test suite passes on macOS, Ubuntu and Alpine.
 - Here it installs the watcher service described below and, on a Mac,
   the menu bar app.
 - It reads the tool versions and the claude.ai login on both machines,
-  and asks Rex which programs it would start again after a restart,
-  with `rex config check`.
+  and the Codex login with `codex login status` where Codex is
+  installed, and asks Rex which programs it would start again after a
+  restart, with `rex config check`.
 - It runs the magi plugin there to read its version, with the
   `MAGI_VERSION` that Claude Code's user settings there set, if any.
   Only that value is read from the settings file, on that machine.
@@ -510,9 +511,30 @@ rename, readable only by you.
 - A delegated Claude runs headless in `acceptEdits` mode by default, or
   `dontAsk` or `auto` when Claude asks for one, never with permission
   checks bypassed.
+- A delegated Codex runs headless (`codex exec`) in Codex's
+  `workspace-write` sandbox, with network access and approvals off. It
+  runs commands without asking. They can read any file your account
+  there can read, such as `~/.ssh`, but write only in its copy and the
+  temporary folders, and can't reach the network or local sockets, such
+  as Docker's. Whatever would need approval fails. magi never asks Codex
+  to bypass the sandbox, but Codex's own settings on that machine still
+  apply. For example:
+  - MCP servers, hooks, plugins and a `notify` program set up there run
+    outside the sandbox.
+  - A command that rules in `~/.codex/rules` allow runs outside the
+    sandbox.
+  - Writable folders added there stay writable, and an
+    `allow_unix_sockets` setting opens those sockets to commands.
+  - magi's instructions take the place of any `developer_instructions`
+    set there.
+
+  Codex itself talks to OpenAI with your login there. Its thread is
+  deleted from that machine with `codex delete` when its copy is
+  removed, and only if it ran in that copy.
 - A delegated Claude gets only the magi tools `machines`, `sessions`,
   `diff` and `task_status`. It can't send work on, move a session, set up
-  a machine or approve a project.
+  a machine or approve a project. magi gives a delegated Codex none of
+  its tools.
 - A collected delegate's changes are written into your working tree and
   kept as the branch `magi/task-<id>`. If they clash with edits made
   since, nothing is applied and they stay on the branch.

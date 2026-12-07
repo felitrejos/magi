@@ -93,6 +93,10 @@ func setupMachine(in setupInput) (string, error) {
 	if h.Claude = cmp.Or(string(found), h.Claude); h.Claude == "" {
 		return fmt.Sprintf("Claude Code isn't installed on %s. Only the user can install it and log in there. Then call setup_machine again.\n", in.Host), nil
 	}
+	if found, err = sh.Run(remote, findProgramScript, codex.H.Name()); err != nil {
+		return "", err
+	}
+	h.Codex = cmp.Or(string(found), h.Codex)
 	if len(in.Roots) > 0 {
 		h.Roots = in.Roots
 	}
@@ -552,10 +556,14 @@ func doctorMachine(c *checks, versions testedVersions, m sh.Machine, name string
 		c.login(name, string(status), err, login)
 	}
 	if found, err := c.run(m, findProgramScript, codex.H.Name()); err == nil && len(found) > 0 {
-		if v, err := codex.H.Version(m.With(ctx), sh.ExpandHome(string(found), m.Home())); err != nil {
-			c.warn("codex at "+string(found)+" on "+name+" didn't say its version", fmt.Sprintf("magi still shows its sessions (%v)", err))
+		program := sh.ExpandHome(string(found), m.Home())
+		if v, err := codex.H.Version(m.With(ctx), program); err != nil {
+			c.warn("codex at "+string(found)+" on "+name+" didn't say its version", fmt.Sprintf("magi still shows its sessions and delegates to it (%v)", err))
 		} else {
 			c.tested(versions[codex.H.Name()], codex.H, name, v)
+		}
+		if _, err := c.run(m, `"$1" login status`, program); err != nil {
+			c.warn("Codex on "+name+" isn't logged in ("+err.Error()+")", "a task delegated to Codex there fails until the user runs codex login there")
 		}
 	}
 	for _, root := range roots {
