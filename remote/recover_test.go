@@ -211,6 +211,36 @@ func TestAMoveCutOffAtTheStopIsSettledHere(t *testing.T) {
 	}
 }
 
+func TestAnUndoCutOffAfterThePushSetTheTranscriptAsideRestoresIt(t *testing.T) {
+	f := newFixture(t)
+	id := "0f0f0f0f-1111-2222-3333-565656565652"
+	h := f.handoffToServer(id)
+	f.config("[hosts.server]\nclaude = \"" + h.Host.Claude + "\"\nroots = [\"~/developer\"]\n")
+	var j moveJournal
+	reachedStep = func(step string) {
+		if path, _ := movePath(id); step == "retire" {
+			store.ReadJSON(path, &j)
+		}
+	}
+	t.Cleanup(func() { reachedStep = func(string) {} })
+	f.moved(h)
+	dir, name := filepath.Dir(h.Session.History), filepath.Base(h.Session.History)
+	if f.read(dir, name) != "<missing>" {
+		t.Fatal("the push didn't set the transcript here aside")
+	}
+	j.Undone = true
+	path, _ := movePath(id)
+	if err := store.WriteJSON(path, &j); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.status(); journaled(id) || !strings.Contains(out, "The copy here is the live one") {
+		t.Fatalf("status:\n%s", out)
+	}
+	if f.read(dir, name) == "<missing>" || f.read(dir, name+".handed-off-to-server") != "<missing>" {
+		t.Error("the undo left the transcript here set aside, so the session can't resume anywhere")
+	}
+}
+
 func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatusUnderThisMacsCurrentName(t *testing.T) {
 	for _, name := range []string{"same name", "renamed since", "recorded without its agent"} {
 		t.Run(name, func(t *testing.T) {

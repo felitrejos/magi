@@ -271,8 +271,13 @@ func (h Harness) Retire(m sh.Machine, f harness.Found, host string) error {
 	return err
 }
 
-// Unretire leaves f's copy as it is.
-func (Harness) Unretire(sh.Machine, harness.Found, string) error { return nil }
+// Unretire renames f's transcript back from [Harness.RetiredAs] when the
+// transcript itself is missing, so a copy set aside on an earlier trip
+// never replaces a newer one.
+func (h Harness) Unretire(m sh.Machine, f harness.Found, host string) error {
+	_, err := sh.Run(m, `[ -e "$1" ] || [ ! -e "$2" ] || mv -- "$2" "$1"`, f.History, h.RetiredAs(f, host))
+	return err
+}
 
 // RetiredAs is f's transcript with ".handed-off-to-" and host after it.
 func (Harness) RetiredAs(f harness.Found, host string) string {

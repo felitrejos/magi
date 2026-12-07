@@ -228,6 +228,24 @@ func TestAFailedHandoffLeavesNoTabAndARetryPicksUpFromIt(t *testing.T) {
 	}
 }
 
+func TestAnUndoneMoveLeavesAnOlderTripsCopyAlone(t *testing.T) {
+	f := newFixture(t)
+	h := agreed(t, runMove, f.handoffToServer("0f0f0f0f-1111-2222-3333-565656565651"))
+	dir, name := filepath.Dir(h.Session.History), filepath.Base(h.Session.History)
+	want, older := f.read(dir, name), "an older trip's copy\n"
+	f.write(dir, name+".handed-off-to-server", older)
+	f.write(f.rexState(), "start-fails", " · claude")
+	if _, err := h.Run(context.Background()); err == nil {
+		t.Fatal("the move succeeded with Rex failing to start the session")
+	}
+	if got := f.read(dir, name); got != want {
+		t.Errorf("the transcript here is %q after the undo, want %q", got, want)
+	}
+	if got := f.read(dir, name+".handed-off-to-server"); got != older {
+		t.Errorf("the older trip's copy is %q, want it untouched", got)
+	}
+}
+
 func TestASessionDoesntMoveToOrFromAMachineWithoutClaudeCode(t *testing.T) {
 	f := newFixture(t)
 	push := f.handoffToServer("0f0f0f0f-1111-2222-3333-121212121212")
