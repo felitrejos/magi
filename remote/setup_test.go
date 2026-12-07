@@ -413,3 +413,24 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 		t.Errorf("setting up a machine with neither agent:\n%s", text)
 	}
 }
+
+func TestMagiInstallCodexSetsMagiUpInCodexHere(t *testing.T) {
+	f := newFixture(t)
+	var out strings.Builder
+	if err := installHere("codex", &out); err != nil || !strings.Contains(out.String(), "Registered magi as an MCP server in Codex's config") || !strings.Contains(f.read(f.home, "codex-mcp.json"), `"args":["mcp","--harness","codex"]`) {
+		t.Fatalf("install codex: %v\n%s", err, out.String())
+	}
+	out.Reset()
+	if err := installHere("codex", &out); err != nil || out.String() != "magi is already set up in Codex on this machine.\n" {
+		t.Errorf("install codex again: %v\n%s", err, out.String())
+	}
+	if err := installHere("gemini", &out); err == nil {
+		t.Error("an agent magi doesn't know was accepted")
+	}
+	if err := os.Remove(filepath.Join(f.home, "bin", "codex")); err != nil {
+		t.Fatal(err)
+	}
+	if err := installHere("codex", &out); err == nil || !strings.Contains(err.Error(), "Codex isn't installed on this machine") {
+		t.Errorf("without Codex: %v", err)
+	}
+}

@@ -186,6 +186,29 @@ func findProgram(m sh.Machine, h harness.Harness, known string) (string, error) 
 	return cmp.Or(string(found), known), err
 }
 
+func installHere(agent string, out io.Writer) error {
+	c, err := clientNamed(agent)
+	if err != nil {
+		return err
+	}
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		return err
+	}
+	if local.Program(c.Name()) == "" {
+		return fmt.Errorf("%s isn't installed on this machine", c.Product())
+	}
+	note, err := c.Install(local, version)
+	if err != nil {
+		return err
+	}
+	if note == "" {
+		note = fmt.Sprintf("magi is already set up in %s on this machine.\n", c.Product())
+	}
+	fmt.Fprint(out, note)
+	return nil
+}
+
 func installClients(b *strings.Builder, m sh.Machine, where string) bool {
 	ok := true
 	for _, c := range clientsToSetUp(m) {

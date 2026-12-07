@@ -76,8 +76,20 @@ Then say **"set up magi with my homelab"**. Claude says what it will
 install and waits for your yes. On a Mac, setup also installs the menu
 bar app.
 
+To use magi from Codex too, run this on each machine with Codex, with
+`VERSION` set to the magi release you want, then start a new Codex
+session.
+
+```sh
+curl -fsSL "https://raw.githubusercontent.com/felitrejos/magi/v$VERSION/plugin/bin/magi" | MAGI_VERSION=$VERSION sh -s -- install codex
+```
+
+That downloads magi's binary to `~/.magi/bin` and adds magi to Codex's
+MCP servers. On a machine with Claude Code, setup does this for you.
+
 Each machine needs `curl`, git 2.31 or newer, `tar`, Rex and Claude Code
-signed in with a claude.ai account. Rex needs API revision 24 or newer
+signed in with a claude.ai account, or Codex, or both. Sessions move
+only between machines with Claude Code. Rex needs API revision 24 or newer
 (preview.25 or newer) on every machine, your laptop included. Setup
 installs it on a Linux machine after your yes. On a Mac you install it
 yourself.

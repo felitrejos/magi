@@ -18,13 +18,16 @@ defaults:
 
 jobs:
   versions:
-    name: Find the newest Claude Code
+    name: Find the newest Claude Code and Codex
     runs-on: ubuntu-latest
     outputs:
       claude: ${{ steps.find.outputs.claude }}
+      codex: ${{ steps.find.outputs.codex }}
     steps:
       - id: find
-        run: echo "claude=$(curl -fsSL https://downloads.claude.ai/claude-code-releases/latest)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "claude=$(curl -fsSL https://downloads.claude.ai/claude-code-releases/latest)" >> "$GITHUB_OUTPUT"
+          echo "codex=$(npm view @openai/codex version)" >> "$GITHUB_OUTPUT"
 
   contract:
     name: Contract tests on ${{ matrix.os }}
@@ -36,6 +39,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       CLAUDE_VERSION: ${{ needs.versions.outputs.claude }}
+      CODEX_VERSION: ${{ needs.versions.outputs.codex }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +58,11 @@ jobs:
         run: |
           mkdir -p ~/.claude
           jq -n --arg t "$CLAUDE_CODE_OAUTH_TOKEN" '{env: {CLAUDE_CODE_OAUTH_TOKEN: $t, DISABLE_AUTOUPDATER: "1"}}' > ~/.claude/settings.json
+      - name: Install Codex
+        if: runner.os == 'Linux'
+        run: |
+          npm install -g --prefix "$HOME/.local" "@openai/codex@$CODEX_VERSION"
+          codex --version
       - name: Install Rex
         if: runner.os == 'Linux'
         run: |
@@ -63,8 +72,9 @@ jobs:
       - name: Run the contract tests
         working-directory: remote
         run: |
+          unset OPENAI_API_KEY CODEX_API_KEY
           skip=
-          if [ "$RUNNER_OS" = macOS ]; then skip=-skip=^TestContractRex; fi
+          if [ "$RUNNER_OS" = macOS ]; then skip='-skip=^TestContract(Rex|Codex)'; fi
           go test -count=1 -tags contract -run '^TestContract' $skip -v ./... | tee "$RUNNER_TEMP/contract.log"
           ! grep -q -- '--- SKIP' "$RUNNER_TEMP/contract.log"
 
@@ -80,13 +90,14 @@ jobs:
       - name: Commit the new versions to main
         env:
           CLAUDE_VERSION: ${{ needs.versions.outputs.claude }}
+          CODEX_VERSION: ${{ needs.versions.outputs.codex }}
         run: |
-          jq --arg c "$CLAUDE_VERSION" '.claude.max |= ([., $c] | max_by(split(".") | map(tonumber)))' remote/tested.json > "$RUNNER_TEMP/tested.json"
+          jq --arg c "$CLAUDE_VERSION" --arg x "$CODEX_VERSION" '.claude.max |= ([., $c] | max_by(split(".") | map(tonumber))) | .codex.max |= ([., $x] | max_by(split(".") | map(tonumber)))' remote/tested.json > "$RUNNER_TEMP/tested.json"
           mv "$RUNNER_TEMP/tested.json" remote/tested.json
           if git diff --quiet; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -q -m "Nightly: contract tests pass with claude $CLAUDE_VERSION" remote/tested.json
+          git commit -q -m "Nightly: contract tests pass with claude $CLAUDE_VERSION and codex $CODEX_VERSION" remote/tested.json
           git pull -q --rebase origin main
           git push -q origin HEAD:main
 
@@ -102,20 +113,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           CLAUDE_VERSION: ${{ needs.versions.outputs.claude }}
+          CODEX_VERSION: ${{ needs.versions.outputs.codex }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           CONTRACT: ${{ needs.contract.result }}
         run: |
           if [ "$CONTRACT" = failure ]; then
-            title="Nightly fails with Claude Code $CLAUDE_VERSION"
+            title="Nightly fails with Claude Code $CLAUDE_VERSION and Codex $CODEX_VERSION"
             body="The contract tests failed: $RUN
 
           remote/tested.json keeps its old max until a nightly passes. If this version can't be made to work, add it to broken in remote/tested.json by hand."
           elif [ "$CONTRACT" = success ]; then
-            title="Nightly couldn't raise the tested versions to Claude Code $CLAUDE_VERSION"
+            title="Nightly couldn't raise the tested versions to Claude Code $CLAUDE_VERSION and Codex $CODEX_VERSION"
             body="The contract tests passed, but committing the new max to main failed: $RUN"
           else
-            title="Nightly couldn't find the newest Claude Code"
-            body="Finding the newest Claude Code failed, so no contract tests ran: $RUN"
+            title="Nightly couldn't find the newest Claude Code and Codex"
+            body="Finding the newest Claude Code or Codex failed, so no contract tests ran: $RUN"
           fi
           issue=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq "map(select(.title == \"$title\")) | first | .number // empty")
           if [ -n "$issue" ]; then

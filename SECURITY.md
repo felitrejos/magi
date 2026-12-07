@@ -1,7 +1,8 @@
 # Security
 
 magi is one program, `magi`, that runs on your own machines. The Claude
-Code plugin runs it, and you ask Claude for what you need. It reaches your
+Code plugin runs it, Codex runs it as one of its MCP servers, and you ask
+your agent for what you need. It reaches your
 other machines through your own `ssh` and through `rex`, the command of
 Rex, which must be installed on every machine. Its other connections are
 HTTPS downloads from GitHub: the release binary, the tested versions list
@@ -18,6 +19,8 @@ listen on `127.0.0.1`.
   the session or task in a Rex tab. Setup installs the plugin there.
 - **Claude** runs three magi commands itself, `magi arm`, `magi wait` and
   `magi tasks wait`. Everything else is a tool call.
+- **Codex** runs `~/.magi/bin/magi mcp --harness codex` as an MCP server
+  and only makes tool calls. Its sandboxed shell can't reach magi.
 
 ## The launcher's download
 
@@ -35,6 +38,11 @@ shell script every hook and tool goes through.
 - `MAGI_VERSION` and `MAGI_RELEASE_URL` in the environment change which
   version runs and where it and the menu bar app download from, `file://`
   included.
+- Codex has no plugin, so for Codex the same launcher runs from setup or
+  from `magi install codex`. It keeps a magi in `~/.magi/bin` that is
+  the same version or newer, and otherwise downloads and checks the
+  release as above, then points `~/.magi/bin/magi` at it. Setup never
+  passes `MAGI_RELEASE_URL` to another machine.
 
 Release builds come from GitHub Actions, with actions pinned to commit
 hashes, when a `v*` tag is pushed. A release publishes only after the
@@ -56,9 +64,14 @@ test suite passes on macOS, Ubuntu and Alpine.
 - On the other machine it adds the marketplace `felitrejos/magi`, installs
   or updates the plugin with the `claude plugin` commands, and runs the
   launcher once.
-- On both machines it runs `rex skill setup --agent claude`, which
-  changes Claude Code's skills and hooks there, so a Claude session in
-  Rex comes back after Rex restarts.
+- Where Codex is installed, on the other machine and here, it installs
+  magi's binary as described above and adds magi to Codex's MCP servers,
+  as "magi inside Codex" below describes.
+- On both machines it runs `rex skill setup --agent claude` and
+  `rex skill setup --agent codex` for each agent there, which changes
+  that agent's skills and hooks, so its sessions in Rex come back after
+  Rex restarts. Codex asks once before it runs Rex's hook; magi never
+  trusts it for you.
 - It installs nothing else and uses no `sudo`.
 - Here it installs the watcher service described below and, on a Mac,
   the menu bar app.
@@ -74,7 +87,8 @@ test suite passes on macOS, Ubuntu and Alpine.
   that tab in `~/.magi/logins/` here until the login passes. It never
   reads the tab, so it never sees or stores your login.
 
-`uninstall` removes the watcher service here and `~/.magi/bin`, and
+`uninstall` removes the watcher service here and `~/.magi/bin`, removes
+magi from Codex's MCP servers here with `codex mcp remove magi`, and
 stops every forwarded port. It keeps your config, the rest of `~/.magi`
 and the menu bar app.
 
@@ -108,10 +122,56 @@ to 10 seconds for the forward to connect before it starts. If Rex
 restarts here, the forward stops until the next task or move into
 that project's Rex session there starts it again; magi doesn't
 restart it on its own. `uninstall` stops every agent forward.
+Work sent from Codex never gets the agent forwarded, even with
+`forward_ssh_agent` on, since magi under Codex may hold an agent that
+isn't the session's, as "magi inside Codex" below explains.
 A shell profile there that sets `SSH_AUTH_SOCK` itself bypasses the
 forward. Rex holds one agent forward per Rex session there, and the
 newest wins, so two machines forwarding their agents into the same
 project group replace each other's.
+
+## magi inside Codex
+
+- **Codex's config.** Setup writes one entry, `[mcp_servers.magi]` in
+  Codex's user `config.toml`: the command `~/.magi/bin/magi` as a full
+  path, its arguments, a 900-second tool timeout and the names of the
+  variables Codex passes to it. It holds no variable's value. magi
+  writes it through a `codex app-server --listen stdio://` it starts
+  itself with `-c analytics.enabled=false`, never through Codex's
+  shared daemon, so Codex checks the entry before it saves it. It
+  writes only when the entry differs from what magi wants, never turns
+  it on or off, and fails if a managed or project layer of Codex's
+  config overrides it. Codex has no lock across its processes for that
+  file, so a change Codex makes at the same instant can be lost.
+- **That app server.** It runs for about a second. It says it is
+  `magi`, which only that process sees, and Codex's own startup there
+  can reach OpenAI's servers the way any Codex start does.
+- **Whose environment.** Codex starts magi with only its basic
+  variables plus the ones the entry lists: `SSH_AUTH_SOCK`,
+  `XDG_RUNTIME_DIR`, `MAGI_DELEGATE`, `CODEX_HOME`, `XDG_CONFIG_HOME`,
+  `REX_RUNTIME_DIR`, `XDG_STATE_HOME` and `XDG_DATA_HOME`. It takes them
+  from the process that hosts the thread: for a thread in Codex's
+  terminal UI that is Codex's shared daemon, which got them from the
+  terminal that started it, maybe days ago; for a delegated task it is
+  `codex exec`. magi's own `ssh` uses that agent, which may not be the
+  one your current terminal has, and magi never forwards it.
+- **Which session called.** magi takes the calling thread from the
+  `threadId` Codex puts in each tool call, and uses it only to name the
+  tab of work that thread sends and to know which session is the
+  caller's own.
+- **Approvals.** magi runs outside Codex's sandbox, with your rights,
+  your network and your SSH. Codex runs `machines`, `sessions`, `diff`
+  and `task_status` without asking, since magi marks them read-only, and
+  by default asks before every other magi tool. With approval set to
+  never, Codex refuses those other tools inside a sandbox, and runs
+  every magi tool without asking when it has full access to your disk.
+  A delegated Codex gets only the four
+  read-only tools, and they still reach your other machines over SSH
+  although its own commands have no network.
+- **Trusting a task's copy.** A session `session_elsewhere` starts in
+  Codex asks you to trust its copy of the project, and Codex saves your
+  answer in its config. magi removes that entry, and only that one,
+  when it collects the task.
 
 ## What a move copies
 

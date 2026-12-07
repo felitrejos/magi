@@ -1,7 +1,8 @@
 # Support
 
-magi moves Claude Code sessions between machines that run macOS or Linux.
-The machines are your Rex hosts, and the copies travel over your own SSH.
+magi moves Claude Code sessions between machines that run macOS or Linux,
+and Claude Code and Codex can both use its tools. The machines are your
+Rex hosts, and the copies travel over your own SSH.
 
 ## What works
 
@@ -16,11 +17,12 @@ The machines are your Rex hosts, and the copies travel over your own SSH.
 Release builds exist for macOS and Linux on arm64 and amd64. The
 [README](../README.md#install) lists what each machine needs. magi accepts
 the Claude Code versions in `remote/tested.json`, from the oldest
-supported to the newest the nightly passed with. The Codex range there is
-raised by hand, after `TestCodexDelegateNamesItsThreadAndContinuesIt`
-passes with a logged-in Codex (`go test -tags contract -run
-TestCodexDelegate` in `remote/`), and `setup_machine` warns about a Codex
-outside that range without refusing it.
+supported to the newest the nightly passed with, and the same for Codex.
+The nightly has no Codex login, so `TestCodexDelegateNamesItsThreadAndContinuesIt`
+runs by hand with a logged-in Codex (`go test -tags contract -run
+TestCodexDelegate` in `remote/`) when the Codex range rises.
+`setup_machine` warns about a Codex outside that range without refusing
+it.
 
 The menu bar app needs macOS 26 or later, on Apple silicon or Intel. It
 is built and tested on macOS 27, and hasn't run on macOS 26. It opens a
@@ -43,8 +45,12 @@ Control link.
   Claude Code records a live session where magi reads it, resumes a
   transcript magi moved, and runs its hooks as magi expects. On Ubuntu
   it also installs the newest Rex preview and runs magi's Rex scripts
-  against a throwaway Rex server. When both runners pass, it raises the
-  newest tested version. When one fails, it opens an issue.
+  against a throwaway Rex server, and installs the newest Codex. Codex's
+  contract tests check, with no model call and no login, that setup's
+  entry in Codex's config is what Codex reads, and that Codex starts
+  magi in the thread's folder with the variables that entry lists. When
+  both runners pass, it raises the newest tested versions. When one
+  fails, it opens an issue.
 - **The manual move** is moving a real terminal session from a Mac to
   a Linux server and back before a release.
 
@@ -130,9 +136,25 @@ network, and before the lists. It hasn't been measured since.
   turn ends. On a Mac, a thread counts as running
   while any process has its lock file open, since macOS doesn't say who
   holds a lock.
-- A delegate runs Codex only on a machine where `setup_machine` found
-  it, so a machine set up before Codex was installed needs
-  `setup_machine` again. A delegated Codex's commands have no network
+- A machine needs Claude Code, Codex or both, and the config keys
+  `claude` and `codex` are each optional. A delegate runs Codex only on
+  a machine where `setup_machine` found it, so a machine set up before
+  Codex was installed needs `setup_machine` again. A delegated Codex
+  there has magi's read-only tools only once `setup_machine` has run
+  with this release.
+- On a machine with only Codex, magi's binary in `~/.magi/bin` changes
+  only when `setup_machine` or `magi install codex` runs.
+- Codex's shell can't run `magi wait` or `magi tasks wait`, so a Codex
+  session checks on tasks with `task_status` and on sessions with
+  `sessions`.
+- For a thread in Codex's terminal UI, magi runs under Codex's shared
+  daemon and gets the environment of the terminal that started it. An
+  SSH agent from a terminal that's gone doesn't answer, and magi says so
+  when `ssh` fails. Work sent from Codex never gets this machine's SSH
+  agent forwarded, even with `forward_ssh_agent`.
+- A session `session_elsewhere` starts from Codex has no Remote Control
+  link, and asks once to trust each new copy of the project. It may not
+  come back after Rex restarts. A delegated Codex's commands have no network
   access, and `permission_mode` and `allowed_tools` are refused for it.
 - For a busy session moved from the app, the watcher waits up to 30
   minutes for its turn to end.
@@ -186,8 +208,10 @@ the same, and breaking one needs the major version after it.
   session you are in, a failed move leaves it running where it was, and
   the copy it left refuses new messages. Claude still asks first as it
   does today, and a `.magi.toml` runs nothing until you approve it.
-- The tools' names and existing inputs. A delegated Claude keeps getting
-  only `machines`, `sessions`, `diff` and `task_status`. The `ssh` input
+- The tools' names and existing inputs. A delegated Claude or Codex
+  keeps getting only `machines`, `sessions`, `diff` and `task_status`.
+- `magi install codex`, and the `magi mcp --harness codex` entry it
+  writes in Codex's config. The `ssh` input
   of `setup_machine` is only used for a machine that isn't one of your
   Rex hosts yet.
 - The config keys `local_roots`, `exclude`, `claude`, `codex`,
