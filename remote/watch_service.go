@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -164,12 +163,16 @@ func uninstall() (string, error) {
 	if runtime.GOOS != "darwin" {
 		exec.Command("systemctl", "--user", "daemon-reload").Run()
 	}
+	var notes []string
+	for _, c := range clientsOn(local) {
+		note, err := c.Uninstall(local)
+		if err != nil {
+			return "", err
+		}
+		notes = append(notes, note)
+	}
 	if err := os.RemoveAll(bin); err != nil {
 		return "", err
 	}
-	note, err := claude.H.Uninstall(local)
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("Stopped magi watch, removed its service %s and magi's downloaded binaries in %s. magi's config and its records in ~/.magi are kept. %s", path, bin, note), nil
+	return fmt.Sprintf("Stopped magi watch, removed its service %s and magi's downloaded binaries in %s. magi's config and its records in ~/.magi are kept. %s", path, bin, strings.Join(notes, " ")), nil
 }

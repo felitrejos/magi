@@ -1,0 +1,54 @@
+package claude
+
+import (
+	"fmt"
+	"os"
+	"slices"
+
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/sh"
+)
+
+var _ harness.Client = H
+
+// Caller is the live session on m whose process started magi's MCP
+// server, the c.Parent of every call.
+func (h Harness) Caller(m sh.Machine, c harness.Call) (harness.Session, error) {
+	sessions, err := h.Live(m)
+	if err != nil {
+		return harness.Session{}, err
+	}
+	i := slices.IndexFunc(sessions, func(s harness.Session) bool { return s.PID == c.Parent })
+	if i < 0 {
+		return harness.Session{}, fmt.Errorf("%w with process %d on %s", harness.ErrNoSession, c.Parent, m.Name())
+	}
+	return sessions[i], nil
+}
+
+// Folder is the project folder Claude Code gives its MCP servers in
+// CLAUDE_PROJECT_DIR, or else the one it started the server in.
+func (Harness) Folder() (string, error) {
+	if dir := os.Getenv("CLAUDE_PROJECT_DIR"); dir != "" {
+		return dir, nil
+	}
+	return os.Getwd()
+}
+
+// Start opens Claude Code with Remote Control, so the session is also in
+// the user's Claude apps.
+func (Harness) Start(m sh.Machine, name, prompt string) []string {
+	command := []string{program(m), "--remote-control", name}
+	if prompt != "" {
+		command = append(command, "--", prompt)
+	}
+	return command
+}
+
+// TrustNote says Claude Code asks to trust dir unless its folder is
+// trusted already, and how to skip that for later sessions.
+func (h Harness) TrustNote(m sh.Machine, dir string) (string, error) {
+	if trusted, err := h.Trusted(m, dir); err != nil || trusted {
+		return "", err
+	}
+	return fmt.Sprintf("Claude there first asks whether to trust the copy's folder; the user answers Yes in that tab. To skip that for later sessions, the user can run claude once in %s/.magi/tasks there and trust it", m.Home()), nil
+}

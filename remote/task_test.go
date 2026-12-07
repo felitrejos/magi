@@ -165,7 +165,7 @@ func TestADelegatedTaskAppliesItsChangesHereAndKeepsThemOnABranch(t *testing.T) 
 	f.tool("claude", fakeDelegateClaude)
 	f.messUp(f.local)
 	staged := f.git(f.local, "diff", "--cached", "--name-status")
-	args, err := delegateArgs(delegateInput{AllowedTools: []string{"Bash(go test:*)"}})
+	args, err := delegateArgs(claude.H, delegateInput{AllowedTools: []string{"Bash(go test:*)"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -479,7 +479,7 @@ func TestTheTargetRechecksItsBudgetWhenATaskStarts(t *testing.T) {
 }
 
 func TestADelegatedClaudeNeverBypassesPermissions(t *testing.T) {
-	args, err := delegateArgs(delegateInput{})
+	args, err := delegateArgs(claude.H, delegateInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,14 +487,14 @@ func TestADelegatedClaudeNeverBypassesPermissions(t *testing.T) {
 		t.Errorf("args = %s", got)
 	}
 	for _, mode := range []string{"bypassPermissions", "default", "plan"} {
-		if _, err := delegateArgs(delegateInput{PermissionMode: mode}); err == nil {
+		if _, err := delegateArgs(claude.H, delegateInput{PermissionMode: mode}); err == nil {
 			t.Errorf("permission mode %s was accepted", mode)
 		}
 	}
-	if _, err := delegateArgs(delegateInput{AllowedTools: []string{"--dangerously-skip-permissions"}}); err == nil {
+	if _, err := delegateArgs(claude.H, delegateInput{AllowedTools: []string{"--dangerously-skip-permissions"}}); err == nil {
 		t.Error("a flag was accepted as an allowed tool")
 	}
-	allowed, err := delegateArgs(delegateInput{AllowedTools: []string{"Bash(docker build:*)", "Bash(curl:*)"}})
+	allowed, err := delegateArgs(claude.H, delegateInput{AllowedTools: []string{"Bash(docker build:*)", "Bash(curl:*)"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,15 +508,15 @@ func TestADelegatedClaudeNeverBypassesPermissions(t *testing.T) {
 }
 
 func TestADelegateTakesOnlyAnAgentMagiKnowsAndAModelName(t *testing.T) {
-	inputs := []delegateInput{{Agent: "gemini"}}
-	for _, h := range harnesses {
-		if _, ok := h.(harness.Delegator); ok {
-			inputs = append(inputs, delegateInput{Agent: h.Name(), Model: "--yolo"})
-		}
+	from := caller{agent: claude.H}
+	if _, err := from.delegator("gemini"); err == nil {
+		t.Error("an agent magi doesn't know was accepted")
 	}
-	for _, in := range inputs {
-		if _, err := delegateArgs(in); err == nil {
-			t.Errorf("%+v was accepted", in)
+	for _, h := range harnesses {
+		if d, ok := h.(harness.Delegator); ok {
+			if _, err := delegateArgs(d, delegateInput{Model: "--yolo"}); err == nil {
+				t.Errorf("%s took a flag as its model", h.Name())
+			}
 		}
 	}
 }
@@ -526,7 +526,7 @@ func TestTheToolServerOffersItsTools(t *testing.T) {
 	f.threeHosts()
 	connect := func() *mcp.ClientSession {
 		serverSide, clientSide := mcp.NewInMemoryTransports()
-		if _, err := newMCPServer().Connect(context.Background(), serverSide, nil); err != nil {
+		if _, err := newMCPServer(claude.H, 0).Connect(context.Background(), serverSide, nil); err != nil {
 			t.Fatal(err)
 		}
 		session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(context.Background(), clientSide, nil)
@@ -577,7 +577,7 @@ func TestASessionTaskBringsItsChangesBackOnceTheUserQuits(t *testing.T) {
 	f.taskHost()
 	f.tool("claude", "#!/bin/sh\n"+fakeAgents+"printf '%s\\n' \"$@\" > \"$HOME/claude-args\"\nwhile [ ! -f \"$HOME/quit\" ]; do sleep 0.1; done\nprintf done > session.txt\n")
 	f.write(f.home, ".claude.json", `{"projects":{}}`)
-	s := f.task(TaskSpec{Kind: kindSession, Prompt: "hello there"})
+	s := f.task(TaskSpec{Kind: kindSession, Harness: "claude", Prompt: "hello there"})
 	if text := describeStarted(s, "test"); !strings.Contains(text, "trust the copy's folder") {
 		t.Errorf("start report doesn't mention the trust prompt:\n%s", text)
 	}
@@ -678,7 +678,7 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	f.tool("claude", fakeTurnsClaude)
-	args, _ := delegateArgs(delegateInput{})
+	args, _ := delegateArgs(claude.H, delegateInput{})
 	s, first := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "first", Args: args})
 	id := s.Task.ID
 	if !first.Task.Outcome.Kept || !strings.Contains(describeReport(first), "task_reply") {
@@ -767,7 +767,7 @@ func TestADelegatedCodexRunsAndContinuesItsThread(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	f.tool("codex", fakeDelegateCodex)
-	args, err := delegateArgs(delegateInput{Agent: "codex"})
+	args, err := delegateArgs(codex.H, delegateInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -883,8 +883,12 @@ func TestADelegatedTaskKeepsItsSendersTabNameAcrossFollowUps(t *testing.T) {
 	f.tool("claude", fakeSenderClaude)
 	sender := sleeping(t)
 	f.register(f.home, sender, `"sessionId":"9fb6fe92","name":"fix login"`)
-	args, _ := delegateArgs(delegateInput{})
-	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "first", Args: args, Caller: sender})
+	args, _ := delegateArgs(claude.H, delegateInput{})
+	from, err := caller{claude.H, harness.Call{Parent: sender}}.session(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "first", Args: args, Sender: from})
 	id := s.Task.ID
 	label := f.machine().Name() + " ← fix login"
 	if !strings.Contains(describeStarted(s, "why"), "tab \""+label+"\"") {

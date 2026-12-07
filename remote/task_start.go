@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
@@ -28,6 +29,12 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 	if err != nil {
 		return nil, err
 	}
+	var client harness.Client
+	if spec.Kind == kindSession {
+		if client, err = clientNamed(spec.Harness); err != nil {
+			return nil, err
+		}
+	}
 	local, err := sh.NewLocal(ctx)
 	if err != nil {
 		return nil, err
@@ -42,9 +49,9 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 	}
 	group := groupOf(ws.MainRoot, host.LocalRoots, local.Home())
 	id := store.NewTaskID()
-	label, err := delegatorLabel(spec.Caller, ws.Name)
-	if err != nil {
-		return nil, err
+	var label string
+	if spec.Sender != nil {
+		label = local.Name() + " ← " + cmp.Or(strings.TrimSpace(spec.Sender.Name), ws.Name)
 	}
 	t := &Task{
 		ID:       id,
@@ -133,11 +140,7 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 			return nil, removeCopy(err)
 		}
 	case kindSession:
-		agent := []string{remote.Program(claude.H.Name()), "--remote-control", ws.Name + " task " + id}
-		if spec.Prompt != "" {
-			agent = append(agent, "--", spec.Prompt)
-		}
-		command = append([]string{"sh", "-c", taskScript, "magi", "session", t.Dir}, agent...)
+		command = append([]string{"sh", "-c", taskScript, "magi", "session", t.Dir}, client.Start(remote, ws.Name+" task "+id, spec.Prompt)...)
 	}
 
 	launcher := sh.Rex{Machine: remote}
@@ -159,8 +162,8 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 	}
 	t.Tab, t.Where, t.Starting = tab, launcher.Where(group), false
 	if spec.Kind == kindSession {
-		if trusted, err := claude.H.Trusted(remote, t.RunDir); err == nil && !trusted {
-			res.Notes = append(res.Notes, fmt.Sprintf("Claude there first asks whether to trust the copy's folder; the user answers Yes in that tab. To skip that for later sessions, the user can run claude once in %s/.magi/tasks on %s and trust it", remote.Home(), spec.Host))
+		if note, err := client.TrustNote(remote, t.RunDir); err == nil && note != "" {
+			res.Notes = append(res.Notes, note)
 		}
 		var showErr error
 		if res.ShownOn, showErr = launcher.Show(tab); showErr != nil {

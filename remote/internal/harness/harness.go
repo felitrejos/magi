@@ -143,6 +143,44 @@ type Harness interface {
 	Version(m sh.Machine) (string, error)
 }
 
+// Call is what magi's MCP server knows about one tool call.
+type Call struct {
+	// Parent is the process that started the MCP server.
+	Parent int
+	// Meta is the call's _meta, which some agents fill in with the
+	// calling session.
+	Meta map[string]any
+}
+
+// A Client is an agent that runs magi's MCP server, so that its sessions
+// can call magi's tools. Its sessions delegate to their own agent by
+// default, so a Client is also a Delegator.
+type Client interface {
+	Delegator
+	// Install sets magi up in the agent on m, for magi at version. It
+	// returns what it changed, or "" when nothing needed changing.
+	Install(m sh.Machine, version string) (string, error)
+	// Check says which magi the agent runs on m, such as "magi 1.4.0
+	// through its plugin", or returns an error saying what isn't set up.
+	Check(m sh.Machine) (string, error)
+	// Uninstall removes magi from the agent on m as far as magi can, and
+	// says what is left for the user to do.
+	Uninstall(m sh.Machine) (string, error)
+	// Caller is the session on m that made the call c. It wraps
+	// ErrNoSession when the call doesn't say which session made it.
+	Caller(m sh.Machine, c Call) (Session, error)
+	// Folder is the project folder of the sessions this MCP server serves,
+	// for tools given no folder.
+	Folder() (string, error)
+	// Start is the command that opens a new interactive session named
+	// name in the current folder, starting with prompt when it isn't "".
+	Start(m sh.Machine, name, prompt string) []string
+	// TrustNote is what to tell the user about the agent asking to trust
+	// dir, a fresh copy of a project on m, when a session starts there. It
+	// is "" when the agent won't ask.
+	TrustNote(m sh.Machine, dir string) (string, error)
+}
+
 // ProgramVersion runs program --version on m, where program is h's, and
 // returns the first match of pattern in what it prints. It is how a
 // harness implements Version.

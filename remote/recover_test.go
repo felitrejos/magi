@@ -149,11 +149,10 @@ func TestACutOffMoveIsSettledWhenTheToolServerStarts(t *testing.T) {
 	id := "0f0f0f0f-1111-2222-3333-123456789013"
 	proc, hook := f.armedToMove(id)
 	f.cutOff(id, "sync", hook, "hook", "stop")
-	t.Cleanup(func() { callerPID = 0 })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	serverSide, _ := mcp.NewInMemoryTransports()
-	go serveMCP(ctx, serverSide)
+	go serveMCP(ctx, serverSide, claude.H)
 	settled := func() bool {
 		return !journaled(id) && strings.Contains(f.read(filepath.Join(f.home, ".magi"), "handoffs.jsonl"), `"kind":"settled"`)
 	}

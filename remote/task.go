@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -86,7 +88,7 @@ type TaskSpec struct {
 	Harness string
 	Args    []string
 	Keep    bool
-	Caller  int
+	Sender  *harness.Session
 }
 
 func taskPath(name string) (string, error) {
@@ -167,7 +169,7 @@ func oneLine(text string) string {
 }
 
 func (t *Task) delegator() (harness.Delegator, error) {
-	return delegatorNamed(t.Harness)
+	return delegatorNamed(cmp.Or(t.Harness, claude.H.Name()))
 }
 
 func (t *Task) neverStarted() bool {

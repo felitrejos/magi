@@ -68,6 +68,7 @@ type fixture struct {
 	remote string
 	answer string
 	asked  []string
+	parent int
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -546,7 +547,7 @@ func (f *fixture) call(tool string, args map[string]any) (string, bool) {
 	f.t.Helper()
 	serverSide, clientSide := mcp.NewInMemoryTransports()
 	ctx := context.Background()
-	if _, err := newMCPServer().Connect(ctx, serverSide, nil); err != nil {
+	if _, err := newMCPServer(claude.H, f.parent).Connect(ctx, serverSide, nil); err != nil {
 		f.t.Fatal(err)
 	}
 	ask := func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {

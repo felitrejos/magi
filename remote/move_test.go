@@ -149,8 +149,7 @@ func TestMoveSessionMovesAnIdleSessionButNotABusyOneOrItsCaller(t *testing.T) {
 	idleProc, transcript := f.localSession(idle, "idle")
 	busyProc, _ := f.localSession(busy, "busy")
 	selfProc, _ := f.localSession(self, "idle")
-	callerPID = selfProc.pid
-	t.Cleanup(func() { callerPID = 0 })
+	f.parent = selfProc.pid
 	move := func(id string) (string, bool) {
 		return f.call("move_session", map[string]any{"session": id[:8], "to": "server"})
 	}
@@ -200,8 +199,6 @@ func TestMoveSessionSendsASessionThatWasQuitHereToAHost(t *testing.T) {
 	f.moveHost(fakeClaudeThatStarts)
 	id := "7a7a7a7a-1111-2222-3333-444444444444"
 	f.quitSession(f.home, f.local, id)
-	callerPID = os.Getpid()
-	t.Cleanup(func() { callerPID = 0 })
 	if text, failed := f.call("move_session", map[string]any{"session": id, "to": "server"}); failed || !strings.Contains(text, "Moved session 7a7a7a7a to server") {
 		t.Fatalf("move_session:\n%s", text)
 	}
@@ -252,8 +249,6 @@ func TestMoveSessionAsksAgainWithoutStoppingWhenWhatGoesChangedSinceTheYes(t *te
 	f.messUp(f.local)
 	id := "6f6f6f6f-1111-2222-3333-888888888888"
 	proc, _ := f.localSession(id, "idle")
-	callerPID = os.Getpid()
-	t.Cleanup(func() { callerPID = 0 })
 	yes := f.yes(id[:8], "server")
 	f.write(f.local, ".env.local", "NEW=1")
 	f.config(strings.Replace(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"), `secrets = [".env"]`, `secrets = [".env", ".env.local"]`, 1))

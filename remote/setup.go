@@ -143,15 +143,7 @@ func setupMachine(in setupInput) (string, error) {
 	if h.ForwardAgent {
 		fmt.Fprintf(&b, "Tasks and moved sessions on %s get this machine's SSH agent.\n%s", in.Host, agentKeys(local, in.Host))
 	}
-	setUp := true
-	if h.Claude != "" {
-		note, err := claude.H.Install(remote, version)
-		if err != nil {
-			failLine(&b, "the magi plugin wasn't installed or updated on "+in.Host, err.Error())
-			setUp = false
-		}
-		fmt.Fprint(&b, note)
-	}
+	setUp := installClients(&b, remote, in.Host)
 	setUp = setUpRex(&b, remote, in.Host) && setUp
 	setUp = setUpHere(&b, local) && setUp
 	err = doctor(local, in.Host, h, &b)
@@ -194,6 +186,20 @@ func findProgram(m sh.Machine, h harness.Harness, known string) (string, error) 
 	return cmp.Or(string(found), known), err
 }
 
+func installClients(b *strings.Builder, m sh.Machine, where string) bool {
+	ok := true
+	for _, c := range clientsToSetUp(m) {
+		note, err := c.Install(m, version)
+		if err != nil {
+			failLine(b, "magi wasn't set up in "+c.Product()+" on "+where, err.Error())
+			ok = false
+			continue
+		}
+		fmt.Fprint(b, note)
+	}
+	return ok
+}
+
 func setUpRex(b *strings.Builder, m sh.Machine, where string) bool {
 	var set []string
 	ok := true
@@ -215,7 +221,8 @@ func setUpRex(b *strings.Builder, m sh.Machine, where string) bool {
 }
 
 func setUpHere(b *strings.Builder, local *sh.Local) bool {
-	ok := setUpRex(b, local, "this machine")
+	ok := installClients(b, local, "this machine")
+	ok = setUpRex(b, local, "this machine") && ok
 	if err := installWatch(b); err != nil {
 		failLine(b, "magi watch couldn't start here", err.Error())
 		ok = false
@@ -419,18 +426,17 @@ func (l *loginTab) hold(fn func(path string, rex sh.Rex) error) error {
 	})
 }
 
-func (c *checks) client(m sh.Machine, where string, h interface {
-	harness.Harness
-	Check(sh.Machine) (string, error)
-}) {
-	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
-	defer cancel()
-	runs, err := h.Check(m.With(ctx))
-	if err != nil {
-		c.fail("magi isn't set up in "+h.Product()+" on "+where, err.Error())
-		return
+func (c *checks) clients(m sh.Machine, where string) {
+	for _, h := range clientsToSetUp(m) {
+		ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+		runs, err := h.Check(m.With(ctx))
+		cancel()
+		if err != nil {
+			c.fail("magi isn't set up in "+h.Product()+" on "+where, err.Error())
+			continue
+		}
+		c.pass(h.Product() + " on " + where + " runs " + runs)
 	}
-	c.pass(h.Product() + " on " + where + " runs " + runs)
 }
 
 func doctor(local sh.Machine, name string, h Host, out io.Writer) error {
@@ -441,6 +447,7 @@ func doctor(local sh.Machine, name string, h Host, out io.Writer) error {
 		return errors.New("fix the tested versions first")
 	}
 	doctorMachine(c, versions, local, "this machine", h.LocalRoots, nil)
+	c.clients(local, "this machine")
 	c.rex(local, "this machine", "only the user can do this: install or update the Rex app here, or rerun the Rex installer, and start it")
 	if watchRunning() {
 		c.pass("magi watch runs here, so sessions on other machines can be handed back")
@@ -455,9 +462,7 @@ func doctor(local sh.Machine, name string, h Host, out io.Writer) error {
 	}
 	if remote, err := newRemote(context.Background(), h); c.check(err, "ssh "+h.SSH+" works without a password prompt", "only the user can do this: set up key-based SSH to "+h.SSH) {
 		doctorMachine(c, versions, remote, name, h.Roots, &loginTab{m: remote, name: name})
-		if h.Claude != "" {
-			c.client(remote, name, claude.H)
-		}
+		c.clients(remote, name)
 		c.rex(remote, name, "call setup_machine again, which installs or updates Rex there with rex server install ssh://"+h.SSH)
 	}
 	if c.failed > 0 {
