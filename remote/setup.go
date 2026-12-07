@@ -179,7 +179,7 @@ func installRex(local, remote sh.Machine, label, dest string, known bool, out io
 }
 
 func setUpClaude(b *strings.Builder, m sh.Machine, where string) bool {
-	if err := (sh.Rex{Machine: m}).SetUpClaude(); err != nil {
+	if err := (sh.Rex{Machine: m}).SetUpSkill(claude.H.Name()); err != nil {
 		failLine(b, "Rex's skill and hook for Claude Code weren't set up on "+where, err.Error())
 		return false
 	}
@@ -531,7 +531,7 @@ func (c *checks) resume(m sh.Machine, where string, api int) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
-	rule, err := sh.Rex{Machine: m.With(ctx)}.ResumesClaude()
+	rule, err := sh.Rex{Machine: m.With(ctx)}.Resumes(claude.H.Name())
 	switch {
 	case err != nil:
 		c.warn("couldn't read Rex's resume rules on "+where, err.Error())

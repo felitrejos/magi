@@ -75,8 +75,8 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
 	}
-	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "server install ssh://fakehost --label server --yes\n") || f.read(server, "rex-skill") == "<missing>" || f.read(f.home, "rex-skill") == "<missing>" {
-		t.Errorf("Rex wasn't installed on the server with its skill on both machines:\n%s", calls)
+	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "server install ssh://fakehost --label server --yes\n") || f.read(server, "rex-skill") != "claude\n" || f.read(f.home, "rex-skill") != "claude\n" {
+		t.Errorf("Rex wasn't installed on the server with its skill for Claude Code on both machines:\n%s", calls)
 	}
 	if calls := f.read(server, "claude-calls"); !strings.Contains(calls, "plugin marketplace add felitrejos/magi") || !strings.Contains(calls, "plugin install magi@magi") {
 		t.Errorf("claude ran on the server with %q", calls)

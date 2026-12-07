@@ -183,7 +183,9 @@ type resumeRule struct {
 	Name string `json:"name"`
 }
 
-func (x Rex) ResumesClaude() (bool, error) {
+// Resumes reports whether Rex has a resume rule in force for agent, such as
+// "claude" or "codex", so the agent's sessions come back after Rex restarts.
+func (x Rex) Resumes(agent string) (bool, error) {
 	out, err := x.run("--autostart=false", "config", "check", "--json")
 	var r struct {
 		Rules []resumeRule `json:"resume_rules"`
@@ -191,7 +193,7 @@ func (x Rex) ResumesClaude() (bool, error) {
 	if jsonErr := json.Unmarshal(out, &r); jsonErr != nil {
 		return false, cmp.Or(err, jsonErr)
 	}
-	return slices.ContainsFunc(r.Rules, func(rule resumeRule) bool { return rule.Name == "claude" }), nil
+	return slices.ContainsFunc(r.Rules, func(rule resumeRule) bool { return rule.Name == agent }), nil
 }
 
 type Ports struct {
@@ -349,7 +351,9 @@ func (x Rex) Install(dest, label string) error {
 	return err
 }
 
-func (x Rex) SetUpClaude() error {
-	_, err := x.run("skill", "setup", "--agent", "claude")
+// SetUpSkill installs Rex's skill and hook for agent, such as "claude" or
+// "codex".
+func (x Rex) SetUpSkill(agent string) error {
+	_, err := x.run("skill", "setup", "--agent", agent)
 	return err
 }

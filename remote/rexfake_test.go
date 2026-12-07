@@ -264,14 +264,21 @@ func rexCommand(dir string, c rexCall) error {
 	case "server install":
 		return os.WriteFile(filepath.Join(dir, "hosts", c.label), []byte(c.words[2]+"\n"), 0o644)
 	case "config check":
-		rules := `[{"name":"claude","built_in":true}]`
-		if exists(os.Getenv("HOME"), "rex-claude-rule-off") {
-			rules = "[]"
+		rules := []map[string]any{}
+		for _, agent := range []string{"claude", "codex"} {
+			if !exists(os.Getenv("HOME"), "rex-"+agent+"-rule-off") {
+				rules = append(rules, map[string]any{"name": agent, "built_in": true})
+			}
 		}
-		fmt.Printf("{\"resume_rules\": %s, \"resume_rules_omitted\": []}\n", rules)
-		return nil
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"resume_rules": rules, "resume_rules_omitted": []any{}})
 	case "skill setup":
-		return os.WriteFile(filepath.Join(os.Getenv("HOME"), "rex-skill"), nil, 0o644)
+		f, err := os.OpenFile(filepath.Join(os.Getenv("HOME"), "rex-skill"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		_, err = fmt.Fprintln(f, c.agent)
+		return err
 	default:
 		return fmt.Errorf("unknown command %q", command)
 	}
