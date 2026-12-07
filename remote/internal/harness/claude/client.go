@@ -45,7 +45,7 @@ func (Harness) Start(m sh.Machine, name, prompt string) []string {
 
 // ForgetCopy leaves Claude Code's records alone: the user can trust
 // ~/.magi/tasks once, which covers every copy, as TrustNote says.
-func (Harness) ForgetCopy(sh.Machine, string) error { return nil }
+func (Harness) ForgetCopy(sh.Machine, ...string) error { return nil }
 
 // ShellRunsMagi is true: Claude Code's shell runs magi.
 func (Harness) ShellRunsMagi() bool { return true }
@@ -53,6 +53,15 @@ func (Harness) ShellRunsMagi() bool { return true }
 // SessionEnv is true: Claude Code starts magi's MCP server from the
 // session's own process.
 func (Harness) SessionEnv() bool { return true }
+
+// InstallsHere is false: magi runs here through the plugin the user
+// installed in Claude Code with /plugin.
+func (Harness) InstallsHere() bool { return false }
+
+// StartNote is Remote Control's, which Start turns on.
+func (Harness) StartNote() string {
+	return "with Remote Control so it's also in every Claude app on their account"
+}
 
 // TrustNote says Claude Code asks to trust dir unless its folder is
 // trusted already, and how to skip that for later sessions.

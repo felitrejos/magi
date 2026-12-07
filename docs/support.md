@@ -19,7 +19,9 @@ Release builds exist for macOS and Linux on arm64 and amd64. The
 the Claude Code versions in `remote/tested.json`, from the oldest
 supported to the newest the nightly passed with, and the same for Codex.
 The nightly has no Codex login, so it raises the Codex range on the
-contract tests that need no model. `TestCodexDelegateNamesItsThreadAndContinuesIt`
+contract tests that need no model. They cover Codex's config and how it
+starts magi, not how magi reads Codex's sessions or delegates to it.
+`TestCodexDelegateNamesItsThreadAndContinuesIt`
 needs one and runs by hand with a logged-in Codex (`go test -tags
 contract -run TestCodexDelegate` in `remote/`).
 `setup_machine` warns about a Codex outside that range without refusing
@@ -49,7 +51,9 @@ Control link.
   against a throwaway Rex server, and installs the newest Codex. Codex's
   contract tests check, with no model call and no login, that setup's
   entry in Codex's config is what Codex reads, and that Codex starts
-  magi in the thread's folder with the variables that entry lists. When
+  magi in the thread's folder with the variables that entry lists, for
+  a `codex exec` thread. A thread in Codex's terminal UI, under its
+  shared daemon, isn't tested there. When
   both runners pass, it raises the newest tested versions. When one
   fails, it opens an issue.
 - **The manual move** is moving a real terminal session from a Mac to

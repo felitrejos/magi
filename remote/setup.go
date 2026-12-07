@@ -33,7 +33,7 @@ type setupInput struct {
 	ForwardSSHAgent *bool    `json:"forward_ssh_agent,omitempty" jsonschema:"true to forward this machine's SSH agent to the tasks and moved sessions magi starts on that machine, so git and ssh there can use this machine's keys; anyone using that account there can use the agent meanwhile. Only when the user asked for it. Leave out to keep what the config has"`
 }
 
-func setupMachine(in setupInput) (string, error) {
+func setupMachine(in setupInput, from harness.Client) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	local, err := sh.NewLocal(ctx)
@@ -85,10 +85,10 @@ func setupMachine(in setupInput) (string, error) {
 			return fmt.Sprintf("%s runs in WSL (kernel %s), which magi doesn't support. Set magi up between macOS and Linux machines instead.\n", m.name, kernel), nil
 		}
 	}
-	if h.Claude, err = findProgram(remote, claude.H, h.Claude); err != nil {
+	if h.Claude, err = findProgram(remote, claude.H.Name(), h.Claude); err != nil {
 		return "", err
 	}
-	if h.Codex, err = findProgram(remote, codex.H, h.Codex); err != nil {
+	if h.Codex, err = findProgram(remote, codex.H.Name(), h.Codex); err != nil {
 		return "", err
 	}
 	if h.Claude == "" && h.Codex == "" {
@@ -142,6 +142,9 @@ func setupMachine(in setupInput) (string, error) {
 	fmt.Fprintf(&b, "Saved %s to %s.\n", in.Host, path)
 	if h.ForwardAgent {
 		fmt.Fprintf(&b, "Tasks and moved sessions on %s get this machine's SSH agent.\n%s", in.Host, agentKeys(local, in.Host))
+		if by := keptAgent(from); by != "" {
+			fmt.Fprintf(&b, "Except from here: %s.\n", agentKept(by, in.Host))
+		}
 	}
 	setUp := installClients(&b, remote, in.Host)
 	setUp = setUpRex(&b, remote, in.Host) && setUp
@@ -154,7 +157,10 @@ func setupMachine(in setupInput) (string, error) {
 		fmt.Fprintf(&b, "\n%v. Fix what failed above, then call setup_machine again.\n", err)
 		return b.String(), nil
 	}
-	if local.Program(claude.H.Name()) != "" && h.Claude != "" {
+	if slices.ContainsFunc(agentsOn(local), func(a harness.Harness) bool {
+		_, moves := a.(harness.Mover)
+		return moves && remote.Program(a.Name()) != ""
+	}) {
 		fmt.Fprintf(&b, "\nNo check failed, so magi is ready to move sessions between this machine and %s.\n", in.Host)
 	} else {
 		fmt.Fprintf(&b, "\nNo check failed, so magi is ready to send work to %s.\n", in.Host)
@@ -181,15 +187,24 @@ func installRex(local, remote sh.Machine, label, dest string, known bool, out io
 	return nil
 }
 
-func findProgram(m sh.Machine, h harness.Harness, known string) (string, error) {
-	found, err := sh.Run(m, sh.FindProgram(), h.Name())
-	return cmp.Or(string(found), known), err
+func findProgram(m sh.Machine, name, known string) (string, error) {
+	found, err := sh.Run(m, `c=$(`+sh.FindProgram()+`)
+if [ -z "$c" ] && [ -n "$2" ]; then
+  p=$2
+  case $p in "~/"*) p=$HOME/${p#"~/"} ;; esac
+  if [ -x "$p" ]; then c=$2; fi
+fi
+printf '%s' "$c"`, name, known)
+	return string(found), err
 }
 
 func installHere(agent string, out io.Writer) error {
 	c, err := clientNamed(agent)
 	if err != nil {
 		return err
+	}
+	if !c.InstallsHere() {
+		return fmt.Errorf("magi install doesn't set up %s, which gets magi from the plugin the user installs in it", c.Product())
 	}
 	local, err := sh.NewLocal(context.Background())
 	if err != nil {
@@ -237,8 +252,10 @@ func setUpRex(b *strings.Builder, m sh.Machine, where string) bool {
 	if len(set) > 0 {
 		fmt.Fprintf(b, "Set up Rex's skill and hook for %s on %s, so their sessions resume after Rex restarts.\n", strings.Join(set, " and "), where)
 	}
-	if slices.Contains(set, codex.H.Product()) {
-		fmt.Fprintf(b, "Codex on %s asks once to trust Rex's hook before it runs it; magi never trusts it for you.\n", where)
+	for _, h := range agentsOn(m) {
+		if h.AsksToTrustHooks() && slices.Contains(set, h.Product()) {
+			fmt.Fprintf(b, "%s on %s asks once to trust Rex's hook before it runs it; magi never trusts it for you.\n", h.Product(), where)
+		}
 	}
 	return ok
 }

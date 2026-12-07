@@ -397,9 +397,7 @@ case " $* " in
     value=$(printf '%s' "$write" | sed -n 's/.*"keyPath":"mcp_servers.magi","value":\({[^}]*}\).*/\1/p')
     if [ -n "$value" ]; then
       timeout=$(printf '%s' "$value" | sed -n 's/.*"tool_timeout_sec":\([0-9]*\).*/\1/p')
-      enabled=true
-      if [ -e "$HOME/codex-magi-off" ]; then enabled=false; fi
-      printf '[{"name":"magi","enabled":%s,"transport":%s,"tool_timeout_sec":%s.0}]\n' "$enabled" "$value" "$timeout" > "$HOME/codex-mcp.json"
+      printf '[{"name":"magi","enabled":true,"transport":%s,"tool_timeout_sec":%s.0}]\n' "$value" "$timeout" > "$HOME/codex-mcp.json"
     fi
     printf '{"id":2,"result":{"status":"ok"}}\n'
     exit ;;

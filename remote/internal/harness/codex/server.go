@@ -196,17 +196,22 @@ func (Harness) TrustNote(sh.Machine, string) (string, error) {
 	return "Codex there first asks whether to trust the copy's folder; the user answers in that tab. It asks for every new copy, and magi removes the answer when it collects the task", nil
 }
 
-// ForgetCopy removes dir's entry, the user's answer to Codex's trust
-// question, from Codex's config on m. Codex keys that answer by the
-// folder's path with symlinks resolved, so dir must still exist.
-func (Harness) ForgetCopy(m sh.Machine, dir string) error {
-	out, err := sh.Run(m, `cd -- "$1" && pwd -P`, dir)
+// ForgetCopy removes each of dirs' entries, the user's answers to Codex's
+// trust question, from Codex's config on m. Codex keys an answer by the
+// folder's git root, or the folder itself outside git, with symlinks
+// resolved, so for a folder that still exists both spellings go.
+func (Harness) ForgetCopy(m sh.Machine, dirs ...string) error {
+	out, err := sh.Run(m, `for d; do (cd -- "$d" 2>/dev/null && pwd -P) || echo; done`, dirs...)
 	if err != nil {
 		return err
 	}
-	edits := []configEdit{forget(dir)}
-	if physical := strings.TrimSuffix(string(out), "\n"); physical != dir {
-		edits = append(edits, forget(physical))
+	physical := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	var edits []configEdit
+	for i, dir := range dirs {
+		edits = append(edits, forget(dir))
+		if i < len(physical) && physical[i] != "" && physical[i] != dir {
+			edits = append(edits, forget(physical[i]))
+		}
 	}
 	return writeConfig(m, edits...)
 }
@@ -217,12 +222,20 @@ func forget(dir string) configEdit {
 	return configEdit{KeyPath: `projects."` + keyQuote.Replace(dir) + `"`, MergeStrategy: "replace"}
 }
 
-// ShellRunsMagi is false: Codex's sandbox hides ~/.magi from its shell.
+// ShellRunsMagi is false: Codex's sandboxed shell can't write magi's state
+// or reach other machines.
 func (Harness) ShellRunsMagi() bool { return false }
 
 // SessionEnv is false: Codex starts magi's MCP server from the process
 // hosting the thread, which for a TUI thread is Codex's shared daemon.
 func (Harness) SessionEnv() bool { return false }
+
+// InstallsHere is true: magi registers itself in Codex's config on every
+// machine, this one included.
+func (Harness) InstallsHere() bool { return true }
+
+// StartNote is "": a Codex session has no link of its own elsewhere.
+func (Harness) StartNote() string { return "" }
 
 type configEdit struct {
 	KeyPath       string `json:"keyPath"`
@@ -265,6 +278,7 @@ func writeConfig(m sh.Machine, edits ...configEdit) error {
 		err = rpc.call("config/batchWrite", map[string]any{"edits": edits, "reloadUserConfig": false}, &written)
 	}
 	in.Close()
+	io.Copy(io.Discard, out)
 	if waitErr := cmd.Wait(); err == nil && waitErr != nil {
 		err = fmt.Errorf("%w: %s", waitErr, bytes.TrimSpace(stderr.Bytes()))
 	}
@@ -295,12 +309,13 @@ func (a *appServer) call(method string, params, result any) error {
 	for a.out.Scan() {
 		var r struct {
 			ID     int             `json:"id"`
+			Method string          `json:"method"`
 			Result json.RawMessage `json:"result"`
 			Error  *struct {
 				Message string `json:"message"`
 			} `json:"error"`
 		}
-		if json.Unmarshal(a.out.Bytes(), &r) != nil || r.ID != a.next {
+		if json.Unmarshal(a.out.Bytes(), &r) != nil || r.Method != "" || r.ID != a.next {
 			continue
 		}
 		if r.Error != nil {

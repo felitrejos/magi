@@ -141,6 +141,9 @@ type Harness interface {
 	// Version is the agent's version on m. It fails when m doesn't have
 	// the agent or its program doesn't say its version.
 	Version(m sh.Machine) (string, error)
+	// AsksToTrustHooks says the agent asks the user once before it runs a
+	// hook someone else installed, such as Rex's.
+	AsksToTrustHooks() bool
 }
 
 // Call is what magi's MCP server knows about one tool call.
@@ -180,9 +183,10 @@ type Client interface {
 	// dir, a fresh copy of a project on m, when a session starts there. It
 	// is "" when the agent won't ask.
 	TrustNote(m sh.Machine, dir string) (string, error)
-	// ForgetCopy removes what the agent keeps on m about dir, the copy of a
-	// project a session started by Start ran in, once that copy is gone.
-	ForgetCopy(m sh.Machine, dir string) error
+	// ForgetCopy removes what the agent keeps on m about dirs, the folders
+	// of the copy of a project a session started by Start ran in, before
+	// magi removes that copy or after it's gone.
+	ForgetCopy(m sh.Machine, dirs ...string) error
 	// ShellRunsMagi says the agent's sessions can run magi from their
 	// shell tool, so magi tells them to wait on a task or a session with
 	// magi wait as a background command rather than checking back later.
@@ -192,6 +196,14 @@ type Client interface {
 	// never forwards it to another machine, since it may not be the
 	// session's.
 	SessionEnv() bool
+	// InstallsHere says setup sets magi up in the agent on the machine
+	// magi runs on as well as on other machines. It is false when the user
+	// sets magi up there through the agent itself.
+	InstallsHere() bool
+	// StartNote says where else a session Start opens shows up besides its
+	// Rex tab, such as "with Remote Control so it's also in every Claude
+	// app on their account", or is "" when nowhere.
+	StartNote() string
 }
 
 // DelegateVar is the environment variable magi sets for an agent it runs

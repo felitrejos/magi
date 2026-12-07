@@ -298,23 +298,43 @@ func TestWhenBothCopiesWereUsedStatusWaitsUntilOneIsQuit(t *testing.T) {
 	}
 }
 
-func TestARecoveredMoveSettlesAndFollowsItsPortsWhenItsSSHAgentCantBeForwarded(t *testing.T) {
-	f := newFixture(t)
-	id := "0f0f0f0f-1111-2222-3333-123456789015"
-	_, hook := f.armedToMove(id)
-	f.addConfig("forward_ssh_agent = true\n")
-	f.write(f.home, "rex-api", "31")
-	f.write(f.rexState(), "api-server", "31")
-	t.Setenv("SSH_AUTH_SOCK", "")
-	f.cutOff(id, "finish", hook, "hook", "stop")
-	f.answered(id)
-	f.appendTurn(f.transcript(filepath.Join(f.home, "server"), f.remote, id))
-	out := f.status()
-	if journaled(id) || !strings.Contains(out, "The copy on server is the live one") || !strings.Contains(out, "forwarding this machine's SSH agent to server failed: SSH_AUTH_SOCK isn't set here") {
-		t.Errorf("status:\n%s", out)
-	}
-	if !forwarded(id) || !strings.Contains(f.rexWindows(), "magi ports · ") {
-		t.Errorf("the recovered move's ports aren't followed; windows %q", f.rexWindows())
+func TestARecoveredMoveForwardsTheSSHAgentOnlyWhenItsMoverMay(t *testing.T) {
+	for _, tc := range []struct {
+		name, keptAgent, want string
+	}{
+		{"moved from Claude Code", "", "forwarding this machine's SSH agent to server failed: SSH_AUTH_SOCK isn't set here"},
+		{"moved from Codex", "Codex", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			id := "0f0f0f0f-1111-2222-3333-123456789015"
+			_, hook := f.armedToMove(id)
+			f.addConfig("forward_ssh_agent = true\n")
+			f.write(f.home, "rex-api", "31")
+			f.write(f.rexState(), "api-server", "31")
+			t.Setenv("SSH_AUTH_SOCK", "")
+			f.cutOff(id, "finish", hook, "hook", "stop")
+			if tc.keptAgent != "" {
+				path, _ := movePath(id)
+				var j moveJournal
+				if err := store.ReadJSON(path, &j); err != nil {
+					t.Fatal(err)
+				}
+				j.KeptAgent = tc.keptAgent
+				if err := store.WriteJSON(path, j); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.answered(id)
+			f.appendTurn(f.transcript(filepath.Join(f.home, "server"), f.remote, id))
+			out := f.status()
+			if journaled(id) || !strings.Contains(out, "The copy on server is the live one") || tc.want != "" && !strings.Contains(out, tc.want) || tc.want == "" && strings.Contains(out, "SSH agent") {
+				t.Errorf("status:\n%s", out)
+			}
+			if !forwarded(id) || !strings.Contains(f.rexWindows(), "magi ports · ") {
+				t.Errorf("the recovered move's ports aren't followed; windows %q", f.rexWindows())
+			}
+		})
 	}
 }
 

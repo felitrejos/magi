@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
@@ -91,14 +90,12 @@ func TestTasksOnAHostThatGetsTheSSHAgentShareOneForwardUntilTheLastIsCollected(t
 func TestMagiUnderCodexNeverForwardsThisMachinesSSHAgent(t *testing.T) {
 	f := newFixture(t)
 	f.agentHost("31")
-	keepAgentUnder(codex.H)
-	t.Cleanup(func() { keepAgentUnder(claude.H) })
 	s := f.task(TaskSpec{Kind: kindRun, Command: "true", From: codex.H})
 	if r := f.waitForTask(s.Task.ID); r.State.State != "done" {
 		t.Errorf("the task ended %+v", r.State)
 	}
 	m := f.handoffToServer("0f0f0f0f-1111-2222-3333-999999999993")
-	m.Host.ForwardAgent = true
+	m.Host.ForwardAgent, m.KeptAgent = true, codex.H.Product()
 	res := f.moved(m)
 	want := "magi under Codex doesn't forward this machine's SSH agent to server"
 	if notes := strings.Join(s.Notes, "\n"); !strings.Contains(notes, want) {
@@ -116,6 +113,7 @@ func TestAnSSHAgentThatDoesntAnswerIsNamedWhenSSHFails(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	f.write(f.home, "ssh-down-fakehost", "")
+	f.tool("ssh-add", "#!/bin/sh\nexit 2\n")
 	t.Setenv("SSH_AUTH_SOCK", filepath.Join(f.home, "gone.sock"))
 	if _, err := newRemote(context.Background(), serverHost("")); err == nil || !strings.Contains(err.Error(), "the SSH agent at "+filepath.Join(f.home, "gone.sock")+" doesn't answer") {
 		t.Errorf("with a dead agent: %v", err)

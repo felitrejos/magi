@@ -39,6 +39,7 @@ type Move struct {
 	Progress    func(step string)
 	StillWanted func() error
 	RetirePID   int
+	KeptAgent   string
 }
 
 type Step struct {
@@ -247,7 +248,7 @@ func (r *moveRun) hosts() []Host {
 }
 
 func (r *moveRun) forwardAgent() bool {
-	return !r.destination.here() && r.destination.host.ForwardAgent
+	return !r.destination.here() && r.destination.host.ForwardAgent && r.KeptAgent == ""
 }
 
 func (r *moveRun) run() error {
@@ -265,7 +266,7 @@ func (r *moveRun) run() error {
 	if err != nil {
 		return err
 	}
-	r.j = &moveJournal{Session: r.Session.ID, Kind: r.Kind, From: r.res.From, To: r.res.To, Started: time.Now(), FromTranscript: r.Session.History, ToTranscript: toTranscript, Workspace: r.ws, Where: r.where}
+	r.j = &moveJournal{Session: r.Session.ID, Kind: r.Kind, From: r.res.From, To: r.res.To, Started: time.Now(), FromTranscript: r.Session.History, ToTranscript: toTranscript, Workspace: r.ws, Where: r.where, KeptAgent: r.KeptAgent}
 	if r.StillWanted != nil {
 		if err := r.StillWanted(); err != nil {
 			return err
@@ -654,6 +655,9 @@ func (r *moveRun) finish() {
 		followed, notes = followMoved(r.local.With(finish), forwardRecord{Session: r.Session.ID, Project: baseName(r.where.Root), Host: r.res.To, RexSession: r.tab.Session, Window: r.tab.Window, Ports: ports}, r.where.Group, r.forwardAgent())
 		return nil
 	})
+	if !r.destination.here() && r.destination.host.ForwardAgent && r.KeptAgent != "" {
+		notes = append(notes, agentKept(r.KeptAgent, r.res.To))
+	}
 	for _, note := range notes {
 		r.res.note(errors.New(note))
 	}
@@ -694,7 +698,7 @@ func (r *moveRun) reopen(err error) error {
 	}
 	if f := r.followed; f != nil {
 		f.RexSession, f.Window = tab.Session, tab.Window
-		if _, notes := followMoved(r.local.With(ctx), *f, group, r.Host.ForwardAgent); len(notes) > 0 {
+		if _, notes := followMoved(r.local.With(ctx), *f, group, r.Host.ForwardAgent && r.KeptAgent == ""); len(notes) > 0 {
 			return fmt.Errorf("%w. The session was stopped for the move, so magi reopened it %s in a Rex tab, but %s", err, where, strings.Join(notes, "; "))
 		}
 	}

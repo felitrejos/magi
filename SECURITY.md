@@ -20,7 +20,8 @@ listen on `127.0.0.1`.
 - **Claude** runs three magi commands itself, `magi arm`, `magi wait` and
   `magi tasks wait`. Everything else is a tool call.
 - **Codex** runs `~/.magi/bin/magi mcp --harness codex` as an MCP server
-  and only makes tool calls. Its sandboxed shell can't reach magi.
+  and only makes tool calls. Its sandboxed shell can't write magi's
+  state or reach other machines, so it doesn't run magi.
 
 ## The launcher's download
 
@@ -92,7 +93,8 @@ test suite passes on macOS, Ubuntu and Alpine.
 
 `uninstall` removes the watcher service here and `~/.magi/bin`, removes
 magi from Codex's MCP servers here with `codex mcp remove magi`, and
-stops every forwarded port. It keeps your config, the rest of `~/.magi`
+stops every forwarded port. When Codex can't remove its entry, such as
+when its config doesn't parse, uninstall does the rest and says so. It keeps your config, the rest of `~/.magi`
 and the menu bar app.
 
 ## SSH
@@ -144,8 +146,10 @@ project group replace each other's.
   itself with `-c analytics.enabled=false`, never through Codex's
   shared daemon, so Codex checks the entry before it saves it. It
   writes only when the entry differs from what magi wants, never turns
-  it on or off, and fails if a managed or project layer of Codex's
-  config overrides it. Codex has no lock across its processes for that
+  it on or off, and fails if a managed layer of Codex's config
+  overrides it. An `[mcp_servers.magi]` in a project's own
+  `.codex/config.toml` isn't reported, and makes setup there rewrite the
+  user's entry each time. Codex has no lock across its processes for that
   file, so a change Codex makes at the same instant can be lost.
 - **That app server.** It runs for about a second. It says it is
   `magi`, which only that process sees, and Codex's own startup there
@@ -174,8 +178,9 @@ project group replace each other's.
   although its own commands have no network.
 - **Trusting a task's copy.** A session `session_elsewhere` starts in
   Codex asks you to trust its copy of the project, and Codex saves your
-  answer in its config. magi removes that entry, and only that one,
-  when it collects the task.
+  answer in its config, keyed by the copy's folder. magi removes the
+  entries for that copy's folders, under their path as given and with
+  symlinks resolved, when it collects the task, and no others.
 
 ## What a move copies
 

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
-	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -158,10 +157,7 @@ func delegateArgs(d harness.Delegator, in delegateInput) ([]string, error) {
 }
 
 func startElsewhere(ctx context.Context, from caller, host string, agent harness.Harness, spec TaskSpec) (string, error) {
-	sender, err := from.session(ctx)
-	if err != nil {
-		return "", err
-	}
+	sender, _ := from.session(ctx)
 	spec.Sender, spec.From = sender, from.agent
 	if agent != nil {
 		spec.Harness = agent.Name()
@@ -195,12 +191,12 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 		return caller{agent, harness.Call{Parent: parent, Meta: req.Params.Meta}}
 	}
 	w := waits{agent.ShellRunsMagi()}
-	handoff, remoteControl := "", ""
+	handoff, startNote := "", ""
 	if _, ok := agent.(harness.Mover); ok {
 		handoff = " To move this session itself, use the handoff skill."
 	}
-	if agent == harness.Client(claude.H) {
-		remoteControl = ", with Remote Control so it's also in every Claude app on their account"
+	if note := agent.StartNote(); note != "" {
+		startNote = ", " + note
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "magi", Title: "magi", Version: version}, &mcp.ServerOptions{Instructions: instructions(agent)})
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
@@ -260,7 +256,7 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 		Name:        "setup_machine",
 		Description: "Set up magi with another machine, or check one that's set up already, for \"set up magi with my homelab\" or \"check my homelab\". The machine is one of the user's Rex hosts, reached at its ssh:// endpoint, or for a machine that isn't one yet, at ssh (default: host). It checks key-based SSH to it and finds Claude Code and Codex there; it needs at least one. On a machine that isn't a Rex host yet, or whose Rex is missing or older than magi needs, it installs Rex there with rex server install (Linux only, in ~/.local/bin without sudo, starting at boot and kept running when the user logs out) and adds it to the user's Rex hosts under host. It saves the machine in magi's config and sets magi up in each agent there: the magi plugin for Claude Code, installed if it's missing, and for Codex magi's binary in ~/.magi/bin and an entry for magi in Codex's config, also on this machine. It sets up Rex's skill and hook for each agent on both machines with rex skill setup so their sessions resume after Rex restarts, starts magi watch here in the background so sessions can be handed back to this machine, and checks both machines, including that Rex's resume rule for each agent is in force. Returns each check, and what only the user can do. When Claude Code isn't logged in there, it opens a Rex tab there running claude auth login for the user to finish, then the user asks to set it up again. On a Mac it also installs magi's menu bar app in /Applications at this magi's version and opens it, or leaves it as it is when that version is already there; magi watch then keeps the app at magi's version. For \"install the magi menu bar app\", leave host out to set up only this Mac: magi in Codex, Rex's skill and hook for each agent, the watcher and the app. Installing things is the user's call: before calling, say that it installs Rex on that machine when it isn't a Rex host or its Rex is missing or too old, sets up Rex's skill and hook for each agent on both machines, sets magi up in the agents on that machine (the magi plugin in Claude Code, magi's binary and its entry in Codex's config) and in Codex here, a background watcher here and, on a Mac, the menu bar app, and wait for the user's clear yes.",
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in setupInput) (string, error) {
-		return setupMachine(in)
+		return setupMachine(in, agent)
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -328,7 +324,7 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 	addTool(server, &mcp.Tool{
 		Name:        "session_elsewhere",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: &no},
-		Description: "Open a new interactive " + agent.Product() + " session for this project on another machine, in its own copy of this project's working tree, in a Rex tab" + remoteControl + ". For when the user wants to work on something in parallel on a lighter machine. This session keeps running. Only with the user's clear yes: first call machines, then say which machine and what the new session will start with, and wait. When the user quits that session, task_result brings its changes back as a branch.",
+		Description: "Open a new interactive " + agent.Product() + " session for this project on another machine, in its own copy of this project's working tree, in a Rex tab" + startNote + ". For when the user wants to work on something in parallel on a lighter machine. This session keeps running. Only with the user's clear yes: first call machines, then say which machine and what the new session will start with, and wait. When the user quits that session, task_result brings its changes back as a branch.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in sessionInput) (string, error) {
 		from := callerOf(req)
 		dir, err := from.folder(in.Dir)
@@ -370,7 +366,7 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: &no},
 		Description: `Send a follow-up to a delegated agent once its last turn has finished, for example "now also fix the lint errors". It resumes the same session in the same copy on the same machine, so it keeps everything it knew and did; the follow-up runs as a new turn of the same task, with the same permissions. Returns at once; then ` + w.task("<task id>") + `, and collect it with task_result, which returns its new message and applies that turn's changes the same way. It isn't sent when that machine's budget has no room. Tell the user what you're asking it before you send it.`,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in replyInput) (string, error) {
-		s, err := replyTask(ctx, in.TaskID, in.Message)
+		s, err := replyTask(ctx, agent, in.TaskID, in.Message)
 		if err != nil {
 			return "", err
 		}
@@ -404,7 +400,6 @@ func delegated() bool {
 }
 
 func serveMCP(ctx context.Context, transport mcp.Transport, agent harness.Client) error {
-	keepAgentUnder(agent)
 	if !delegated() {
 		go func() {
 			sweepMoves()
@@ -445,7 +440,7 @@ func moveSession(ctx context.Context, from caller, in moveInput) (string, error)
 	progress := func(step string) {
 		fmt.Fprintf(&out, "Moving session %s to %s: %s\n", store.ShortID(s.ID), in.To, step)
 	}
-	res, err := moveBetween(here, m.Name, in.To, Move{Session: harness.Found{ID: s.ID}, Digest: in.Digest, Out: &out, Progress: progress})
+	res, err := moveBetween(here, m.Name, in.To, Move{Session: harness.Found{ID: s.ID}, Digest: in.Digest, Out: &out, Progress: progress, KeptAgent: keptAgent(from.agent)})
 	if yes, ok := errors.AsType[needsYes](err); ok {
 		return fmt.Sprintf("%s%s\nNothing moved: %v. Show the user what goes, naming the untracked and secret files, and after their yes call move_session again with the same session and to, plus digest %s.", out.String(), yes.Copy, err, yes.Copy.Digest()), nil
 	}

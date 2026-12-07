@@ -68,7 +68,7 @@ func clientsOn(m sh.Machine) []harness.Client {
 
 func clientsToSetUp(m sh.Machine) []harness.Client {
 	_, here := m.(*sh.Local)
-	return slices.DeleteFunc(clientsOn(m), func(c harness.Client) bool { return here && c == claude.H })
+	return slices.DeleteFunc(clientsOn(m), func(c harness.Client) bool { return here && !c.InstallsHere() })
 }
 
 func isAgent(argv0, script string) bool {

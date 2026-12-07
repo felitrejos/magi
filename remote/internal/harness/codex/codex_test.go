@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -45,6 +46,19 @@ func write(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func fakeCodex(t *testing.T, script string) string {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	bin := t.TempDir()
+	path := filepath.Join(bin, "codex")
+	write(t, path, "#!/bin/sh\n"+script)
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	return path
 }
 
 func rollout(t *testing.T, dir, id string, lines ...string) string {
@@ -276,9 +290,9 @@ func TestADelegatedCodexGetsItsSandboxAndRefusesClaudeOptions(t *testing.T) {
 }
 
 func TestAFollowUpGivesItsFolderAndOptionsBeforeTheThread(t *testing.T) {
-	m := local(t)
-	command := H.Delegate(m, running, "/copy", []string{"--json"})
-	if want := []string{m.Program(name), "exec", "--json", "--add-dir", "/copy", "resume", running, "-"}; !slices.Equal(command, want) {
+	codex := fakeCodex(t, "")
+	command := H.Delegate(local(t), running, "/copy", []string{"--json"})
+	if want := []string{codex, "exec", "--json", "--add-dir", "/copy", "resume", running, "-"}; !slices.Equal(command, want) {
 		t.Errorf("command = %q, want %q", command, want)
 	}
 }
@@ -292,12 +306,8 @@ func TestCleaningATaskDeletesOnlyAThreadThatRanInItsCopy(t *testing.T) {
 	}
 	rollout(t, dir, running, `{"timestamp":"2026-12-06T22:41:44.200Z","type":"turn_context","payload":{"turn_id":"t1","cwd":"`+physical+`"}}`)
 	rollout(t, dir, stopped)
-	bin, calls := t.TempDir(), filepath.Join(t.TempDir(), "calls")
-	write(t, filepath.Join(bin, "codex"), "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '"+calls+"'\n")
-	if err := os.Chmod(filepath.Join(bin, "codex"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	calls := filepath.Join(t.TempDir(), "calls")
+	fakeCodex(t, "printf '%s\\n' \"$@\" >> '"+calls+"'\n")
 
 	for _, id := range []string{stopped, "01a24d99-0000-7000-8000-000000000000", running} {
 		if err := H.CleanTask(local(t), copy, id); err != nil {
@@ -310,7 +320,7 @@ func TestCleaningATaskDeletesOnlyAThreadThatRanInItsCopy(t *testing.T) {
 	}
 }
 
-func TestForgettingACopyRemovesCodexsTrustInItUnderEitherSpelling(t *testing.T) {
+func TestForgettingACopyRemovesCodexsTrustInItsFoldersUnderEitherSpelling(t *testing.T) {
 	copy := filepath.Join(t.TempDir(), `R&D "a" b`)
 	if err := os.Mkdir(copy, 0o755); err != nil {
 		t.Fatal(err)
@@ -319,14 +329,11 @@ func TestForgettingACopyRemovesCodexsTrustInItUnderEitherSpelling(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin, writes := t.TempDir(), filepath.Join(t.TempDir(), "writes")
-	write(t, filepath.Join(bin, "codex"), "#!/bin/sh\nread -r _\nprintf '{\"id\":1,\"result\":{}}\\n'\nread -r w\nprintf '%s\\n' \"$w\" > '"+writes+"'\nprintf '{\"id\":2,\"result\":{\"status\":\"ok\"}}\\n'\n")
-	if err := os.Chmod(filepath.Join(bin, "codex"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	writes := filepath.Join(t.TempDir(), "writes")
+	fakeCodex(t, "read -r _\nprintf '{\"id\":1,\"result\":{}}\\n'\nread -r w\nprintf '%s\\n' \"$w\" > '"+writes+"'\nprintf '{\"id\":2,\"method\":\"item/tool/requestUserInput\",\"params\":{}}\\n{\"id\":2,\"result\":{\"status\":\"ok\"}}\\n'\n")
 
-	if err := H.ForgetCopy(local(t), copy); err != nil {
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := H.ForgetCopy(local(t), copy, gone); err != nil {
 		t.Fatal(err)
 	}
 	var request struct {
@@ -339,10 +346,59 @@ func TestForgettingACopyRemovesCodexsTrustInItUnderEitherSpelling(t *testing.T) 
 		t.Fatalf("the write %s: %v", got, err)
 	}
 	quote := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
-	for _, dir := range []string{copy, physical} {
+	for _, dir := range []string{copy, physical, gone} {
 		want := configEdit{KeyPath: `projects."` + quote.Replace(dir) + `"`, MergeStrategy: "replace"}
 		if !slices.Contains(request.Params.Edits, want) {
 			t.Errorf("the edits %+v lack %+v", request.Params.Edits, want)
+		}
+	}
+}
+
+func TestInstallRewritesMagisEntryOnlyWhenItDiffers(t *testing.T) {
+	fakeCodex(t, `case "$1 $2" in
+  "mcp list") cat "$HOME/mcp.json"; exit ;;
+esac
+read -r _
+printf '{"id":1,"result":{}}\n'
+read -r w
+printf '%s\n' "$w" >> "$HOME/writes"
+printf '{"id":2,"result":{"status":"ok"}}\n'
+`)
+	m := local(t)
+	write(t, filepath.Join(m.Home(), ".magi", "bin", "magi"), "#!/bin/sh\necho magi dev\n")
+	if err := os.Chmod(filepath.Join(m.Home(), ".magi", "bin", "magi"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entry := func(enabled bool, timeout int) string {
+		e := wanted(m)
+		data, err := json.Marshal(map[string]any{"name": "magi", "enabled": enabled, "transport": map[string]any{"type": "stdio", "command": e.Command, "args": e.Args, "env_vars": e.EnvVars}, "tool_timeout_sec": timeout})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	other := `{"name":"other","enabled":true,"transport":{"type":"stdio","command":"other","args":[],"env_vars":["HOME",{"name":"TOKEN","source":"remote"}]},"tool_timeout_sec":60.0}`
+	for _, c := range []struct {
+		name, servers string
+		writes        bool
+		check         string
+	}{
+		{"none", `[]`, true, "isn't among Codex's MCP servers"},
+		{"the same", "[" + entry(true, toolTimeout) + "]", false, "magi dev through its config"},
+		{"the same next to a server whose variables come from elsewhere", "[" + other + "," + entry(true, toolTimeout) + "]", false, "magi dev through its config"},
+		{"another timeout", "[" + entry(true, 300) + "]", true, "isn't the one magi writes"},
+		{"the same, turned off", "[" + entry(false, toolTimeout) + "]", false, "magi dev through its config, which is turned off there"},
+	} {
+		write(t, filepath.Join(m.Home(), "mcp.json"), c.servers)
+		os.Remove(filepath.Join(m.Home(), "writes"))
+		runs, err := H.Check(m)
+		if got := runs + fmt.Sprint(err); !strings.Contains(got, c.check) {
+			t.Errorf("%s: Check = %q, %v; want %q", c.name, runs, err, c.check)
+		}
+		note, err := H.Install(m, "dev")
+		_, statErr := os.Stat(filepath.Join(m.Home(), "writes"))
+		if err != nil || (statErr == nil) != c.writes || strings.Contains(note, "Registered") != c.writes {
+			t.Errorf("%s: Install = %q, %v; wrote %v, want %v", c.name, note, err, statErr == nil, c.writes)
 		}
 	}
 }

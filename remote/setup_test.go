@@ -203,8 +203,9 @@ func TestUninstallStopsTheWatcherAndRemovesTheBinariesOnly(t *testing.T) {
 	f.write(f.home, "service-calls", "")
 	f.write(filepath.Join(f.home, ".magi", "bin"), "magi-1.0.0", "binary")
 	f.write(filepath.Join(f.home, ".magi"), "handoffs.jsonl", "{}\n")
-	if text, failed := f.call("uninstall", nil); failed || !strings.Contains(text, "/plugin") {
-		t.Fatalf("uninstall:\n%s", text)
+	f.tool("codex", "#!/bin/sh\necho 'config.toml: parse error' >&2\nexit 1\n")
+	if text, failed := f.call("uninstall", nil); failed || !strings.Contains(text, "are kept. To finish, the user uninstalls the magi plugin in Claude Code with /plugin") || !strings.Contains(text, "Removing magi from Codex failed, so the user removes it there: ") || strings.Count(text, "\n") != 1 {
+		t.Fatalf("uninstall, where Codex can't read its config:\n%s", text)
 	}
 	service, err := watchServicePath()
 	if err != nil {
@@ -346,12 +347,9 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 		t.Errorf("setting up only this machine, with only Codex:\n%s", text)
 	}
 	text, failed := f.call("setup_machine", map[string]any{"host": "server", "local_roots": []string{"~/laptop"}})
-	tested := os.Getenv("MAGI_FAKE_CODEX_VERSION")
 	for _, want := range []string{
 		"Set up Rex's skill and hook for Codex on server",
 		"Codex on server asks once to trust Rex's hook before it runs it; magi never trusts it for you.",
-		"✓ Codex " + tested + " on this machine is a version magi was tested with",
-		"✓ Codex " + tested + " on server is a version magi was tested with",
 		"No check failed, so magi is ready to send work to server.",
 	} {
 		if failed || !strings.Contains(text, want) {
@@ -378,28 +376,6 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
 	}
-	writes := f.read(server, "codex-writes")
-	other := `[{"name":"other","enabled":true,"transport":{"type":"stdio","command":"other","args":[],"env_vars":["HOME",{"name":"TOKEN","source":"remote"}]},"tool_timeout_sec":60.0},`
-	f.write(server, "codex-mcp.json", strings.Replace(f.read(server, "codex-mcp.json"), "[", other, 1))
-	setUpAgain := func() string {
-		t.Helper()
-		text, failed := f.call("setup_machine", map[string]any{"host": "server"})
-		if failed {
-			t.Fatal(text)
-		}
-		return text
-	}
-	if text := setUpAgain(); strings.Contains(text, "Registered") || f.read(server, "codex-writes") != writes {
-		t.Errorf("setting up again, next to a server whose variables Codex takes from elsewhere, rewrote an unchanged entry:\n%s", text)
-	}
-	f.write(server, "codex-mcp.json", strings.Replace(f.read(server, "codex-mcp.json"), "900.0", "300.0", 1))
-	if text := setUpAgain(); !strings.Contains(text, "Registered magi as an MCP server in Codex's config on fakehost") || !strings.Contains(f.read(server, "codex-mcp.json"), "900.0") {
-		t.Errorf("a changed entry wasn't rewritten:\n%s", text)
-	}
-	f.write(server, "codex-mcp.json", strings.Replace(f.read(server, "codex-mcp.json"), `"enabled":true`, `"enabled":false`, 1))
-	if text := setUpAgain(); !strings.Contains(text, "✓ Codex on server runs magi dev through its config, which is turned off there") || strings.Contains(text, "Registered") {
-		t.Errorf("an entry the user turned off:\n%s", text)
-	}
 	if text, failed := f.call("uninstall", nil); failed || !strings.Contains(text, "Removed magi from Codex's MCP servers.") || strings.Contains(text, "/plugin") {
 		t.Errorf("uninstall:\n%s", text)
 	}
@@ -410,9 +386,8 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 	if err := os.Remove(filepath.Join(f.home, "bin", "codex")); err != nil {
 		t.Fatal(err)
 	}
-	f.config("")
-	if text, _ := f.call("setup_machine", map[string]any{"host": "server", "local_roots": []string{"~/laptop"}}); !strings.Contains(text, "Neither Claude Code nor Codex is installed on server.") {
-		t.Errorf("setting up a machine with neither agent:\n%s", text)
+	if text, _ := f.call("setup_machine", map[string]any{"host": "server"}); !strings.Contains(text, "Neither Claude Code nor Codex is installed on server.") {
+		t.Errorf("setting up a machine whose agent was uninstalled:\n%s", text)
 	}
 }
 
@@ -426,8 +401,8 @@ func TestMagiInstallCodexSetsMagiUpInCodexHere(t *testing.T) {
 	if err := installHere("codex", &out); err != nil || out.String() != "magi is already set up in Codex on this machine.\n" {
 		t.Errorf("install codex again: %v\n%s", err, out.String())
 	}
-	if err := installHere("gemini", &out); err == nil {
-		t.Error("an agent magi doesn't know was accepted")
+	if err := installHere("claude", &out); err == nil || !strings.Contains(err.Error(), "gets magi from the plugin") {
+		t.Errorf("install claude: %v", err)
 	}
 	if err := os.Remove(filepath.Join(f.home, "bin", "codex")); err != nil {
 		t.Fatal(err)

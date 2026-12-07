@@ -596,31 +596,48 @@ func TestTheToolServerOffersItsTools(t *testing.T) {
 }
 
 func TestASessionTaskBringsItsChangesBackOnceTheUserQuits(t *testing.T) {
-	f := newFixture(t)
-	f.taskHost()
-	f.tool("claude", "#!/bin/sh\n"+fakeAgents+"printf '%s\\n' \"$@\" > \"$HOME/claude-args\"\nwhile [ ! -f \"$HOME/quit\" ]; do sleep 0.1; done\nprintf done > session.txt\n")
-	f.write(f.home, ".claude.json", `{"projects":{}}`)
-	s := f.task(TaskSpec{Kind: kindSession, Harness: "claude", Prompt: "hello there"})
-	if text := describeStarted(s, "test", waits{shell: true}); !strings.Contains(text, "trust the copy's folder") {
-		t.Errorf("start report doesn't mention the trust prompt:\n%s", text)
-	}
-	if !waitForFile(t, filepath.Join(f.home, "claude-args"), 10*time.Second) {
-		t.Fatal("claude didn't start")
-	}
-	if got := f.read(f.home, "claude-args"); got != "--remote-control\napi task "+s.Task.ID+"\n--\nhello there\n" {
-		t.Errorf("claude args = %q", got)
-	}
-	if r, err := collectTask(s.Task.ID, false); err != nil || r.Task.Outcome != nil {
-		t.Fatalf("a live session was collected: %+v, %v", r, err)
-	}
-	f.write(f.home, "quit", "")
-	f.waitForTask(s.Task.ID)
-	r, err := collectTask(s.Task.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := f.git(f.local, "diff", "--name-only", s.Task.Base, r.Task.Outcome.Branch); got != "session.txt" {
-		t.Errorf("the branch changes %q; report:\n%s", got, describeReport(r))
+	session := "printf '%s\\n' \"$@\" > \"$HOME/args\"\nwhile [ ! -f \"$HOME/quit\" ]; do sleep 0.1; done\nprintf done > session.txt\n"
+	for _, c := range []struct {
+		agent   harness.Client
+		program string
+		trust   string
+		args    func(id string) string
+		forgets bool
+	}{
+		{claude.H, "#!/bin/sh\n" + fakeAgents + session, "trust the copy's folder", func(id string) string { return "--remote-control\napi task " + id + "\n--\nhello there\n" }, false},
+		{codex.H, strings.Replace(fakeCodex, `echo "codex-cli $MAGI_FAKE_CODEX_VERSION"`, "if [ \"$1\" = --no-daemon ]; then\n"+session+"exit\nfi\n"+`echo "codex-cli $MAGI_FAKE_CODEX_VERSION"`, 1), "Codex there first asks whether to trust the copy's folder", func(string) string { return "--no-daemon\n--\nhello there\n" }, true},
+	} {
+		t.Run(c.agent.Product(), func(t *testing.T) {
+			f := newFixture(t)
+			f.taskHost()
+			f.tool(c.agent.Name(), c.program)
+			f.write(f.home, ".claude.json", `{"projects":{}}`)
+			s := f.task(TaskSpec{Kind: kindSession, Harness: c.agent.Name(), From: c.agent, Prompt: "hello there"})
+			if text := describeStarted(s, "test", waits{}); !strings.Contains(text, c.trust) {
+				t.Errorf("start report doesn't mention the trust prompt:\n%s", text)
+			}
+			if !waitForFile(t, filepath.Join(f.home, "args"), 10*time.Second) {
+				t.Fatal("the session didn't start")
+			}
+			if got := f.read(f.home, "args"); got != c.args(s.Task.ID) {
+				t.Errorf("args = %q", got)
+			}
+			if r, err := collectTask(s.Task.ID, false); err != nil || r.Task.Outcome != nil {
+				t.Fatalf("a live session was collected: %+v, %v", r, err)
+			}
+			f.write(f.home, "quit", "")
+			f.waitForTask(s.Task.ID)
+			r, err := collectTask(s.Task.ID, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.git(f.local, "diff", "--name-only", s.Task.Base, r.Task.Outcome.Branch); got != "session.txt" {
+				t.Errorf("the branch changes %q; report:\n%s", got, describeReport(r))
+			}
+			if forgot := strings.Contains(f.read(f.home, "codex-writes"), `"keyPath":"projects.\"`+s.Task.Checkout+`\""`); forgot != c.forgets {
+				t.Errorf("Codex's trust in the copy removed: %v, want %v", forgot, c.forgets)
+			}
+		})
 	}
 }
 
@@ -712,7 +729,7 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 	}
 	tip := f.git(f.local, "rev-parse", "magi/task-"+id)
 
-	if _, err := replyTask(context.Background(), id, "second"); err != nil {
+	if _, err := replyTask(context.Background(), claude.H, id, "second"); err != nil {
 		t.Fatal(err)
 	}
 	f.waitForTask(id)
@@ -759,7 +776,7 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 	if _, err := os.Stat(s.Task.Dir); !os.IsNotExist(err) {
 		t.Errorf("cancelling didn't remove the kept copy: %v", err)
 	}
-	if _, err := replyTask(context.Background(), id, "third"); err == nil || !strings.Contains(err.Error(), "is gone") {
+	if _, err := replyTask(context.Background(), claude.H, id, "third"); err == nil || !strings.Contains(err.Error(), "is gone") {
 		t.Errorf("a reply after closing = %v", err)
 	}
 }
@@ -807,7 +824,7 @@ func TestADelegatedCodexRunsAndContinuesItsThread(t *testing.T) {
 			t.Errorf("the tab shows:\n%s", view)
 		}
 	}
-	if _, err := replyTask(context.Background(), id, "second"); err != nil {
+	if _, err := replyTask(context.Background(), claude.H, id, "second"); err != nil {
 		t.Fatal(err)
 	}
 	f.waitForTask(id)
@@ -831,18 +848,18 @@ func TestOnlyADelegatedAgentWhoseSessionIsKnownTakesFollowUps(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	s := f.task(TaskSpec{Kind: kindRun, Command: "true"})
-	if _, err := replyTask(context.Background(), s.Task.ID, "more"); err == nil || !strings.Contains(err.Error(), "only a delegated agent") {
+	if _, err := replyTask(context.Background(), claude.H, s.Task.ID, "more"); err == nil || !strings.Contains(err.Error(), "only a delegated agent") {
 		t.Errorf("reply to a run task = %v", err)
 	}
 	f.tool("claude", "#!/bin/sh\ncat >/dev/null\nsleep 30\n")
 	d := f.task(TaskSpec{Kind: kindDelegate, Prompt: "x"})
-	if _, err := replyTask(context.Background(), d.Task.ID, "more"); err == nil || !strings.Contains(err.Error(), "still working") {
+	if _, err := replyTask(context.Background(), claude.H, d.Task.ID, "more"); err == nil || !strings.Contains(err.Error(), "still working") {
 		t.Errorf("reply to a running delegate = %v", err)
 	}
 	collectTask(d.Task.ID, true)
 	f.tool("claude", "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"--dangerously-skip-permissions\"}'\necho 'claude: not logged in'\n")
 	_, quiet := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "x"})
-	if _, err := replyTask(context.Background(), quiet.Task.ID, "more"); quiet.Task.Session != "" || quiet.Task.Outcome.Kept || !strings.Contains(describeReport(quiet), "never started a session") || err == nil || !strings.Contains(err.Error(), "never started a session") {
+	if _, err := replyTask(context.Background(), claude.H, quiet.Task.ID, "more"); quiet.Task.Session != "" || quiet.Task.Outcome.Kept || !strings.Contains(describeReport(quiet), "never started a session") || err == nil || !strings.Contains(err.Error(), "never started a session") {
 		t.Errorf("a delegate whose log names no session took %q, kept its copy (%v), and a reply = %v", quiet.Task.Session, quiet.Task.Outcome.Kept, err)
 	}
 	collectTask(quiet.Task.ID, true)
@@ -888,7 +905,7 @@ func TestAFollowUpLeavesATaskBranchCheckedOutHereAlone(t *testing.T) {
 	branch := first.Task.Outcome.Branch
 	f.git(f.local, "worktree", "add", "-q", f.local+"-review", branch)
 	before := f.git(f.local, "rev-parse", branch)
-	if _, err := replyTask(context.Background(), id, "more"); err != nil {
+	if _, err := replyTask(context.Background(), claude.H, id, "more"); err != nil {
 		t.Fatal(err)
 	}
 	f.waitForTask(id)
@@ -921,7 +938,7 @@ func TestADelegatedTaskKeepsItsSendersTabNameAcrossFollowUps(t *testing.T) {
 	if _, err := collectTask(id, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := replyTask(context.Background(), id, "second"); err != nil {
+	if _, err := replyTask(context.Background(), claude.H, id, "second"); err != nil {
 		t.Fatal(err)
 	}
 	windows := f.rexWindows()

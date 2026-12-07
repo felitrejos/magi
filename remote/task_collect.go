@@ -304,9 +304,13 @@ func (t *Task) removeCopy(r *sh.Remote) error {
 			}
 		}
 	}
-	if t.Kind == kindSession && ours && strings.HasPrefix(t.trustedDir(), t.Dir+"/") {
+	if t.Kind == kindSession && ours && strings.HasPrefix(t.RunDir, t.Dir+"/") {
 		if c, err := clientNamed(t.agent()); err == nil {
-			if err := c.ForgetCopy(r, t.trustedDir()); err != nil {
+			dirs := []string{t.RunDir}
+			if t.Git && t.Checkout != t.RunDir {
+				dirs = append(dirs, t.Checkout)
+			}
+			if err := c.ForgetCopy(r, dirs...); err != nil {
 				cleanErr = fmt.Errorf("removing %s's trust in its copy on %s failed: %w", c.Product(), t.Host, err)
 			}
 		}

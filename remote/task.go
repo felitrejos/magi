@@ -177,13 +177,6 @@ func (t *Task) delegator() (harness.Delegator, error) {
 	return delegatorNamed(t.agent())
 }
 
-func (t *Task) trustedDir() string {
-	if t.Git {
-		return t.Checkout
-	}
-	return t.RunDir
-}
-
 func (t *Task) neverStarted() bool {
 	return t.Kind == kindDelegate && t.Outcome != nil && t.Outcome.State == "done" && t.Session == ""
 }

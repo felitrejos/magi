@@ -138,28 +138,23 @@ func unshareAgent(local sh.Machine, user string) error {
 	})
 }
 
-var agentKeptBy string
-
-func keepAgentUnder(agent harness.Client) {
-	agentKeptBy = ""
-	if !agent.SessionEnv() {
-		agentKeptBy = agent.Product()
-	}
-}
-
-func agentKept(host string) string {
-	if agentKeptBy == "" {
+func keptAgent(from harness.Client) string {
+	if from.SessionEnv() {
 		return ""
 	}
-	return fmt.Sprintf("magi under %s doesn't forward this machine's SSH agent to %s, since the agent it finds there may be another terminal's", agentKeptBy, host)
+	return from.Product()
 }
 
-func wantAgent(local, remote sh.Machine, host Host, name, dir string) (bool, string, error) {
+func agentKept(by, host string) string {
+	return fmt.Sprintf("magi under %s doesn't forward this machine's SSH agent to %s, since the agent it finds there may be another terminal's", by, host)
+}
+
+func wantAgent(local, remote sh.Machine, host Host, name, dir string, from harness.Client) (bool, string, error) {
 	if !host.ForwardAgent {
 		return false, "", nil
 	}
-	if note := agentKept(name); note != "" {
-		return false, note, nil
+	if by := keptAgent(from); by != "" {
+		return false, agentKept(by, name), nil
 	}
 	if err := agentSupported(local, name); err != nil {
 		return false, agentUnsupported(name, err), nil

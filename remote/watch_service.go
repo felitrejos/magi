@@ -144,9 +144,9 @@ func uninstall() (string, error) {
 	for _, c := range clientsOn(local) {
 		note, err := c.Uninstall(local)
 		if err != nil {
-			return "", err
+			note = fmt.Sprintf("Removing magi from %s failed, so the user removes it there: %v.", c.Product(), err)
 		}
-		if note != "" {
+		if note = strings.TrimSpace(note); note != "" {
 			notes = append(notes, note)
 		}
 	}
@@ -176,5 +176,9 @@ func uninstall() (string, error) {
 	if err := os.RemoveAll(bin); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("Stopped magi watch, removed its service %s and magi's downloaded binaries in %s. magi's config and its records in ~/.magi are kept. %s", path, bin, strings.Join(notes, " ")), nil
+	text := fmt.Sprintf("Stopped magi watch, removed its service %s and magi's downloaded binaries in %s. magi's config and its records in ~/.magi are kept.", path, bin)
+	for _, note := range notes {
+		text += " " + note
+	}
+	return text + "\n", nil
 }

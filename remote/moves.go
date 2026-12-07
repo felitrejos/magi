@@ -40,6 +40,7 @@ type moveJournal struct {
 	Where          Placement `json:"where"`
 	Tab            *sh.Tab   `json:"tab,omitempty"`
 	Retirer        int       `json:"retirer,omitempty"`
+	KeptAgent      string    `json:"kept_agent,omitempty"`
 }
 
 func movePath(id string) (string, error) {
@@ -247,7 +248,7 @@ func recoverMove(id string) recovered {
 	ctx, cancel := context.WithTimeout(context.Background(), recoverBudget)
 	defer cancel()
 	target := cfg.host(j.To)
-	r := j.recovery(local, nil, nil, target.Exclude, target.ForwardAgent)
+	r := j.recovery(local, nil, nil, target.Exclude, target.ForwardAgent && j.KeptAgent == "")
 	for _, c := range []*sessionCopy{r.from, r.to} {
 		if c.here {
 			c.m, c.name = local, local.Name()
@@ -368,9 +369,7 @@ func followMoved(here sh.Machine, f forwardRecord, group string, agent bool) (fo
 		}
 	}
 	if agent {
-		if note := agentKept(f.Host); note != "" {
-			notes = append(notes, note)
-		} else if note := agentWhileFollowed(here, f.Host, f.RexSession, group, f.Session); note != "" {
+		if note := agentWhileFollowed(here, f.Host, f.RexSession, group, f.Session); note != "" {
 			notes = append(notes, note)
 		}
 	}

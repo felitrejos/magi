@@ -62,6 +62,16 @@ func TestContractCodexRegistersMagiInItsConfig(t *testing.T) {
 	if runs, err := codex.H.Check(local); err != nil || runs != "magi 9.9.9 through its config" {
 		t.Errorf("Check = %q, %v; config:\n%s", runs, err, config())
 	}
+	turnedOff := strings.Replace(config(), "tool_timeout_sec = 900", "tool_timeout_sec = 300\nenabled = false", 1)
+	if err := os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte(turnedOff), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if note, err := codex.H.Install(local, "dev"); err != nil || !strings.Contains(note, "Registered magi") {
+		t.Errorf("Install over a changed entry the user turned off = %q, %v; config:\n%s", note, err, config())
+	}
+	if runs, err := codex.H.Check(local); err != nil || !strings.Contains(runs, "which is turned off there") {
+		t.Errorf("Check after rewriting a turned-off entry = %q, %v; config:\n%s", runs, err, config())
+	}
 	copyDir := filepath.Join(home, ".magi", "tasks", "t1", "checkout", `R&D "a" b`)
 	if err := os.MkdirAll(copyDir, 0o755); err != nil {
 		t.Fatal(err)
