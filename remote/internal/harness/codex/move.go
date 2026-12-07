@@ -46,6 +46,9 @@ const (
 	exitTurnStarted     = 12
 	exitArchiveFailed   = 13
 	exitUnarchiveFailed = 14
+	exitResumed         = 15
+	exitStillHeld       = 16
+	exitCompressed      = 17
 )
 
 // ServerVersions are the versions of Codex's daemon on m, which runs
@@ -104,6 +107,8 @@ func (Harness) StopIfIdle(m sh.Machine, s harness.Session) (stopped bool, err er
 		return false, fmt.Errorf("a turn started on %s as magi stopped the thread, and was interrupted; send it again there", m.Name())
 	case exitArchiveFailed:
 		return true, fmt.Errorf("archiving the thread on %s failed (%w), though Codex closed it there first", m.Name(), err)
+	case exitStillHeld:
+		return false, fmt.Errorf("archiving the thread on %s failed (%w), and Codex still runs it there", m.Name(), err)
 	case exitUnarchiveFailed:
 		return true, fmt.Errorf("a turn started on %s as magi stopped the thread, and was interrupted; unarchiving it there failed (%w)", m.Name(), err)
 	}
@@ -133,6 +138,9 @@ func (Harness) StopAll(m sh.Machine, id string) error {
 // of where each turn starts in the file.
 func (Harness) HistoryPath(from, to sh.Machine, f harness.Found, _ string) (string, error) {
 	out, err := sh.Run(to, moves, "copy-of", f.History)
+	if sh.ExitCode(err) == exitCompressed {
+		return "", fmt.Errorf("the copy of the session on %s is one Codex compressed, which magi can't add to", to.Name())
+	}
 	if err != nil {
 		return "", err
 	}
@@ -153,7 +161,7 @@ func extends(from, to sh.Machine, f harness.Found, theirs string) error {
 		return err
 	}
 	if strings.TrimSpace(string(ours)) != theirs {
-		return fmt.Errorf("the copy of the session on %s has turns this one doesn't", to.Name())
+		return fmt.Errorf("the copy of the session on %s has turns this one doesn't; if they aren't needed, codex delete %s there removes that copy, and the session can move", to.Name(), f.ID)
 	}
 	return nil
 }
@@ -269,8 +277,11 @@ func (Harness) Trusted(m sh.Machine, dir string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("reading Codex's config on %s failed: %w", m.Name(), err)
 	}
-	projects := read.Config.Projects
-	return projects[root].TrustLevel == "trusted" || projects[dir].TrustLevel == "trusted", nil
+	project, ok := read.Config.Projects[dir]
+	if !ok {
+		project = read.Config.Projects[root]
+	}
+	return project.TrustLevel == "trusted", nil
 }
 
 func trustRoot(m sh.Machine, dir string) (string, error) {
@@ -317,10 +328,13 @@ func (h Harness) CarryTrust(from, to sh.Machine, fromDir, toDir string) error {
 // Retire archives f's thread on m unless it is archived already or m
 // never had it. When f.Copied is set, m is where the session moved from,
 // and a thread that a process holds again or whose rollout grew past what
-// was copied was resumed during the move: Retire refuses, leaving it to
-// the user.
+// was copied was resumed during the move: Retire refuses with
+// [harness.ErrResumed], leaving it to the user.
 func (Harness) Retire(m sh.Machine, f harness.Found, _ string) error {
 	_, err := sh.Run(m, moves, "retire", program(m), f.ID, f.History, strconv.FormatInt(f.Copied, 10))
+	if sh.ExitCode(err) == exitResumed {
+		return fmt.Errorf("the session on %s was %w, so magi left it as it is", m.Name(), harness.ErrResumed)
+	}
 	return err
 }
 
@@ -331,9 +345,14 @@ func (Harness) Unretire(m sh.Machine, f harness.Found, _ string) error {
 	return err
 }
 
-// RetiredAs is where Codex keeps f's rollout once it is archived.
+// RetiredAs is where Codex keeps f's rollout once it is archived, or ""
+// when f.History isn't in a Codex sessions folder.
 func (Harness) RetiredAs(f harness.Found, _ string) string {
-	return f.History[:strings.LastIndex(f.History, "/sessions/")] + "/archived_sessions/" + path.Base(f.History)
+	home := strings.LastIndex(f.History, "/sessions/")
+	if home < 0 {
+		return ""
+	}
+	return f.History[:home] + "/archived_sessions/" + path.Base(f.History)
 }
 
 // Turns counts the user's messages in the rollout named like history on

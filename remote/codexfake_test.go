@@ -168,11 +168,11 @@ func (c fakeCodex) appendTurn(id, cwd, prompt string) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(f, `{"timestamp":"%[1]s","type":"event_msg","payload":{"type":"user_message","message":%[2]s}}
+	_, err = fmt.Fprintf(f, `{"timestamp":"%[1]s","type":"event_msg","payload":{"type":"task_started","turn_id":"t9"}}
 {"timestamp":"%[1]s","type":"turn_context","payload":{"cwd":%[3]s}}
-{"timestamp":"%[1]s","type":"event_msg","payload":{"type":"task_started","turn_id":"t9"}}
+{"timestamp":"%[1]s","type":"event_msg","payload":{"type":"item_completed","thread_id":%[4]q,"turn_id":"t9","item":{"type":"UserMessage","id":"u9","content":[{"type":"text","text":%[2]s}]}}}
 {"timestamp":"%[1]s","type":"event_msg","payload":{"type":"task_complete","turn_id":"t9"}}
-`, at, message, where)
+`, at, message, where, id)
 	return err
 }
 
@@ -193,6 +193,9 @@ func (c fakeCodex) archive(id string, own bool) error {
 	path := c.rollout("sessions", id)
 	if path == "" {
 		return fmt.Errorf("no thread %s", id)
+	}
+	if exists(c.dir, "archive-refused") {
+		return errors.New("failed to archive session")
 	}
 	if c.held(id) {
 		if err := c.unload(id, path, own); err != nil {

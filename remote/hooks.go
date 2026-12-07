@@ -314,7 +314,7 @@ func retire(mover harness.Mover, local sh.Machine, host string, f harness.Found,
 	if err != nil {
 		return 0, err
 	}
-	cmd := exec.Command(self, "retire", strconv.Itoa(pid), retireDelay.String(), host, f.ID, f.History, os.Getenv("REX_BLOCK"), journal)
+	cmd := exec.Command(self, "retire", strconv.Itoa(pid), retireDelay.String(), host, f.ID, f.History, os.Getenv("REX_BLOCK"), journal, mover.Name())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return 0, err
@@ -332,16 +332,17 @@ func retireCommand(args []string) error {
 	if err != nil {
 		return err
 	}
+	mover, err := moverNamed(args[7])
+	if err != nil {
+		return err
+	}
 	local, err := sh.NewLocal(context.Background())
 	if err != nil {
 		return err
 	}
 	time.Sleep(delay)
 	endProcess(pid)
-	if _, err := os.Stat(args[4]); err != nil {
-		return err
-	}
-	return retireCopyHere(claude.H, local, args[2], harness.Found{ID: args[3], History: args[4]}, args[5], args[6])
+	return retireCopyHere(mover, local, args[2], harness.Found{ID: args[3], History: args[4]}, args[5], args[6])
 }
 
 func endProcess(pid int) {
@@ -357,6 +358,9 @@ func endProcess(pid int) {
 func retireCopyHere(mover harness.Mover, local sh.Machine, host string, f harness.Found, rexBlock, journal string) error {
 	if err := mover.Retire(local, f, host); err != nil {
 		return err
+	}
+	if _, err := os.Stat(mover.RetiredAs(f, host)); err != nil {
+		return fmt.Errorf("the session's history here wasn't set aside: %w", err)
 	}
 	_, err := sh.Run(local, retireScript, f.ID, rexBlock, journal, sh.DiscardScript)
 	return err

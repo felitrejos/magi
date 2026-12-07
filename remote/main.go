@@ -17,7 +17,7 @@ func main() {
 	switch {
 	case len(args) >= 3 && args[0] == "arm":
 		err = armCommand(args[1], args[2], args[3:], os.Stdin, os.Stdout)
-	case len(args) == 8 && args[0] == "retire":
+	case len(args) == 9 && args[0] == "retire":
 		err = retireCommand(args[1:])
 	case len(args) == 1 && args[0] == "watch":
 		err = watch()

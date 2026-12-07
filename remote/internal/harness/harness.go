@@ -25,6 +25,10 @@ var ErrNoSession = errors.New("no session")
 // or waiting on the user.
 var ErrBusy = errors.New("busy")
 
+// ErrResumed is wrapped by [Mover.Retire] when the copy it would set aside
+// was resumed during the move, so the move gives way to that copy.
+var ErrResumed = errors.New("resumed during the move")
+
 // HandoffMarker starts the prompt magi sends a session it just moved, so
 // a harness can leave that prompt out when it counts the user's turns.
 const HandoffMarker = "[magi] This session was just handed off"
@@ -325,7 +329,8 @@ type Mover interface {
 	CarryName(to sh.Machine, f Found) error
 	// Retire sets f's copy on m aside once the session has moved to host,
 	// so nothing resumes that copy again. Retiring a copy twice is
-	// harmless.
+	// harmless. It fails with [ErrResumed] when the agent can tell that
+	// the copy was resumed during the move.
 	Retire(m sh.Machine, f Found, host string) error
 	// Unretire undoes Retire(m, f, host), or a stop that set m's copy
 	// aside, so the session resumes on m again. It does nothing when m

@@ -220,7 +220,7 @@ func (r *moveRun) stop() error {
 	} else {
 		stopped, err = r.stopThere()
 	}
-	r.stopped = err != nil && stopped
+	r.stopped = stopped
 	return err
 }
 
@@ -284,7 +284,6 @@ func (r *moveRun) run() error {
 		if err := r.st.run("stop", r.stop); err != nil {
 			return r.abandon(err)
 		}
-		r.stopped = r.Session.Live != nil
 		ctx, cancel := context.WithTimeout(r.parent, r.budget())
 		defer cancel()
 		r.use(ctx)
@@ -540,8 +539,10 @@ func (r *moveRun) pull(sidecar string) error {
 	if err := r.j.at("retire"); err != nil {
 		return r.undo(err)
 	}
+	if err := r.retireThere(); err != nil {
+		return r.undo(err)
+	}
 	r.res.note(closeSessionForwards(r.local, r.Session.ID))
-	r.retireThere()
 	r.res.note(r.open(sidecar))
 	return nil
 }
@@ -550,14 +551,19 @@ func (r *moveRun) relay(sidecar string) error {
 	if err := r.arrive(sidecar); err != nil {
 		return err
 	}
-	r.retireThere()
+	if err := r.retireThere(); err != nil {
+		return r.undo(err)
+	}
 	return nil
 }
 
-func (r *moveRun) retireThere() {
+func (r *moveRun) retireThere() error {
 	id := r.Session.ID
 	r.res.note(appendLog(r.logEntry()))
 	retired := retireCopy(r.mover, r.from, r.to, r.res.To, r.Session, r.ws, r.Host.Exclude)
+	if i := slices.IndexFunc(retired, func(err error) bool { return errors.Is(err, harness.ErrResumed) }); i >= 0 {
+		return retired[i]
+	}
 	if err := closeRecordedTab(r.from, id); err != nil {
 		retired = append(retired, fmt.Errorf("closing the session's old tab on %s failed: %w", r.res.From, err))
 	}
@@ -567,6 +573,7 @@ func (r *moveRun) retireThere() {
 	if errors.Join(retired...) == nil {
 		r.res.note(forgetMove(id))
 	}
+	return nil
 }
 
 func (r *moveRun) logEntry() logEntry {
@@ -704,14 +711,19 @@ func (r *moveRun) reopen(err error) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 	defer cancel()
-	running, openErr := r.mover.RunningThere(r.from.With(ctx), r.Session.ID)
+	from := r.from.With(ctx)
+	openErr := r.mover.Unretire(from, r.Session, r.res.To)
+	var running bool
+	if openErr == nil {
+		running, openErr = r.mover.RunningThere(from, r.Session.ID)
+	}
 	if running {
 		return fmt.Errorf("%w. The session runs %s again, so magi left it as it is", err, where)
 	}
 	group := groupOf(r.Session.Cwd, r.fromRoots, r.from.Home())
 	var tab sh.Tab
 	if openErr == nil {
-		tab, openErr = r.resumeSource(r.from.With(ctx), group, err)
+		tab, openErr = r.resumeSource(from, group, err)
 	}
 	if openErr != nil {
 		return fmt.Errorf("%w. The session is stopped %s, and reopening it failed (%v); the user can resume it in %s", err, where, openErr, r.Session.Cwd)
@@ -726,9 +738,6 @@ func (r *moveRun) reopen(err error) error {
 }
 
 func (r *moveRun) resumeSource(from sh.Machine, group string, cause error) (sh.Tab, error) {
-	if err := r.mover.Unretire(from, r.Session, r.res.To); err != nil {
-		return sh.Tab{}, err
-	}
 	name := baseName(r.Session.Cwd)
 	command := r.mover.Resume(from, r.Session.ID, name, r.Session.Cwd, fmt.Sprintf("[magi] Moving this session to %s failed (%v), so this session carries on here.", r.res.To, cause))
 	return sh.Rex{Machine: from}.Start(group, tabLabel(name, r.mover), r.Session.Cwd, command, false)

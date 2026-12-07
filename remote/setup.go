@@ -344,7 +344,7 @@ func (c *checks) tested(r testedRange, h harness.Harness, where, version string)
 	case h.UntestedFailsSetup():
 		c.fail(err.Error(), "magi refuses to move sessions with it until then")
 	default:
-		c.warn(h.Product()+" "+version+" on "+where+" isn't a version magi was tested with", "magi still shows its sessions")
+		c.warn(h.Product()+" "+version+" on "+where+" isn't a version magi was tested with", "magi still shows its sessions and delegates to it, but doesn't move them until then")
 	}
 }
 
@@ -561,7 +561,7 @@ func (c *checks) agent(r testedRange, m sh.Machine, where string, h harness.Harn
 	case h.UntestedFailsSetup() && !c.check(err, h.Name()+" at "+program+" on "+where, "call setup_machine again so it finds "+h.Name()+" there"):
 		return
 	case err != nil:
-		c.warn(h.Name()+" at "+program+" on "+where+" didn't say its version", fmt.Sprintf("magi still shows its sessions and delegates to it (%v)", err))
+		c.warn(h.Name()+" at "+program+" on "+where+" didn't say its version", fmt.Sprintf("magi still shows its sessions and delegates to it, but doesn't move them (%v)", err))
 	default:
 		c.tested(r, h, where, v)
 	}

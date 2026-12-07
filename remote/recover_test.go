@@ -246,10 +246,9 @@ func TestARecoveredCodexMoveArchivesASourceResumedThereWhenTheOtherCopyRuns(t *t
 	id := "01a24d85-2721-7c92-886e-359cffbaaa62"
 	rollout := f.idleCodexThread(f.home, id, f.local)
 	f.cutOff(id, "retire", "", "move", id, "server")
-	turn := `{"timestamp":"2026-12-07T10:00:00.000Z","type":"event_msg","payload":{"type":"user_message","message":"one more"}}` + "\n"
 	there := strings.Replace(rollout, f.home, server, 1)
-	f.write(filepath.Dir(there), filepath.Base(there), f.read(filepath.Dir(there), filepath.Base(there))+turn)
-	resumed := f.read(filepath.Dir(archivedRollout(rollout)), filepath.Base(rollout)) + turn
+	f.write(filepath.Dir(there), filepath.Base(there), f.read(filepath.Dir(there), filepath.Base(there))+`{"timestamp":"2026-12-07T10:00:00.000Z","ordinal":9,"type":"event_msg","payload":{"type":"item_completed","thread_id":"`+id+`","turn_id":"t10","item":{"type":"UserMessage","id":"u10","content":[{"type":"text","text":"one more"}]}}}`+"\n")
+	resumed := f.read(filepath.Dir(archivedRollout(rollout)), filepath.Base(rollout)) + `{"timestamp":"2026-12-07T10:00:00.000Z","type":"event_msg","payload":{"type":"user_message","message":"one more"}}` + "\n"
 	f.write(filepath.Dir(rollout), filepath.Base(rollout), resumed)
 	if err := os.Remove(archivedRollout(rollout)); err != nil {
 		t.Fatal(err)

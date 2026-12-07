@@ -249,8 +249,8 @@ func (Harness) AsksToTrustHooks() bool { return false }
 // which starts magi's MCP server.
 func (Harness) SessionEnv() bool { return true }
 
-// UntestedFailsSetup is true: magi moves Claude Code sessions only with a
-// version it was tested with.
+// UntestedFailsSetup is true: a Claude Code version magi wasn't tested with
+// fails setup.
 func (Harness) UntestedFailsSetup() bool { return true }
 
 // ServerVersions are none: Claude Code runs each session in its own

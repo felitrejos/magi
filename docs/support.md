@@ -170,12 +170,15 @@ network, and before the lists. It hasn't been measured since.
 - When Codex on the other machine still records the thread but its
   rollout file is gone, magi can't check that copy for turns the moving
   one lacks, and writes the moving thread in its place.
-- A Codex session
-  can take a little over 30 seconds to show after it starts or to go
-  after it ends, and one waiting on the user shows as busy until its
-  turn ends. On a Mac, a thread counts as running
-  while any process has its lock file open, since macOS doesn't say who
-  holds a lock.
+- magi never writes over a copy of a Codex thread that has turns the
+  moving one lacks, such as the copy left on a machine after a move
+  there was undone, or one Codex compressed. If you don't need those
+  turns, `codex delete <thread id>` on that machine removes that copy.
+- A Codex session can take a little over 30 seconds to show after it
+  starts or to go after it ends, and one waiting on the user shows as
+  busy until its turn ends. On a Mac, a thread counts as running while
+  any process has its lock file open, since macOS doesn't say who holds
+  a lock.
 - A machine needs Claude Code, Codex or both, and the config keys
   `claude` and `codex` are each optional. A delegate runs Codex only on
   a machine where `setup_machine` found it, so a machine set up before

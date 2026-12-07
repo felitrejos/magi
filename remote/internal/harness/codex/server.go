@@ -274,8 +274,6 @@ func writeConfig(m sh.Machine, edits ...configEdit) error {
 	return nil
 }
 
-// withAppServer starts a short-lived app server of magi's own on m, with
-// analytics off, and calls fn with it once it is initialized.
 func withAppServer(m sh.Machine, fn func(rpc *appServer) error) error {
 	ctx, cancel := context.WithTimeout(m.Context(), serverTimeout)
 	defer cancel()

@@ -33,6 +33,9 @@ Nothing git ignores goes, apart from those secret files, and nothing that's runn
 	if got, ask := list.String(), list.Asks(); err != nil || got != want || !ask {
 		t.Errorf("describeCopy = %v, ask %v\n%s\nwant\n%s", err, ask, got, want)
 	}
+	if list, err := describeCopy(f.machine(), "server", "", Host{}, f.workspace(f.local), true, false); err != nil || !strings.Contains(list.String(), "\n  the conversation\n") {
+		t.Errorf("for an agent that keeps no project memory, describeCopy = %v\n%s", err, list)
+	}
 }
 
 func TestAnExcludedUntrackedFileStaysBehind(t *testing.T) {

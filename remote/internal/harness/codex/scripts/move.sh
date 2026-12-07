@@ -46,6 +46,17 @@ codex_stop() {
   codex_last_turn "$codex_file" "$codex_size"
   case $codex_hit in *'"type":"task_started"'*) exit 10 ;; esac
   codex_why=$("$1" archive "$2" 2>&1 > /dev/null) || codex_failed=1
+  if [ -n "${codex_failed-}" ]; then
+    codex_waited=0
+    while [ -n "$(codex_holders "$2")" ]; do
+      if [ "$codex_waited" -ge 50 ]; then
+        printf '%s\n' "$codex_why" >&2
+        exit 16
+      fi
+      sleep 0.2
+      codex_waited=$((codex_waited + 1))
+    done
+  fi
   codex_file=$(codex_located "$codex_file")
   if [ -n "$(tail -c +"$((codex_size + 1))" "$codex_file" | codex_events task_started)" ]; then
     case $codex_file in */archived_sessions/*)
@@ -59,17 +70,11 @@ codex_stop() {
     exit 12
   fi
   codex_end_tuis "$2"
+  echo stopped
   if [ -n "${codex_failed-}" ]; then
-    codex_waited=0
-    while [ -n "$(codex_holders "$2")" ] && [ "$codex_waited" -lt 50 ]; do
-      sleep 0.2
-      codex_waited=$((codex_waited + 1))
-    done
-    echo stopped
     printf '%s\n' "$codex_why" >&2
     exit 13
   fi
-  echo stopped
 }
 codex_end() {
   codex_program=$1
@@ -83,6 +88,9 @@ codex_running() {
   if [ -n "$(codex_holders "$1")" ] || [ -n "$(codex_resuming "$1")" ]; then exit 10; fi
 }
 codex_copy_of() {
+  for codex_zst in "$(codex_live_path "$1").zst" "$(codex_archived_path "$1").zst"; do
+    if [ -f "$codex_zst" ]; then exit 17; fi
+  done
   codex_live_path "$1"
   codex_file=$(codex_located "$1")
   if [ -n "$codex_file" ]; then cksum < "$codex_file"; fi
@@ -122,15 +130,11 @@ codex_receive() {
   case $3 in */archived_sessions/*) "$1" -c analytics.enabled=false unarchive "$2" > /dev/null || exit ;; esac
   echo "$codex_size"
 }
-codex_resumed() {
-  echo "the session was resumed there during the move, so magi left that copy as it is" >&2
-  exit 1
-}
 codex_retire() {
-  if [ "$4" -gt 0 ] && [ -n "$(codex_holders "$2")" ]; then codex_resumed; fi
+  if [ "$4" -gt 0 ] && [ -n "$(codex_holders "$2")" ]; then exit 15; fi
   codex_file=$(codex_located "$3")
   case $codex_file in '' | */archived_sessions/*) return ;; esac
-  if [ "$4" -gt 0 ] && [ "$(tail -c +"$(($4 + 1))" "$codex_file" | wc -l)" -gt 0 ]; then codex_resumed; fi
+  if [ "$4" -gt 0 ] && [ "$(tail -c +"$(($4 + 1))" "$codex_file" | wc -l)" -gt 0 ]; then exit 15; fi
   "$1" archive "$2" > /dev/null
 }
 codex_unretire() {
@@ -153,7 +157,7 @@ codex_turns() {
     echo 0
     return
   fi
-  codex_events user_message < "$codex_file" | grep -cvF -e "$2" || true
+  codex_events 'user_message|item_completed' < "$codex_file" | grep -E '"type":"user_message"|"item":[{]"type":"UserMessage"' | grep -cvF -e "$2" || true
 }
 codex_root() {
   codex_common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2> /dev/null)

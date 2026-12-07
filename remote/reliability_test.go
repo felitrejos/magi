@@ -129,22 +129,34 @@ func TestEveryHandoffStepFitsInsideTheHooksTimeLimit(t *testing.T) {
 	}
 }
 
-func TestTheRetirerKeepsTheMoveRecordedWhenTheHistoryIsGone(t *testing.T) {
-	f := newFixture(t)
-	id := "0f0f0f0f-1111-2222-3333-999999999995"
-	f.write(filepath.Join(f.home, ".magi", "tabs"), id, "session:01\nwindow:01\nfalse\n")
-	journal, err := movePath(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.write(filepath.Dir(journal), filepath.Base(journal), "{}")
-	if err := retireCommand([]string{strconv.Itoa(sleeping(t)), "0s", "laptop", id, filepath.Join(f.home, "gone.jsonl"), "", journal}); err == nil {
-		t.Fatal("retiring a session whose history is gone succeeded")
-	}
-	for _, kept := range []string{journal, filepath.Join(f.home, ".magi", "tabs", id)} {
-		if _, err := os.Stat(kept); err != nil {
-			t.Errorf("%s went: %v", kept, err)
-		}
+func TestRetiringKeepsTheMoveRecordedWhenTheHistoryIsGone(t *testing.T) {
+	for name, retireGone := range map[string]func(f *fixture, id, history, journal string) error{
+		"by the retirer": func(f *fixture, id, history, journal string) error {
+			return retireCommand([]string{strconv.Itoa(sleeping(t)), "0s", "laptop", id, history, "", journal, "claude"})
+		},
+		"at once": func(f *fixture, id, history, journal string) error {
+			_, err := retire(claude.H, f.machine(), "laptop", harness.Found{ID: id, History: history}, 0)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			id := "0f0f0f0f-1111-2222-3333-999999999995"
+			f.write(filepath.Join(f.home, ".magi", "tabs"), id, "session:01\nwindow:01\nfalse\n")
+			journal, err := movePath(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.write(filepath.Dir(journal), filepath.Base(journal), "{}")
+			if err := retireGone(f, id, filepath.Join(f.home, "gone.jsonl"), journal); err == nil {
+				t.Fatal("retiring a session whose history is gone succeeded")
+			}
+			for _, kept := range []string{journal, filepath.Join(f.home, ".magi", "tabs", id)} {
+				if _, err := os.Stat(kept); err != nil {
+					t.Errorf("%s went: %v", kept, err)
+				}
+			}
+		})
 	}
 }
 

@@ -219,10 +219,9 @@ copy only when that copy is the start of the one that moves, byte for
 byte. If Codex had archived its copy there, magi unarchives it with
 `codex unarchive` in a server of its own, so Codex windows there aren't
 told. It names the thread through a short-lived `codex app-server` of
-its own. If you
-trust the project's folder in Codex where the thread leaves, magi
-writes a `trust_level = "trusted"` entry for its copy in Codex's
-`config.toml` where it arrives. A moved Codex thread never gets this
+its own. If you trust the project's folder in Codex where the thread
+leaves, magi writes a `trust_level = "trusted"` entry for its copy in
+Codex's `config.toml` where it arrives. A moved Codex thread never gets this
 machine's SSH agent, since Codex runs it in a background server shared
 with other threads.
 
@@ -272,7 +271,8 @@ that one either:
   the move opened, and renames that copy's transcript so its turns are
   kept. For a Codex thread it archives the other copy, and unarchives
   the live one if the move had archived it. It ends the Rex session too
-  when magi created it and that window is its last. It never deletes a folder or a transcript.
+  when magi created it and that window is its last. It never deletes a
+  folder or a transcript.
 - If both copies took new prompts and both or neither is running, magi
   stops nothing and leaves the choice to you.
 - If the other machine doesn't answer, magi changes nothing there and

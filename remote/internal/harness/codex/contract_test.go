@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -32,8 +33,7 @@ func contractHome(t *testing.T) (*sh.Local, string) {
 	return local(t), dir
 }
 
-// Codex is pointed at a model server on a closed local port, so its turn
-// keeps reconnecting, holding the thread, and never reaches OpenAI.
+// The model server is a closed local port, so the turn never reaches OpenAI and holds the thread.
 func execThread(t *testing.T, dir, work string) (id, rollout string, turn *exec.Cmd) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -43,10 +43,11 @@ func execThread(t *testing.T, dir, work string) (id, rollout string, turn *exec.
 		"-c", `model_providers.nowhere={name="nowhere",base_url="http://127.0.0.1:9/v1",wire_api="responses",request_max_retries=0,stream_max_retries=0}`,
 		"-c", "model_provider=nowhere", "-c", "model=none", "Round the cart total")
 	turn.Dir = work
+	turn.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := turn.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { turn.Process.Kill(); turn.Wait() })
+	t.Cleanup(func() { syscall.Kill(-turn.Process.Pid, syscall.SIGKILL); turn.Wait() })
 	for ctx.Err() == nil {
 		rollouts, _ := filepath.Glob(filepath.Join(dir, ".codex", "sessions", "*", "*", "*", "rollout-*.jsonl"))
 		if len(rollouts) == 1 {
@@ -77,6 +78,9 @@ func TestContractCodexThreadIsFoundWhileCodexHoldsItAndArchivedOnceItLetsGo(t *t
 	if err != nil || f.History != rollout || f.Cwd != work || f.Live == nil || f.Live.Status != "busy" {
 		t.Fatalf("Find while codex exec runs the thread = %+v (live %+v), %v", f, f.Live, err)
 	}
+	if turns, err := H.Turns(m, rollout); err != nil || turns != 1 {
+		t.Errorf("Turns of a thread given one prompt = %d, %v", turns, err)
+	}
 	if refusal, err := H.Refusal(m, f); err != nil || refusal != "it isn't a terminal Codex session" {
 		t.Errorf("Refusal of a codex exec thread = %q, %v", refusal, err)
 	}
@@ -87,7 +91,7 @@ func TestContractCodexThreadIsFoundWhileCodexHoldsItAndArchivedOnceItLetsGo(t *t
 		t.Errorf("the held thread's rollout moved: %v", err)
 	}
 
-	turn.Process.Signal(os.Interrupt)
+	syscall.Kill(-turn.Process.Pid, syscall.SIGINT)
 	turn.Wait()
 	if running, err := H.RunningThere(m, id); err != nil || running {
 		t.Errorf("RunningThere once codex exec ended = %v, %v", running, err)
@@ -134,6 +138,10 @@ func TestContractCodexTrustCarriesToTheMovedCheckoutsRoot(t *testing.T) {
 	}
 	if trusted, err := H.Trusted(m, filepath.Join(to, "web")); err != nil || !trusted {
 		t.Errorf("Trusted in the moved checkout = %v, %v", trusted, err)
+	}
+	write(t, filepath.Join(dir, ".codex", "config.toml"), string(config)+"\n[projects."+`"`+filepath.Join(to, "web")+`"`+"]\ntrust_level = \"untrusted\"\n")
+	if trusted, err := H.Trusted(m, filepath.Join(to, "web")); err != nil || trusted {
+		t.Errorf("Trusted in a folder Codex distrusts in a trusted checkout = %v, %v", trusted, err)
 	}
 }
 

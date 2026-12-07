@@ -475,7 +475,7 @@ func TestACodexThreadMovesToAHostAndBackWithItsRolloutOnlyGrowing(t *testing.T) 
 		t.Fatalf("the thread wasn't resumed on the server; Rex windows %q", f.rexWindows())
 	}
 	got := f.read(filepath.Dir(there), filepath.Base(there))
-	if !strings.HasPrefix(got, sent) || !strings.Contains(got, harness.HandoffMarker) || !strings.Contains(got, `"cwd":"`+f.remote+`"`) {
+	if !strings.HasPrefix(got, sent) || !strings.Contains(got, harness.HandoffMarker) || strings.Contains(got, "project memory") || !strings.Contains(got, `"cwd":"`+f.remote+`"`) {
 		t.Errorf("the rollout on the server is\n%s", got)
 	}
 	if index := f.read(filepath.Join(server, ".codex"), "session_index.jsonl"); index != `{"id":"`+id+`","thread_name":"Fix the \"cart\""}`+"\n" {
@@ -553,7 +553,7 @@ func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
 	}{
 		{name: "busy", setup: func(f *fixture, rollout string) { f.codexDaemon(f.home, id) }, want: "is in the middle of a turn"},
 		{name: "held by its own process", setup: func(f *fixture, rollout string) { f.lockedByTest(f.home, id) }, want: "runs in a Codex process of its own on"},
-		{name: "longer on the server", setup: func(f *fixture, rollout string) {
+		{name: "a different copy on the server", setup: func(f *fixture, rollout string) {
 			idle(f, rollout)
 			f.codexThread(filepath.Join(f.home, "server"), id, f.remote, false)
 		}, want: "the copy of the session on fakehost has turns this one doesn't"},
@@ -562,6 +562,22 @@ func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
 			hook("turn-on-archive")(f, rollout)
 			f.write(filepath.Join(f.home, ".codex"), "unarchive-fails", "")
 		}, want: "unarchiving it there failed", calls: "archive " + id + "\nunarchive " + id + "\nunarchive " + id + "\nresume " + id, reopened: true},
+		{name: "a turn starts as it stops a thread a codex resume here shows, and unarchiving fails", setup: func(f *fixture, rollout string) {
+			hook("turn-on-archive")(f, rollout)
+			f.write(filepath.Join(f.home, ".codex"), "unarchive-fails", "")
+		}, progress: func(f *fixture, rollout string, step string) {
+			if step == "stop" {
+				f.write(filepath.Join(f.home, "tui"), "codex", "#!/bin/sh\ntrap exit TERM\nwhile :; do sleep 0.1; done\n")
+				os.Chmod(filepath.Join(f.home, "tui", "codex"), 0o755)
+				startProcess(f.t, exec.Command(filepath.Join(f.home, "tui", "codex"), "resume", id, "-C", f.local, "go on"))
+			}
+		}, want: "The session runs here again, so magi left it as it is", calls: "archive " + id + "\nunarchive " + id + "\nunarchive " + id},
+		{name: "archiving fails and Codex keeps the thread", setup: hook("archive-refused"), want: "and Codex still runs it there", calls: "archive " + id},
+		{name: "a compressed copy on the server", setup: func(f *fixture, rollout string) {
+			idle(f, rollout)
+			there := archivedRollout(strings.Replace(rollout, f.home, filepath.Join(f.home, "server"), 1))
+			f.write(filepath.Dir(there), filepath.Base(there)+".zst", "")
+		}, want: "the copy of the session on fakehost is one Codex compressed, which magi can't add to"},
 		{name: "archiving fails", setup: hook("archive-fails"), want: "though Codex closed it there first. The session was stopped for the move, so magi reopened it here in a Rex tab", calls: "archive " + id + "\nresume " + id, reopened: true},
 		{name: "reading the thread on the server fails", setup: func(f *fixture, rollout string) {
 			idle(f, rollout)
@@ -576,7 +592,7 @@ func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
 				f.write(filepath.Dir(rollout), filepath.Base(rollout), f.read(filepath.Dir(archivedRollout(rollout)), filepath.Base(rollout))+`{"type":"event_msg","payload":{"type":"user_message","message":"one more"}}`+"\n")
 				os.Remove(archivedRollout(rollout))
 			}
-		}, want: "the session was resumed there during the move, so magi left that copy as it is", calls: "archive " + id + "\nresume " + id, reopened: true},
+		}, want: "the session on %s was resumed during the move, so magi left it as it is", calls: "archive " + id + "\nresume " + id, reopened: true},
 		{name: "running here again during the move", setup: idle, progress: func(f *fixture, rollout string, step string) {
 			if step == "ports" {
 				f.codexDaemon(f.home, id)
@@ -601,7 +617,7 @@ func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
 			if want := strings.Replace(c.want, "%s", f.machine().Name(), 1); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("err = %v, want %q", err, want)
 			}
-			if got := f.read(filepath.Dir(rollout), filepath.Base(rollout)); c.progress == nil && !strings.HasPrefix(got, before) {
+			if got := f.read(filepath.Dir(rollout), filepath.Base(rollout)); !strings.HasPrefix(got, before) {
 				t.Errorf("the rollout here is\n%s", got)
 			}
 			if f.read(filepath.Dir(there), filepath.Base(there)) != onServer {
@@ -652,7 +668,7 @@ func (f *fixture) lockedByTest(home, id string) {
 	}
 }
 
-func TestACodexThreadNoProcessHoldsMovesWithoutThisMachinesSSHAgent(t *testing.T) {
+func TestACodexThreadNoProcessHoldsMovesItsWholeLinesWithoutThisMachinesSSHAgent(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()
 	f.codexHost()

@@ -62,7 +62,8 @@ func (Harness) AsksToTrustHooks() bool { return true }
 func (Harness) SessionEnv() bool { return false }
 
 // UntestedFailsSetup is false: setup only warns about a Codex version magi
-// wasn't tested with.
+// wasn't tested with, since magi still shows its threads and delegates to
+// it. Moving a thread with that version is refused all the same.
 func (Harness) UntestedFailsSetup() bool { return false }
 
 // Version reads the version codex --version prints on m.

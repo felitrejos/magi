@@ -90,7 +90,7 @@ func TestAnUntestedVersionFailsSetupOnlyForAnAgentMagiMoves(t *testing.T) {
 	r := testedRange{Min: "0.174.0", Max: "0.174.9"}
 	for h, want := range map[harness.Harness]string{
 		claude.H: "  ✗ server has Claude Code 0.175.0, which hasn't passed",
-		codex.H:  "  ! Codex 0.175.0 on server isn't a version magi was tested with\n      magi still shows its sessions\n",
+		codex.H:  "  ! Codex 0.175.0 on server isn't a version magi was tested with\n      magi still shows its sessions and delegates to it, but doesn't move them until then\n",
 	} {
 		var out strings.Builder
 		c := checks{out: &out}
