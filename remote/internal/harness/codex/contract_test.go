@@ -136,3 +136,10 @@ func TestContractCodexTrustCarriesToTheMovedCheckoutsRoot(t *testing.T) {
 		t.Errorf("Trusted in the moved checkout = %v, %v", trusted, err)
 	}
 }
+
+func TestContractCodexReportsNoDaemonWhereNoneRuns(t *testing.T) {
+	m, _ := contractHome(t)
+	if versions, err := H.ServerVersions(m); err != nil || versions != nil {
+		t.Errorf("ServerVersions with no daemon = %q, %v", versions, err)
+	}
+}

@@ -43,6 +43,8 @@ func (c fakeCodex) run(args []string, own bool) error {
 	switch {
 	case len(args) == 0:
 		return errors.New("the fake codex takes a command")
+	case len(args) == 3 && args[0] == "app-server" && args[1] == "daemon" && args[2] == "version":
+		return c.daemonVersion()
 	case slices.Contains(args, "app-server") && slices.Contains(args, "--managed-daemon"):
 		return c.daemon(args[slices.Index(args, "--managed-daemon")+1:])
 	case slices.Contains(args, "app-server"):
@@ -94,6 +96,26 @@ func (c fakeCodex) rollout(folder, id string) string {
 
 func (c fakeCodex) lockPath(id string) string {
 	return filepath.Join(c.dir, "thread-writer-locks", id+".lock")
+}
+
+func (c fakeCodex) daemonVersion() error {
+	if exists(c.dir, "fake-daemon-fails") {
+		return errors.New("Error: timed out probing app-server control socket")
+	}
+	version, err := os.ReadFile(filepath.Join(c.dir, "fake-daemon-version"))
+	if err != nil {
+		daemons, _ := os.ReadDir(filepath.Join(c.dir, "fake-daemons"))
+		if len(daemons) == 0 {
+			return fmt.Errorf("Error: failed to connect to %s\n\nCaused by:\n    No such file or directory (os error 2)", filepath.Join(c.dir, "app-server-control", "app-server-control.sock"))
+		}
+		version = []byte(os.Getenv("MAGI_FAKE_CODEX_VERSION"))
+	}
+	managed, err := os.ReadFile(filepath.Join(c.dir, "fake-managed-version"))
+	if err != nil {
+		managed = version
+	}
+	fmt.Fprintln(os.Stderr, "WARNING: failed to clean up stale arg0 temp dirs")
+	return json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "running", "appServerVersion": string(version) + "-alpha.2", "managedCodexVersion": string(managed)})
 }
 
 func (c fakeCodex) daemonPath(id string) string {

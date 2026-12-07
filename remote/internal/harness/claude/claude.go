@@ -253,6 +253,10 @@ func (Harness) SessionEnv() bool { return true }
 // version it was tested with.
 func (Harness) UntestedFailsSetup() bool { return true }
 
+// ServerVersions are none: Claude Code runs each session in its own
+// process.
+func (Harness) ServerVersions(sh.Machine) ([]string, error) { return nil, nil }
+
 // Version reads the version claude --version prints on m.
 func (h Harness) Version(m sh.Machine) (string, error) {
 	return harness.ProgramVersion(h, m, versionPattern)

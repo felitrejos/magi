@@ -112,7 +112,7 @@ func (r testedRange) refuse(product, where, version string) error {
 	return nil
 }
 
-func refuseUntested(h harness.Harness, machines ...sh.Machine) error {
+func refuseUntested(h harness.Mover, machines ...sh.Machine) error {
 	tested, err := loadTested()
 	if err != nil {
 		return fmt.Errorf("reading which versions magi was tested with failed: %w", err)
@@ -127,6 +127,15 @@ func refuseUntested(h harness.Harness, machines ...sh.Machine) error {
 		}
 		if err := tested[h.Name()].refuse(h.Product(), m.Name(), version); err != nil {
 			return err
+		}
+		servers, err := h.ServerVersions(m)
+		if err != nil {
+			return fmt.Errorf("reading the version of %s's background server on %s failed: %w", h.Product(), m.Name(), err)
+		}
+		for _, server := range servers {
+			if err := tested[h.Name()].refuse(h.Product()+"'s background server", m.Name(), server); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

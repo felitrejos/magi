@@ -275,6 +275,11 @@ type Delegator interface {
 // A Mover is a Harness whose sessions magi can move and resume.
 type Mover interface {
 	Harness
+	// ServerVersions are the versions of the background server that runs
+	// the agent's sessions on m, which can update itself apart from the
+	// agent's command: the one running and the one it would restart into.
+	// There are none when the agent has no such server or none runs there.
+	ServerVersions(m sh.Machine) ([]string, error)
 	// RunningThere reports whether anything on m runs session id,
 	// including a process that is still starting it.
 	RunningThere(m sh.Machine, id string) (bool, error)

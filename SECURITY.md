@@ -634,8 +634,12 @@ rename, readable only by you.
 - Before a move, magi runs `claude --version` or `codex --version`, for
   the session's agent, on both machines and refuses a version that is
   older than it supports, known to fail, or newer than the newest its
-  tests passed with. `setup_machine` also runs `codex --version` where
-  Codex is installed, and only warns about a version outside its range.
+  tests passed with. Where Codex's background server runs, magi also
+  checks its version and the version it would restart into, with
+  `codex app-server daemon version`, which starts no server. A stopped
+  server isn't checked, and the move may start it.
+  `setup_machine` also runs `codex --version` where Codex is installed,
+  and only warns about a version outside its range.
 - The list is `remote/tested.json` on `main`. magi downloads it over HTTPS
   when its copy in `~/.magi` is more than an hour old.
 - Someone who could change the list could block your moves or let an

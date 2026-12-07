@@ -506,6 +506,31 @@ func TestACodexThreadMovesToAHostAndBackWithItsRolloutOnlyGrowing(t *testing.T) 
 	}
 }
 
+func TestACodexMoveIsRefusedUnlessCodexsDaemonThereIsTested(t *testing.T) {
+	for _, c := range []struct{ name, file, want string }{
+		{"running an untested version", "fake-daemon-version", "fakehost has Codex's background server 9.9.9, which hasn't passed magi's nightly tests yet"},
+		{"restarting into an untested version", "fake-managed-version", "fakehost has Codex's background server 9.9.9, which hasn't passed magi's nightly tests yet"},
+		{"not answering", "fake-daemon-fails", "reading the version of Codex's background server on fakehost failed: on fakehost: Error: timed out probing app-server control socket"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			server := f.serverHome()
+			f.codexHost()
+			f.clone(f.remote)
+			id := "01a24d85-2721-7c92-886e-359cffbaaa4f"
+			f.idleCodexThread(f.home, id, f.local)
+			f.codexDaemon(server, "01a24d85-2721-7c92-886e-359cffbaaa50")
+			f.write(filepath.Join(server, ".codex"), c.file, "9.9.9")
+			if text, failed := f.moveSession(id, "server"); !failed || !strings.Contains(text, c.want) {
+				t.Errorf("move_session:\n%s", text)
+			}
+			if calls := f.codexCalls(f.home); calls != "" {
+				t.Errorf("codex calls here:\n%s\nwant none", calls)
+			}
+		})
+	}
+}
+
 func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
 	id := "01a24d85-2721-7c92-886e-359cffbaaa4c"
 	idle := func(f *fixture, rollout string) {

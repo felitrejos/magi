@@ -3,6 +3,7 @@ package codex
 import (
 	"bytes"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -36,6 +37,7 @@ retire) codex_retire "$@" ;;
 unretire) codex_unretire "$@" ;;
 turns) codex_turns "$@" ;;
 root) codex_root "$1" ;;
+server-version) codex_server_version "$1" ;;
 esac`
 )
 
@@ -45,6 +47,33 @@ const (
 	exitArchiveFailed   = 13
 	exitUnarchiveFailed = 14
 )
+
+// ServerVersions are the versions of Codex's daemon on m, which runs
+// threads opened in Codex's terminal UI and updates itself apart from the
+// codex command: the one running and the one it would restart into. There
+// are none when no daemon runs there. Codex can't say which version a
+// stopped daemon would start as without starting it.
+func (Harness) ServerVersions(m sh.Machine) ([]string, error) {
+	out, err := sh.Run(m, moves, "server-version", program(m))
+	out = bytes.TrimSpace(out)
+	if err != nil || len(out) == 0 {
+		return nil, err
+	}
+	var daemon struct {
+		AppServerVersion    string `json:"appServerVersion"`
+		ManagedCodexVersion string `json:"managedCodexVersion"`
+	}
+	err = json.Unmarshal(out[bytes.LastIndexByte(out, '\n')+1:], &daemon)
+	running := versionPattern.FindString(daemon.AppServerVersion)
+	if err != nil || running == "" {
+		return nil, fmt.Errorf("codex app-server daemon version printed no version: %q", out)
+	}
+	versions := []string{running}
+	if next := versionPattern.FindString(daemon.ManagedCodexVersion); next != "" && next != running {
+		versions = append(versions, next)
+	}
+	return versions, nil
+}
 
 // RunningThere reports whether a process on m holds thread id, or a
 // codex resume of it is still starting there.

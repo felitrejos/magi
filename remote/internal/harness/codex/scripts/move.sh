@@ -137,6 +137,16 @@ codex_unretire() {
   if [ -f "$(codex_live_path "$3")" ] || [ ! -f "$(codex_archived_path "$3")" ]; then return; fi
   "$1" unarchive "$2" > /dev/null
 }
+codex_server_version() {
+  if codex_server=$("$1" app-server daemon version 2>&1); then
+    printf '%s\n' "$codex_server"
+    return
+  fi
+  case $codex_server in
+    *'failed to connect to '*) ;;
+    *) printf '%s\n' "$codex_server" >&2; return 1 ;;
+  esac
+}
 codex_turns() {
   codex_file=$(codex_located "$1")
   if [ -z "$codex_file" ]; then
