@@ -296,14 +296,15 @@ func applyChanges(local *sh.Local, t *Task, o *Outcome) {
 
 func (t *Task) removeCopy(r *sh.Remote) error {
 	var cleanErr error
-	if t.Kind == kindDelegate && t.Dir == taskDir(r, t.ID) && strings.HasPrefix(t.RunDir, t.Dir+"/") {
+	ours := t.Dir == taskDir(r, t.ID)
+	if t.Kind == kindDelegate && ours && strings.HasPrefix(t.RunDir, t.Dir+"/") {
 		if d, err := t.delegator(); err == nil {
 			if err := d.CleanTask(r, t.RunDir, t.Session); err != nil {
 				cleanErr = fmt.Errorf("removing its session history on %s failed: %w", t.Host, err)
 			}
 		}
 	}
-	if t.Kind == kindSession {
+	if t.Kind == kindSession && ours && strings.HasPrefix(t.trustedDir(), t.Dir+"/") {
 		if c, err := clientNamed(t.agent()); err == nil {
 			if err := c.ForgetCopy(r, t.trustedDir()); err != nil {
 				cleanErr = fmt.Errorf("removing %s's trust in its copy on %s failed: %w", c.Product(), t.Host, err)

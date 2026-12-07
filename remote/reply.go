@@ -24,7 +24,7 @@ func (t *Task) delegateCommand(m sh.Machine, setup string) ([]string, error) {
 	return append(command, d.Delegate(m, t.Session, addDir, t.Args)...), nil
 }
 
-func replyTask(ctx context.Context, from harness.Client, id, message string) (*started, error) {
+func replyTask(ctx context.Context, id, message string) (*started, error) {
 	if strings.TrimSpace(message) == "" {
 		return nil, errors.New("message is empty")
 	}
@@ -82,7 +82,7 @@ func replyTask(ctx context.Context, from harness.Client, id, message string) (*s
 		return nil, err
 	}
 	res := &started{}
-	agent, note, err := wantAgent(local, r, host, t.Host, t.Dir, from)
+	agent, note, err := wantAgent(local, r, host, t.Host, t.Dir)
 	if err != nil {
 		return nil, err
 	}

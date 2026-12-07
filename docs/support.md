@@ -18,9 +18,10 @@ Release builds exist for macOS and Linux on arm64 and amd64. The
 [README](../README.md#install) lists what each machine needs. magi accepts
 the Claude Code versions in `remote/tested.json`, from the oldest
 supported to the newest the nightly passed with, and the same for Codex.
-The nightly has no Codex login, so `TestCodexDelegateNamesItsThreadAndContinuesIt`
-runs by hand with a logged-in Codex (`go test -tags contract -run
-TestCodexDelegate` in `remote/`) when the Codex range rises.
+The nightly has no Codex login, so it raises the Codex range on the
+contract tests that need no model. `TestCodexDelegateNamesItsThreadAndContinuesIt`
+needs one and runs by hand with a logged-in Codex (`go test -tags
+contract -run TestCodexDelegate` in `remote/`).
 `setup_machine` warns about a Codex outside that range without refusing
 it.
 
@@ -150,8 +151,10 @@ network, and before the lists. It hasn't been measured since.
 - For a thread in Codex's terminal UI, magi runs under Codex's shared
   daemon and gets the environment of the terminal that started it. An
   SSH agent from a terminal that's gone doesn't answer, and magi says so
-  when `ssh` fails. Work sent from Codex never gets this machine's SSH
-  agent forwarded, even with `forward_ssh_agent`.
+  when `ssh` fails; `codex app-server daemon stop`, then starting Codex
+  from a terminal whose agent works, fixes it. magi under Codex never
+  forwards this machine's SSH agent, for work it sends or sessions it
+  moves, even with `forward_ssh_agent`.
 - A session `session_elsewhere` starts from Codex has no Remote Control
   link, and asks once to trust each new copy of the project. It may not
   come back after Rex restarts. A delegated Codex's commands have no network

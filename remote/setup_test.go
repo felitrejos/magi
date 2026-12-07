@@ -379,6 +379,8 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 		}
 	}
 	writes := f.read(server, "codex-writes")
+	other := `[{"name":"other","enabled":true,"transport":{"type":"stdio","command":"other","args":[],"env_vars":["HOME",{"name":"TOKEN","source":"remote"}]},"tool_timeout_sec":60.0},`
+	f.write(server, "codex-mcp.json", strings.Replace(f.read(server, "codex-mcp.json"), "[", other, 1))
 	setUpAgain := func() string {
 		t.Helper()
 		text, failed := f.call("setup_machine", map[string]any{"host": "server"})
@@ -388,7 +390,7 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 		return text
 	}
 	if text := setUpAgain(); strings.Contains(text, "Registered") || f.read(server, "codex-writes") != writes {
-		t.Errorf("setting up again rewrote an unchanged entry:\n%s", text)
+		t.Errorf("setting up again, next to a server whose variables Codex takes from elsewhere, rewrote an unchanged entry:\n%s", text)
 	}
 	f.write(server, "codex-mcp.json", strings.Replace(f.read(server, "codex-mcp.json"), "900.0", "300.0", 1))
 	if text := setUpAgain(); !strings.Contains(text, "Registered magi as an MCP server in Codex's config on fakehost") || !strings.Contains(f.read(server, "codex-mcp.json"), "900.0") {

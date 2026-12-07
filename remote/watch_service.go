@@ -136,6 +136,20 @@ func uninstall() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		return "", err
+	}
+	var notes []string
+	for _, c := range clientsOn(local) {
+		note, err := c.Uninstall(local)
+		if err != nil {
+			return "", err
+		}
+		if note != "" {
+			notes = append(notes, note)
+		}
+	}
 	if runtime.GOOS == "darwin" {
 		exec.Command("launchctl", "bootout", launchdDomain()+"/"+watchService).Run()
 	} else {
@@ -153,23 +167,11 @@ func uninstall() (string, error) {
 			return "", err
 		}
 	}
-	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		return "", err
-	}
 	if err := stopAgents(local); err != nil {
 		return "", err
 	}
 	if runtime.GOOS != "darwin" {
 		exec.Command("systemctl", "--user", "daemon-reload").Run()
-	}
-	var notes []string
-	for _, c := range clientsOn(local) {
-		note, err := c.Uninstall(local)
-		if err != nil {
-			return "", err
-		}
-		notes = append(notes, note)
 	}
 	if err := os.RemoveAll(bin); err != nil {
 		return "", err

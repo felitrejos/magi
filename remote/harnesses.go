@@ -25,29 +25,25 @@ func harnessNamed(name string) (harness.Harness, bool) {
 }
 
 func delegatorNamed(name string) (harness.Delegator, error) {
-	var names []string
-	for _, h := range harnesses {
-		if d, ok := h.(harness.Delegator); ok {
-			if h.Name() == name {
-				return d, nil
-			}
-			names = append(names, h.Name())
-		}
-	}
-	return nil, fmt.Errorf("agent %q isn't one magi delegates to; use %s", name, strings.Join(names, " or "))
+	return named[harness.Delegator](name, "isn't one magi delegates to")
 }
 
 func clientNamed(name string) (harness.Client, error) {
+	return named[harness.Client](name, "doesn't run magi's tools")
+}
+
+func named[T harness.Harness](name, refusal string) (T, error) {
 	var names []string
 	for _, h := range harnesses {
-		if c, ok := h.(harness.Client); ok {
+		if t, ok := h.(T); ok {
 			if h.Name() == name {
-				return c, nil
+				return t, nil
 			}
 			names = append(names, h.Name())
 		}
 	}
-	return nil, fmt.Errorf("agent %q doesn't run magi's tools; use %s", name, strings.Join(names, " or "))
+	var none T
+	return none, fmt.Errorf("agent %q %s; use %s", name, refusal, strings.Join(names, " or "))
 }
 
 func agentsOn(m sh.Machine) []harness.Harness {

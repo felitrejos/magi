@@ -242,7 +242,7 @@ func NewRemote(ctx context.Context, ssh string, programs map[string]string) (*Re
 	}
 	home, err := Run(r, `printf '%s' "$HOME"`)
 	if err != nil {
-		return nil, errors.Join(err, deadAgent())
+		return nil, errors.Join(err, deadAgent(ctx))
 	}
 	r.home, r.programs = string(home), map[string]string{}
 	for name, program := range programs {
@@ -251,16 +251,18 @@ func NewRemote(ctx context.Context, ssh string, programs map[string]string) (*Re
 	return r, nil
 }
 
-func deadAgent() error {
+func deadAgent(ctx context.Context) error {
 	sock := os.Getenv("SSH_AUTH_SOCK")
 	if sock == "" {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	var exit *exec.ExitError
-	if err := exec.Command("ssh-add", "-l").Run(); !errors.As(err, &exit) || exit.ExitCode() != 2 {
+	if err := exec.CommandContext(ctx, "ssh-add", "-l").Run(); !errors.As(err, &exit) || exit.ExitCode() != 2 {
 		return nil
 	}
-	return fmt.Errorf("the SSH agent at %s doesn't answer. Under Codex, magi gets the agent of the terminal that started Codex's daemon: the user can stop the daemon with codex app-server daemon stop, then start Codex again from a terminal whose agent works", sock)
+	return fmt.Errorf("the SSH agent at %s doesn't answer, so ssh can't use the keys it holds", sock)
 }
 
 func (r *Remote) Name() string               { return r.host }

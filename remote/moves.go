@@ -368,7 +368,9 @@ func followMoved(here sh.Machine, f forwardRecord, group string, agent bool) (fo
 		}
 	}
 	if agent {
-		if note := agentWhileFollowed(here, f.Host, f.RexSession, group, f.Session); note != "" {
+		if note := agentKept(f.Host); note != "" {
+			notes = append(notes, note)
+		} else if note := agentWhileFollowed(here, f.Host, f.RexSession, group, f.Session); note != "" {
 			notes = append(notes, note)
 		}
 	}

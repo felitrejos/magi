@@ -15,14 +15,13 @@ var _ harness.Client = H
 // server, the c.Parent of every call.
 func (h Harness) Caller(m sh.Machine, c harness.Call) (harness.Session, error) {
 	sessions, err := h.Live(m)
+	if i := slices.IndexFunc(sessions, func(s harness.Session) bool { return s.PID == c.Parent }); i >= 0 {
+		return sessions[i], nil
+	}
 	if err != nil {
 		return harness.Session{}, err
 	}
-	i := slices.IndexFunc(sessions, func(s harness.Session) bool { return s.PID == c.Parent })
-	if i < 0 {
-		return harness.Session{}, fmt.Errorf("%w with process %d on %s", harness.ErrNoSession, c.Parent, m.Name())
-	}
-	return sessions[i], nil
+	return harness.Session{}, fmt.Errorf("%w with process %d on %s", harness.ErrNoSession, c.Parent, m.Name())
 }
 
 // Folder is the project folder Claude Code gives its MCP servers in

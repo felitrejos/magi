@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
@@ -87,18 +88,27 @@ func TestTasksOnAHostThatGetsTheSSHAgentShareOneForwardUntilTheLastIsCollected(t
 	}
 }
 
-func TestWorkCodexSendsNeverGetsThisMachinesSSHAgent(t *testing.T) {
+func TestMagiUnderCodexNeverForwardsThisMachinesSSHAgent(t *testing.T) {
 	f := newFixture(t)
 	f.agentHost("31")
+	keepAgentUnder(codex.H)
+	t.Cleanup(func() { keepAgentUnder(claude.H) })
 	s := f.task(TaskSpec{Kind: kindRun, Command: "true", From: codex.H})
-	if notes := strings.Join(s.Notes, "\n"); !strings.Contains(notes, "this machine's SSH agent isn't forwarded to server for work Codex sends") {
-		t.Errorf("notes = %q", notes)
-	}
-	if agents, calls := f.agentForwards(), f.read(f.rexState(), "calls"); len(agents) > 0 || strings.Contains(calls, "forward ls") {
-		t.Errorf("agent forwards = %q; Rex calls:\n%s", agents, calls)
-	}
 	if r := f.waitForTask(s.Task.ID); r.State.State != "done" {
 		t.Errorf("the task ended %+v", r.State)
+	}
+	m := f.handoffToServer("0f0f0f0f-1111-2222-3333-999999999993")
+	m.Host.ForwardAgent = true
+	res := f.moved(m)
+	want := "magi under Codex doesn't forward this machine's SSH agent to server"
+	if notes := strings.Join(s.Notes, "\n"); !strings.Contains(notes, want) {
+		t.Errorf("the task's notes = %q", notes)
+	}
+	if notes := res.Noted(); !strings.Contains(notes, want) {
+		t.Errorf("the move's notes = %q", notes)
+	}
+	if agents, calls := f.agentForwards(), f.read(f.rexState(), "calls"); len(agents) > 0 || strings.Contains(calls, "ssh-agent") {
+		t.Errorf("agent forwards = %q; Rex calls:\n%s", agents, calls)
 	}
 }
 

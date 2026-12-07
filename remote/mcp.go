@@ -50,7 +50,7 @@ type runInput struct {
 type delegateInput struct {
 	Task string `json:"task" jsonschema:"a self-contained brief, since the remote agent doesn't see this conversation and can't ask questions: the goal, the relevant files and what you already know about them, constraints, how to check the work, and what done looks like"`
 	whereInput
-	Agent          string   `json:"agent,omitempty" jsonschema:"the agent that runs the task: claude (Claude Code, the default) or codex (Codex), when the user asks for one"`
+	Agent          string   `json:"agent,omitempty" jsonschema:"the agent that runs the task, when the user asks for one: claude (Claude Code) or codex (Codex); left out, it is the agent you are"`
 	AllowedTools   []string `json:"allowed_tools,omitempty" jsonschema:"Claude only: extra permission rules the remote Claude may use without asking, for example Bash(go test:*) or Bash(npm run lint); only what the user agreed to. When the task revolves around one tool, grant the whole tool, such as Bash(docker:*), rather than a few of its subcommands, or the remote Claude gets stuck on the first one you didn't list"`
 	PermissionMode string   `json:"permission_mode,omitempty" jsonschema:"Claude only: acceptEdits (default: read and edit files in its copy), dontAsk (only what allowed_tools and that machine's settings allow) or auto (Claude Code's auto mode, which reviews each action)"`
 	Model          string   `json:"model,omitempty" jsonschema:"model for the remote agent, such as sonnet or opus for Claude, or a Codex model; leave out for that machine's default"`
@@ -370,7 +370,7 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: &no},
 		Description: `Send a follow-up to a delegated agent once its last turn has finished, for example "now also fix the lint errors". It resumes the same session in the same copy on the same machine, so it keeps everything it knew and did; the follow-up runs as a new turn of the same task, with the same permissions. Returns at once; then ` + w.task("<task id>") + `, and collect it with task_result, which returns its new message and applies that turn's changes the same way. It isn't sent when that machine's budget has no room. Tell the user what you're asking it before you send it.`,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in replyInput) (string, error) {
-		s, err := replyTask(ctx, agent, in.TaskID, in.Message)
+		s, err := replyTask(ctx, in.TaskID, in.Message)
 		if err != nil {
 			return "", err
 		}
@@ -404,6 +404,7 @@ func delegated() bool {
 }
 
 func serveMCP(ctx context.Context, transport mcp.Transport, agent harness.Client) error {
+	keepAgentUnder(agent)
 	if !delegated() {
 		go func() {
 			sweepMoves()

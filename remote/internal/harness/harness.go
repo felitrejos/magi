@@ -166,8 +166,9 @@ type Client interface {
 	// Uninstall removes magi from the agent on m as far as magi can, and
 	// says what is left for the user to do.
 	Uninstall(m sh.Machine) (string, error)
-	// Caller is the session on m that made the call c. It wraps
-	// ErrNoSession when the call doesn't say which session made it.
+	// Caller is the session on m that made the call c, even when other
+	// sessions there can't be read. It wraps ErrNoSession when the call
+	// doesn't say which session made it, or that session isn't running.
 	Caller(m sh.Machine, c Call) (Session, error)
 	// Folder is the project folder of the sessions this MCP server serves,
 	// for tools given no folder.

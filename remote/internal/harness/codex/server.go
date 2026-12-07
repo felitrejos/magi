@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
@@ -43,16 +44,11 @@ const serverKey = "mcp_servers.magi"
 type server struct {
 	Enabled   bool `json:"enabled"`
 	Transport struct {
-		Command string   `json:"command"`
-		Args    []string `json:"args"`
-		EnvVars []string `json:"env_vars"`
+		Command string            `json:"command"`
+		Args    []string          `json:"args"`
+		EnvVars []json.RawMessage `json:"env_vars"`
 	} `json:"transport"`
 	ToolTimeoutSec float64 `json:"tool_timeout_sec"`
-}
-
-type listed struct {
-	Name string `json:"name"`
-	server
 }
 
 type entry struct {
@@ -67,7 +63,13 @@ func wanted(m sh.Machine) entry {
 }
 
 func (s server) is(e entry) bool {
-	return s.Transport.Command == e.Command && slices.Equal(s.Transport.Args, e.Args) && slices.Equal(s.Transport.EnvVars, e.EnvVars) && s.ToolTimeoutSec == float64(e.ToolTimeoutSec)
+	names := make([]string, len(s.Transport.EnvVars))
+	for i, v := range s.Transport.EnvVars {
+		if json.Unmarshal(v, &names[i]) != nil {
+			return false
+		}
+	}
+	return s.Transport.Command == e.Command && slices.Equal(s.Transport.Args, e.Args) && slices.Equal(names, e.EnvVars) && s.ToolTimeoutSec == float64(e.ToolTimeoutSec)
 }
 
 func registered(m sh.Machine) (server, bool, error) {
@@ -75,15 +77,27 @@ func registered(m sh.Machine) (server, bool, error) {
 	if err != nil {
 		return server{}, false, err
 	}
-	var servers []listed
+	var servers []json.RawMessage
 	if err := json.Unmarshal(out, &servers); err != nil {
 		return server{}, false, fmt.Errorf("read Codex's MCP servers on %s: %w", m.Name(), err)
 	}
-	i := slices.IndexFunc(servers, func(s listed) bool { return s.Name == "magi" })
-	if i < 0 {
-		return server{}, false, nil
+	for _, raw := range servers {
+		var s struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return server{}, false, fmt.Errorf("read Codex's MCP servers on %s: %w", m.Name(), err)
+		}
+		if s.Name != "magi" {
+			continue
+		}
+		var magi server
+		if err := json.Unmarshal(raw, &magi); err != nil {
+			return server{}, false, fmt.Errorf("read magi's entry among Codex's MCP servers on %s: %w", m.Name(), err)
+		}
+		return magi, true, nil
 	}
-	return servers[i].server, true, nil
+	return server{}, false, nil
 }
 
 // Install installs magi's binary at version on m, then registers it in
@@ -133,6 +147,9 @@ func (Harness) Check(m sh.Machine) (string, error) {
 
 // Uninstall removes magi from Codex's MCP servers on m.
 func (Harness) Uninstall(m sh.Machine) (string, error) {
+	if _, found, err := registered(m); err != nil || !found {
+		return "", err
+	}
 	if _, err := sh.Run(m, `"$1" mcp remove magi >/dev/null`, program(m)); err != nil {
 		return "", err
 	}
@@ -147,14 +164,13 @@ func (h Harness) Caller(m sh.Machine, c harness.Call) (harness.Session, error) {
 		return harness.Session{}, fmt.Errorf("%w: the call names no Codex thread", harness.ErrNoSession)
 	}
 	sessions, err := h.Live(m)
+	if i := slices.IndexFunc(sessions, func(s harness.Session) bool { return s.ID == id }); i >= 0 {
+		return sessions[i], nil
+	}
 	if err != nil {
 		return harness.Session{}, err
 	}
-	i := slices.IndexFunc(sessions, func(s harness.Session) bool { return s.ID == id })
-	if i < 0 {
-		return harness.Session{}, fmt.Errorf("%w: thread %s isn't running on %s", harness.ErrNoSession, id, m.Name())
-	}
-	return sessions[i], nil
+	return harness.Session{}, fmt.Errorf("%w: thread %s isn't running on %s", harness.ErrNoSession, id, m.Name())
 }
 
 // Folder is magi's own folder: Codex starts magi's MCP server in the
@@ -181,9 +197,24 @@ func (Harness) TrustNote(sh.Machine, string) (string, error) {
 }
 
 // ForgetCopy removes dir's entry, the user's answer to Codex's trust
-// question, from Codex's config on m.
+// question, from Codex's config on m. Codex keys that answer by the
+// folder's path with symlinks resolved, so dir must still exist.
 func (Harness) ForgetCopy(m sh.Machine, dir string) error {
-	return writeConfig(m, configEdit{KeyPath: "projects." + quoteKey(dir), Value: nil, MergeStrategy: "replace"})
+	out, err := sh.Run(m, `cd -- "$1" && pwd -P`, dir)
+	if err != nil {
+		return err
+	}
+	edits := []configEdit{forget(dir)}
+	if physical := strings.TrimSuffix(string(out), "\n"); physical != dir {
+		edits = append(edits, forget(physical))
+	}
+	return writeConfig(m, edits...)
+}
+
+var keyQuote = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+
+func forget(dir string) configEdit {
+	return configEdit{KeyPath: `projects."` + keyQuote.Replace(dir) + `"`, MergeStrategy: "replace"}
 }
 
 // ShellRunsMagi is false: Codex's sandbox hides ~/.magi from its shell.
@@ -192,11 +223,6 @@ func (Harness) ShellRunsMagi() bool { return false }
 // SessionEnv is false: Codex starts magi's MCP server from the process
 // hosting the thread, which for a TUI thread is Codex's shared daemon.
 func (Harness) SessionEnv() bool { return false }
-
-func quoteKey(key string) string {
-	quoted, _ := json.Marshal(key)
-	return string(quoted)
-}
 
 type configEdit struct {
 	KeyPath       string `json:"keyPath"`

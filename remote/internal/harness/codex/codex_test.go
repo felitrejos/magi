@@ -2,6 +2,7 @@ package codex
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -107,6 +108,12 @@ func TestLiveListsTheThreadsItCanReadAndSaysWhichItCant(t *testing.T) {
 	sessions, err := H.Live(local(t))
 	if len(sessions) != 1 || sessions[0].ID != running || err == nil || !strings.Contains(err.Error(), stopped) {
 		t.Fatalf("Live listed %+v with %v, want the readable thread and an error naming the other", sessions, err)
+	}
+	if s, err := H.Caller(local(t), harness.Call{Meta: map[string]any{"threadId": running}}); err != nil || s.ID != running {
+		t.Errorf("Caller = %+v, %v, want the readable thread despite the other", s, err)
+	}
+	if _, err := H.Caller(local(t), harness.Call{Meta: map[string]any{"threadId": stopped}}); err == nil || errors.Is(err, harness.ErrNoSession) {
+		t.Errorf("Caller of the unreadable thread = %v, want why it couldn't be read", err)
 	}
 }
 
@@ -300,5 +307,42 @@ func TestCleaningATaskDeletesOnlyAThreadThatRanInItsCopy(t *testing.T) {
 	got, _ := os.ReadFile(calls)
 	if want := "delete\n" + running + "\n--force\n"; string(got) != want {
 		t.Errorf("codex ran with %q, want only %q", got, want)
+	}
+}
+
+func TestForgettingACopyRemovesCodexsTrustInItUnderEitherSpelling(t *testing.T) {
+	copy := filepath.Join(t.TempDir(), `R&D "a" b`)
+	if err := os.Mkdir(copy, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	physical, err := filepath.EvalSymlinks(copy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, writes := t.TempDir(), filepath.Join(t.TempDir(), "writes")
+	write(t, filepath.Join(bin, "codex"), "#!/bin/sh\nread -r _\nprintf '{\"id\":1,\"result\":{}}\\n'\nread -r w\nprintf '%s\\n' \"$w\" > '"+writes+"'\nprintf '{\"id\":2,\"result\":{\"status\":\"ok\"}}\\n'\n")
+	if err := os.Chmod(filepath.Join(bin, "codex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	if err := H.ForgetCopy(local(t), copy); err != nil {
+		t.Fatal(err)
+	}
+	var request struct {
+		Params struct {
+			Edits []configEdit `json:"edits"`
+		} `json:"params"`
+	}
+	got, _ := os.ReadFile(writes)
+	if err := json.Unmarshal(got, &request); err != nil {
+		t.Fatalf("the write %s: %v", got, err)
+	}
+	quote := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+	for _, dir := range []string{copy, physical} {
+		want := configEdit{KeyPath: `projects."` + quote.Replace(dir) + `"`, MergeStrategy: "replace"}
+		if !slices.Contains(request.Params.Edits, want) {
+			t.Errorf("the edits %+v lack %+v", request.Params.Edits, want)
+		}
 	}
 }

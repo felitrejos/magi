@@ -58,7 +58,7 @@ func TestWorkSentFromACodexThreadIsLabelledAndFollowedWithTaskStatus(t *testing.
 	}
 }
 
-func TestACodexCallerDelegatesToCodexUnlessItNamesAnotherAgent(t *testing.T) {
+func TestACodexCallerDelegatesToCodexByDefault(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	f.tool("codex", fakeDelegateCodex)

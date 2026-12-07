@@ -39,10 +39,13 @@ shell script every hook and tool goes through.
   version runs and where it and the menu bar app download from, `file://`
   included.
 - Codex has no plugin, so for Codex the same launcher runs from setup or
-  from `magi install codex`. It keeps a magi in `~/.magi/bin` that is
-  the same version or newer, and otherwise downloads and checks the
-  release as above, then points `~/.magi/bin/magi` at it. Setup never
-  passes `MAGI_RELEASE_URL` to another machine.
+  from `magi install codex`. They keep a magi in `~/.magi/bin` that is
+  the same version or newer, and otherwise download and check the
+  release as above, then point `~/.magi/bin/magi` at it. The launcher
+  itself points `~/.magi/bin/magi` at each version it downloads, so on a
+  machine with both agents, Codex runs the version Claude Code's plugin
+  last downloaded, older or not. Setup never passes `MAGI_RELEASE_URL`
+  to another machine.
 
 Release builds come from GitHub Actions, with actions pinned to commit
 hashes, when a `v*` tag is pushed. A release publishes only after the
@@ -122,9 +125,10 @@ to 10 seconds for the forward to connect before it starts. If Rex
 restarts here, the forward stops until the next task or move into
 that project's Rex session there starts it again; magi doesn't
 restart it on its own. `uninstall` stops every agent forward.
-Work sent from Codex never gets the agent forwarded, even with
-`forward_ssh_agent` on, since magi under Codex may hold an agent that
-isn't the session's, as "magi inside Codex" below explains.
+magi under Codex never forwards the agent, for work it sends or
+sessions it moves, even with `forward_ssh_agent` on, since it may hold
+an agent that isn't the session's, as "magi inside Codex" below
+explains.
 A shell profile there that sets `SSH_AUTH_SOCK` itself bypasses the
 forward. Rex holds one agent forward per Rex session there, and the
 newest wins, so two machines forwarding their agents into the same

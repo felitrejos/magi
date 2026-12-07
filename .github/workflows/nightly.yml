@@ -26,8 +26,10 @@ jobs:
     steps:
       - id: find
         run: |
-          echo "claude=$(curl -fsSL https://downloads.claude.ai/claude-code-releases/latest)" >> "$GITHUB_OUTPUT"
-          echo "codex=$(npm view @openai/codex version)" >> "$GITHUB_OUTPUT"
+          claude=$(curl -fsSL https://downloads.claude.ai/claude-code-releases/latest)
+          codex=$(npm view @openai/codex version)
+          echo "claude=$claude" >> "$GITHUB_OUTPUT"
+          echo "codex=$codex" >> "$GITHUB_OUTPUT"
 
   contract:
     name: Contract tests on ${{ matrix.os }}

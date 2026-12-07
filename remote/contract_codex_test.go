@@ -62,8 +62,15 @@ func TestContractCodexRegistersMagiInItsConfig(t *testing.T) {
 	if runs, err := codex.H.Check(local); err != nil || runs != "magi 9.9.9 through its config" {
 		t.Errorf("Check = %q, %v; config:\n%s", runs, err, config())
 	}
-	copyDir := filepath.Join(home, ".magi", "tasks", "t1", "checkout", "a b")
-	trusted := "\n[projects." + quoteTOML(copyDir) + "]\ntrust_level = \"trusted\"\n"
+	copyDir := filepath.Join(home, ".magi", "tasks", "t1", "checkout", `R&D "a" b`)
+	if err := os.MkdirAll(copyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	physical, err := filepath.EvalSymlinks(copyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted := "\n[projects." + quoteTOML(physical) + "]\ntrust_level = \"trusted\"\n"
 	if err := os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte(config()+trusted), 0o644); err != nil {
 		t.Fatal(err)
 	}
