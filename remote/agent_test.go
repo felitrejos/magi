@@ -89,20 +89,25 @@ func TestTasksOnAHostThatGetsTheSSHAgentShareOneForwardUntilTheLastIsCollected(t
 
 func TestMagiUnderCodexNeverForwardsThisMachinesSSHAgent(t *testing.T) {
 	f := newFixture(t)
-	f.agentHost("31")
-	s := f.task(TaskSpec{Kind: kindRun, Command: "true", From: codex.H})
-	if r := f.waitForTask(s.Task.ID); r.State.State != "done" {
-		t.Errorf("the task ended %+v", r.State)
-	}
-	m := f.handoffToServer("0f0f0f0f-1111-2222-3333-999999999993")
-	m.Host.ForwardAgent, m.KeptAgent = true, codex.H.Product()
-	res := f.moved(m)
+	f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	f.addConfig("codex = \"~/bin/codex\"\nforward_ssh_agent = true\n")
+	f.write(f.home, "rex-api", "31")
+	f.write(f.rexState(), "api-server", "31")
+	t.Setenv("SSH_AUTH_SOCK", filepath.Join(f.home, "agent.sock"))
+	f.agent = codex.H
 	want := "magi under Codex doesn't forward this machine's SSH agent to server"
-	if notes := strings.Join(s.Notes, "\n"); !strings.Contains(notes, want) {
-		t.Errorf("the task's notes = %q", notes)
+	text, failed := f.call("run_elsewhere", map[string]any{"command": "true", "host": "server", "dir": f.local})
+	if failed || !strings.Contains(text, want) {
+		t.Errorf("run_elsewhere from Codex:\n%s", text)
 	}
-	if notes := res.Noted(); !strings.Contains(notes, want) {
-		t.Errorf("the move's notes = %q", notes)
+	id := "1a1a1a1a-1111-2222-3333-555555555555"
+	f.localSession(id, "idle")
+	if text, failed = f.call("move_session", map[string]any{"session": id[:8], "to": "server"}); !failed && strings.Contains(text, "digest ") {
+		text, failed = f.call("move_session", map[string]any{"session": id[:8], "to": "server", "digest": digestIn(t, text)})
+	}
+	if failed || !strings.Contains(text, "Moved session 1a1a1a1a to server") || !strings.Contains(text, want) {
+		t.Errorf("move_session from Codex:\n%s", text)
 	}
 	if agents, calls := f.agentForwards(), f.read(f.rexState(), "calls"); len(agents) > 0 || strings.Contains(calls, "ssh-agent") {
 		t.Errorf("agent forwards = %q; Rex calls:\n%s", agents, calls)
@@ -207,9 +212,13 @@ func TestSetupStopsForTheSSHAgentOnlyWhenRexIsTooOld(t *testing.T) {
 	f.write(server, "rex-api", "31")
 	f.write(f.rexState(), "api-server", "31")
 	f.write(f.home, "rex-status-fails", "")
+	f.agent = codex.H
 	text, failed = f.call("setup_machine", setup)
 	if failed || strings.Contains(text, "Update that Rex") || !strings.Contains(text, "Saved server") || !strings.Contains(text, "Fix what failed above") {
 		t.Errorf("with Rex here not answering:\n%s", text)
+	}
+	if !strings.Contains(text, "Not for work Codex sends, though: magi under Codex doesn't forward this machine's SSH agent to server") {
+		t.Errorf("setup_machine from Codex doesn't say Codex's work keeps the agent:\n%s", text)
 	}
 }
 

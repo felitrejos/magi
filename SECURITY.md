@@ -74,8 +74,8 @@ test suite passes on macOS, Ubuntu and Alpine.
 - On both machines it runs `rex skill setup --agent claude` and
   `rex skill setup --agent codex` for each agent there, which changes
   that agent's skills and hooks, so its sessions in Rex come back after
-  Rex restarts. Codex asks once before it runs Rex's hook; magi never
-  trusts it for you.
+  Rex restarts. Codex asks before it first runs Rex's hook, and again if
+  Rex changes it; magi never trusts it for you.
 - It installs nothing else and uses no `sudo`.
 - Here it installs the watcher service described below and, on a Mac,
   the menu bar app.

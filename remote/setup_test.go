@@ -349,7 +349,7 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 	text, failed := f.call("setup_machine", map[string]any{"host": "server", "local_roots": []string{"~/laptop"}})
 	for _, want := range []string{
 		"Set up Rex's skill and hook for Codex on server",
-		"Codex on server asks once to trust Rex's hook before it runs it; magi never trusts it for you.",
+		"Codex on server asks to trust Rex's hook before it first runs it, and again if Rex changes it; magi never trusts it for you.",
 		"No check failed, so magi is ready to send work to server.",
 	} {
 		if failed || !strings.Contains(text, want) {

@@ -242,10 +242,10 @@ func (Harness) StopAll(m sh.Machine, id string) error {
 
 var versionPattern = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
 
-// Version reads the version claude --version prints on m.
 // AsksToTrustHooks is false: Claude Code runs the hooks in its settings.
 func (Harness) AsksToTrustHooks() bool { return false }
 
+// Version reads the version claude --version prints on m.
 func (h Harness) Version(m sh.Machine) (string, error) {
 	return harness.ProgramVersion(h, m, versionPattern)
 }

@@ -53,11 +53,11 @@ func (Harness) Product() string { return "Codex" }
 
 var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
 
-// Version reads the version codex --version prints on m.
 // AsksToTrustHooks is true: Codex asks before it runs a hook it hasn't
 // seen, and again when the hook changes.
 func (Harness) AsksToTrustHooks() bool { return true }
 
+// Version reads the version codex --version prints on m.
 func (h Harness) Version(m sh.Machine) (string, error) {
 	return harness.ProgramVersion(h, m, versionPattern)
 }

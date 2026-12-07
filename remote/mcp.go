@@ -429,9 +429,7 @@ func moveSession(ctx context.Context, from caller, in moveInput) (string, error)
 	here := all[0].Name
 	var self *harness.Session
 	if m.Name == here {
-		if self, err = from.session(ctx); err != nil {
-			return "", err
-		}
+		self, _ = from.session(ctx)
 	}
 	if err := movable(m.Name, here, in.To, s, self); err != nil {
 		return "", from.reword(err)

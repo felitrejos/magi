@@ -143,7 +143,7 @@ func setupMachine(in setupInput, from harness.Client) (string, error) {
 	if h.ForwardAgent {
 		fmt.Fprintf(&b, "Tasks and moved sessions on %s get this machine's SSH agent.\n%s", in.Host, agentKeys(local, in.Host))
 		if by := keptAgent(from); by != "" {
-			fmt.Fprintf(&b, "Except from here: %s.\n", agentKept(by, in.Host))
+			fmt.Fprintf(&b, "Not for work %s sends, though: %s.\n", by, agentKept(by, in.Host))
 		}
 	}
 	setUp := installClients(&b, remote, in.Host)
@@ -254,7 +254,7 @@ func setUpRex(b *strings.Builder, m sh.Machine, where string) bool {
 	}
 	for _, h := range agentsOn(m) {
 		if h.AsksToTrustHooks() && slices.Contains(set, h.Product()) {
-			fmt.Fprintf(b, "%s on %s asks once to trust Rex's hook before it runs it; magi never trusts it for you.\n", h.Product(), where)
+			fmt.Fprintf(b, "%s on %s asks to trust Rex's hook before it first runs it, and again if Rex changes it; magi never trusts it for you.\n", h.Product(), where)
 		}
 	}
 	return ok

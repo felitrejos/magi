@@ -144,7 +144,7 @@ func uninstall() (string, error) {
 	for _, c := range clientsOn(local) {
 		note, err := c.Uninstall(local)
 		if err != nil {
-			note = fmt.Sprintf("Removing magi from %s failed, so the user removes it there: %v.", c.Product(), err)
+			note = fmt.Sprintf("Removing magi from %s failed, so the user removes it there: %s.", c.Product(), strings.TrimSuffix(flatten(err.Error()), "."))
 		}
 		if note = strings.TrimSpace(note); note != "" {
 			notes = append(notes, note)
