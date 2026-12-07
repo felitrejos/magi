@@ -25,11 +25,13 @@ It keeps going in a Rex tab on the homelab, in the Rex session of its
 project group, and in the Claude app through Remote Control. Say
 **"hand this back to my Mac"** and it returns.
 
-magi moves sessions you start with `claude` in a terminal. Start them
-in a Rex pane with `claude --remote-control`, and you can also continue
-them in the Claude app and on your phone. Sessions in the Claude desktop
-app or under `claude rc` stay where they are: the menu bar app lists and
-opens them, but doesn't move them.
+magi moves Claude Code sessions you start with `claude` in a terminal.
+Start them in a Rex pane with `claude --remote-control`, and you can
+also continue them in the Claude app and on your phone. Sessions in the
+Claude desktop app or under `claude rc` stay where they are: the menu
+bar app lists and opens them, but doesn't move them. A Codex thread
+started in Codex's terminal UI moves from the menu bar app, or when you
+ask Claude or Codex to move it, but not at the end of its own turn.
 
 Claude asks first when secret files, untracked files or 50 MB or more
 would go. Nothing that is running moves, and a handoff that fails leaves
@@ -89,8 +91,8 @@ MCP servers. `setup_machine` does the same on each machine it sets up
 that has Codex, this one included.
 
 Each machine needs `curl`, git 2.31 or newer, `tar`, Rex and Claude Code
-signed in with a claude.ai account, or Codex, or both. Sessions move
-only between machines with Claude Code. Rex needs API revision 24 or newer
+signed in with a claude.ai account, or Codex, or both. A session moves
+only between machines that have its agent. Rex needs API revision 24 or newer
 (preview.25 or newer) on every machine, your laptop included. Setup
 installs it on a Linux machine after your yes. On a Mac you install it
 yourself.

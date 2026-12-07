@@ -1,8 +1,8 @@
 # Support
 
-magi moves Claude Code sessions between machines that run macOS or Linux,
-and Claude Code and Codex can both use its tools. The machines are your
-Rex hosts, and the copies travel over your own SSH.
+magi moves Claude Code and Codex sessions between machines that run
+macOS or Linux, and Claude Code and Codex can both use its tools. The
+machines are your Rex hosts, and the copies travel over your own SSH.
 
 ## What works
 
@@ -19,8 +19,10 @@ Release builds exist for macOS and Linux on arm64 and amd64. The
 the Claude Code versions in `remote/tested.json`, from the oldest
 supported to the newest the nightly passed with, and the same for Codex.
 The nightly has no Codex login, so it raises the Codex range on the
-contract tests that need no model. They cover Codex's config and how it
-starts magi, not how magi reads Codex's sessions or delegates to it.
+contract tests that need no model. They cover Codex's config, how it
+starts magi, and how magi finds, archives, unarchives and names a
+thread and carries its project's trust, not a delegate or a thread in
+Codex's terminal UI.
 `TestCodexDelegateNamesItsThreadAndContinuesIt`
 needs one and runs by hand with a logged-in Codex (`go test -tags
 contract -run TestCodexDelegate` in `remote/`).
@@ -52,8 +54,12 @@ Control link.
   contract tests check, with no model call and no login, that setup's
   entry in Codex's config is what Codex reads, and that Codex starts
   magi in the thread's folder with the variables that entry lists, for
-  a `codex exec` thread. A thread in Codex's terminal UI, under its
-  shared daemon, isn't tested there. When
+  a `codex exec` thread. With a `codex exec` thread whose turn can't
+  reach a model, they also check that magi finds the thread and sees
+  Codex hold it, that Codex refuses to archive it until it lets go, and
+  that magi then archives, unarchives and names it, and finds the
+  archived file where Codex says it is. A thread in Codex's terminal
+  UI, under its shared daemon, isn't tested there. When
   both runners pass, it raises the newest tested versions. When one
   fails, it opens an issue.
 - **The manual move** is moving a real terminal session from a Mac to
@@ -124,18 +130,47 @@ network, and before the lists. It hasn't been measured since.
   through a published release yet.
 - The app has no Time Sensitive notifications, so a Focus holds them
   back.
-- magi moves only sessions started with `claude` in a terminal, which
-  report the `entrypoint` `cli`. A session that isn't running is judged
-  by its transcript, and one with no `entrypoint` is refused too. magi
-  refuses a session in the Claude desktop app and a child of
-  `claude rc`, which reports `sdk-cli`, and it won't move them later
-  either.
+- Of Claude Code sessions, magi moves only those started with `claude`
+  in a terminal, which report the `entrypoint` `cli`. A session that
+  isn't running is judged by its transcript, and one with no
+  `entrypoint` is refused too. magi refuses a session in the Claude
+  desktop app and a child of `claude rc`, which reports `sdk-cli`, and
+  it won't move them later either.
 - A move between two other machines goes through this Mac. It doesn't
   run the project's `.magi.toml` setup. From a git repository it copies
   only the secret files whose pattern both machines list. A folder that
   isn't a git repository goes whole, and the list names every file
   either machine's patterns match.
-- magi shows Codex sessions but doesn't move them yet. A Codex session
+- magi moves a Codex thread a person started in Codex's terminal UI and
+  kept in one rollout file. It refuses a fork, a rewind, a compressed
+  history, a thread from `codex exec`, an editor or the Codex app, and
+  one Codex started itself, such as a subagent. A thread that runs in a
+  process of its own, such as the `codex --no-daemon` tab
+  `session_elsewhere` opens, moves only once it's quit there.
+- A Codex thread moves from the menu bar app, or when you ask Claude or
+  Codex to move it, but not at the end of its own turn.
+- A moved Codex thread has no Remote Control link. Its goals, pins,
+  queued messages and drafts stay behind, and so do its subagents'
+  threads, archived.
+- Where a Codex thread leaves, magi ends every `codex resume` of that
+  thread there. A Codex window that shows the thread some other way,
+  such as the one it was started in, stays open saying the thread was
+  archived. Don't press U there: that unarchives the old copy.
+- The menu bar app opens a moved Codex thread in the Rex tab magi
+  started for it. A thread you resumed yourself has nowhere to open, and
+  if you close magi's tab and resume the thread in another terminal on
+  that machine, the app still points at the closed tab until the thread
+  moves again.
+- If Codex on the other machine hasn't trusted Rex's hook yet, a moved
+  thread waits in its tab for you to review it ("Hooks need review"),
+  and the move can time out waiting for it to start. Codex asks once.
+- If you set `CODEX_HOME`, set it where magi's SSH commands read it:
+  `~/.zshenv` for zsh, or `~/.bashrc` before its interactive guard for
+  bash. Otherwise magi looks in `~/.codex`.
+- When Codex on the other machine still records the thread but its
+  rollout file is gone, magi can't check that copy for turns the moving
+  one lacks, and writes the moving thread in its place.
+- A Codex session
   can take a little over 30 seconds to show after it starts or to go
   after it ends, and one waiting on the user shows as busy until its
   turn ends. On a Mac, a thread counts as running

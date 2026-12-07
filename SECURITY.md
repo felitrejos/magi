@@ -210,6 +210,22 @@ writes the Claude session's id and `$REX_BLOCK` to
 `~/.magi/rex/<Claude's pid>`, without contacting Rex. Outside Rex it
 only removes that file.
 
+A Codex thread moves as its rollout, the file Codex keeps the thread
+in, and its name. Codex keeps no project memory. Where the thread
+leaves, magi archives it with `codex archive`, through your running
+Codex there when one runs, and ends every `codex resume` of that
+thread there. Where it arrives, magi writes the rollout over Codex's
+copy only when that copy is the start of the one that moves, byte for
+byte. If Codex had archived its copy there, magi unarchives it with
+`codex unarchive` in a server of its own, so Codex windows there aren't
+told. It names the thread through a short-lived `codex app-server` of
+its own. If you
+trust the project's folder in Codex where the thread leaves, magi
+writes a `trust_level = "trusted"` entry for its copy in Codex's
+`config.toml` where it arrives. A moved Codex thread never gets this
+machine's SSH agent, since Codex runs it in a background server shared
+with other threads.
+
 ## When Claude asks you first
 
 Before a move copies anything, magi lists what goes. That is the branch
@@ -254,8 +270,9 @@ that one either:
   copy the session was leaving, unless the move had reached its last step.
 - Recovery stops the other copy's Claude process, closes the Rex window
   the move opened, and renames that copy's transcript so its turns are
-  kept. It ends the Rex session too when magi created it and that window
-  is its last. It never deletes a folder or a transcript.
+  kept. For a Codex thread it archives the other copy, and unarchives
+  the live one if the move had archived it. It ends the Rex session too
+  when magi created it and that window is its last. It never deletes a folder or a transcript.
 - If both copies took new prompts and both or neither is running, magi
   stops nothing and leaves the choice to you.
 - If the other machine doesn't answer, magi changes nothing there and
@@ -614,11 +631,11 @@ rename, readable only by you.
 
 ## Tested versions and the nightly
 
-- Before a move, magi runs `claude --version` on both machines and refuses
-  a version that is older than it supports, known to fail, or newer than
-  the newest its tests passed with. `setup_machine` also runs
-  `codex --version` where Codex is installed, and only warns about a
-  version outside its range.
+- Before a move, magi runs `claude --version` or `codex --version`, for
+  the session's agent, on both machines and refuses a version that is
+  older than it supports, known to fail, or newer than the newest its
+  tests passed with. `setup_machine` also runs `codex --version` where
+  Codex is installed, and only warns about a version outside its range.
 - The list is `remote/tested.json` on `main`. magi downloads it over HTTPS
   when its copy in `~/.magi` is more than an hour old.
 - Someone who could change the list could block your moves or let an
