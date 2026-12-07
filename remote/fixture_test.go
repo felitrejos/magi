@@ -103,7 +103,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Setenv("MAGI_FAKE_CODEX_VERSION", builtin["codex"].Max)
 	f.write(filepath.Join(home, ".magi"), "tested.json", string(builtinTested))
 	f.tool("claude", fakeClaude)
-	f.tool("codex", fakeCodex)
+	f.installFakeCodex()
 	f.tool("docker", "#!/bin/sh\nexit 1\n")
 	f.tool("podman", "#!/bin/sh\nexit 1\n")
 	self, err := os.Executable()
@@ -328,18 +328,46 @@ func (f *fixture) codexThread(home, id, cwd string, held bool) string {
 		`{"timestamp":"2026-12-06T22:41:43.511Z","type":"session_meta","payload":{"id":"`+id+`","cwd":"`+cwd+`","originator":"codex-tui","source":"vscode","thread_source":"user"}}`+"\n"+
 			`{"timestamp":"2026-12-06T22:41:44.119Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}`+"\n")
 	if held {
-		locks := filepath.Join(home, ".codex", "thread-writer-locks")
-		f.write(locks, id+".lock", "")
-		lock, err := os.Open(filepath.Join(locks, id+".lock"))
-		if err != nil {
-			f.t.Fatal(err)
-		}
-		f.t.Cleanup(func() { lock.Close() })
-		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-			f.t.Fatal(err)
-		}
+		f.codexDaemon(home, id)
 	}
 	return filepath.Join(dir, "rollout-2026-12-06T23-41-43-"+id+".jsonl")
+}
+
+func (f *fixture) codexDaemon(home, id string) {
+	f.t.Helper()
+	daemon := exec.Command(f.fakeCodex(), "app-server", "--managed-daemon", id)
+	daemon.Env = append(os.Environ(), "HOME="+home)
+	startProcess(f.t, daemon)
+	if !waitForFile(f.t, filepath.Join(home, ".codex", "fake-daemons", id), 10*time.Second) {
+		f.t.Fatalf("Codex's daemon didn't take thread %s", id)
+	}
+}
+
+func (f *fixture) codexTurnEnded(rollout string) {
+	f.t.Helper()
+	f.write(filepath.Dir(rollout), filepath.Base(rollout), f.read(filepath.Dir(rollout), filepath.Base(rollout))+`{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}`+"\n")
+}
+
+func (f *fixture) fakeCodex() string {
+	return filepath.Join(f.home, "fakes", "codex")
+}
+
+func (f *fixture) installFakeCodex() {
+	f.t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(f.fakeCodex()), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.Symlink(self, f.fakeCodex()); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.Symlink(f.fakeCodex(), filepath.Join(f.home, "bin", "codex")); err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Setenv("MAGI_TEST_FAKE_CODEX", f.fakeCodex())
 }
 
 var notInSlug = regexp.MustCompile(`[^A-Za-z0-9]`)
@@ -379,32 +407,6 @@ fi
 
 const fakeClaude = "#!/bin/sh\n" + fakeAgents
 
-const fakeCodex = `#!/bin/sh
-case "$1 $2" in
-  "mcp list")
-    cat "$HOME/codex-mcp.json" 2>/dev/null || echo '[]'
-    exit ;;
-  "mcp remove")
-    rm -f "$HOME/codex-mcp.json"
-    exit ;;
-esac
-case " $* " in
-  *" app-server "*)
-    read -r _
-    printf '{"method":"remoteControl/status/changed","params":{}}\n{"id":1,"result":{}}\n'
-    read -r write
-    printf '%s\n' "$write" >> "$HOME/codex-writes"
-    value=$(printf '%s' "$write" | sed -n 's/.*"keyPath":"mcp_servers.magi","value":\({[^}]*}\).*/\1/p')
-    if [ -n "$value" ]; then
-      timeout=$(printf '%s' "$value" | sed -n 's/.*"tool_timeout_sec":\([0-9]*\).*/\1/p')
-      printf '[{"name":"magi","enabled":true,"transport":%s,"tool_timeout_sec":%s.0}]\n' "$value" "$timeout" > "$HOME/codex-mcp.json"
-    fi
-    printf '{"id":2,"result":{"status":"ok"}}\n'
-    exit ;;
-esac
-echo "codex-cli $MAGI_FAKE_CODEX_VERSION"
-`
-
 const fakeStart = `mkdir -p "$HOME/.claude/sessions"
 printf '{"pid":%s,"sessionId":"%s","cwd":"%s","startedAt":%s000,"bridgeSessionId":"bridge","entrypoint":"cli"}' $$ "$2" "$PWD" "$(date +%s)" > "$HOME/.claude/sessions/$$.json"
 `
@@ -431,6 +433,9 @@ func (f *fixture) installMagi(home string) {
 func (f *fixture) tool(name, body string) string {
 	f.t.Helper()
 	path := filepath.Join(f.home, "bin", name)
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		f.t.Fatal(err)
+	}
 	f.write(filepath.Dir(path), name, body)
 	if err := os.Chmod(path, 0o755); err != nil {
 		f.t.Fatal(err)
@@ -674,6 +679,9 @@ func digestIn(t *testing.T, text string) string {
 func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "rex" {
 		os.Exit(runFakeRex(os.Args[1:]))
+	}
+	if filepath.Base(os.Args[0]) == "codex" {
+		os.Exit(runFakeCodex(os.Args[1:]))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "retire" {
 		main()

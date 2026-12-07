@@ -38,6 +38,7 @@ type moveJournal struct {
 	Turns          int       `json:"turns"`
 	FromTranscript string    `json:"from_transcript"`
 	ToTranscript   string    `json:"to_transcript"`
+	Copied         int64     `json:"copied,omitempty"`
 	Workspace      Workspace `json:"workspace"`
 	Where          Placement `json:"where"`
 	Tab            *sh.Tab   `json:"tab,omitempty"`
@@ -85,8 +86,8 @@ func (j *moveJournal) reached(steps ...string) bool {
 	return slices.Contains(steps, j.Step)
 }
 
-func retireCopy(mover harness.Mover, from, to sh.Machine, toName, id, transcript string, ws Workspace, exclude []string) []error {
-	return []error{settle(from, ws, exclude), mover.Retire(from, harness.Found{ID: id, History: transcript}, toName), markMoved(from, id, toName), clearMoved(to, id)}
+func retireCopy(mover harness.Mover, from, to sh.Machine, toName string, f harness.Found, ws Workspace, exclude []string) []error {
+	return []error{settle(from, ws, exclude), mover.Retire(from, f, toName), markMoved(from, f.ID, toName), clearMoved(to, f.ID)}
 }
 
 type sessionCopy struct {
@@ -141,7 +142,11 @@ func (r *recovery) stop(c *sessionCopy) error {
 }
 
 func (r *recovery) found(c *sessionCopy) harness.Found {
-	return harness.Found{Harness: r.mover.Name(), ID: r.j.Session, History: c.transcript, Cwd: c.dir}
+	f := harness.Found{Harness: r.mover.Name(), ID: r.j.Session, History: c.transcript, Cwd: c.dir}
+	if c == r.from {
+		f.Copied = r.j.Copied
+	}
+	return f
 }
 
 type recovery struct {
@@ -331,7 +336,7 @@ func (r *recovery) finish() (string, error) {
 	if err := r.stop(from); err != nil {
 		return "", err
 	}
-	errs := retireCopy(r.mover, from.m, to.m, to.name, j.Session, from.transcript, j.Workspace, r.exclude)
+	errs := retireCopy(r.mover, from.m, to.m, to.name, r.found(from), j.Workspace, r.exclude)
 	note := ""
 	if !from.here {
 		errs = append(errs, closeRecordedTab(from.m, j.Session), closeSessionForwards(r.local, j.Session))
@@ -444,7 +449,11 @@ func (r *recovery) next(c *sessionCopy) string {
 	case c.here || c != r.to || r.j.Tab == nil:
 		return "it's still open, in " + c.dir
 	}
-	return "it's open " + sh.Rex{Machine: c.m}.Where(r.j.Where.Group) + ", and in the Claude apps through Remote Control"
+	open := "it's open " + sh.Rex{Machine: c.m}.Where(r.j.Where.Group)
+	if slices.ContainsFunc(c.procs, func(s harness.Session) bool { return s.Link != "" }) {
+		open += ", and in the Claude apps through Remote Control"
+	}
+	return open
 }
 
 func recoverBefore(id, from string) error {

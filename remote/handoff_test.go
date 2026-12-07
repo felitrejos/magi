@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -126,7 +128,7 @@ func TestEndingAFixtureWaitsForMagisRetirerToFinish(t *testing.T) {
 		f := newFixture(t)
 		f.write(f.home, "s.jsonl", "{}")
 		var err error
-		if retirer, err = retire(claude.H, f.machine(), "server", "0f0f0f0f-1111-2222-3333-999999999992", filepath.Join(f.home, "s.jsonl"), session); err != nil {
+		if retirer, err = retire(claude.H, f.machine(), "server", harness.Found{ID: "0f0f0f0f-1111-2222-3333-999999999992", History: filepath.Join(f.home, "s.jsonl")}, session); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -246,7 +248,7 @@ func TestAnUndoneMoveLeavesAnOlderTripsCopyAlone(t *testing.T) {
 	}
 }
 
-func TestASessionDoesntMoveToOrFromAMachineWithoutClaudeCode(t *testing.T) {
+func TestASessionDoesntMoveToOrFromAMachineWithoutItsAgent(t *testing.T) {
 	f := newFixture(t)
 	push := f.handoffToServer("0f0f0f0f-1111-2222-3333-121212121212")
 	push.Host.Claude, push.Host.Codex = "", "codex"
@@ -256,6 +258,11 @@ func TestASessionDoesntMoveToOrFromAMachineWithoutClaudeCode(t *testing.T) {
 	}
 	if status := f.git(f.remote, "status", "--porcelain"); status != "" {
 		t.Errorf("the refused move still changed the server's clone:\n%s", status)
+	}
+	thread := "01a24d85-2721-7c92-886e-359cffbaaa51"
+	codexPush := Move{Kind: "push", HostName: "server", Host: serverHost(push.Host.Claude), Session: harness.Found{Harness: codex.H.Name(), ID: thread, History: f.codexThread(f.home, thread, f.local, false), Cwd: f.local}, Preview: true}
+	if _, err := codexPush.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "fakehost doesn't have Codex") {
+		t.Errorf("moving a Codex session to a host without Codex: %v", err)
 	}
 
 	id := "0f0f0f0f-1111-2222-3333-343434343434"
@@ -271,5 +278,14 @@ func TestASessionDoesntMoveToOrFromAMachineWithoutClaudeCode(t *testing.T) {
 	pull.Preview = true
 	if _, err := pull.Run(context.Background()); err == nil || !strings.Contains(err.Error(), f.machine().Name()+" doesn't have Claude Code") {
 		t.Errorf("taking a session back to a machine without Claude Code: %v", err)
+	}
+	f.codexThread(server, thread, f.remote, false)
+	if err := os.Rename(filepath.Join(f.home, "bin", "codex"), filepath.Join(server, "bin", "codex")); err != nil {
+		t.Fatal(err)
+	}
+	codexPull := takeBack(thread, Host{SSH: "fakehost", Codex: "~/bin/codex", Roots: []string{"~/developer"}, LocalRoots: []string{"~/laptop"}})
+	codexPull.Preview = true
+	if _, err := codexPull.Run(context.Background()); err == nil || !strings.Contains(err.Error(), f.machine().Name()+" doesn't have Codex") {
+		t.Errorf("taking a Codex session back to a machine without Codex: %v", err)
 	}
 }

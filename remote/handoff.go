@@ -213,10 +213,15 @@ func (r *moveRun) budget() time.Duration {
 }
 
 func (r *moveRun) stop() error {
+	var stopped bool
+	var err error
 	if r.source.here() {
-		return r.stopHere()
+		stopped, err = r.stopHere()
+	} else {
+		stopped, err = r.stopThere()
 	}
-	return r.stopThere()
+	r.stopped = err != nil && stopped
+	return err
 }
 
 func (r *moveRun) syncRepo() error {
@@ -309,11 +314,12 @@ func (r *moveRun) run() error {
 	}
 	var sidecar string
 	if err := r.st.run("transcript", func() (err error) {
-		sidecar, err = r.mover.CopyHistory(r.from, r.Session, r.ws.MainRoot, r.to, r.where.Root, r.toDir)
+		sidecar, err = r.mover.CopyHistory(r.from, &r.Session, r.ws.MainRoot, r.to, r.where.Root, r.toDir)
 		return err
 	}); err != nil {
 		return r.undo(err)
 	}
+	r.j.Copied = r.Session.Copied
 	switch {
 	case r.source.here():
 		r.project, err = approvedProject(r.local, r.ws.Root)
@@ -354,6 +360,9 @@ func (r *moveRun) inspect(ctx context.Context) error {
 	}
 	if r.to, r.res.To, r.toRoots, err = r.reach(ctx, r.destination); err != nil {
 		return err
+	}
+	if r.KeptAgent == "" && !r.mover.SessionEnv() {
+		r.KeptAgent = fmt.Sprintf("magi doesn't forward this machine's SSH agent to %s for this session, since %s runs it in a background server shared with other sessions", r.res.To, r.mover.Product())
 	}
 	if r.destination.here() {
 		w, err := readWanted(r.from, r.Session.ID)
@@ -435,7 +444,7 @@ func (r *moveRun) confirm() error {
 	for _, h := range r.hosts() {
 		listed.Secrets = append(listed.Secrets, h.Secrets...)
 	}
-	c, err := describeCopy(r.from, r.res.To, r.Session.ID, listed, r.ws, r.source.here())
+	c, err := describeCopy(r.from, r.res.To, r.Session.ID, listed, r.ws, r.source.here(), r.mover.KeepsMemory())
 	if err != nil {
 		return err
 	}
@@ -446,27 +455,28 @@ func (r *moveRun) confirm() error {
 	return c.agreedTo(r.Digest)
 }
 
-func (r *moveRun) stopThere() error {
+func (r *moveRun) stopThere() (bool, error) {
 	wait, cancel := context.WithTimeout(r.parent, turnWait)
 	defer cancel()
 	return stopAtTurnEnd(r.mover, r.from.With(wait), r.Session, r.Out)
 }
 
-func (r *moveRun) stopHere() error {
+func (r *moveRun) stopHere() (bool, error) {
 	ctx, cancel := context.WithTimeout(r.parent, stopBudget)
 	defer cancel()
 	local := r.local.With(ctx).(*sh.Local)
 	s, err := findLocalSession(local, r.Session.ID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if r.Session.Live = s.Live; s.Live == nil {
-		return nil
+		return false, nil
 	}
-	if _, err = r.mover.StopIfIdle(local, *s.Live); errors.Is(err, harness.ErrBusy) {
-		return busySession(s.ID)
+	stopped, err := r.mover.StopIfIdle(local, *s.Live)
+	if errors.Is(err, harness.ErrBusy) {
+		return false, busySession(s.ID)
 	}
-	return err
+	return stopped, err
 }
 
 func (r *moveRun) recheck() error {
@@ -524,7 +534,7 @@ func (r *moveRun) push(sidecar string) error {
 func (r *moveRun) retireHere() (int, error) {
 	finish, cancel := context.WithTimeout(context.Background(), finishBudget)
 	defer cancel()
-	return retire(r.mover, r.local.With(finish), r.res.To, r.Session.ID, r.Session.History, r.RetirePID)
+	return retire(r.mover, r.local.With(finish), r.res.To, r.Session, r.RetirePID)
 }
 
 func (r *moveRun) pull(sidecar string) error {
@@ -548,7 +558,7 @@ func (r *moveRun) relay(sidecar string) error {
 func (r *moveRun) retireThere() {
 	id := r.Session.ID
 	r.res.note(appendLog(r.logEntry()))
-	retired := retireCopy(r.mover, r.from, r.to, r.res.To, id, r.Session.History, r.ws, r.Host.Exclude)
+	retired := retireCopy(r.mover, r.from, r.to, r.res.To, r.Session, r.ws, r.Host.Exclude)
 	if err := closeRecordedTab(r.from, id); err != nil {
 		retired = append(retired, fmt.Errorf("closing the session's old tab on %s failed: %w", r.res.From, err))
 	}
@@ -592,6 +602,9 @@ func (r *moveRun) open(sidecar string) error {
 		if trusted, trustErr := r.mover.Trusted(r.to.With(check), r.toDir); trustErr == nil && !trusted {
 			return fmt.Errorf("%w: the new session was waiting for you to trust %s; accept that there", err, r.toDir)
 		}
+		if r.mover.AsksToTrustHooks() {
+			return fmt.Errorf("%w; the new session may be asking in its tab to review Rex's hook, which the user answers there", err)
+		}
 		return err
 	})
 }
@@ -610,7 +623,7 @@ func (r *moveRun) launch(launcher sh.Rex, sidecar string) error {
 		projectNote = projectPrompt(r.project, r.status)
 	}
 	name := baseName(r.where.Root)
-	prompt := handoffPrompt(Prompt{From: r.res.From, To: r.res.To, OldDir: r.Session.Cwd, NewDir: r.toDir, Git: r.ws.Git != nil, Note: r.Note, Sidecar: sidecar, Project: projectNote})
+	prompt := handoffPrompt(Prompt{From: r.res.From, To: r.res.To, OldDir: r.Session.Cwd, NewDir: r.toDir, Git: r.ws.Git != nil, Memory: r.mover.KeepsMemory(), Note: r.Note, Sidecar: sidecar, Project: projectNote})
 	r.res.note(r.mover.CarryTrust(r.from, m, r.Session.Cwd, r.toDir))
 	r.res.note(clearMoved(m, r.Session.ID))
 	if r.tab, err = launcher.Start(r.where.Group, tabLabel(name, r.mover), r.toDir, r.mover.Resume(m, r.Session.ID, name, r.toDir, prompt), true); err != nil {
@@ -658,7 +671,7 @@ func (r *moveRun) finish() {
 		return nil
 	})
 	if !r.destination.here() && r.destination.host.ForwardAgent && r.KeptAgent != "" {
-		notes = append(notes, agentKept(r.KeptAgent, r.res.To))
+		notes = append(notes, r.KeptAgent)
 	}
 	for _, note := range notes {
 		r.res.note(errors.New(note))
@@ -691,8 +704,15 @@ func (r *moveRun) reopen(err error) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 	defer cancel()
+	running, openErr := r.mover.RunningThere(r.from.With(ctx), r.Session.ID)
+	if running {
+		return fmt.Errorf("%w. The session runs %s again, so magi left it as it is", err, where)
+	}
 	group := groupOf(r.Session.Cwd, r.fromRoots, r.from.Home())
-	tab, openErr := r.resumeSource(r.from.With(ctx), group, err)
+	var tab sh.Tab
+	if openErr == nil {
+		tab, openErr = r.resumeSource(r.from.With(ctx), group, err)
+	}
 	if openErr != nil {
 		return fmt.Errorf("%w. The session is stopped %s, and reopening it failed (%v); the user can resume it in %s", err, where, openErr, r.Session.Cwd)
 	}

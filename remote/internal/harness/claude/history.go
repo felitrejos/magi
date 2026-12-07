@@ -48,7 +48,7 @@ func projectFolder(home, dir string) (string, error) {
 // the project's memory from fromRoot into toRoot's, keeping the newer of
 // two files and the lines of both MEMORY.md indexes. It returns the folder
 // on to that holds the subagent transcripts, or "" when there are none.
-func (Harness) CopyHistory(from sh.Machine, f harness.Found, fromRoot string, to sh.Machine, toRoot, toDir string) (sidecar string, err error) {
+func (Harness) CopyHistory(from sh.Machine, f *harness.Found, fromRoot string, to sh.Machine, toRoot, toDir string) (sidecar string, err error) {
 	toProject, err := projectFolder(to.Home(), toDir)
 	if err != nil {
 		return "", err
@@ -73,6 +73,9 @@ func (Harness) CopyHistory(from sh.Machine, f harness.Found, fromRoot string, to
 	}
 	return sidecar, syncMemory(from, fromMemory+"/memory", to, toMemory+"/memory")
 }
+
+// KeepsMemory is true: CopyHistory merges the project's memory.
+func (Harness) KeepsMemory() bool { return true }
 
 type sessionFileSet struct {
 	Dir       string

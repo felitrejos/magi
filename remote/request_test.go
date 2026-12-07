@@ -560,25 +560,6 @@ func TestARestartMarksTheAppsUnfinishedMovesAndSettlesTheInterruptedOnes(t *test
 	}
 }
 
-func TestMoveSessionLeavesACodexThreadWhereItIs(t *testing.T) {
-	for _, running := range []bool{true, false} {
-		t.Run(map[bool]string{true: "running", false: "stopped"}[running], func(t *testing.T) {
-			f := newFixture(t)
-			server := f.serverHome()
-			f.moveHost(fakeClaudeThatStarts)
-			f.clone(f.remote)
-			id := "01a24d85-2721-7c92-886e-359cffbaaa4a"
-			rollout := f.codexThread(server, id, f.remote, running)
-			if text, failed := f.call("move_session", map[string]any{"session": id, "to": f.machine().Name()}); !failed || !strings.Contains(text, "api (ffbaaa4a) on server can't move: moving Codex sessions isn't supported yet") {
-				t.Fatalf("move_session:\n%s", text)
-			}
-			if f.read(filepath.Dir(rollout), filepath.Base(rollout)) == "<missing>" {
-				t.Error("the thread's rollout was moved away")
-			}
-		})
-	}
-}
-
 func TestMoveSessionLeavesASessionThatIsntATerminalSessionWhereItIs(t *testing.T) {
 	for _, c := range []struct {
 		name, entrypoint string

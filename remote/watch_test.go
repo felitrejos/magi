@@ -492,7 +492,7 @@ func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 	if s := got[claudeID]; s.Harness != "claude" || s.Product != "Claude Code" || s.Folder != "/srv/api" || s.State != "idle" || s.Refusal != "" || !s.Measured {
 		t.Errorf("the Claude session reads as %+v", s)
 	}
-	if s := got[codexID]; s.Harness != "codex" || s.Product != "Codex" || s.Folder != "/srv/shop" || s.State != "busy" || s.Refusal != "moving Codex sessions isn't supported yet" || s.Measured {
+	if s := got[codexID]; s.Harness != "codex" || s.Product != "Codex" || s.Folder != "/srv/shop" || s.State != "busy" || s.Refusal != "" || s.Measured {
 		t.Errorf("the Codex session reads as %+v", s)
 	}
 	if len(got) != 2 {

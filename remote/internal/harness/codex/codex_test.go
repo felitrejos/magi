@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -106,7 +107,7 @@ func TestLiveListsOnlyHeldThreadsWithTheirLatestFolderAndState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := harness.Session{Harness: "codex", ID: running, Name: `Fix the "cart"`, Cwd: "/Users/sam/code/shop", Status: "busy", StatusAt: time.Date(2026, 12, 6, 22, 42, 10, 500e6, time.UTC).UnixMilli(), Refusal: refusal}
+	want := harness.Session{Harness: "codex", ID: running, Name: `Fix the "cart"`, Cwd: "/Users/sam/code/shop", Status: "busy", StatusAt: time.Date(2026, 12, 6, 22, 42, 10, 500e6, time.UTC).UnixMilli()}
 	if len(sessions) != 1 || sessions[0] != want {
 		t.Fatalf("Live listed %+v, want only %+v", sessions, want)
 	}
@@ -235,12 +236,11 @@ func TestFindGivesTheRolloutAndTheRunningThread(t *testing.T) {
 
 func TestRefusalSaysWhyAThreadCantMove(t *testing.T) {
 	const (
-		exec     = "it isn't a terminal Codex thread (codex_exec started it)"
-		ide      = "it isn't a terminal Codex thread (codex_vscode started it)"
-		subagent = "Codex started it itself (subagent)"
-		forked   = "its history continues another thread's, as a fork, a rewind or a subagent's does"
-		split    = "Codex keeps its history in more than one file"
-		packed   = "Codex compressed its history"
+		notTerminal = "it isn't a terminal Codex session"
+		subagent    = "Codex started it itself"
+		forked      = "it continues another session's history, as a fork or a rewind does"
+		split       = "Codex keeps its history in more than one file"
+		packed      = "Codex compressed its history"
 	)
 	base := `"history_base":{"thread_id":"01a24d85-0000-7000-8000-000000000000","ordinal":4}`
 	for _, c := range []struct {
@@ -248,15 +248,16 @@ func TestRefusalSaysWhyAThreadCantMove(t *testing.T) {
 		files      []string
 		want       string
 	}{
-		{name: "a TUI thread in Codex's daemon", meta: `"originator":"codex-tui","source":"vscode","thread_source":"user"`, want: refusal},
-		{name: "a TUI thread of its own", meta: `"originator":"codex-tui","source":"cli","thread_source":"user"`, want: refusal},
-		{name: "a TUI thread from before thread_source", meta: `"originator":"codex-tui","source":"cli"`, want: refusal},
-		{name: "an exec thread", meta: `"originator":"codex_exec","source":"exec"`, want: exec},
-		{name: "an IDE's thread", meta: `"originator":"codex_vscode","source":"vscode","thread_source":"user"`, want: ide},
+		{name: "a TUI thread in Codex's daemon", meta: `"originator":"codex-tui","source":"vscode","thread_source":"user"`},
+		{name: "a TUI thread of its own", meta: `"originator":"codex-tui","source":"cli","thread_source":"user"`},
+		{name: "an older Codex's terminal thread", meta: `"originator":"codex_cli_rs","source":"cli"`},
+		{name: "a terminal thread with no originator", meta: `"source":"cli"`},
+		{name: "an exec thread", meta: `"originator":"codex_exec","source":"exec"`, want: notTerminal},
+		{name: "an IDE's thread", meta: `"originator":"codex_vscode","source":"vscode","thread_source":"user"`, want: notTerminal},
 		{name: "a fork", meta: `"originator":"codex-tui","source":"vscode","thread_source":"user",` + base, want: forked},
-		{name: "a subagent", meta: `"originator":"codex-tui","source":{"subagent":"review"},"thread_source":"subagent",` + base, want: forked},
-		{name: "a thread Codex started", meta: `"originator":"codex-tui","source":"vscode","thread_source":"subagent"`, want: subagent},
+		{name: "a subagent", meta: `"originator":"codex-tui","source":{"subagent":"review"},"thread_source":"subagent",` + base, want: subagent},
 		{name: "a rewound thread", meta: `"originator":"codex-tui","source":"vscode","thread_source":"user"`, files: []string{"sessions/2026/12/06/rollout-2026-12-06T23-41-43-ID_01a24d90-0000-7000-8000-000000000000.jsonl"}, want: split},
+		{name: "a thread with a leftover archived copy", meta: `"originator":"codex-tui","source":"vscode","thread_source":"user"`, files: []string{"archived_sessions/rollout-2026-12-06T23-41-43-ID.jsonl"}},
 		{name: "a compressed thread", files: []string{"sessions/2026/12/06/rollout-2026-12-06T23-41-43-ID.jsonl.zst"}, want: packed},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -266,12 +267,19 @@ func TestRefusalSaysWhyAThreadCantMove(t *testing.T) {
 					`{"timestamp":"2026-12-06T22:41:43.511Z","type":"session_meta","payload":{"id":"`+stopped+`","cwd":"/Users/sam/started",`+c.meta+`,"base_instructions":{"text":"You are Codex, \"originator\":\"elsewhere\"."}}}`+"\n"+started+"\n")
 			}
 			for _, file := range c.files {
-				write(t, filepath.Join(dir, strings.ReplaceAll(file, "ID", stopped)), "\x28\xb5\x2f\xfd")
+				content := started + "\n"
+				if strings.HasSuffix(file, ".zst") {
+					content = "\x28\xb5\x2f\xfd"
+				}
+				write(t, filepath.Join(dir, strings.ReplaceAll(file, "ID", stopped)), content)
 			}
 			if got, err := H.Refusal(local(t), harness.Found{Harness: "codex", ID: stopped}); err != nil || got != c.want {
 				t.Errorf("Refusal = %q, %v, want %q", got, err, c.want)
 			}
 		})
+	}
+	if got, err := H.Refusal(nil, harness.Found{ID: stopped, Live: &harness.Session{Refusal: packed}}); err != nil || got != packed {
+		t.Errorf("Refusal of a running thread = %q, %v, want its listed refusal", got, err)
 	}
 }
 
@@ -442,5 +450,39 @@ printf '{"id":2,"result":{"status":"ok"}}\n'
 		if err != nil || (statErr == nil) != c.writes || strings.Contains(note, "Registered") != c.writes {
 			t.Errorf("%s: Install = %q, %v; wrote %v, want %v", c.name, note, err, statErr == nil, c.writes)
 		}
+	}
+}
+
+func TestARetiredRolloutIsTheArchivedFileOfTheSameName(t *testing.T) {
+	const name = "rollout-2026-12-06T23-41-43-" + running + ".jsonl"
+	if got := H.RetiredAs(harness.Found{History: "/h/.codex/sessions/2026/12/06/" + name}, "server"); got != "/h/.codex/archived_sessions/"+name {
+		t.Errorf("RetiredAs = %s", got)
+	}
+}
+
+func TestAResumedThreadsDaemonGetsTheMachinesOwnSSHAgentInsteadOfARexForward(t *testing.T) {
+	agents := filepath.Join(t.TempDir(), "agent", "4f2a")
+	if err := os.MkdirAll(agents, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	terminal := filepath.Join(agents, "t-7")
+	for _, c := range []struct {
+		name, sock, ambient, want string
+	}{
+		{"a Rex terminal on a machine with an agent", terminal, "/run/user/1000/ssh-agent.sock\n", "/run/user/1000/ssh-agent.sock"},
+		{"a Rex terminal on a machine without one", terminal, "", "unset"},
+		{"another agent", "/run/user/1000/ssh-agent.sock", "/elsewhere.sock", "/run/user/1000/ssh-agent.sock"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := os.WriteFile(filepath.Join(agents, "ambient"), []byte(c.ambient), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("sh", "-c", resumeScript, "sh", "sh", "-c", `printf %s "${SSH_AUTH_SOCK-unset}"`)
+			cmd.Env = append(os.Environ(), "SSH_AUTH_SOCK="+c.sock)
+			out, err := cmd.Output()
+			if err != nil || string(out) != c.want {
+				t.Errorf("SSH_AUTH_SOCK = %q, %v, want %q", out, err, c.want)
+			}
+		})
 	}
 }

@@ -605,7 +605,7 @@ func TestASessionTaskBringsItsChangesBackOnceTheUserQuits(t *testing.T) {
 		forgets bool
 	}{
 		{claude.H, "#!/bin/sh\n" + fakeAgents + session, "trust the copy's folder", func(id string) string { return "--remote-control\napi task " + id + "\n--\nhello there\n" }, false},
-		{codex.H, strings.Replace(fakeCodex, `echo "codex-cli $MAGI_FAKE_CODEX_VERSION"`, "if [ \"$1\" = --no-daemon ]; then\n"+session+"exit\nfi\n"+`echo "codex-cli $MAGI_FAKE_CODEX_VERSION"`, 1), "Codex there first asks whether to trust the copy's folder", func(string) string { return "--no-daemon\n--\nhello there\n" }, true},
+		{codex.H, "#!/bin/sh\nif [ \"$1\" = --no-daemon ]; then\n" + session + "exit\nfi\nexec \"$MAGI_TEST_FAKE_CODEX\" \"$@\"\n", "Codex there first asks whether to trust the copy's folder", func(string) string { return "--no-daemon\n--\nhello there\n" }, true},
 	} {
 		t.Run(c.agent.Product(), func(t *testing.T) {
 			f := newFixture(t)

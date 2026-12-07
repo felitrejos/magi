@@ -21,13 +21,13 @@ func TestTheBlockNamesWhatGoesAndNeverASecretsValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list, err := describeCopy(f.machine(), "server", "", Host{Secrets: []string{".env"}}, f.workspace(f.local), true)
+	list, err := describeCopy(f.machine(), "server", "", Host{Secrets: []string{".env"}}, f.workspace(f.local), true, true)
 	want := `What goes to server:
   branch main, its commits, and 1 changed file
   files git doesn't track yet: .magi.toml, a.txt, b.txt, c.txt, d.txt and 2 more
   changed and new files, up to 85 bytes
   secret files, by name only: .env
-  from .magi.toml, nothing on this move: it isn't allowed here. It has setup "make", service "web", service "worker", ports 3000, 5173. A Claude session here can let it run on later moves by calling allow_project with dir ` + f.local + ` and sha256 ` + p.Hash + `.
+  from .magi.toml, nothing on this move: it isn't allowed here. It has setup "make", service "web", service "worker", ports 3000, 5173. A session here can let it run on later moves by calling allow_project with dir ` + f.local + ` and sha256 ` + p.Hash + `.
   the conversation and its project memory
 Nothing git ignores goes, apart from those secret files, and nothing that's running.`
 	if got, ask := list.String(), list.Asks(); err != nil || got != want || !ask {
@@ -57,7 +57,7 @@ func TestAnExcludedUntrackedFileStaysBehind(t *testing.T) {
 	if got := f.git(f.local, "show", ws.Git.Worktree+":build/run.sh"); got != "edited" {
 		t.Errorf("a tracked file under an excluded name went as %q", got)
 	}
-	if list, err := describeCopy(f.machine(), "server", "", Host{}, ws, false); err != nil || !strings.Contains(list.String(), "\n  left out by exclude in magi's config: build/out.o and web/dist/\n") {
+	if list, err := describeCopy(f.machine(), "server", "", Host{}, ws, false, true); err != nil || !strings.Contains(list.String(), "\n  left out by exclude in magi's config: build/out.o and web/dist/\n") {
 		t.Errorf("block = %v\n%s", err, list)
 	}
 	if err := park(f.machine(), f.local, ws); err != nil {
@@ -88,7 +88,7 @@ func TestACopyNeedsAYesForSecretsUntrackedFilesOr50MB(t *testing.T) {
 		{Workspace{Git: git, Untracked: []string{"notes.txt"}}, true},
 		{Workspace{Git: git, Secrets: []string{".env"}}, true},
 	} {
-		if list, err := describeCopy(nil, "server", "", Host{}, c.ws, false); err != nil || list.Asks() != c.ask {
+		if list, err := describeCopy(nil, "server", "", Host{}, c.ws, false, true); err != nil || list.Asks() != c.ask {
 			t.Errorf("%+v: ask %v, %v", c.ws, list.Asks(), err)
 		}
 	}

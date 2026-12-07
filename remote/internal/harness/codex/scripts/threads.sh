@@ -14,28 +14,47 @@ codex_held() {
   if [ -r /proc/locks ]; then
     stat -c '%i %n' -- "$@" | awk '
       NR == FNR { inode = $1; sub(/^ *[0-9]+ /, ""); file[inode] = $0; next }
-      $2 != "->" { n = split($6, at, ":"); if (at[n] in file) print file[at[n]] }' - /proc/locks
+      $2 != "->" { n = split($6, at, ":"); if (at[n] in file) print $5, file[at[n]] }' - /proc/locks
   else
-    lsof -F n -- "$@" 2>/dev/null | sed -n 's/^n//p'
-  fi | while read -r codex_lock; do
+    lsof -F pn -- "$@" 2>/dev/null | awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid, substr($0, 2) }'
+  fi | while read -r codex_pid codex_lock; do
     codex_lock=${codex_lock##*/}
     codex_lock=${codex_lock%.lock}
-    case $codex_lock in '' | *[!0-9a-f-]*) ;; *) printf '%s\n' "$codex_lock" ;; esac
+    case $codex_lock in '' | *[!0-9a-f-]*) ;; *) printf '%s %s\n' "$codex_lock" "$codex_pid" ;; esac
   done | sort -u
 }
 codex_rollout() {
   find -H "$codex_dir/sessions" \( -name "rollout-*-$1.jsonl" -o -name "rollout-*-$1.jsonl.zst" \) 2>/dev/null | sort | head -n 1
 }
+codex_events() {
+  grep -E "$codex_line\"event_msg\",\"payload\":[{]\"type\":\"($1)\""
+}
+codex_live_path() {
+  codex_day=$(printf '%s\n' "${1##*/}" | sed -n 's/^rollout-\([0-9][0-9]*\)-\([0-9][0-9]*\)-\([0-9][0-9]*\)T.*/\1\/\2\/\3/p')
+  printf '%s/sessions/%s/%s\n' "$codex_dir" "$codex_day" "${1##*/}"
+}
+codex_archived_path() {
+  printf '%s/archived_sessions/%s\n' "$codex_dir" "${1##*/}"
+}
+codex_located() {
+  for codex_at in "$(codex_live_path "$1")" "$(codex_archived_path "$1")"; do
+    if [ -f "$codex_at" ]; then
+      printf '%s\n' "$codex_at"
+      return
+    fi
+  done
+}
 codex_about() {
-  codex_files=$(find -H "$codex_dir/sessions" "$codex_dir/archived_sessions" -name "rollout-*-$1[._]*" 2>/dev/null | sed 's/[.]zst$//' | sort -u | wc -l)
+  codex_files=$(find -H "$codex_dir/sessions" -name "rollout-*-$1[._]*" 2>/dev/null | sed 's/[.]zst$//' | sort -u | wc -l)
   case $2 in
   *.zst) codex_about="\"compressed\":true,\"files\":${codex_files##* }" ;;
   *)
     codex_head=$(head -n 1 "$2")
     codex_by=$(printf '%s\n' "$codex_head" | codex_string originator)
     codex_source=$(printf '%s\n' "$codex_head" | codex_string thread_source)
-    codex_by=${codex_by:-'""'} codex_source=${codex_source:-'""'}
-    codex_about="\"originator\":$codex_by,\"thread_source\":$codex_source,\"files\":${codex_files##* }"
+    codex_kind=$(printf '%s\n' "$codex_head" | codex_string source)
+    codex_by=${codex_by:-'""'} codex_source=${codex_source:-'""'} codex_kind=${codex_kind:-'""'}
+    codex_about="\"originator\":$codex_by,\"source\":$codex_kind,\"thread_source\":$codex_source,\"files\":${codex_files##* }"
     case $codex_head in *'"history_base":{'*) codex_about="$codex_about,\"forked\":true" ;; esac
     ;;
   esac
@@ -82,7 +101,7 @@ codex_thread() {
   codex_json="{\"id\":\"$1\",\"cwd\":$codex_cwd,\"status\":\"$codex_status\",\"at\":$codex_at,\"name\":$codex_name,$codex_about}"
 }
 codex_find() {
-  codex_known=$(codex_held | while read -r codex_id; do
+  codex_known=$(codex_held | cut -d ' ' -f 1 | uniq | while read -r codex_id; do
     codex_file=$(printf '%s\n' "${codex_known-}" | while read -r codex_was codex_path; do
       if [ "$codex_was" = "$codex_id" ]; then printf '%s' "$codex_path"; fi
     done)
@@ -152,5 +171,5 @@ codex_one() {
   codex_from=0
   codex_thread "$1" "$codex_file" ""
   printf '%s\n%s\n' "$codex_file" "$codex_json"
-  if codex_held | grep -qx -- "$1"; then echo held; fi
+  if codex_held | cut -d ' ' -f 1 | grep -qx -- "$1"; then echo held; fi
 }

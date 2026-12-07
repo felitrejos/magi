@@ -299,22 +299,22 @@ func stillRunning(note string, tasks []backgroundTask) string {
 
 var retireDelay = time.Second
 
-func retire(mover harness.Mover, local sh.Machine, host, sessionID, transcript string, pid int) (int, error) {
-	if err := markMoved(local, sessionID, host); err != nil {
+func retire(mover harness.Mover, local sh.Machine, host string, f harness.Found, pid int) (int, error) {
+	if err := markMoved(local, f.ID, host); err != nil {
 		return 0, err
 	}
-	journal, err := movePath(sessionID)
+	journal, err := movePath(f.ID)
 	if err != nil {
 		return 0, err
 	}
 	if pid == 0 {
-		return 0, retireCopyHere(mover, local, host, sessionID, transcript, "", journal)
+		return 0, retireCopyHere(mover, local, host, f, "", journal)
 	}
 	self, err := os.Executable()
 	if err != nil {
 		return 0, err
 	}
-	cmd := exec.Command(self, "retire", strconv.Itoa(pid), retireDelay.String(), host, sessionID, transcript, os.Getenv("REX_BLOCK"), journal)
+	cmd := exec.Command(self, "retire", strconv.Itoa(pid), retireDelay.String(), host, f.ID, f.History, os.Getenv("REX_BLOCK"), journal)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return 0, err
@@ -338,7 +338,10 @@ func retireCommand(args []string) error {
 	}
 	time.Sleep(delay)
 	endProcess(pid)
-	return retireCopyHere(claude.H, local, args[2], args[3], args[4], args[5], args[6])
+	if _, err := os.Stat(args[4]); err != nil {
+		return err
+	}
+	return retireCopyHere(claude.H, local, args[2], harness.Found{ID: args[3], History: args[4]}, args[5], args[6])
 }
 
 func endProcess(pid int) {
@@ -351,13 +354,10 @@ func endProcess(pid int) {
 	syscall.Kill(pid, syscall.SIGKILL)
 }
 
-func retireCopyHere(mover harness.Mover, local sh.Machine, host, sessionID, transcript, rexBlock, journal string) error {
-	if _, err := os.Stat(transcript); err != nil {
+func retireCopyHere(mover harness.Mover, local sh.Machine, host string, f harness.Found, rexBlock, journal string) error {
+	if err := mover.Retire(local, f, host); err != nil {
 		return err
 	}
-	if err := mover.Retire(local, harness.Found{ID: sessionID, History: transcript}, host); err != nil {
-		return err
-	}
-	_, err := sh.Run(local, retireScript, sessionID, rexBlock, journal, sh.DiscardScript)
+	_, err := sh.Run(local, retireScript, f.ID, rexBlock, journal, sh.DiscardScript)
 	return err
 }

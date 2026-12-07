@@ -90,6 +90,10 @@ type Found struct {
 	Cwd string
 	// Live is the running session, or nil when nothing runs it.
 	Live *Session
+	// Copied is how many bytes of History [Mover.CopyHistory] carried to
+	// another machine, for an agent whose history it copies as one file,
+	// or 0. Retire then knows the session took a turn after the copy.
+	Copied int64
 }
 
 // A Delegation says how a delegated task may run.
@@ -289,8 +293,12 @@ type Mover interface {
 	// CopyHistory copies f's history from one machine to another, where
 	// the session will run in toDir. fromRoot and toRoot are the project's
 	// root on each machine, for what the agent keeps per project. It
-	// returns a folder on to that the session should be told about, or "".
-	CopyHistory(from sh.Machine, f Found, fromRoot string, to sh.Machine, toRoot, toDir string) (sidecar string, err error)
+	// returns a folder on to that the session should be told about, or "",
+	// and sets f.Copied when the agent counts what it copied.
+	CopyHistory(from sh.Machine, f *Found, fromRoot string, to sh.Machine, toRoot, toDir string) (sidecar string, err error)
+	// KeepsMemory says CopyHistory also carries the memory the agent keeps
+	// for the project.
+	KeepsMemory() bool
 	// Resume is the command that resumes session id on m in dir, gives it
 	// name where the agent shows one, and sends it prompt.
 	Resume(m sh.Machine, id, name, dir, prompt string) []string

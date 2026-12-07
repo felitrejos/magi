@@ -83,6 +83,7 @@ type thread struct {
 	At           string `json:"at"`
 	Name         string `json:"name"`
 	Originator   string `json:"originator"`
+	Source       string `json:"source"`
 	ThreadSource string `json:"thread_source"`
 	Forked       bool   `json:"forked"`
 	Files        int    `json:"files"`
@@ -97,22 +98,24 @@ func (t thread) session() harness.Session {
 	return s
 }
 
-const refusal = "moving Codex sessions isn't supported yet"
-
 func (t thread) refusal() string {
 	switch {
 	case t.Compressed:
 		return "Codex compressed its history"
+	case t.ThreadSource != "" && t.ThreadSource != "user":
+		return "Codex started it itself"
+	case !t.terminal():
+		return "it isn't a terminal Codex session"
+	case t.Forked:
+		return "it continues another session's history, as a fork or a rewind does"
 	case t.Files > 1:
 		return "Codex keeps its history in more than one file"
-	case t.Forked:
-		return "its history continues another thread's, as a fork, a rewind or a subagent's does"
-	case t.ThreadSource != "" && t.ThreadSource != "user":
-		return fmt.Sprintf("Codex started it itself (%s)", t.ThreadSource)
-	case t.Originator != "codex-tui":
-		return fmt.Sprintf("it isn't a terminal Codex thread (%s started it)", t.Originator)
 	}
-	return refusal
+	return ""
+}
+
+func (t thread) terminal() bool {
+	return t.Originator == "codex-tui" || t.Source == "cli" && (t.Originator == "codex_cli_rs" || t.Originator == "")
 }
 
 // Decode reads one line codex_live printed.
@@ -171,15 +174,17 @@ func (h Harness) thread(m sh.Machine, id string) (rollout string, s harness.Sess
 	return lines[0], s, len(lines) == 3, nil
 }
 
-// Refusal says why f can't move: magi moves only a thread a person
-// started in Codex's terminal app, whose whole history is in one plain
-// rollout file.
+// Refusal says why f can't move, or returns "" when it may: magi moves
+// only a thread a person started in Codex's terminal app, whose whole
+// history is in one plain rollout file. For a thread nothing holds, it
+// reads that from the thread's rollout on m.
 func (h Harness) Refusal(m sh.Machine, f harness.Found) (string, error) {
+	if f.Live != nil {
+		return f.Live.Refusal, nil
+	}
 	_, s, _, err := h.thread(m, f.ID)
 	if err != nil {
 		return "", err
 	}
 	return s.Refusal, nil
 }
-
-var _ harness.Delegator = H

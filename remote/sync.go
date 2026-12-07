@@ -10,7 +10,7 @@ import (
 func sourceWorkspace(m sh.Machine, machine, cwd string, secrets, exclude []string) (Workspace, error) {
 	ws, err := readWorkspace(m, cwd, secrets, exclude)
 	if err == nil && ws.Git == nil && (ws.Root == m.Home() || ws.Root == "/") {
-		err = fmt.Errorf("%s on %s is a whole home folder, not a project; start Claude in the project's folder to hand it off", ws.Root, machine)
+		err = fmt.Errorf("%s on %s is a whole home folder, not a project; start the session in the project's folder to move it", ws.Root, machine)
 	}
 	return ws, err
 }

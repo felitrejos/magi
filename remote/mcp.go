@@ -247,7 +247,7 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 
 	addTool(server, &mcp.Tool{
 		Name:        "move_session",
-		Description: `Move a Claude Code session, other than this one, between two machines, with its conversation and its working tree. A session that runs here goes to a host as machines lists it; a session that runs on a host comes here when to is this machine's name, and opens here in a Rex tab, with Remote Control; a session on one host goes to another host through this machine, and the two hosts don't need to reach each other. A session that was quit, here or on a host, moves the same way when you pass its full session id, as status lists it. Returns what went across and where it now runs. When the copy includes secret files, files git doesn't track, or 50 MB or more, a call without digest moves nothing and returns what would go and its digest: show it to the user, and after their yes call again with that digest. If what goes changed since, such as a new secret file, the session isn't moved and the call returns the new list and digest to ask about again. A session that's in the middle of a turn or waiting on the user isn't moved: ` + w.session("<session id>") + `, then move it if it's idle, or ask the user to answer it first if it's waiting on them. Codex sessions can't be moved yet.` + handoff + ` Moving a session is the user's call: before calling, say which session goes to which machine, and wait for the user's clear yes.`,
+		Description: `Move a Claude Code or Codex session, other than this one, between two machines, with its conversation and its working tree. A session that runs here goes to a host as machines lists it; a session that runs on a host comes here when to is this machine's name, and opens here in a Rex tab, a Claude Code session with Remote Control; a session on one host goes to another host through this machine, and the two hosts don't need to reach each other. A session that was quit, here or on a host, moves the same way when you pass its full session id, as status lists it. Returns what went across and where it now runs. When the copy includes secret files, files git doesn't track, or 50 MB or more, a call without digest moves nothing and returns what would go and its digest: show it to the user, and after their yes call again with that digest. If what goes changed since, such as a new secret file, the session isn't moved and the call returns the new list and digest to ask about again. A session that's in the middle of a turn or waiting on the user isn't moved: ` + w.session("<session id>") + `, then move it if it's idle, or ask the user to answer it first if it's waiting on them.` + handoff + ` Moving a session is the user's call: before calling, say which session goes to which machine, and wait for the user's clear yes.`,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in moveInput) (string, error) {
 		return moveSession(ctx, callerOf(req), in)
 	})
@@ -431,14 +431,18 @@ func moveSession(ctx context.Context, from caller, in moveInput) (string, error)
 	if m.Name == here {
 		self, _ = from.session(ctx)
 	}
-	if err := movable(m.Name, here, in.To, s, self); err != nil {
+	if err := movable(m.Name, here, in.To, s, self, from.agent.HandoffSkill()); err != nil {
 		return "", from.reword(err)
 	}
 	var out strings.Builder
 	progress := func(step string) {
 		fmt.Fprintf(&out, "Moving session %s to %s: %s\n", store.ShortID(s.ID), in.To, step)
 	}
-	res, err := moveBetween(here, m.Name, in.To, Move{Session: harness.Found{ID: s.ID}, Digest: in.Digest, Out: &out, Progress: progress, KeptAgent: keptAgent(from.agent)})
+	kept := ""
+	if by := keptAgent(from.agent); by != "" {
+		kept = agentKept(by, in.To)
+	}
+	res, err := moveBetween(here, m.Name, in.To, Move{Session: harness.Found{ID: s.ID}, Digest: in.Digest, Out: &out, Progress: progress, KeptAgent: kept})
 	if yes, ok := errors.AsType[needsYes](err); ok {
 		return fmt.Sprintf("%s%s\nNothing moved: %v. Show the user what goes, naming the untracked and secret files, and after their yes call move_session again with the same session and to, plus digest %s.", out.String(), yes.Copy, err, yes.Copy.Digest()), nil
 	}
@@ -449,14 +453,16 @@ func moveSession(ctx context.Context, from caller, in moveInput) (string, error)
 	return out.String(), nil
 }
 
-func movable(from, here, to string, s harness.Session, self *harness.Session) error {
+func movable(from, here, to string, s harness.Session, self *harness.Session, skill bool) error {
 	switch {
 	case from == to:
 		return fmt.Errorf("%s already runs there", sessionLabel(from, s))
 	case s.Refusal != "":
 		return refused(sessionLabel(from, s), s.Refusal)
-	case self != nil && self.ID == s.ID:
+	case self != nil && self.ID == s.ID && skill:
 		return fmt.Errorf("%s is this session; to move it, use the handoff skill", sessionLabel(from, s))
+	case self != nil && self.ID == s.ID:
+		return fmt.Errorf("%s is this session, which can't move itself yet; the user can move it from another session or the app", sessionLabel(from, s))
 	case s.Status == "busy" || s.Status == "waiting" || from != here && s.Status != "idle":
 		return busySession(s.ID)
 	}

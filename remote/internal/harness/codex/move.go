@@ -1,0 +1,312 @@
+package codex
+
+import (
+	"bytes"
+	_ "embed"
+	"errors"
+	"fmt"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/sh"
+)
+
+var (
+	//go:embed scripts/move.sh
+	moveFunctions string
+	//go:embed scripts/resume.sh
+	resumeScript string
+	moves        = sh.ProcScript + ThreadFunctions + moveFunctions + `op=$1
+shift
+case $op in
+stop) codex_stop "$@" ;;
+end) codex_end "$@" ;;
+stopall) codex_end_tuis "$1" ;;
+running) codex_running "$1" ;;
+held) codex_free "$1" ;;
+copy-of) codex_copy_of "$1" ;;
+check) codex_check "$@" ;;
+prefix) codex_prefix "$@" ;;
+send) codex_send "$1" ;;
+receive) codex_receive "$@" ;;
+retire) codex_retire "$@" ;;
+unretire) codex_unretire "$@" ;;
+turns) codex_turns "$@" ;;
+root) codex_root "$1" ;;
+esac`
+)
+
+const (
+	exitOwnProcess      = 11
+	exitTurnStarted     = 12
+	exitArchiveFailed   = 13
+	exitUnarchiveFailed = 14
+)
+
+// RunningThere reports whether a process on m holds thread id, or a
+// codex resume of it is still starting there.
+func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
+	_, err := sh.Run(m, moves, "running", id)
+	if sh.ExitCode(err) == sh.ExitBusy {
+		return true, nil
+	}
+	return false, err
+}
+
+// StopIfIdle archives s through Codex's daemon unless its last turn is
+// still running, which closes the thread there. It refuses a thread that a
+// process other than the daemon holds, and a thread whose turn began as it
+// was archived, which it unarchives so the user's Codex resumes it; when
+// that unarchive fails, the thread is closed, so it reports stopped with
+// the error. A failed archive still closed the thread, so it too reports
+// stopped with the error. Unless a turn began, it then ends the codex
+// resume processes that showed the thread.
+func (Harness) StopIfIdle(m sh.Machine, s harness.Session) (stopped bool, err error) {
+	out, err := sh.Run(m, moves, "stop", program(m), s.ID)
+	switch sh.ExitCode(err) {
+	case sh.ExitBusy:
+		return false, harness.ErrBusy
+	case exitOwnProcess:
+		return false, fmt.Errorf("the thread runs in a Codex process of its own on %s (pid %s); quit it there first", m.Name(), bytes.TrimSpace(out))
+	case exitTurnStarted:
+		return false, fmt.Errorf("a turn started on %s as magi stopped the thread, and was interrupted; send it again there", m.Name())
+	case exitArchiveFailed:
+		return true, fmt.Errorf("archiving the thread on %s failed (%w), though Codex closed it there first", m.Name(), err)
+	case exitUnarchiveFailed:
+		return true, fmt.Errorf("a turn started on %s as magi stopped the thread, and was interrupted; unarchiving it there failed (%w)", m.Name(), err)
+	}
+	return string(out) == "stopped\n", err
+}
+
+// Stop archives each of sessions that a process on m still holds, whatever
+// it is doing, and ends the codex resume processes that show it.
+func (Harness) Stop(m sh.Machine, sessions []harness.Session) error {
+	args := []string{"end", program(m)}
+	for _, s := range sessions {
+		args = append(args, s.ID)
+	}
+	_, err := sh.Run(m, moves, args...)
+	return err
+}
+
+// StopAll sends TERM to every codex process on m that resumes thread id.
+func (Harness) StopAll(m sh.Machine, id string) error {
+	_, err := sh.Run(m, moves, "stopall", id)
+	return err
+}
+
+// HistoryPath is the rollout's place under to's sessions folder, by the
+// date in its name. It fails when to has a copy of the thread that the
+// rollout on from doesn't extend byte for byte, since Codex keeps an index
+// of where each turn starts in the file.
+func (Harness) HistoryPath(from, to sh.Machine, f harness.Found, _ string) (string, error) {
+	out, err := sh.Run(to, moves, "copy-of", f.History)
+	if err != nil {
+		return "", err
+	}
+	path, theirs, _ := strings.Cut(strings.TrimSuffix(string(out), "\n"), "\n")
+	return path, extends(from, to, f, theirs)
+}
+
+func extends(from, to sh.Machine, f harness.Found, theirs string) error {
+	if theirs == "" {
+		return nil
+	}
+	fields := strings.Fields(theirs)
+	if len(fields) != 2 {
+		return fmt.Errorf("unexpected checksum %q from %s", theirs, to.Name())
+	}
+	ours, err := sh.Run(from, moves, "prefix", f.History, fields[1])
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(ours)) != theirs {
+		return fmt.Errorf("the copy of the session on %s has turns this one doesn't", to.Name())
+	}
+	return nil
+}
+
+// CopyHistory writes the rollout on from, up to its last complete line,
+// over the file Codex on to records for the thread, or into to's sessions
+// folder when it has none, and unarchives a copy that was archived there
+// without telling the daemon's clients. It refuses when a process holds
+// the thread on to, checked before the copy and again just before the
+// file is replaced, or when the rollout doesn't extend to's copy. It sets
+// f.Copied, and carries no project memory.
+func (Harness) CopyHistory(from sh.Machine, f *harness.Found, _ string, to sh.Machine, _, _ string) (string, error) {
+	recorded, err := recordedPath(to, f.ID)
+	if err != nil {
+		return "", err
+	}
+	out, err := sh.Run(to, moves, "check", f.ID, f.History, recorded)
+	if sh.ExitCode(err) == sh.ExitBusy {
+		return "", startedRunning(f.ID, to)
+	}
+	if err != nil {
+		return "", err
+	}
+	target, theirs, _ := strings.Cut(strings.TrimSuffix(string(out), "\n"), "\n")
+	if err := extends(from, to, *f, theirs); err != nil {
+		return "", err
+	}
+	receive := to.Command(moves, "receive", program(to), f.ID, target)
+	var received bytes.Buffer
+	receive.Stdout = &received
+	err = sh.Pipe("rollout", from, from.Command(moves, "send", f.History), to, receive)
+	if sh.ExitCode(err) == sh.ExitBusy {
+		return "", startedRunning(f.ID, to)
+	}
+	if err != nil {
+		return "", err
+	}
+	f.Copied, err = strconv.ParseInt(strings.TrimSpace(received.String()), 10, 64)
+	return "", err
+}
+
+func startedRunning(id string, m sh.Machine) error {
+	return fmt.Errorf("session %s started running on %s", id, m.Name())
+}
+
+func recordedPath(m sh.Machine, id string) (string, error) {
+	var read struct {
+		Thread struct {
+			Path string `json:"path"`
+		} `json:"thread"`
+	}
+	err := withAppServer(m, func(rpc *appServer) error {
+		return rpc.call("thread/read", map[string]any{"threadId": id}, &read)
+	})
+	if e, ok := errors.AsType[rpcError](err); ok && e.message == "thread not loaded: "+id {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("reading thread %s from Codex on %s failed: %w", id, m.Name(), err)
+	}
+	return read.Thread.Path, nil
+}
+
+// KeepsMemory is false: Codex keeps no memory per project.
+func (Harness) KeepsMemory() bool { return false }
+
+// Resume is the command that resumes thread id in Codex's daemon on m in
+// dir and sends it prompt. Codex can't name a thread as it resumes it. It
+// leaves out an SSH_AUTH_SOCK that leads to an agent Rex forwards from
+// another machine, so a daemon it starts never holds that agent.
+func (Harness) Resume(m sh.Machine, id, _, dir, prompt string) []string {
+	return []string{"sh", "-c", resumeScript, "sh", program(m), "resume", id, "-C", dir, prompt}
+}
+
+// WaitStarted waits until a process on m holds thread id. Codex has no
+// link to a thread from another device. It gives up when m's context
+// ends.
+func (Harness) WaitStarted(m sh.Machine, id string, _ time.Time) (string, error) {
+	for {
+		_, err := sh.Run(m, moves, "held", id)
+		switch {
+		case sh.ExitCode(err) == sh.ExitBusy:
+			return "", nil
+		case err != nil && m.Context().Err() == nil:
+			return "", err
+		}
+		select {
+		case <-m.Context().Done():
+			return "", fmt.Errorf("the session did not start on %s in time", m.Name())
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+// Trusted reports whether Codex's config on m trusts dir or the project
+// Codex keys it by: the main checkout of dir's git repository, with
+// symlinks resolved.
+func (Harness) Trusted(m sh.Machine, dir string) (bool, error) {
+	root, err := trustRoot(m, dir)
+	if err != nil {
+		return false, err
+	}
+	var read struct {
+		Config struct {
+			Projects map[string]struct {
+				TrustLevel string `json:"trust_level"`
+			} `json:"projects"`
+		} `json:"config"`
+	}
+	err = withAppServer(m, func(rpc *appServer) error {
+		return rpc.call("config/read", map[string]any{"includeLayers": false}, &read)
+	})
+	if err != nil {
+		return false, fmt.Errorf("reading Codex's config on %s failed: %w", m.Name(), err)
+	}
+	projects := read.Config.Projects
+	return projects[root].TrustLevel == "trusted" || projects[dir].TrustLevel == "trusted", nil
+}
+
+func trustRoot(m sh.Machine, dir string) (string, error) {
+	out, err := sh.Run(m, moves, "root", dir)
+	return strings.TrimSuffix(string(out), "\n"), err
+}
+
+// CarryTrust trusts toDir's project in Codex's config on to when Codex on
+// from trusts fromDir.
+func (h Harness) CarryTrust(from, to sh.Machine, fromDir, toDir string) error {
+	trustedHere, err := h.Trusted(from, fromDir)
+	if err != nil || !trustedHere {
+		return err
+	}
+	if trustedThere, err := h.Trusted(to, toDir); err != nil || trustedThere {
+		return err
+	}
+	root, err := trustRoot(to, toDir)
+	if err == nil {
+		err = writeConfig(to, configEdit{KeyPath: projectKey(root) + ".trust_level", Value: "trusted", MergeStrategy: "upsert"})
+	}
+	if err != nil {
+		return fmt.Errorf("marking %s trusted there failed, so Codex may ask you to trust it first: %w", toDir, err)
+	}
+	return nil
+}
+
+// Retire archives f's thread on m unless it is archived already or m
+// never had it. When f.Copied is set, m is where the session moved from,
+// and a thread that a process holds again or whose rollout grew past what
+// was copied was resumed during the move: Retire refuses, leaving it to
+// the user.
+func (Harness) Retire(m sh.Machine, f harness.Found, _ string) error {
+	_, err := sh.Run(m, moves, "retire", program(m), f.ID, f.History, strconv.FormatInt(f.Copied, 10))
+	return err
+}
+
+// Unretire unarchives f's thread through Codex's daemon on m when m has
+// only an archived copy, so a Codex still showing the thread resumes it.
+func (Harness) Unretire(m sh.Machine, f harness.Found, _ string) error {
+	_, err := sh.Run(m, moves, "unretire", program(m), f.ID, f.History)
+	return err
+}
+
+// RetiredAs is where Codex keeps f's rollout once it is archived.
+func (Harness) RetiredAs(f harness.Found, _ string) string {
+	return f.History[:strings.LastIndex(f.History, "/sessions/")] + "/archived_sessions/" + path.Base(f.History)
+}
+
+// Turns counts the user's messages in the rollout named like history on
+// m, in its sessions or archived_sessions folder, leaving out magi's own
+// handoff prompt. A missing rollout has none.
+func (Harness) Turns(m sh.Machine, history string) (int, error) {
+	out, err := sh.Run(m, moves, "turns", history, harness.HandoffMarker)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0, fmt.Errorf("unexpected turn count %q from %s", out, m.Name())
+	}
+	return n, nil
+}
+
+var (
+	_ harness.Mover     = H
+	_ harness.Delegator = H
+)

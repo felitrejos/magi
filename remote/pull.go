@@ -17,15 +17,15 @@ var (
 	turnEndPoll = 2 * time.Second
 )
 
-func stopAtTurnEnd(mover harness.Mover, r sh.Machine, s harness.Found, out io.Writer) error {
+func stopAtTurnEnd(mover harness.Mover, r sh.Machine, s harness.Found, out io.Writer) (stopped bool, err error) {
 	if s.Live == nil {
-		return nil
+		return false, nil
 	}
 	told := false
 	for {
-		_, err := mover.StopIfIdle(r, *s.Live)
+		stopped, err := mover.StopIfIdle(r, *s.Live)
 		if !errors.Is(err, harness.ErrBusy) {
-			return err
+			return stopped, err
 		}
 		if !told && out != nil {
 			fmt.Fprintf(out, "Waiting for the session on %s to finish its turn...\n", r.Name())
@@ -33,7 +33,7 @@ func stopAtTurnEnd(mover harness.Mover, r sh.Machine, s harness.Found, out io.Wr
 		}
 		select {
 		case <-r.Context().Done():
-			return fmt.Errorf("the session on %s was still busy", r.Name())
+			return false, fmt.Errorf("the session on %s was still busy", r.Name())
 		case <-time.After(turnEndPoll):
 		}
 	}

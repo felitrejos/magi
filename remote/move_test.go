@@ -67,10 +67,11 @@ func TestMoveRefusesUnknownAndUnmovableSessionsBeforeReachingTheHost(t *testing.
 	fresh := "0f0f0f0f-1111-2222-3333-eeeeeeeeeeee"
 	f.register(f.home, sleeping(t), `"entrypoint":"cli","sessionId":"`+fresh+`","status":"idle"`)
 	codex := "01a24d85-2721-7c92-886e-359cffbaaa4b"
-	f.codexThread(f.home, codex, f.local, true)
+	rollout := f.codexThread(f.home, codex, f.local, false)
+	f.write(filepath.Dir(rollout), filepath.Base(rollout), strings.Replace(f.read(filepath.Dir(rollout), filepath.Base(rollout)), `"originator":"codex-tui"`, `"originator":"codex_exec"`, 1))
 	f.write(f.home, "ssh-down", "")
 	for id, want := range map[string]string{
-		codex:                                  "can't move: moving Codex sessions isn't supported yet",
+		codex:                                  "can't move: it isn't a terminal Codex session",
 		fresh:                                  "session 0f0f0f0f hasn't started a conversation yet, so there's nothing to move",
 		"0f0f0f0f-1111-2222-3333-777777777777": "no session 0f0f0f0f-1111-2222-3333-777777777777",
 		"not-an-id":                            "is not a session id",
@@ -381,5 +382,284 @@ func TestAMoveReportKeepsTheRemoteControlLinkWhenTheTabIsShown(t *testing.T) {
 	res := Result{Session: "0f0f0f0f-1111-2222-3333-444444444444", To: "server", Where: "open in Rex on server (1 connected)", Link: "https://claude.ai/code/cse_1"}
 	if report := res.Report(); !strings.Contains(report, "open in Rex on server (1 connected)") || !strings.Contains(report, "https://claude.ai/code/cse_1") {
 		t.Errorf("report = %q", report)
+	}
+}
+
+func (f *fixture) codexHost() {
+	f.t.Helper()
+	f.config(`local_roots = ["~/laptop"]
+
+[hosts.server]
+claude = "` + f.tool("claude", fakeClaudeThatStarts) + `"
+codex = "` + filepath.Join(f.home, "bin", "codex") + `"
+roots = ["~/developer"]
+secrets = [".env"]
+`)
+}
+
+func (f *fixture) idleCodexThread(home, id, cwd string) string {
+	f.t.Helper()
+	rollout := f.codexThread(home, id, cwd, true)
+	f.codexTurnEnded(rollout)
+	return rollout
+}
+
+func (f *fixture) moveSession(id, to string) (string, bool) {
+	f.t.Helper()
+	text, failed := f.call("move_session", map[string]any{"session": id, "to": to})
+	if failed || !strings.Contains(text, "digest ") {
+		return text, failed
+	}
+	return f.call("move_session", map[string]any{"session": id, "to": to, "digest": digestIn(f.t, text)})
+}
+
+func codexTUIs(t *testing.T, id string) []int {
+	t.Helper()
+	out, err := exec.Command("ps", "-axo", "pid=,args=").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pids []int
+	for line := range strings.Lines(string(out)) {
+		fields := strings.Fields(line)
+		if len(fields) > 2 && filepath.Base(fields[1]) == "codex" && strings.Contains(line, " resume "+id+" ") {
+			pid, _ := strconv.Atoi(fields[0])
+			pids = append(pids, pid)
+		}
+	}
+	return pids
+}
+
+func (f *fixture) quitCodexTUIs(id string) {
+	f.t.Helper()
+	for _, pid := range codexTUIs(f.t, id) {
+		syscall.Kill(pid, syscall.SIGTERM)
+	}
+	if !eventually(5*time.Second, func() bool { return len(codexTUIs(f.t, id)) == 0 }) {
+		f.t.Fatal("Codex's TUI didn't quit")
+	}
+}
+
+func archivedRollout(rollout string) string {
+	return codex.H.RetiredAs(harness.Found{History: rollout}, "")
+}
+
+func TestACodexThreadMovesToAHostAndBackWithItsRolloutOnlyGrowing(t *testing.T) {
+	f := newFixture(t)
+	server := f.serverHome()
+	f.codexHost()
+	f.clone(f.remote)
+	id := "01a24d85-2721-7c92-886e-359cffbaaa4a"
+	here := f.idleCodexThread(f.home, id, f.local)
+	sent := f.read(filepath.Dir(here), filepath.Base(here))
+	var tui sessionProc
+	showing := func(step string) {
+		if step == "stop" {
+			tui = startProcess(t, exec.Command(filepath.Join(f.home, "bin", "codex"), "resume", id, "-C", f.local, "go on"))
+		}
+	}
+	if res, err := pushHere(agreed(t, pushHere, Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard, Progress: showing})); err != nil {
+		t.Fatalf("moving to server after %s: %v", res.Summary(), err)
+	}
+	select {
+	case <-tui.exited:
+	case <-time.After(5 * time.Second):
+		t.Error("the codex resume here that showed the thread wasn't ended")
+	}
+	there := strings.Replace(here, f.home, server, 1)
+	if f.read(filepath.Dir(here), filepath.Base(here)) != "<missing>" || f.read(filepath.Dir(archivedRollout(here)), filepath.Base(here)) != sent {
+		t.Error("the thread here wasn't archived as it was sent")
+	}
+	if !waitForFile(t, filepath.Join(server, ".codex", "fake-daemons", id), 10*time.Second) {
+		t.Fatalf("the thread wasn't resumed on the server; Rex windows %q", f.rexWindows())
+	}
+	got := f.read(filepath.Dir(there), filepath.Base(there))
+	if !strings.HasPrefix(got, sent) || !strings.Contains(got, harness.HandoffMarker) || !strings.Contains(got, `"cwd":"`+f.remote+`"`) {
+		t.Errorf("the rollout on the server is\n%s", got)
+	}
+	f.quitCodexTUIs(id)
+	if text, failed := f.moveSession(id[:8], f.machine().Name()); failed || !strings.Contains(text, "Brought session ffbaaa4a back from server") {
+		t.Fatalf("move_session back here:\n%s", text)
+	}
+	if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" || f.read(filepath.Dir(archivedRollout(there)), filepath.Base(there)) != got {
+		t.Error("the thread on the server wasn't archived as it was brought back")
+	}
+	if !waitForFile(t, filepath.Join(f.home, ".codex", "fake-daemons", id), 10*time.Second) {
+		t.Fatal("the thread wasn't resumed here")
+	}
+	if calls, want := f.codexCalls(f.home), "resume "+id+"\narchive "+id+"\n-c unarchive "+id+"\nresume "+id; calls != want {
+		t.Errorf("codex calls here:\n%s\nwant the archived copy here unarchived without telling Codex's daemon:\n%s", calls, want)
+	}
+	if calls, want := f.codexCalls(server), "resume "+id+"\narchive "+id; calls != want {
+		t.Errorf("codex calls on the server:\n%s\nwant:\n%s", calls, want)
+	}
+	if back := f.read(filepath.Dir(here), filepath.Base(here)); !strings.HasPrefix(back, got) || f.read(filepath.Dir(archivedRollout(here)), filepath.Base(here)) != "<missing>" {
+		t.Errorf("the rollout here is\n%s", back)
+	}
+}
+
+func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
+	id := "01a24d85-2721-7c92-886e-359cffbaaa4c"
+	idle := func(f *fixture, rollout string) {
+		f.codexTurnEnded(rollout)
+		f.codexDaemon(f.home, id)
+	}
+	hook := func(name string) func(f *fixture, rollout string) {
+		return func(f *fixture, rollout string) {
+			idle(f, rollout)
+			f.write(filepath.Join(f.home, ".codex"), name, "")
+		}
+	}
+	for _, c := range []struct {
+		name     string
+		setup    func(f *fixture, rollout string)
+		progress func(f *fixture, rollout string, step string)
+		want     string
+		calls    string
+		reopened bool
+	}{
+		{name: "busy", setup: func(f *fixture, rollout string) { f.codexDaemon(f.home, id) }, want: "is in the middle of a turn"},
+		{name: "held by its own process", setup: func(f *fixture, rollout string) { f.lockedByTest(f.home, id) }, want: "runs in a Codex process of its own on"},
+		{name: "longer on the server", setup: func(f *fixture, rollout string) {
+			idle(f, rollout)
+			f.codexThread(filepath.Join(f.home, "server"), id, f.remote, false)
+		}, want: "the copy of the session on fakehost has turns this one doesn't"},
+		{name: "a turn starts as it stops", setup: hook("turn-on-archive"), want: "a turn started on %s as magi stopped the thread, and was interrupted; send it again there", calls: "archive " + id + "\nunarchive " + id},
+		{name: "a turn starts as it stops and unarchiving fails", setup: func(f *fixture, rollout string) {
+			hook("turn-on-archive")(f, rollout)
+			f.write(filepath.Join(f.home, ".codex"), "unarchive-fails", "")
+		}, want: "unarchiving it there failed", calls: "archive " + id + "\nunarchive " + id + "\nunarchive " + id + "\nresume " + id, reopened: true},
+		{name: "archiving fails", setup: hook("archive-fails"), want: "though Codex closed it there first. The session was stopped for the move, so magi reopened it here in a Rex tab", calls: "archive " + id + "\nresume " + id, reopened: true},
+		{name: "reading the thread on the server fails", setup: func(f *fixture, rollout string) {
+			idle(f, rollout)
+			f.write(filepath.Join(f.home, "server", ".codex"), "thread-read-fails", "")
+		}, want: "reading thread " + id + " from Codex on fakehost failed", calls: "archive " + id + "\nunarchive " + id + "\nresume " + id, reopened: true},
+		{name: "launching fails", setup: func(f *fixture, rollout string) {
+			idle(f, rollout)
+			f.write(f.rexState(), "start-fails", "api · codex")
+		}, want: "The session is stopped here, and reopening it failed", calls: "archive " + id + "\nunarchive " + id},
+		{name: "resumed here during the move", setup: idle, progress: func(f *fixture, rollout string, step string) {
+			if step == "ports" {
+				f.write(filepath.Dir(rollout), filepath.Base(rollout), f.read(filepath.Dir(archivedRollout(rollout)), filepath.Base(rollout))+`{"type":"event_msg","payload":{"type":"user_message","message":"one more"}}`+"\n")
+				os.Remove(archivedRollout(rollout))
+			}
+		}, want: "the session was resumed there during the move, so magi left that copy as it is", calls: "archive " + id + "\nresume " + id, reopened: true},
+		{name: "running here again during the move", setup: idle, progress: func(f *fixture, rollout string, step string) {
+			if step == "ports" {
+				f.codexDaemon(f.home, id)
+			}
+		}, want: "The session runs here again, so magi left it as it is", calls: "archive " + id + "\nunarchive " + id},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			server := f.serverHome()
+			f.codexHost()
+			f.clone(f.remote)
+			rollout := f.codexThread(f.home, id, f.local, false)
+			c.setup(f, rollout)
+			before := f.read(filepath.Dir(rollout), filepath.Base(rollout))
+			there := strings.Replace(rollout, f.home, server, 1)
+			onServer := f.read(filepath.Dir(there), filepath.Base(there))
+			m := Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard}
+			if c.progress != nil {
+				m.Progress = func(step string) { c.progress(f, rollout, step) }
+			}
+			_, err := pushHere(agreed(t, pushHere, m))
+			if want := strings.Replace(c.want, "%s", f.machine().Name(), 1); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("err = %v, want %q", err, want)
+			}
+			if got := f.read(filepath.Dir(rollout), filepath.Base(rollout)); c.progress == nil && !strings.HasPrefix(got, before) {
+				t.Errorf("the rollout here is\n%s", got)
+			}
+			if f.read(filepath.Dir(there), filepath.Base(there)) != onServer {
+				t.Errorf("the server's live rollout changed to\n%s", f.read(filepath.Dir(there), filepath.Base(there)))
+			}
+			if c.reopened && !waitForFile(t, filepath.Join(f.home, ".codex", "fake-daemons", id), 10*time.Second) {
+				t.Error("the thread reopened here never started")
+			}
+			if calls := f.codexCalls(f.home); calls != c.calls {
+				t.Errorf("codex calls here:\n%s\nwant:\n%s", calls, c.calls)
+			}
+			if reopened := strings.Contains(f.rexWindows(), "codex"); reopened != c.reopened {
+				t.Errorf("reopened here: %v; Rex windows %q", reopened, f.rexWindows())
+			}
+		})
+	}
+}
+
+func (f *fixture) codexCalls(home string) string {
+	f.t.Helper()
+	logged := f.read(home, "codex-calls")
+	if logged == "<missing>" {
+		return ""
+	}
+	var calls []string
+	for line := range strings.Lines(logged) {
+		fields := strings.Fields(line)
+		n := 2
+		if fields[0] == "-c" {
+			n = 3
+		}
+		calls = append(calls, strings.Join(fields[:n], " "))
+	}
+	return strings.Join(calls, "\n")
+}
+
+func (f *fixture) lockedByTest(home, id string) {
+	f.t.Helper()
+	locks := filepath.Join(home, ".codex", "thread-writer-locks")
+	f.write(locks, id+".lock", "")
+	lock, err := os.Open(filepath.Join(locks, id+".lock"))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Cleanup(func() { lock.Close() })
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestACodexThreadNoProcessHoldsMovesWithoutThisMachinesSSHAgent(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.codexHost()
+	f.addConfig("forward_ssh_agent = true\n")
+	f.write(f.home, "rex-api", "31")
+	f.write(f.rexState(), "api-server", "31")
+	t.Setenv("SSH_AUTH_SOCK", filepath.Join(f.home, "agent.sock"))
+	f.clone(f.remote)
+	id := "01a24d85-2721-7c92-886e-359cffbaaa4d"
+	rollout := f.codexThread(f.home, id, f.local, false)
+	whole := f.read(filepath.Dir(rollout), filepath.Base(rollout))
+	f.write(filepath.Dir(rollout), filepath.Base(rollout), whole+`{"timestamp":"2026-12-06T22:41:45.000Z","type":"event_msg","payload":{"type":"agent_mess`)
+	text, failed := f.moveSession(id, "server")
+	if failed || !strings.Contains(text, "Moved session ffbaaa4d to server") || !strings.Contains(text, "magi doesn't forward this machine's SSH agent to server for this session, since Codex runs it in a background server shared with other sessions") {
+		t.Fatalf("move_session:\n%s", text)
+	}
+	if f.read(filepath.Dir(archivedRollout(rollout)), filepath.Base(rollout)) == "<missing>" || f.codexCalls(f.home) != "archive "+id {
+		t.Errorf("the thread here wasn't archived once it moved, though the line Codex was writing never reached the server; codex calls:\n%s", f.read(f.home, "codex-calls"))
+	}
+	there := strings.Replace(rollout, f.home, filepath.Join(f.home, "server"), 1)
+	if !waitForFile(t, filepath.Join(f.home, "server", ".codex", "fake-daemons", id), 10*time.Second) {
+		t.Fatal("the thread wasn't resumed on the server")
+	}
+	if got := f.read(filepath.Dir(there), filepath.Base(there)); !strings.HasPrefix(got, whole) || strings.Contains(got, "agent_mess") {
+		t.Errorf("the rollout on the server, which should end before the line Codex was still writing, is\n%s", got)
+	}
+	if agents := f.agentForwards(); len(agents) > 0 {
+		t.Errorf("agent forwards = %q", agents)
+	}
+}
+
+func TestACodexThreadCantMoveItself(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.codexHost()
+	id := "01a24d85-2721-7c92-886e-359cffbaaa4e"
+	f.idleCodexThread(f.home, id, f.local)
+	f.agent = codex.H
+	f.meta = map[string]any{"threadId": id}
+	if text, failed := f.call("move_session", map[string]any{"session": id, "to": "server"}); !failed || !strings.Contains(text, "is this session, which can't move itself yet; the user can move it from another session or the app") {
+		t.Errorf("move_session from the thread itself:\n%s", text)
 	}
 }

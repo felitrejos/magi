@@ -157,7 +157,7 @@ EOF
 	text := describeSessions(all)
 	for _, want := range []string{
 		"  0a0a0a0a  fix login  busy  /srv/api  https://claude.ai/code/cse_1\n",
-		"  ffbaaa49  shop  busy  /srv/shop  Codex  can't move: moving Codex sessions isn't supported yet\n",
+		"  ffbaaa49  shop  busy  /srv/shop  Codex\n",
 		"  0b0b0b0b  deploy  waiting (permission)  /srv/web  can't move: it isn't a terminal claude session\n",
 		"Waiting on you: deploy (0b0b0b0b) on " + f.machine().Name() + " (permission).\n",
 	} {
@@ -211,7 +211,7 @@ func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	}()
 	var out strings.Builder
 	started := time.Now()
-	if err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: fake.pid}}, &out); err != nil {
+	if _, err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: fake.pid}}, &out); err != nil {
 		t.Fatal(err)
 	}
 	if time.Since(started) < 500*time.Millisecond || !strings.Contains(out.String(), "Waiting") {
@@ -224,7 +224,7 @@ func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	}
 
 	other := sleeping(t)
-	if err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: other}}, &out); err != nil {
+	if _, err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: other}}, &out); err != nil {
 		t.Fatal(err)
 	}
 	if !alive(other) {

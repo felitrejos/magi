@@ -16,6 +16,7 @@ import (
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -208,6 +209,59 @@ func TestAMoveCutOffAtTheStopIsSettledHere(t *testing.T) {
 	out := f.status()
 	if journaled(id) || !strings.Contains(out, "The copy here is the live one") || strings.Contains(out, "it created on") {
 		t.Errorf("status:\n%s", out)
+	}
+}
+
+func TestACodexMoveCutOffBeforeItsCopyIsSettledHere(t *testing.T) {
+	for i, step := range []string{"stop", "sync"} {
+		t.Run(step, func(t *testing.T) {
+			f := newFixture(t)
+			server := f.serverHome()
+			f.codexHost()
+			f.clone(f.remote)
+			id := "01a24d85-2721-7c92-886e-359cffbaaa6" + strconv.Itoa(i)
+			rollout := f.idleCodexThread(f.home, id, f.local)
+			f.cutOff(id, step, "", "move", id, "server")
+			out := f.status()
+			if journaled(id) || !strings.Contains(out, "The copy here is the live one") || f.read(filepath.Dir(rollout), filepath.Base(rollout)) == "<missing>" {
+				t.Errorf("the rollout here is live: %v; status:\n%s", f.read(filepath.Dir(rollout), filepath.Base(rollout)) != "<missing>", out)
+			}
+			if calls := f.read(server, "codex-calls"); calls != "<missing>" {
+				t.Errorf("the server never had the thread, yet Codex there was called:\n%s", calls)
+			}
+		})
+	}
+}
+
+func TestARecoveredCodexMoveLeavesTheSourceAloneWhenItWasResumedThere(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.codexHost()
+	f.clone(f.remote)
+	id := "01a24d85-2721-7c92-886e-359cffbaaa62"
+	rollout := f.idleCodexThread(f.home, id, f.local)
+	f.cutOff(id, "retire", "", "move", id, "server")
+	f.write(filepath.Dir(rollout), filepath.Base(rollout), f.read(filepath.Dir(archivedRollout(rollout)), filepath.Base(rollout))+`{"timestamp":"2026-12-07T10:00:00.000Z","type":"turn_context","payload":{"cwd":"`+f.local+`"}}`+"\n")
+	if err := os.Remove(archivedRollout(rollout)); err != nil {
+		t.Fatal(err)
+	}
+	out := f.status()
+	if !strings.Contains(out, "The copy on server is the live one") || !strings.Contains(out, "the session was resumed there during the move, so magi left that copy as it is") {
+		t.Errorf("status:\n%s", out)
+	}
+	if f.read(filepath.Dir(rollout), filepath.Base(rollout)) == "<missing>" {
+		t.Error("recovering the move archived the thread the user resumed here")
+	}
+}
+
+func TestARecoveredCopyIsOpenInTheClaudeAppsOnlyWithARemoteControlLink(t *testing.T) {
+	f := newFixture(t)
+	for link, want := range map[string]bool{"": false, "https://claude.ai/code/cse_1": true} {
+		to := &sessionCopy{m: f.remoteHost(), name: "server", procs: []harness.Session{{ID: "a", Link: link}}}
+		r := recovery{j: &moveJournal{Session: "a", Tab: &sh.Tab{}, Where: Placement{Group: "acme"}}, to: to}
+		if got := r.next(to); strings.Contains(got, "Remote Control") != want || !strings.HasPrefix(got, "it's open in Rex session acme on ") {
+			t.Errorf("with link %q: %q", link, got)
+		}
 	}
 }
 
