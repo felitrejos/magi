@@ -17,6 +17,11 @@ codex_resuming() {
 }
 codex_end_tuis() {
   for codex_pid in $(codex_resuming "$1"); do kill -TERM "$codex_pid" 2>/dev/null; done
+  codex_waited=0
+  while [ -n "$(codex_resuming "$1")" ] && [ "$codex_waited" -lt 25 ]; do
+    sleep 0.2
+    codex_waited=$((codex_waited + 1))
+  done
 }
 codex_measure() {
   codex_size=$(wc -c < "$1") || return

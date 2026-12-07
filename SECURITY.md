@@ -221,9 +221,9 @@ byte. If Codex had archived its copy there, magi unarchives it with
 told. It names the thread through a short-lived `codex app-server` of
 its own. If you trust the project's folder in Codex where the thread
 leaves, magi writes a `trust_level = "trusted"` entry for its copy in
-Codex's `config.toml` where it arrives. A moved Codex thread never gets this
-machine's SSH agent, since Codex runs it in a background server shared
-with other threads.
+Codex's `config.toml` where it arrives. A moved Codex thread never gets
+this machine's SSH agent, since Codex runs it in a background server
+shared with other threads.
 
 ## When Claude asks you first
 

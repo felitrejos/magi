@@ -270,6 +270,9 @@ func TestACodexThreadOnAHostMovesOnUnlessItIsResumedThereDuringTheMove(t *testin
 			if journaled(id) {
 				t.Error("the undone move's journal was left behind")
 			}
+			if entries, err := readLog(); err != nil || len(entries) > 0 {
+				t.Errorf("the undone move was logged as a handoff: %+v, %v", entries, err)
+			}
 		})
 	}
 }

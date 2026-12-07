@@ -149,7 +149,7 @@ func setupMachine(in setupInput, from harness.Client) (string, error) {
 	setUp := installClients(&b, remote, in.Host)
 	setUp = setUpRex(&b, remote, in.Host) && setUp
 	setUp = setUpHere(&b, local) && setUp
-	err = doctor(local, in.Host, h, &b)
+	unmoved, err := doctor(local, in.Host, h, &b)
 	if err == nil && !setUp {
 		err = errors.New("a setup step failed")
 	}
@@ -159,7 +159,7 @@ func setupMachine(in setupInput, from harness.Client) (string, error) {
 	}
 	if slices.ContainsFunc(agentsOn(local), func(a harness.Harness) bool {
 		_, moves := a.(harness.Mover)
-		return moves && remote.Program(a.Name()) != ""
+		return moves && remote.Program(a.Name()) != "" && !unmoved[a.Name()]
 	}) {
 		fmt.Fprintf(&b, "\nNo check failed, so magi is ready to move sessions between this machine and %s.\n", in.Host)
 	} else {
@@ -298,8 +298,9 @@ func sshFailed(dest string, err error) string {
 }
 
 type checks struct {
-	out    io.Writer
-	failed int
+	out     io.Writer
+	failed  int
+	unmoved map[string]bool
 }
 
 func (c *checks) pass(what string) {
@@ -345,6 +346,7 @@ func (c *checks) tested(r testedRange, h harness.Harness, where, version string)
 		c.fail(err.Error(), "magi refuses to move sessions with it until then")
 	default:
 		c.warn(h.Product()+" "+version+" on "+where+" isn't a version magi was tested with", "magi still shows its sessions and delegates to it, but doesn't move them until then")
+		c.unmoved[h.Name()] = true
 	}
 }
 
@@ -478,12 +480,12 @@ func (c *checks) clients(m sh.Machine, where string) {
 	}
 }
 
-func doctor(local sh.Machine, name string, h Host, out io.Writer) error {
-	c := &checks{out: out}
+func doctor(local sh.Machine, name string, h Host, out io.Writer) (unmoved map[string]bool, err error) {
+	c := &checks{out: out, unmoved: map[string]bool{}}
 	fmt.Fprintf(out, "\nThis machine (%s)\n", local.Name())
 	versions, err := loadTested()
 	if !c.check(err, "read which agent versions magi was tested with", "check ~/.magi/tested.json") {
-		return errors.New("fix the tested versions first")
+		return nil, errors.New("fix the tested versions first")
 	}
 	doctorMachine(c, versions, local, "this machine", h.LocalRoots, nil)
 	c.clients(local, "this machine")
@@ -505,9 +507,9 @@ func doctor(local sh.Machine, name string, h Host, out io.Writer) error {
 		c.rex(remote, name, "call setup_machine again, which installs or updates Rex there with rex server install ssh://"+h.SSH)
 	}
 	if c.failed > 0 {
-		return fmt.Errorf("%d check(s) failed", c.failed)
+		return c.unmoved, fmt.Errorf("%d check(s) failed", c.failed)
 	}
-	return nil
+	return c.unmoved, nil
 }
 
 func rexStatus(m sh.Machine) (sh.RexStatus, error) {
@@ -562,6 +564,7 @@ func (c *checks) agent(r testedRange, m sh.Machine, where string, h harness.Harn
 		return
 	case err != nil:
 		c.warn(h.Name()+" at "+program+" on "+where+" didn't say its version", fmt.Sprintf("magi still shows its sessions and delegates to it, but doesn't move them (%v)", err))
+		c.unmoved[h.Name()] = true
 	default:
 		c.tested(r, h, where, v)
 	}

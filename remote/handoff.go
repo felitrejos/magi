@@ -517,11 +517,11 @@ func (r *moveRun) push(sidecar string) error {
 	if err := r.arrive(sidecar); err != nil {
 		return err
 	}
-	r.res.note(appendLog(r.logEntry()))
 	retirer, err := r.retireHere()
 	if err != nil {
 		return r.undo(fmt.Errorf("closing the session here failed, so the copy on %s was stopped: %w", r.res.To, err))
 	}
+	r.res.note(appendLog(r.logEntry()))
 	if retirer > 0 {
 		r.j.Retirer = retirer
 		r.res.note(r.j.at("retire"))
@@ -559,11 +559,11 @@ func (r *moveRun) relay(sidecar string) error {
 
 func (r *moveRun) retireThere() error {
 	id := r.Session.ID
-	r.res.note(appendLog(r.logEntry()))
 	retired := retireCopy(r.mover, r.from, r.to, r.res.To, r.Session, r.ws, r.Host.Exclude)
 	if i := slices.IndexFunc(retired, func(err error) bool { return errors.Is(err, harness.ErrResumed) }); i >= 0 {
 		return retired[i]
 	}
+	r.res.note(appendLog(r.logEntry()))
 	if err := closeRecordedTab(r.from, id); err != nil {
 		retired = append(retired, fmt.Errorf("closing the session's old tab on %s failed: %w", r.res.From, err))
 	}

@@ -175,7 +175,7 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	f.write(f.rexState(), "down", "")
 	f.tool("codex", "#!/bin/sh\nif [ \"$1\" = login ]; then exit 1; fi\necho \"codex-cli $MAGI_FAKE_CODEX_VERSION\"\n")
 	var checked strings.Builder
-	if err := doctor(f.machine(), "server", h, &checked); err == nil || !strings.Contains(checked.String(), "✗ Rex isn't answering on server") || !strings.Contains(checked.String(), "! Codex on server isn't logged in") {
+	if _, err := doctor(f.machine(), "server", h, &checked); err == nil || !strings.Contains(checked.String(), "✗ Rex isn't answering on server") || !strings.Contains(checked.String(), "! Codex on server isn't logged in") {
 		t.Errorf("with Rex down on the server, %v:\n%s", err, checked.String())
 	}
 }
@@ -375,6 +375,10 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
+	}
+	t.Setenv("MAGI_FAKE_CODEX_VERSION", "9.9.9")
+	if text, failed := f.call("setup_machine", map[string]any{"host": "server"}); failed || !strings.Contains(text, "doesn't move them until then") || !strings.Contains(text, "No check failed, so magi is ready to send work to server.") {
+		t.Errorf("setup_machine with a Codex magi wasn't tested with:\n%s", text)
 	}
 	if text, failed := f.call("uninstall", nil); failed || !strings.Contains(text, "Removed magi from Codex's MCP servers.") || strings.Contains(text, "/plugin") {
 		t.Errorf("uninstall:\n%s", text)

@@ -587,6 +587,16 @@ func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
 			idle(f, rollout)
 			f.write(f.rexState(), "start-fails", "api · codex")
 		}, want: "The session is stopped here, and reopening it failed", calls: "archive " + id + "\nunarchive " + id},
+		{name: "launching fails while a codex resume here takes a while to quit", setup: func(f *fixture, rollout string) {
+			idle(f, rollout)
+			f.write(f.rexState(), "start-fails", "api · codex")
+		}, progress: func(f *fixture, rollout string, step string) {
+			if step == "stop" {
+				f.write(filepath.Join(f.home, "tui"), "codex", "#!/bin/sh\ntrap 'sleep 3; exit' TERM\nwhile :; do sleep 0.1; done\n")
+				os.Chmod(filepath.Join(f.home, "tui", "codex"), 0o755)
+				startProcess(f.t, exec.Command(filepath.Join(f.home, "tui", "codex"), "resume", id, "-C", f.local, "go on"))
+			}
+		}, want: "The session is stopped here, and reopening it failed", calls: "archive " + id + "\nunarchive " + id},
 		{name: "resumed here during the move", setup: idle, progress: func(f *fixture, rollout string, step string) {
 			if step == "ports" {
 				f.write(filepath.Dir(rollout), filepath.Base(rollout), f.read(filepath.Dir(archivedRollout(rollout)), filepath.Base(rollout))+`{"type":"event_msg","payload":{"type":"user_message","message":"one more"}}`+"\n")

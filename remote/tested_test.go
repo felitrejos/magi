@@ -86,17 +86,17 @@ func TestAnUnreadableRangeBlocksOnlyClaude(t *testing.T) {
 	}
 }
 
-func TestAnUntestedVersionFailsSetupOnlyForAnAgentMagiMoves(t *testing.T) {
+func TestAnUntestedClaudeCodeFailsSetupAndAnUntestedCodexOnlyWarns(t *testing.T) {
 	r := testedRange{Min: "0.174.0", Max: "0.174.9"}
 	for h, want := range map[harness.Harness]string{
 		claude.H: "  ✗ server has Claude Code 0.175.0, which hasn't passed",
 		codex.H:  "  ! Codex 0.175.0 on server isn't a version magi was tested with\n      magi still shows its sessions and delegates to it, but doesn't move them until then\n",
 	} {
 		var out strings.Builder
-		c := checks{out: &out}
+		c := checks{out: &out, unmoved: map[string]bool{}}
 		c.tested(r, h, "server", "0.175.0")
-		if !strings.HasPrefix(out.String(), want) || (c.failed > 0) != (h == claude.H) {
-			t.Errorf("%s: checks said %q with %d failed, want %q", h.Product(), out.String(), c.failed, want)
+		if !strings.HasPrefix(out.String(), want) || (c.failed > 0) != (h == claude.H) || c.unmoved[h.Name()] != (h == codex.H) {
+			t.Errorf("%s: checks said %q with %d failed and unmoved %v, want %q", h.Product(), out.String(), c.failed, c.unmoved, want)
 		}
 	}
 }
