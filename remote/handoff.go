@@ -355,18 +355,17 @@ func (r *moveRun) inspect(ctx context.Context) error {
 	if r.to, r.res.To, r.toRoots, err = r.reach(ctx, r.destination); err != nil {
 		return err
 	}
-	if !r.destination.here() {
-		if err := r.plan(); err != nil {
+	if r.destination.here() {
+		w, err := readWanted(r.from, r.Session.ID)
+		if err != nil {
 			return err
 		}
-		return r.refuseRunningThere()
+		r.Note, r.Digest = w.Note, cmp.Or(r.Digest, w.Digest)
 	}
-	w, err := readWanted(r.from, r.Session.ID)
-	if err != nil {
+	if err := r.plan(); err != nil {
 		return err
 	}
-	r.Note, r.Digest = w.Note, cmp.Or(r.Digest, w.Digest)
-	return r.plan()
+	return r.refuseRunningThere()
 }
 
 func (r *moveRun) refuseRunningThere() error {

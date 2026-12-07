@@ -64,6 +64,24 @@ func TestPullBringsTheSessionAndItsWorkBackFromTheServer(t *testing.T) {
 	}
 }
 
+func TestAPullRefusesASessionAlreadyRunningHere(t *testing.T) {
+	f := newFixture(t)
+	id := "0f0f0f0f-1111-2222-3333-888888888889"
+	server := f.serverHome()
+	f.clone(f.remote)
+	transcript := f.sessionLeftOnServer(server, id)
+	f.tool("claude", fakeClaudeThatStarts)
+	f.runningSession(f.home, f.local, id, "idle")
+	pull := takeBack(id, serverHost("claude"))
+	pull.Preview = true
+	if _, err := pull.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "already running on "+f.machine().Name()) {
+		t.Fatalf("pulling a session that already runs here: %v", err)
+	}
+	if f.read(filepath.Dir(transcript), id+".jsonl") == "<missing>" {
+		t.Error("the refused pull retired the server's copy")
+	}
+}
+
 func TestWatchTakesBackASessionTheServerAsksItTo(t *testing.T) {
 	f := newFixture(t)
 	f.tool("claude", fakeClaudeThatStarts)
