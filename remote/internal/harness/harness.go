@@ -144,6 +144,16 @@ type Harness interface {
 	// AsksToTrustHooks says the agent asks the user once before it runs a
 	// hook someone else installed, such as Rex's.
 	AsksToTrustHooks() bool
+	// SessionEnv says the agent runs each session in its own terminal's
+	// environment, which magi's MCP server under it then gets too. It is
+	// false for an agent that runs sessions in a background server shared
+	// with others: magi uses the SSH agent it finds there but never
+	// forwards it to another machine, since it may not be the session's.
+	SessionEnv() bool
+	// UntestedFailsSetup says setup fails, rather than warns, when the
+	// agent's version on a machine isn't one magi was tested with or
+	// doesn't say which it is.
+	UntestedFailsSetup() bool
 }
 
 // Call is what magi's MCP server knows about one tool call.
@@ -191,11 +201,9 @@ type Client interface {
 	// shell tool, so magi tells them to wait on a task or a session with
 	// magi wait as a background command rather than checking back later.
 	ShellRunsMagi() bool
-	// SessionEnv says magi's MCP server gets the calling session's own
-	// environment. When it doesn't, magi uses the SSH agent it finds but
-	// never forwards it to another machine, since it may not be the
-	// session's.
-	SessionEnv() bool
+	// HandoffSkill says the agent has magi's handoff skill, which moves
+	// the calling session itself.
+	HandoffSkill() bool
 	// InstallsHere says setup sets magi up in the agent on the machine
 	// magi runs on as well as on other machines. It is false when the user
 	// sets magi up there through the agent itself.
@@ -273,21 +281,23 @@ type Mover interface {
 	Stop(m sh.Machine, sessions []Session) error
 	// StopAll stops every process on m that runs session id.
 	StopAll(m sh.Machine, id string) error
-	// HistoryPath is where f's history goes on to, when the session runs
-	// in toDir there.
-	HistoryPath(to sh.Machine, f Found, toDir string) (string, error)
+	// HistoryPath is where f's history goes on to, when f moves there from
+	// from and runs in toDir. An agent that can't merge two histories
+	// fails when to already has a copy of the session with turns f's
+	// doesn't.
+	HistoryPath(from, to sh.Machine, f Found, toDir string) (string, error)
 	// CopyHistory copies f's history from one machine to another, where
 	// the session will run in toDir. fromRoot and toRoot are the project's
 	// root on each machine, for what the agent keeps per project. It
 	// returns a folder on to that the session should be told about, or "".
 	CopyHistory(from sh.Machine, f Found, fromRoot string, to sh.Machine, toRoot, toDir string) (sidecar string, err error)
-	// Resume is the command that resumes session id on m, gives it name
-	// where the agent shows one, and sends it prompt.
-	Resume(m sh.Machine, id, name, prompt string) []string
-	// WaitStarted waits until a process started shortly before since, or
-	// later, serves session id on m. It returns a link that opens the session from
-	// another device, or "" when the agent has none. It gives up when m's
-	// context ends.
+	// Resume is the command that resumes session id on m in dir, gives it
+	// name where the agent shows one, and sends it prompt.
+	Resume(m sh.Machine, id, name, dir, prompt string) []string
+	// WaitStarted waits until the Resume command run on m at since serves
+	// session id. It returns a link that opens the session from another
+	// device, or "" when the agent has none. It gives up when m's context
+	// ends.
 	WaitStarted(m sh.Machine, id string, since time.Time) (link string, err error)
 	// Trusted reports whether the agent on m trusts dir, so it starts
 	// there without asking the user first.
@@ -298,6 +308,13 @@ type Mover interface {
 	// so nothing resumes that copy again. Retiring a copy twice is
 	// harmless.
 	Retire(m sh.Machine, f Found, host string) error
+	// Unretire undoes Retire(m, f, host), or a stop that set m's copy
+	// aside, so the session resumes on m again. It does nothing when m
+	// already has a current copy.
+	Unretire(m sh.Machine, f Found, host string) error
+	// RetiredAs is where Retire keeps the history of f's copy once the
+	// session has moved to host.
+	RetiredAs(f Found, host string) string
 	// Turns counts the turns the user started in the history file.
 	Turns(m sh.Machine, history string) (int, error)
 }

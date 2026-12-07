@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
-	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -18,13 +17,13 @@ var (
 	turnEndPoll = 2 * time.Second
 )
 
-func stopAtTurnEnd(r sh.Machine, s harness.Found, out io.Writer) error {
+func stopAtTurnEnd(mover harness.Mover, r sh.Machine, s harness.Found, out io.Writer) error {
 	if s.Live == nil {
 		return nil
 	}
 	told := false
 	for {
-		_, err := claude.H.StopIfIdle(r, *s.Live)
+		_, err := mover.StopIfIdle(r, *s.Live)
 		if !errors.Is(err, harness.ErrBusy) {
 			return err
 		}

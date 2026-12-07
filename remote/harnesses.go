@@ -32,6 +32,10 @@ func clientNamed(name string) (harness.Client, error) {
 	return named[harness.Client](name, "doesn't run magi's tools")
 }
 
+func moverNamed(name string) (harness.Mover, error) {
+	return named[harness.Mover](name, "isn't one magi moves sessions of")
+}
+
 func named[T harness.Harness](name, refusal string) (T, error) {
 	var names []string
 	for _, h := range harnesses {

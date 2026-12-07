@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
-	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -61,8 +60,8 @@ type Result struct {
 	ToDir     string
 }
 
-func tabLabel(name string) string {
-	return name + " · claude"
+func tabLabel(name string, h harness.Harness) string {
+	return name + " · " + h.Name()
 }
 
 func (r *Result) note(err error) {
@@ -182,6 +181,7 @@ type moveRun struct {
 	status      string
 	tab         sh.Tab
 	list        Copy
+	mover       harness.Mover
 	launchedAt  time.Time
 	stopped     bool
 	j           *moveJournal
@@ -262,11 +262,11 @@ func (r *moveRun) run() error {
 	}
 	r.toDir = filepath.Join(r.where.Root, r.ws.Subdir)
 	r.res.NewFolder, r.res.ToDir = r.where.NewFolder, r.toDir
-	toTranscript, err := claude.H.HistoryPath(r.to, r.Session, r.toDir)
+	toTranscript, err := r.mover.HistoryPath(r.from, r.to, r.Session, r.toDir)
 	if err != nil {
 		return err
 	}
-	r.j = &moveJournal{Session: r.Session.ID, Kind: r.Kind, From: r.res.From, To: r.res.To, Started: time.Now(), FromTranscript: r.Session.History, ToTranscript: toTranscript, Workspace: r.ws, Where: r.where, KeptAgent: r.KeptAgent}
+	r.j = &moveJournal{Session: r.Session.ID, Harness: r.mover.Name(), Kind: r.Kind, From: r.res.From, To: r.res.To, Started: time.Now(), FromTranscript: r.Session.History, ToTranscript: toTranscript, Workspace: r.ws, Where: r.where, KeptAgent: r.KeptAgent}
 	if r.StillWanted != nil {
 		if err := r.StillWanted(); err != nil {
 			return err
@@ -290,7 +290,7 @@ func (r *moveRun) run() error {
 			return r.abandon(err)
 		}
 	}
-	if r.j.Turns, err = claude.H.Turns(r.from, r.Session.History); err != nil {
+	if r.j.Turns, err = r.mover.Turns(r.from, r.Session.History); err != nil {
 		return r.abandon(err)
 	}
 	if r.Out != nil {
@@ -309,7 +309,7 @@ func (r *moveRun) run() error {
 	}
 	var sidecar string
 	if err := r.st.run("transcript", func() (err error) {
-		sidecar, err = claude.H.CopyHistory(r.from, r.Session, r.ws.MainRoot, r.to, r.where.Root, r.toDir)
+		sidecar, err = r.mover.CopyHistory(r.from, r.Session, r.ws.MainRoot, r.to, r.where.Root, r.toDir)
 		return err
 	}); err != nil {
 		return r.undo(err)
@@ -349,6 +349,9 @@ func (r *moveRun) inspect(ctx context.Context) error {
 	if err := r.refuseUnmovable(); err != nil {
 		return err
 	}
+	if r.mover, err = moverNamed(r.Session.Harness); err != nil {
+		return err
+	}
 	if r.to, r.res.To, r.toRoots, err = r.reach(ctx, r.destination); err != nil {
 		return err
 	}
@@ -367,7 +370,7 @@ func (r *moveRun) inspect(ctx context.Context) error {
 }
 
 func (r *moveRun) refuseRunningThere() error {
-	running, err := claude.H.RunningThere(r.to, r.Session.ID)
+	running, err := r.mover.RunningThere(r.to, r.Session.ID)
 	if err != nil {
 		return err
 	}
@@ -415,7 +418,7 @@ func (r *moveRun) plan() error {
 	if r.ws, err = sourceWorkspace(r.from, r.res.From, r.Session.Cwd, r.secretPatterns(), r.Host.Exclude); err != nil {
 		return err
 	}
-	if err := refuseUntested(r.from, r.to); err != nil {
+	if err := refuseUntested(r.mover, r.from, r.to); err != nil {
 		return err
 	}
 	if r.where, err = place(r.to, r.ws, r.toRoots, groupOf(r.ws.MainRoot, r.fromRoots, r.from.Home()), r.Host.Exclude); err != nil {
@@ -447,7 +450,7 @@ func (r *moveRun) confirm() error {
 func (r *moveRun) stopThere() error {
 	wait, cancel := context.WithTimeout(r.parent, turnWait)
 	defer cancel()
-	return stopAtTurnEnd(r.from.With(wait), r.Session, r.Out)
+	return stopAtTurnEnd(r.mover, r.from.With(wait), r.Session, r.Out)
 }
 
 func (r *moveRun) stopHere() error {
@@ -461,7 +464,7 @@ func (r *moveRun) stopHere() error {
 	if r.Session.Live = s.Live; s.Live == nil {
 		return nil
 	}
-	if _, err = claude.H.StopIfIdle(local, *s.Live); errors.Is(err, harness.ErrBusy) {
+	if _, err = r.mover.StopIfIdle(local, *s.Live); errors.Is(err, harness.ErrBusy) {
 		return busySession(s.ID)
 	}
 	return err
@@ -522,7 +525,7 @@ func (r *moveRun) push(sidecar string) error {
 func (r *moveRun) retireHere() (int, error) {
 	finish, cancel := context.WithTimeout(context.Background(), finishBudget)
 	defer cancel()
-	return retire(r.local.With(finish), r.res.To, r.Session.ID, r.Session.History, r.RetirePID)
+	return retire(r.mover, r.local.With(finish), r.res.To, r.Session.ID, r.Session.History, r.RetirePID)
 }
 
 func (r *moveRun) pull(sidecar string) error {
@@ -546,7 +549,7 @@ func (r *moveRun) relay(sidecar string) error {
 func (r *moveRun) retireThere() {
 	id := r.Session.ID
 	r.res.note(appendLog(r.logEntry()))
-	retired := retireCopy(r.from, r.to, r.res.To, id, r.Session.History, r.ws, r.Host.Exclude)
+	retired := retireCopy(r.mover, r.from, r.to, r.res.To, id, r.Session.History, r.ws, r.Host.Exclude)
 	if err := closeRecordedTab(r.from, id); err != nil {
 		retired = append(retired, fmt.Errorf("closing the session's old tab on %s failed: %w", r.res.From, err))
 	}
@@ -582,12 +585,12 @@ func (r *moveRun) open(sidecar string) error {
 	}
 	return r.st.run("start", func() error {
 		var err error
-		if r.res.Link, err = claude.H.WaitStarted(launcher.Machine, r.Session.ID, r.launchedAt); err == nil {
+		if r.res.Link, err = r.mover.WaitStarted(launcher.Machine, r.Session.ID, r.launchedAt); err == nil {
 			return nil
 		}
 		check, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 		defer cancel()
-		if trusted, trustErr := claude.H.Trusted(r.to.With(check), r.toDir); trustErr == nil && !trusted {
+		if trusted, trustErr := r.mover.Trusted(r.to.With(check), r.toDir); trustErr == nil && !trusted {
 			return fmt.Errorf("%w: the new session was waiting for you to trust %s; accept that there", err, r.toDir)
 		}
 		return err
@@ -609,9 +612,9 @@ func (r *moveRun) launch(launcher sh.Rex, sidecar string) error {
 	}
 	name := baseName(r.where.Root)
 	prompt := handoffPrompt(Prompt{From: r.res.From, To: r.res.To, OldDir: r.Session.Cwd, NewDir: r.toDir, Git: r.ws.Git != nil, Note: r.Note, Sidecar: sidecar, Project: projectNote})
-	r.res.note(claude.H.CarryTrust(r.from, m, r.Session.Cwd, r.toDir))
+	r.res.note(r.mover.CarryTrust(r.from, m, r.Session.Cwd, r.toDir))
 	r.res.note(clearMoved(m, r.Session.ID))
-	if r.tab, err = launcher.Start(r.where.Group, tabLabel(name), r.toDir, claude.H.Resume(m, r.Session.ID, name, prompt), true); err != nil {
+	if r.tab, err = launcher.Start(r.where.Group, tabLabel(name, r.mover), r.toDir, r.mover.Resume(m, r.Session.ID, name, r.toDir, prompt), true); err != nil {
 		return err
 	}
 	r.res.Tab = r.tab
@@ -676,7 +679,7 @@ func (r *moveRun) abandon(err error) error {
 func (r *moveRun) undo(err error) error {
 	cleanup, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 	defer cancel()
-	return r.j.recovery(r.local.With(cleanup), r.from.With(cleanup), r.to.With(cleanup), r.Host.Exclude, r.forwardAgent()).giveBack(err)
+	return r.j.recovery(r.mover, r.local.With(cleanup), r.from.With(cleanup), r.to.With(cleanup), r.Host.Exclude, r.forwardAgent()).giveBack(err)
 }
 
 func (r *moveRun) reopen(err error) error {
@@ -689,10 +692,8 @@ func (r *moveRun) reopen(err error) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 	defer cancel()
-	name := baseName(r.Session.Cwd)
-	command := claude.H.Resume(r.from, r.Session.ID, name, fmt.Sprintf("[magi] Moving this session to %s failed (%v), so this session carries on here.", r.res.To, err))
 	group := groupOf(r.Session.Cwd, r.fromRoots, r.from.Home())
-	tab, openErr := (sh.Rex{Machine: r.from.With(ctx)}).Start(group, tabLabel(name), r.Session.Cwd, command, false)
+	tab, openErr := r.resumeSource(r.from.With(ctx), group, err)
 	if openErr != nil {
 		return fmt.Errorf("%w. The session is stopped %s, and reopening it failed (%v); the user can resume it in %s", err, where, openErr, r.Session.Cwd)
 	}
@@ -703,6 +704,15 @@ func (r *moveRun) reopen(err error) error {
 		}
 	}
 	return fmt.Errorf("%w. The session was stopped for the move, so magi reopened it %s in a Rex tab", err, where)
+}
+
+func (r *moveRun) resumeSource(from sh.Machine, group string, cause error) (sh.Tab, error) {
+	if err := r.mover.Unretire(from, r.Session, r.res.To); err != nil {
+		return sh.Tab{}, err
+	}
+	name := baseName(r.Session.Cwd)
+	command := r.mover.Resume(from, r.Session.ID, name, r.Session.Cwd, fmt.Sprintf("[magi] Moving this session to %s failed (%v), so this session carries on here.", r.res.To, cause))
+	return sh.Rex{Machine: from}.Start(group, tabLabel(name, r.mover), r.Session.Cwd, command, false)
 }
 
 func recordTab(m sh.Machine, sessionID string, tab sh.Tab) error {

@@ -212,20 +212,27 @@ func TestAMoveCutOffAtTheStopIsSettledHere(t *testing.T) {
 }
 
 func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatusUnderThisMacsCurrentName(t *testing.T) {
-	for _, name := range []string{"same name", "renamed since"} {
+	for _, name := range []string{"same name", "renamed since", "recorded without its agent"} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
 			id := "0f0f0f0f-1111-2222-3333-123456789011"
 			there := f.sessionToTakeBack(fakeClaude, id)
 			yes := agreed(t, pullHere, Move{HostName: "server", Session: harness.Found{ID: id}})
 			f.cutOff(id, "retire", "", "pull", "server", id, yes.Digest)
-			if name == "renamed since" {
+			if name != "same name" {
 				path, _ := movePath(id)
 				var j map[string]any
 				if err := store.ReadJSON(path, &j); err != nil {
 					t.Fatal(err)
 				}
-				j["to"] = "Old-Name"
+				if j["harness"] != "claude" {
+					t.Fatalf("the move record names agent %v, want claude", j["harness"])
+				}
+				if name == "renamed since" {
+					j["to"] = "Old-Name"
+				} else {
+					delete(j, "harness")
+				}
 				if err := store.WriteJSON(path, j); err != nil {
 					t.Fatal(err)
 				}

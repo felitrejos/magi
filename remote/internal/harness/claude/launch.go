@@ -15,8 +15,9 @@ import (
 var trustScript string
 
 // Resume is the command that resumes session id on m, named name and with
-// Remote Control on, and sends it prompt.
-func (Harness) Resume(m sh.Machine, id, name, prompt string) []string {
+// Remote Control on, and sends it prompt. It ignores dir: the tab it runs
+// in starts there.
+func (Harness) Resume(m sh.Machine, id, name, _, prompt string) []string {
 	return []string{program(m), "--resume", id, "--remote-control", name, prompt}
 }
 

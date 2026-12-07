@@ -32,7 +32,7 @@ func contractDir(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	transcript, err := claude.H.HistoryPath(local, harness.Found{ID: "x"}, dir)
+	transcript, err := claude.H.HistoryPath(local, local, harness.Found{ID: "x"}, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,10 +173,10 @@ func TestContractClaudeResumesAMovedTranscript(t *testing.T) {
 	if s.Cwd != from {
 		t.Fatalf("magi read the session's folder as %q, want %q", s.Cwd, from)
 	}
-	if want, _ := claude.H.HistoryPath(local, s, from); s.History != want {
+	if want, _ := claude.H.HistoryPath(local, local, s, from); s.History != want {
 		t.Fatalf("transcript at %s, want %s", s.History, want)
 	}
-	moved, _ := claude.H.HistoryPath(local, s, to)
+	moved, _ := claude.H.HistoryPath(local, local, s, to)
 	if err := os.MkdirAll(filepath.Dir(moved), 0o700); err != nil {
 		t.Fatal(err)
 	}

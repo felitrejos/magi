@@ -57,6 +57,14 @@ var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
 // seen, and again when the hook changes.
 func (Harness) AsksToTrustHooks() bool { return true }
 
+// SessionEnv is false: Codex runs a TUI's thread, and magi's MCP server
+// for it, in a background server shared with other threads.
+func (Harness) SessionEnv() bool { return false }
+
+// UntestedFailsSetup is false: setup only warns about a Codex version magi
+// wasn't tested with.
+func (Harness) UntestedFailsSetup() bool { return false }
+
 // Version reads the version codex --version prints on m.
 func (h Harness) Version(m sh.Machine) (string, error) {
 	return harness.ProgramVersion(h, m, versionPattern)

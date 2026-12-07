@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -125,7 +126,7 @@ func TestEndingAFixtureWaitsForMagisRetirerToFinish(t *testing.T) {
 		f := newFixture(t)
 		f.write(f.home, "s.jsonl", "{}")
 		var err error
-		if retirer, err = retire(f.machine(), "server", "0f0f0f0f-1111-2222-3333-999999999992", filepath.Join(f.home, "s.jsonl"), session); err != nil {
+		if retirer, err = retire(claude.H, f.machine(), "server", "0f0f0f0f-1111-2222-3333-999999999992", filepath.Join(f.home, "s.jsonl"), session); err != nil {
 			t.Fatal(err)
 		}
 	})

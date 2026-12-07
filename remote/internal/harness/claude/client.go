@@ -50,9 +50,9 @@ func (Harness) ForgetCopy(sh.Machine, ...string) error { return nil }
 // ShellRunsMagi is true: Claude Code's shell runs magi.
 func (Harness) ShellRunsMagi() bool { return true }
 
-// SessionEnv is true: Claude Code starts magi's MCP server from the
-// session's own process.
-func (Harness) SessionEnv() bool { return true }
+// HandoffSkill is true: magi's plugin gives Claude Code the handoff
+// skill.
+func (Harness) HandoffSkill() bool { return true }
 
 // InstallsHere is false: magi runs here through the plugin the user
 // installed in Claude Code with /plugin.

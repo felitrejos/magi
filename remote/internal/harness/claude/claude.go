@@ -245,6 +245,14 @@ var versionPattern = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
 // AsksToTrustHooks is false: Claude Code runs the hooks in its settings.
 func (Harness) AsksToTrustHooks() bool { return false }
 
+// SessionEnv is true: Claude Code runs each session in its own process,
+// which starts magi's MCP server.
+func (Harness) SessionEnv() bool { return true }
+
+// UntestedFailsSetup is true: magi moves Claude Code sessions only with a
+// version it was tested with.
+func (Harness) UntestedFailsSetup() bool { return true }
+
 // Version reads the version claude --version prints on m.
 func (h Harness) Version(m sh.Machine) (string, error) {
 	return harness.ProgramVersion(h, m, versionPattern)
@@ -256,17 +264,19 @@ func (Harness) IsAgent(argv0, script string) bool {
 	return path.Base(argv0) == name || strings.Contains(script, "/@anthropic-ai/claude-code/")
 }
 
-// Retire renames f's transcript to [HandedOff], so claude --resume no
-// longer finds it.
-func (Harness) Retire(m sh.Machine, f harness.Found, host string) error {
-	_, err := sh.Run(m, `[ ! -e "$1" ] || mv -- "$1" "$2" || [ ! -e "$1" ]`, f.History, HandedOff(f.History, host))
+// Retire renames f's transcript to [Harness.RetiredAs], so claude --resume
+// no longer finds it.
+func (h Harness) Retire(m sh.Machine, f harness.Found, host string) error {
+	_, err := sh.Run(m, `[ ! -e "$1" ] || mv -- "$1" "$2" || [ ! -e "$1" ]`, f.History, h.RetiredAs(f, host))
 	return err
 }
 
-// HandedOff is the name [Harness.Retire] gives transcript once its session
-// moved to host.
-func HandedOff(transcript, host string) string {
-	return transcript + ".handed-off-to-" + host
+// Unretire leaves f's copy as it is.
+func (Harness) Unretire(sh.Machine, harness.Found, string) error { return nil }
+
+// RetiredAs is f's transcript with ".handed-off-to-" and host after it.
+func (Harness) RetiredAs(f harness.Found, host string) string {
+	return f.History + ".handed-off-to-" + host
 }
 
 // Turns counts the user's prompts in transcript, leaving out tool results,

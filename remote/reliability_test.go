@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -136,7 +137,7 @@ func TestTheRetirerKeepsTheMoveRecordedWhenTheHistoryIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.write(filepath.Dir(journal), filepath.Base(journal), "{}")
-	if _, err := retire(f.machine(), "laptop", id, filepath.Join(f.home, "gone.jsonl"), 0); err == nil {
+	if _, err := retire(claude.H, f.machine(), "laptop", id, filepath.Join(f.home, "gone.jsonl"), 0); err == nil {
 		t.Fatal("retiring a session whose history is gone succeeded")
 	}
 	for _, kept := range []string{journal, filepath.Join(f.home, ".magi", "tabs", id)} {
@@ -157,7 +158,7 @@ func TestRetireFindsRexInLocalBin(t *testing.T) {
 	}
 	transcript := filepath.Join(f.home, "s.jsonl")
 	f.write(f.home, "s.jsonl", "{}")
-	if _, err := retire(f.machine(), "laptop", id, transcript, 0); err != nil {
+	if _, err := retire(claude.H, f.machine(), "laptop", id, transcript, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.read(f.home, "rex-called"); !strings.Contains(got, `do - --args {"op":"discard","session":"session:01","window":"window:01","created":false}`) {
@@ -186,7 +187,7 @@ func TestRetireClosesTheRecordedTabWhenItsSessionBlockClosesFirst(t *testing.T) 
 	pid := block.PID
 	transcript := filepath.Join(f.home, "s.jsonl")
 	f.write(f.home, "s.jsonl", "{}")
-	if _, err := retire(f.machine(), "laptop", id, transcript, pid); err != nil {
+	if _, err := retire(claude.H, f.machine(), "laptop", id, transcript, pid); err != nil {
 		t.Fatal(err)
 	}
 	if !waitForFile(t, transcript+".handed-off-to-laptop", 10*time.Second) {
@@ -207,7 +208,7 @@ func TestAfterAHandoffTheRexBlockTheSessionRanInCloses(t *testing.T) {
 	transcript := filepath.Join(f.home, "session.jsonl")
 	f.write(f.home, "session.jsonl", "{}\n")
 	t.Setenv("REX_BLOCK", block)
-	if _, err := retire(f.machine(), "server", "0f0f0f0f-1111-2222-3333-555555555556", transcript, original); err != nil {
+	if _, err := retire(claude.H, f.machine(), "server", "0f0f0f0f-1111-2222-3333-555555555556", transcript, original); err != nil {
 		t.Fatal(err)
 	}
 	if !waitForFile(t, transcript+".handed-off-to-server", 10*time.Second) {

@@ -17,7 +17,7 @@ import (
 func instructions(agent harness.Client) string {
 	w := waits{agent.ShellRunsMagi()}
 	moves := "move_session"
-	if _, ok := agent.(harness.Mover); ok {
+	if agent.HandoffSkill() {
 		moves += ", or the handoff skill for this session"
 	}
 	return `magi sends work from this session to the user's other machines, the Rex hosts it's set up on, over SSH: a shell command (run_elsewhere), a self-contained task for a background agent, Claude Code or Codex (delegate), or a new interactive session (session_elsewhere). Each runs in its own copy of this project's working tree, in a Rex tab the user can watch, and never touches the user's checkouts there. When you collect a delegate with task_result, its changes are applied to this working tree, unless you passed keep_branch. magi also moves sessions between machines (` + moves + `) and says what it has going on here (status). setup_machine sets up another machine or checks one, and on a Mac it installs magi's menu bar app.
@@ -192,7 +192,7 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 	}
 	w := waits{agent.ShellRunsMagi()}
 	handoff, startNote := "", ""
-	if _, ok := agent.(harness.Mover); ok {
+	if agent.HandoffSkill() {
 		handoff = " To move this session itself, use the handoff skill."
 	}
 	if note := agent.StartNote(); note != "" {

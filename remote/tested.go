@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/semver"
 	"github.com/felitrejos/magi/remote/internal/sh"
@@ -111,20 +112,20 @@ func (r testedRange) refuse(product, where, version string) error {
 	return nil
 }
 
-func refuseUntested(machines ...sh.Machine) error {
+func refuseUntested(h harness.Harness, machines ...sh.Machine) error {
 	tested, err := loadTested()
 	if err != nil {
 		return fmt.Errorf("reading which versions magi was tested with failed: %w", err)
 	}
 	for _, m := range machines {
-		if m.Program(claude.H.Name()) == "" {
-			return fmt.Errorf("%s doesn't have %s, so a %s session can't move there or from there", m.Name(), claude.H.Product(), claude.H.Product())
+		if m.Program(h.Name()) == "" {
+			return fmt.Errorf("%s doesn't have %s, so a %s session can't move there or from there", m.Name(), h.Product(), h.Product())
 		}
-		version, err := claude.H.Version(m)
+		version, err := h.Version(m)
 		if err != nil {
-			return fmt.Errorf("reading the Claude Code version on %s failed: %w", m.Name(), err)
+			return fmt.Errorf("reading the %s version on %s failed: %w", h.Product(), m.Name(), err)
 		}
-		if err := tested[claude.H.Name()].refuse(claude.H.Product(), m.Name(), version); err != nil {
+		if err := tested[h.Name()].refuse(h.Product(), m.Name(), version); err != nil {
 			return err
 		}
 	}

@@ -338,11 +338,10 @@ func (c *checks) check(err error, what, fix string) bool {
 
 func (c *checks) tested(r testedRange, h harness.Harness, where, version string) {
 	err := r.refuse(h.Product(), where, version)
-	_, moves := h.(harness.Mover)
 	switch {
 	case err == nil:
 		c.pass(h.Product() + " " + version + " on " + where + " is a version magi was tested with")
-	case moves:
+	case h.UntestedFailsSetup():
 		c.fail(err.Error(), "magi refuses to move sessions with it until then")
 	default:
 		c.warn(h.Product()+" "+version+" on "+where+" isn't a version magi was tested with", "magi still shows its sessions")
@@ -558,8 +557,8 @@ func (c *checks) agent(r testedRange, m sh.Machine, where string, h harness.Harn
 	defer cancel()
 	program := m.Program(h.Name())
 	v, err := h.Version(m.With(ctx))
-	switch _, moves := h.(harness.Mover); {
-	case moves && !c.check(err, h.Name()+" at "+program+" on "+where, "call setup_machine again so it finds "+h.Name()+" there"):
+	switch {
+	case h.UntestedFailsSetup() && !c.check(err, h.Name()+" at "+program+" on "+where, "call setup_machine again so it finds "+h.Name()+" there"):
 		return
 	case err != nil:
 		c.warn(h.Name()+" at "+program+" on "+where+" didn't say its version", fmt.Sprintf("magi still shows its sessions and delegates to it (%v)", err))

@@ -226,9 +226,8 @@ func forget(dir string) configEdit {
 // or reach other machines.
 func (Harness) ShellRunsMagi() bool { return false }
 
-// SessionEnv is false: Codex starts magi's MCP server from the process
-// hosting the thread, which for a TUI thread is Codex's shared daemon.
-func (Harness) SessionEnv() bool { return false }
+// HandoffSkill is false: magi gives Codex no handoff skill.
+func (Harness) HandoffSkill() bool { return false }
 
 // InstallsHere is true: magi registers itself in Codex's config on every
 // machine, this one included.

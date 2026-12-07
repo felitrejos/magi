@@ -299,7 +299,7 @@ func stillRunning(note string, tasks []backgroundTask) string {
 
 var retireDelay = time.Second
 
-func retire(local sh.Machine, host, sessionID, transcript string, pid int) (int, error) {
+func retire(mover harness.Mover, local sh.Machine, host, sessionID, transcript string, pid int) (int, error) {
 	if err := markMoved(local, sessionID, host); err != nil {
 		return 0, err
 	}
@@ -308,7 +308,7 @@ func retire(local sh.Machine, host, sessionID, transcript string, pid int) (int,
 		return 0, err
 	}
 	if pid == 0 {
-		return 0, retireCopyHere(local, host, sessionID, transcript, "", journal)
+		return 0, retireCopyHere(mover, local, host, sessionID, transcript, "", journal)
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -338,7 +338,7 @@ func retireCommand(args []string) error {
 	}
 	time.Sleep(delay)
 	endProcess(pid)
-	return retireCopyHere(local, args[2], args[3], args[4], args[5], args[6])
+	return retireCopyHere(claude.H, local, args[2], args[3], args[4], args[5], args[6])
 }
 
 func endProcess(pid int) {
@@ -351,11 +351,11 @@ func endProcess(pid int) {
 	syscall.Kill(pid, syscall.SIGKILL)
 }
 
-func retireCopyHere(local sh.Machine, host, sessionID, transcript, rexBlock, journal string) error {
+func retireCopyHere(mover harness.Mover, local sh.Machine, host, sessionID, transcript, rexBlock, journal string) error {
 	if _, err := os.Stat(transcript); err != nil {
 		return err
 	}
-	if err := claude.H.Retire(local, harness.Found{ID: sessionID, History: transcript}, host); err != nil {
+	if err := mover.Retire(local, harness.Found{ID: sessionID, History: transcript}, host); err != nil {
 		return err
 	}
 	_, err := sh.Run(local, retireScript, sessionID, rexBlock, journal, sh.DiscardScript)

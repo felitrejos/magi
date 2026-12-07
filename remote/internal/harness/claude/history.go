@@ -32,8 +32,8 @@ func projectSlug(dir string) (string, error) {
 }
 
 // HistoryPath is the transcript of f under to's home when it runs in
-// toDir.
-func (Harness) HistoryPath(to sh.Machine, f harness.Found, toDir string) (string, error) {
+// toDir. A copy already there never makes it fail.
+func (Harness) HistoryPath(_, to sh.Machine, f harness.Found, toDir string) (string, error) {
 	project, err := projectFolder(to.Home(), toDir)
 	return project + "/" + f.ID + ".jsonl", err
 }
