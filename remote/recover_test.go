@@ -238,24 +238,28 @@ func TestACodexMoveCutOffBeforeItsCopyIsSettledHere(t *testing.T) {
 	}
 }
 
-func TestARecoveredCodexMoveLeavesTheSourceAloneWhenItWasResumedThere(t *testing.T) {
+func TestARecoveredCodexMoveArchivesASourceResumedThereWhenTheOtherCopyRuns(t *testing.T) {
 	f := newFixture(t)
-	f.serverHome()
+	server := f.serverHome()
 	f.codexHost()
 	f.clone(f.remote)
 	id := "01a24d85-2721-7c92-886e-359cffbaaa62"
 	rollout := f.idleCodexThread(f.home, id, f.local)
 	f.cutOff(id, "retire", "", "move", id, "server")
-	f.write(filepath.Dir(rollout), filepath.Base(rollout), f.read(filepath.Dir(archivedRollout(rollout)), filepath.Base(rollout))+`{"timestamp":"2026-12-07T10:00:00.000Z","type":"turn_context","payload":{"cwd":"`+f.local+`"}}`+"\n")
+	turn := `{"timestamp":"2026-12-07T10:00:00.000Z","type":"event_msg","payload":{"type":"user_message","message":"one more"}}` + "\n"
+	there := strings.Replace(rollout, f.home, server, 1)
+	f.write(filepath.Dir(there), filepath.Base(there), f.read(filepath.Dir(there), filepath.Base(there))+turn)
+	resumed := f.read(filepath.Dir(archivedRollout(rollout)), filepath.Base(rollout)) + turn
+	f.write(filepath.Dir(rollout), filepath.Base(rollout), resumed)
 	if err := os.Remove(archivedRollout(rollout)); err != nil {
 		t.Fatal(err)
 	}
 	out := f.status()
-	if !strings.Contains(out, "The copy on server is the live one") || !strings.Contains(out, "the session was resumed there during the move, so magi left that copy as it is") {
+	if !strings.Contains(out, "The copy on server is the live one") || !strings.Contains(out, "The turns taken here are kept in "+archivedRollout(rollout)) {
 		t.Errorf("status:\n%s", out)
 	}
-	if f.read(filepath.Dir(rollout), filepath.Base(rollout)) == "<missing>" {
-		t.Error("recovering the move archived the thread the user resumed here")
+	if f.read(filepath.Dir(archivedRollout(rollout)), filepath.Base(rollout)) != resumed || f.read(filepath.Dir(rollout), filepath.Base(rollout)) != "<missing>" {
+		t.Error("the copy resumed here wasn't archived with its turns")
 	}
 }
 

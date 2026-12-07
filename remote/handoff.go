@@ -319,7 +319,6 @@ func (r *moveRun) run() error {
 	}); err != nil {
 		return r.undo(err)
 	}
-	r.j.Copied = r.Session.Copied
 	switch {
 	case r.source.here():
 		r.project, err = approvedProject(r.local, r.ws.Root)

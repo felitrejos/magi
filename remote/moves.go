@@ -38,7 +38,6 @@ type moveJournal struct {
 	Turns          int       `json:"turns"`
 	FromTranscript string    `json:"from_transcript"`
 	ToTranscript   string    `json:"to_transcript"`
-	Copied         int64     `json:"copied,omitempty"`
 	Workspace      Workspace `json:"workspace"`
 	Where          Placement `json:"where"`
 	Tab            *sh.Tab   `json:"tab,omitempty"`
@@ -142,11 +141,7 @@ func (r *recovery) stop(c *sessionCopy) error {
 }
 
 func (r *recovery) found(c *sessionCopy) harness.Found {
-	f := harness.Found{Harness: r.mover.Name(), ID: r.j.Session, History: c.transcript, Cwd: c.dir}
-	if c == r.from {
-		f.Copied = r.j.Copied
-	}
-	return f
+	return harness.Found{Harness: r.mover.Name(), ID: r.j.Session, History: c.transcript, Cwd: c.dir}
 }
 
 type recovery struct {
