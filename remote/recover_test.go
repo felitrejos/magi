@@ -58,6 +58,11 @@ func (f *fixture) cutOff(id, step, stdin string, args ...string) {
 	}
 	cmd.Process.Signal(syscall.SIGSTOP)
 	orphans := descendants(cmd.Process.Pid)
+	f.t.Cleanup(func() {
+		for _, pid := range orphans {
+			syscall.Kill(pid, syscall.SIGTERM)
+		}
+	})
 	cmd.Process.Kill()
 	<-exited
 	eventually(15*time.Second, func() bool {
