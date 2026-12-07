@@ -19,6 +19,7 @@ struct LiveTests {
         #expect(waiting.hostSession == "local_7cbf1d10" && waiting.app == "com.anthropic.claudefordesktop" && laptop.sessions.map(\.refusal) == ["it isn't a terminal claude session", nil])
         #expect(ghostty.tty == "/dev/ttys007" && ghostty.app == "com.mitchellh.ghostty")
         #expect(box.sessions[0].rex == RexBlock(block: "block:01a2") && box.sessions[0].remoteControl?.absoluteString == "https://claude.ai/code/session_01AbCdEfGhIjKlMnOpQrStUv")
+        #expect(box.sessions[1].rex == RexBlock(block: "block:01c3") && laptop.agents == ["claude", "codex"])
         #expect(box.sessions.map(\.agent) == [nil, "Codex"] && box.sessions.map(\.showsUsage) == [true, false] && box.sessions[0].cpu == 1)
     }
 
@@ -39,7 +40,7 @@ struct LiveTests {
     @Test func measuresEachModuleWithDataAndColorsItByItsThresholds() {
         func machine(_ readings: [(cpu: Int?, temp: Double?, thermal: Int?)] = [], critical: Double? = nil, disk: Int = 100, pressure: Pressure? = nil) -> Machine {
             let history = readings.enumerated().map { Reading(at: Double($0.offset * 30), cpu: $0.element.cpu, temp: $0.element.temp, thermal: $0.element.thermal, rx: nil, tx: nil) }
-            return Machine(answering: true, heard: nil, ssh: nil, cores: 10, load: 1, memory: Space(usedMB: 1, totalMB: 2), disk: Space(usedMB: disk, totalMB: 1000), sessions: [], pressure: pressure, swap: nil, bootedAt: nil, battery: nil, critical: critical, history: history, top: nil, memoryParts: nil, volumes: nil, interfaces: nil, sensors: nil)
+            return Machine(answering: true, heard: nil, ssh: nil, agents: nil, cores: 10, load: 1, memory: Space(usedMB: 1, totalMB: 2), disk: Space(usedMB: disk, totalMB: 1000), sessions: [], pressure: pressure, swap: nil, bootedAt: nil, battery: nil, critical: critical, history: history, top: nil, memoryParts: nil, volumes: nil, interfaces: nil, sensors: nil)
         }
         func health(_ machine: Machine, _ module: Module) -> Health? {
             machine.measures([module]).first?.health
@@ -111,6 +112,6 @@ struct LiveTests {
     }
 }
 
-func session(_ id: String = "a", state: String = "idle", since: TimeInterval = 0, hostSession: String? = nil, refusal: String? = nil, rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
-    Session(harness: "claude", product: "Claude Code", id: id, title: id, folder: "/", state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), measured: true, cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, refusal: refusal, rex: rex, app: app, tty: tty)
+func session(_ id: String = "a", state: String = "idle", harness: String = "claude", product: String = "Claude Code", since: TimeInterval = 0, hostSession: String? = nil, refusal: String? = nil, rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
+    Session(harness: harness, product: product, id: id, title: id, folder: "/", state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), measured: true, cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, refusal: refusal, rex: rex, app: app, tty: tty)
 }

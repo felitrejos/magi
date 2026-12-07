@@ -448,7 +448,7 @@ func TestARestartedWatcherKeepsWhatTheLiveFileSaysUntilItHearsStats(t *testing.T
 	}
 	f.write(f.home, "ssh-down", "")
 	restarted.follow("")
-	kept.SSH, kept.Answering, kept.Sessions = "me@server", false, []liveEntry{}
+	kept.SSH, kept.Answering, kept.Sessions, kept.Agents = "me@server", false, []liveEntry{}, []string{"claude"}
 	if live := readLive(t, "server"); !reflect.DeepEqual(live, kept) || fmt.Sprint(restarted.cpu) != fmt.Sprint(w.cpu) {
 		t.Errorf("a restarted watcher that never connected wrote %+v with CPU %+v, want %+v with %+v", live, restarted.cpu, kept, w.cpu)
 	}
@@ -624,6 +624,9 @@ func TestTheLiveFileSaysHowToOpenASession(t *testing.T) {
 	if s := live.Sessions[0]; s.RemoteControl != "https://claude.ai/code/session_42" || s.Rex == nil || *s.Rex != (rex{Block: "block:01a2"}) || live.SSH != "me@server" {
 		t.Errorf("the session opens through %q and Rex %+v, the machine over ssh %q", s.RemoteControl, s.Rex, live.SSH)
 	}
+	if !slices.Equal(live.Agents, []string{"claude"}) {
+		t.Errorf("the machine runs agents %q, want the one its config names", live.Agents)
+	}
 }
 
 func sessionsOnce(t *testing.T, m sh.Machine, w *watcher) []string {
@@ -732,6 +735,35 @@ func TestASessionInRexSaysTheBlockItsHookRecorded(t *testing.T) {
 				t.Errorf("the watcher asked rex %q", calls)
 			}
 		})
+	}
+}
+
+func TestAMovedCodexThreadSaysTheRexBlockOfTheTabMagiOpenedForIt(t *testing.T) {
+	f := newFixture(t)
+	m := f.machine()
+	moved, older := "01a24d85-2721-7c92-886e-359cffbaaa52", "01a24d85-2721-7c92-886e-359cffbaaa53"
+	for _, id := range []string{moved, older} {
+		f.codexThread(f.home, id, "/srv/shop", true)
+	}
+	if err := recordTab(m, moved, sh.Tab{Session: "session:01", Window: "window:01", Block: "block:01c3"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordTab(m, older, sh.Tab{Session: "session:01", Window: "window:02", Block: "block:01c4"}); err != nil {
+		t.Fatal(err)
+	}
+	f.write(filepath.Join(f.home, ".magi", "tabs"), older, "session:01\nwindow:05\nfalse\n")
+	sessionsOnce(t, m, newWatcher("box", "", nil, log.New(io.Discard, "", 0), ""))
+	got := map[string]rex{}
+	for _, s := range readLive(t, "box").Sessions {
+		if s.Rex != nil {
+			got[s.ID] = *s.Rex
+		}
+	}
+	if want := map[string]rex{moved: {Block: "block:01c3"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("threads run in Rex %v, want %v", got, want)
+	}
+	if calls := f.read(f.rexState(), "calls"); calls != "<missing>" {
+		t.Errorf("the watcher asked rex %q", calls)
 	}
 }
 

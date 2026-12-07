@@ -48,6 +48,7 @@ struct Copy: Decodable, Equatable {
     let size: Int64
     let secrets: [String]?
     let lfs: Int?
+    let memory: Bool?
 
     var lines: [String] {
         var lines: [String] = []
@@ -65,7 +66,7 @@ struct Copy: Decodable, Equatable {
         }
         secrets.map { lines.append("Secret files that go across: \(names($0))") }
         lfs.map { lines.append("\($0) file\($0 == 1 ? "" : "s") through Git LFS") }
-        return lines + ["The conversation and its project memory"]
+        return lines + [memory == false ? "The conversation" : "The conversation and its project memory"]
     }
 
     private func names(_ items: [String]) -> String {
@@ -218,9 +219,10 @@ enum Refusal: Equatable {
 }
 
 extension Row {
-    func refusal(to target: String, here: String?, answering: Set<String>) -> Refusal? {
+    func refusal(to target: String, here: String?, answering: Set<String>, agents: [String: [String]]) -> Refusal? {
         if target == machine { return .alreadyHere }
         if let reason = session.refusal { return .cannot(reason) }
+        if let harness = session.harness, let product = session.product, let lacking = [machine, target].first(where: { agents[$0]?.contains(harness) == false }) { return .cannot("\(lacking) doesn't have \(product)") }
         if session.state == "waiting" { return .waiting }
         if let silent = [machine, target, here].compactMap(\.self).first(where: { !answering.contains($0) }) { return .notAnswering(silent) }
         return nil

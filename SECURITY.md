@@ -310,8 +310,11 @@ unit on Linux. It runs as you, never as root, and starts at login.
   256 KiB (the whole file when that holds no turn or no folder), for
   the lines that start or end a turn and give its folder. From those it
   keeps the folder, whether a turn is running and when that changed,
-  and it reads the thread's name from `session_index.jsonl`. The
-  rollout's text stays on that machine.
+  and it reads the thread's name from `session_index.jsonl`. For a
+  thread magi moved there, it reads the Rex block from
+  `~/.magi/tabs/<thread id>.block`, which magi wrote when it opened the
+  tab.
+  The rollout's text stays on that machine.
 - About every 30 seconds it reads load, memory, memory pressure, swap,
   the boot time, the disk your home folder is on, the battery's charge
   and whether the machine runs on it, and every process's number,
@@ -350,7 +353,8 @@ unit on Linux. It runs as you, never as root, and starts at login.
   to stop older copies of itself that lost their connection.
 - The watcher writes what it hears to `~/.magi/live/<machine>.json` on the
   laptop, readable only by you. That is whether the machine answers, its
-  SSH destination (`ssh`, taken from the Rex host's endpoint), load,
+  SSH destination (`ssh`, taken from the Rex host's endpoint), the
+  agents magi knows it has (`agents`), load,
   memory, memory pressure, swap, disk, boot time,
   battery, the last hour of CPU,
   temperature, thermal level and network traffic, and each session's id,
@@ -677,7 +681,7 @@ State is in `~/.magi`.
 | `moves/` | One journal per move in progress or cut off |
 | `requests/` | Move requests from the menu bar app, and in `taken/` the ones the watcher took |
 | `moves.json` | The state of the menu bar app's moves, written by `magi watch` |
-| `forwards/`, `forwards.lock`, `tabs/`, `setup/` | Forwarded sessions with the Rex ids of their window, in `.ports` files the ports forwarded or busy, the lock for opening and closing them, and a moved session's Rex session and window ids and setup state |
+| `forwards/`, `forwards.lock`, `tabs/`, `setup/` | Forwarded sessions with the Rex ids of their window, in `.ports` files the ports forwarded or busy, the lock for opening and closing them, and a moved session's Rex session, window and block ids and setup state |
 | `agents/`, `agents.lock` | One record per SSH agent forward, with its tab and the tasks and sessions using it, and the lock for opening and closing them |
 | `logins/`, `logins.lock` | The Claude login tab setup opened for a machine, until the login passes, and the lock for opening and closing it |
 | `tasks/` | Task records and logs here, working tree copies on the other machine |

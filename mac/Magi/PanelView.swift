@@ -202,7 +202,7 @@ struct PanelView: View {
                 place.show(scope == name ? nil : name, in: store.machines)
             }
         } label: {
-            Tile(name: name, machine: machine, answers: store.answering.contains(name), selected: scope == name, refusal: carry.row?.refusal(to: name, here: store.here, answering: store.answering), targeted: carry.over == name, landings: carry.landings[name, default: 0], now: now)
+            Tile(name: name, machine: machine, answers: store.answering.contains(name), selected: scope == name, refusal: carry.row.flatMap { store.refusal($0, to: name) }, targeted: carry.over == name, landings: carry.landings[name, default: 0], now: now)
         }
         .buttonStyle(Press())
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Carry.space)) } action: { frames.tiles[name] = $0 }
@@ -393,7 +393,7 @@ struct SessionList: View {
     }
 
     private func spots(for row: Row) -> [Spot] {
-        frames.tiles.map { Spot(name: $0.key, frame: $0.value, accepts: row.refusal(to: $0.key, here: store.here, answering: store.answering) == nil) }
+        frames.tiles.map { Spot(name: $0.key, frame: $0.value, accepts: store.refusal(row, to: $0.key) == nil) }
     }
 }
 

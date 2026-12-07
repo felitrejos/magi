@@ -735,12 +735,12 @@ func (r *moveRun) resumeSource(from sh.Machine, group string, cause error) (sh.T
 }
 
 func recordTab(m sh.Machine, sessionID string, tab sh.Tab) error {
-	_, err := sh.Run(m, `mkdir -p "$HOME/.magi/tabs" && printf '%s\n%s\n%s\n' "$2" "$3" "$4" > "$HOME/.magi/tabs/$1"`, sessionID, tab.Session, tab.Window, strconv.FormatBool(tab.SessionCreated))
+	_, err := sh.Run(m, `mkdir -p "$HOME/.magi/tabs" && printf '%s\n%s\n%s\n' "$2" "$3" "$4" > "$HOME/.magi/tabs/$1" && printf '%s %s %s\n' "$2" "$3" "$5" > "$HOME/.magi/tabs/$1.block"`, sessionID, tab.Session, tab.Window, strconv.FormatBool(tab.SessionCreated), tab.Block)
 	return err
 }
 
 func closeRecordedTab(r sh.Machine, sessionID string) error {
-	out, err := sh.Run(r, `f="$HOME/.magi/tabs/$1"; if [ -f "$f" ]; then cat "$f"; rm -f "$f"; fi`, sessionID)
+	out, err := sh.Run(r, `f="$HOME/.magi/tabs/$1"; if [ -f "$f" ]; then cat "$f"; rm -f "$f" "$f.block"; fi`, sessionID)
 	if err != nil || len(out) == 0 {
 		return err
 	}

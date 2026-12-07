@@ -317,6 +317,7 @@ type liveMachine struct {
 	Answering bool        `json:"answering"`
 	Heard     time.Time   `json:"heard,omitzero"`
 	SSH       string      `json:"ssh,omitempty"`
+	Agents    []string    `json:"agents"`
 	Cores     int         `json:"cores"`
 	Load      float64     `json:"load"`
 	Memory    space       `json:"memory"`
@@ -473,6 +474,10 @@ func recent[T any](readings []T, at func(T) int64, now time.Time) []T {
 
 func (w *watcher) follow(me string) error {
 	w.block, w.measured = nil, false
+	w.live.Agents = []string{}
+	for _, h := range agentsOn(w.m) {
+		w.live.Agents = append(w.live.Agents, h.Name())
+	}
 	cmd := w.m.Command(watchScript, me, w.m.Program(claude.H.Name()), w.copies)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -543,7 +548,7 @@ func (w *watcher) sessions() {
 	var sessions []harness.Session
 	var products []string
 	waiting := map[int]string{}
-	places := map[int]location{}
+	places := map[string]location{}
 	for _, line := range w.block {
 		kind, rest, _ := strings.Cut(line, " ")
 		if h, ok := harnessNamed(kind); ok {
@@ -562,10 +567,9 @@ func (w *watcher) sessions() {
 				}
 			}
 		case "place":
-			pid, rest, _ := strings.Cut(rest, " ")
+			of, rest, _ := strings.Cut(rest, " ")
 			key, value, _ := strings.Cut(rest, " ")
-			n, _ := strconv.Atoi(pid)
-			p := places[n]
+			p := places[of]
 			switch key {
 			case "rex":
 				p.Rex = &rex{Block: value}
@@ -574,14 +578,14 @@ func (w *watcher) sessions() {
 			case "tty":
 				p.TTY = value
 			}
-			places[n] = p
+			places[of] = p
 		}
 	}
 	w.block = nil
 	entries := []liveEntry{}
 	at := map[string]int{}
 	for i, s := range sessions {
-		e := liveEntry{Harness: s.Harness, Product: products[i], ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Entrypoint: s.Entrypoint, Refusal: s.Refusal, location: places[s.PID], pid: s.PID}
+		e := liveEntry{Harness: s.Harness, Product: products[i], ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Entrypoint: s.Entrypoint, Refusal: s.Refusal, location: cmp.Or(places[strconv.Itoa(s.PID)], places[s.ID]), pid: s.PID}
 		if s.StatusAt > 0 {
 			e.Since = time.UnixMilli(s.StatusAt)
 		}

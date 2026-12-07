@@ -51,6 +51,12 @@ places() {
     IFS= read -r entry < "$HOME/.claude/sessions/$pid.json"
     case $entry in *"\"sessionId\":\"$id\""*) printf 'place %s rex %s\n' "$pid" "$block" ;; esac
   done
+  printf '%s\n' "${codex_known-}" | while read -r id _; do
+    [ -f "$HOME/.magi/tabs/$id" ] && [ -f "$HOME/.magi/tabs/$id.block" ] || continue
+    { read -r tab_session && read -r tab_window; } < "$HOME/.magi/tabs/$id"
+    read -r block_session block_window block < "$HOME/.magi/tabs/$id.block"
+    if [ "$block_session $block_window" = "$tab_session $tab_window" ] && [ -n "$block" ]; then printf 'place %s rex %s\n' "$id" "$block"; fi
+  done
   printf '%s\n' "$seen" | awk -v pids="$1" -v os="$os" "$quote"'
     function place(pid, key, value) {
       if (value != "") print "place", pid, key, value

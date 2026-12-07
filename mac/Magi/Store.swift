@@ -60,7 +60,11 @@ final class Store {
     }
 
     func targets(_ row: Row) -> [Target] {
-        machines.keys.sorted().filter { $0 != row.machine }.map { Target(name: $0, refusal: row.refusal(to: $0, here: here, answering: answering)) }
+        machines.keys.sorted().filter { $0 != row.machine }.map { Target(name: $0, refusal: refusal(row, to: $0)) }
+    }
+
+    func refusal(_ row: Row, to machine: String) -> Refusal? {
+        row.refusal(to: machine, here: here, answering: answering, agents: machines.compactMapValues(\.agents))
     }
 
     func movable(_ row: Row) -> Bool {

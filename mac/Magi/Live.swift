@@ -6,6 +6,7 @@ struct Machine: Decodable {
     let answering: Bool
     let heard: Date?
     let ssh: String?
+    let agents: [String]?
     let cores: Int
     let load: Double
     let memory: Space
