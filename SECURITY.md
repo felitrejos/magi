@@ -230,6 +230,18 @@ unit on Linux. It runs as you, never as root, and starts at login.
   session in your own Rex pane is stopped, and the pane returns to its
   shell. A session you typed into afterwards stays, and a busy one is
   ended once it is idle. The transcript's text stays on that machine.
+- If you use Codex CLI, every 30 seconds the loop lists the lock files
+  in `thread-writer-locks` under `$CODEX_HOME` (`~/.codex` by default)
+  and which of them a process holds, from `stat` and `/proc/locks` on
+  Linux and `lsof` on those files on macOS. It finds each held thread's
+  rollout under `$CODEX_HOME/sessions` with `find`. Every 2 seconds it
+  runs `ls -ln` on those rollouts and on `session_index.jsonl`. When a
+  rollout grew it reads what was added, or the first time its last
+  256 KiB (the whole file when that holds no turn), for the lines that
+  start or end a turn and give its folder. From those it keeps the
+  folder, whether a turn is running and when that changed, and it reads
+  the thread's name from `session_index.jsonl`. The rollout's text
+  stays on that machine.
 - About every 30 seconds it reads load, memory, memory pressure, swap,
   the boot time, the disk your home folder is on, the battery's charge
   and whether the machine runs on it, and every process's number,
@@ -272,10 +284,12 @@ unit on Linux. It runs as you, never as root, and starts at login.
   memory, memory pressure, swap, disk, boot time,
   battery, the last hour of CPU,
   temperature, thermal level and network traffic, and each session's id,
-  title, folder, state, how Claude Code says it was started
+  agent (`harness` and `product`), title, folder, state, how Claude Code
+  says it was started
   (`entrypoint`, `cli` for the `claude` command), why magi won't move
   it (`refusal`), what it waits on,
-  CPU and its last hour, memory,
+  CPU and its last hour, memory, whether magi could measure those
+  (`measured`),
   Remote Control link, Claude desktop session id (`hostSession`), Rex
   session and block ids (`rex`), and on macOS the bundle id of the app
   it runs in (`app`) and its terminal device (`tty`). For the monitor's
@@ -507,7 +521,9 @@ rename, readable only by you.
 
 - Before a move, magi runs `claude --version` on both machines and refuses
   a version that is older than it supports, known to fail, or newer than
-  the newest its tests passed with.
+  the newest its tests passed with. `setup_machine` also runs
+  `codex --version` where Codex is installed, and only warns about a
+  version outside its range.
 - The list is `remote/tested.json` on `main`. magi downloads it over HTTPS
   when its copy in `~/.magi` is more than an hour old.
 - Someone who could change the list could block your moves or let an

@@ -1,5 +1,7 @@
 #!/bin/sh
 codex_dir=${CODEX_HOME:-$HOME/.codex}
+codex_index=$codex_dir/session_index.jsonl
+codex_tab='	'
 codex_line='^[{]"timestamp":"[^"]*",("ordinal":[0-9]+,)?"type":'
 codex_context="$codex_line\"turn_context\""
 codex_turn="$codex_line\"event_msg\",\"payload\":[{]\"type\":\"(task_started|task_complete|turn_aborted)\""
@@ -30,33 +32,37 @@ codex_string() {
 codex_last() {
   printf '%s\n' "$codex_hits" | grep -E "$1" | tail -n 1
 }
+codex_read() {
+  if [ "$2" -gt 0 ]; then
+    codex_hits=$(tail -c +"$(($2 + 1))" "$1" | grep -E "$codex_context|$codex_turn")
+    return
+  fi
+  codex_hits=$(tail -c 262144 "$1" | grep -E "$codex_context|$codex_turn")
+  if [ -z "$(codex_last "$codex_context")" ] || [ -z "$(codex_last "$codex_turn")" ]; then
+    codex_hits=$(grep -E "$codex_context|$codex_turn" "$1")
+  fi
+}
 codex_thread() {
-  codex_size=$(($(wc -c < "$2")))
-  codex_old=$4
-  if [ -n "$codex_old" ] && [ "$codex_size" -ge "$3" ]; then
-    codex_hits=$(tail -c +"$(($3 + 1))" "$2" | grep -E "$codex_context|$codex_turn")
-  else
-    codex_old=
-    codex_hits=$(tail -c 262144 "$2" | grep -E "$codex_context|$codex_turn")
-    if [ -z "$(codex_last "$codex_context")" ] || [ -z "$(codex_last "$codex_turn")" ]; then
-      codex_hits=$(grep -E "$codex_context|$codex_turn" "$2")
+  if [ "${3:-0}" -lt "$codex_from" ]; then codex_from=0; fi
+  if [ "$codex_from" -eq 0 ]; then codex_cwd='""' codex_status=idle codex_at='""' codex_name=; fi
+  if [ "$3" != "$codex_from" ]; then
+    codex_read "$2" "$codex_from"
+    codex_hit=$(codex_last "$codex_context" | codex_string cwd)
+    if [ -n "$codex_hit" ]; then codex_cwd=$codex_hit; fi
+    if [ "$codex_cwd" = '""' ]; then codex_cwd=$(head -n 1 "$2" | codex_string cwd); fi
+    codex_hit=$(codex_last "$codex_turn")
+    if [ -n "$codex_hit" ]; then
+      codex_at=$(printf '%s\n' "$codex_hit" | codex_string timestamp)
+      codex_status=idle
+      case $codex_hit in *'"type":"task_started"'*) codex_status=busy ;; esac
     fi
+    if [ "${3:-0}" -gt 0 ] && [ -z "$(dd if="$2" bs=1 skip=$(($3 - 1)) count=1 2>/dev/null)" ]; then codex_from=$3; fi
   fi
-  codex_cwd=$(codex_last "$codex_context" | codex_string cwd)
-  if [ -z "$codex_cwd" ]; then codex_cwd=$(printf '%s\n' "$codex_old" | codex_string cwd); fi
-  if [ -z "$codex_cwd" ]; then codex_cwd=$(head -n 1 "$2" | codex_string cwd); fi
-  codex_turned=$(codex_last "$codex_turn")
-  if [ -n "$codex_turned" ]; then
-    codex_at=$(printf '%s\n' "$codex_turned" | codex_string timestamp)
-    codex_status=idle
-    case $codex_turned in *'"type":"task_started"'*) codex_status=busy ;; esac
-  else
-    codex_at=$(printf '%s\n' "$codex_old" | codex_string at)
-    codex_status=idle
-    case $codex_old in *'"status":"busy"'*) codex_status=busy ;; esac
+  if [ -z "$codex_name" ]; then
+    codex_name=$(grep -F "\"id\":\"$1\"" "$codex_index" 2>/dev/null | tail -n 1 | codex_string thread_name)
   fi
-  codex_name=$(grep -F "\"id\":\"$1\"" "$codex_dir/session_index.jsonl" 2>/dev/null | tail -n 1 | codex_string thread_name)
-  codex_json=$(printf '{"id":"%s","cwd":%s,"status":"%s","at":%s,"name":%s}' "$1" "${codex_cwd:-\"\"}" "$codex_status" "${codex_at:-\"\"}" "${codex_name:-\"\"}")
+  codex_cwd=${codex_cwd:-'""'} codex_at=${codex_at:-'""'} codex_name=${codex_name:-'""'}
+  codex_json="{\"id\":\"$1\",\"cwd\":$codex_cwd,\"status\":\"$codex_status\",\"at\":$codex_at,\"name\":$codex_name}"
 }
 codex_find() {
   codex_known=$(codex_held | while read -r codex_id; do
@@ -70,27 +76,42 @@ codex_find() {
 codex_changed() {
   codex_now=
   if [ -n "${codex_known-}" ]; then codex_now=$(
-    set -- "$codex_dir/session_index.jsonl"
+    set -- "$codex_index"
     while read -r _ codex_file; do set -- "$@" "$codex_file"; done <<EOT
 $codex_known
 EOT
-    ls -ln -- "$@" 2>/dev/null
+    LC_ALL=C ls -ln -- "$@" 2>/dev/null
   ); fi
   if [ "$codex_now" = "${codex_seen-}" ]; then return 1; fi
   codex_seen=$codex_now
 }
+codex_size_of() {
+  codex_size=
+  while read -r _ _ _ _ codex_bytes _ _ _ codex_path; do
+    if [ "$codex_path" = "$1" ]; then codex_size=$codex_bytes; fi
+  done <<EOT
+${codex_seen-}
+EOT
+}
 codex_scan() {
   codex_was=${codex_cache-} codex_cache='' codex=''
+  codex_size_of "$codex_index"
+  codex_renamed=
+  if [ "$codex_size" != "${codex_indexed-}" ]; then codex_renamed=1 codex_indexed=$codex_size; fi
   while read -r codex_id codex_file; do
-    if [ ! -f "$codex_file" ]; then continue; fi
-    codex_from=0 codex_before=''
-    while read -r codex_was_id codex_was_size codex_was_json; do
-      if [ "$codex_was_id" = "$codex_id" ]; then codex_from=$codex_was_size codex_before=$codex_was_json; fi
+    codex_size_of "$codex_file"
+    if [ -z "$codex_size" ]; then continue; fi
+    codex_from=0
+    while IFS=$codex_tab read -r codex_was_id codex_was_from codex_was_cwd codex_was_status codex_was_at codex_was_name; do
+      if [ "$codex_was_id" = "$codex_id" ]; then
+        codex_from=$codex_was_from codex_cwd=$codex_was_cwd codex_status=$codex_was_status codex_at=$codex_was_at codex_name=$codex_was_name
+      fi
     done <<EOT
 $codex_was
 EOT
-    codex_thread "$codex_id" "$codex_file" "$codex_from" "$codex_before"
-    codex_cache="$codex_cache$codex_id $codex_size $codex_json
+    if [ -n "$codex_renamed" ]; then codex_name=; fi
+    codex_thread "$codex_id" "$codex_file" "$codex_size"
+    codex_cache="$codex_cache$codex_id$codex_tab$codex_from$codex_tab$codex_cwd$codex_tab$codex_status$codex_tab$codex_at$codex_tab$codex_name
 "
     codex="${codex}codex $codex_json
 "
@@ -104,13 +125,15 @@ codex_watch() {
 }
 codex_live() {
   codex_find
+  codex_changed || :
   codex_scan
   printf '%s' "$codex" | sed 's/^codex //'
 }
 codex_one() {
   codex_file=$(codex_rollout "$1")
   if [ -z "$codex_file" ]; then return; fi
-  codex_thread "$1" "$codex_file" 0 ""
+  codex_from=0
+  codex_thread "$1" "$codex_file" ""
   printf '%s\n%s\n' "$codex_file" "$codex_json"
   if codex_held | grep -qx -- "$1"; then echo held; fi
 }

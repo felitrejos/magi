@@ -428,8 +428,9 @@ type liveEntry struct {
 	Entrypoint    string    `json:"entrypoint,omitempty"`
 	Refusal       string    `json:"refusal,omitempty"`
 	location
-	CPU        *int         `json:"cpu,omitempty"`
-	MemoryMB   *int         `json:"memoryMB,omitempty"`
+	Measured   bool         `json:"measured"`
+	CPU        int          `json:"cpu"`
+	MemoryMB   int          `json:"memoryMB"`
 	CPUHistory []cpuReading `json:"cpuHistory,omitempty"`
 	pid        int
 }
@@ -542,13 +543,11 @@ func (w *watcher) sessions() {
 	var sessions []harness.Session
 	waiting := map[int]string{}
 	places := map[int]location{}
-	products := map[string]string{}
 	for _, line := range w.block {
 		kind, rest, _ := strings.Cut(line, " ")
 		if h, ok := harnessNamed(kind); ok {
 			if s, err := h.Decode([]byte(rest)); err == nil {
 				sessions = append(sessions, s)
-				products[s.Harness] = h.Product()
 			}
 			continue
 		}
@@ -580,7 +579,8 @@ func (w *watcher) sessions() {
 	entries := []liveEntry{}
 	at := map[string]int{}
 	for _, s := range sessions {
-		e := liveEntry{Harness: s.Harness, Product: products[s.Harness], ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Entrypoint: s.Entrypoint, Refusal: s.Refusal, location: places[s.PID], pid: s.PID}
+		h, _ := harnessNamed(s.Harness)
+		e := liveEntry{Harness: s.Harness, Product: h.Product(), ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Entrypoint: s.Entrypoint, Refusal: s.Refusal, location: places[s.PID], pid: s.PID}
 		if s.StatusAt > 0 {
 			e.Since = time.UnixMilli(s.StatusAt)
 		}
@@ -848,11 +848,8 @@ func writeMachines(setUp []string) error {
 func (w *watcher) save() error {
 	for i := range w.live.Sessions {
 		s := &w.live.Sessions[i]
-		s.CPU, s.MemoryMB, s.CPUHistory = nil, nil, w.cpu[s.ID]
-		if s.pid > 0 {
-			u := w.usage[s.pid]
-			s.CPU, s.MemoryMB = &u.cpu, &u.memoryMB
-		}
+		u := w.usage[s.pid]
+		s.Measured, s.CPU, s.MemoryMB, s.CPUHistory = s.pid > 0, u.cpu, u.memoryMB, w.cpu[s.ID]
 	}
 	path, err := livePath(w.name)
 	if err != nil {

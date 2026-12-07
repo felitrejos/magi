@@ -567,8 +567,7 @@ func TestMoveSessionLeavesACodexThreadWhereItIs(t *testing.T) {
 			f.clone(f.remote)
 			id := "01a24d85-2721-7c92-886e-359cffbaaa4a"
 			rollout := f.codexThread(server, id, f.remote, running)
-			t.Setenv("MAGI_FAKE_CLAUDE_VERSION", "1.0.0")
-			if text, failed := f.call("move_session", map[string]any{"session": id, "to": f.machine().Name()}); !failed || !strings.Contains(text, "api (01a24d85) on server can't move: moving Codex sessions isn't supported yet") {
+			if text, failed := f.call("move_session", map[string]any{"session": id, "to": f.machine().Name()}); !failed || !strings.Contains(text, "api (ffbaaa4a) on server can't move: moving Codex sessions isn't supported yet") {
 				t.Fatalf("move_session:\n%s", text)
 			}
 			if f.read(filepath.Dir(rollout), filepath.Base(rollout)) == "<missing>" {

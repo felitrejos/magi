@@ -93,10 +93,6 @@ func setupMachine(in setupInput) (string, error) {
 	if h.Claude = cmp.Or(string(found), h.Claude); h.Claude == "" {
 		return fmt.Sprintf("Claude Code isn't installed on %s. Only the user can install it and log in there. Then call setup_machine again.\n", in.Host), nil
 	}
-	if found, err = sh.Run(remote, findProgramScript, codex.H.Name()); err != nil {
-		return "", err
-	}
-	h.Codex = cmp.Or(string(found), h.Codex)
 	if len(in.Roots) > 0 {
 		h.Roots = in.Roots
 	}
@@ -556,7 +552,7 @@ func doctorMachine(c *checks, versions testedVersions, m sh.Machine, name string
 		c.login(name, string(status), err, login)
 	}
 	if found, err := c.run(m, findProgramScript, codex.H.Name()); err == nil && len(found) > 0 {
-		if v, err := codex.H.Version(m.With(ctx)); err != nil {
+		if v, err := codex.H.Version(m.With(ctx), sh.ExpandHome(string(found), m.Home())); err != nil {
 			c.warn("codex at "+string(found)+" on "+name+" didn't say its version", fmt.Sprintf("magi still shows its sessions (%v)", err))
 		} else {
 			c.tested(versions[codex.H.Name()], codex.H, name, v)

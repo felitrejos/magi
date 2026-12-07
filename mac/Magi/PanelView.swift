@@ -509,8 +509,8 @@ struct SessionRow: View {
         case "busy": "working"
         default: row.session.state
         }
-        let detail = if usage, let cpu = row.session.cpu, let memoryMB = row.session.memoryMB {
-            "CPU \(cpu)%, memory \(amount(megabytes: memoryMB))"
+        let detail = if usage, row.session.showsUsage {
+            "CPU \(row.session.cpu)%, memory \(amount(megabytes: row.session.memoryMB))"
         } else {
             row.elapsed(now: now).map { "for \($0)" }
         }
@@ -550,8 +550,8 @@ struct RowLabel: View {
                 if let route {
                     HostIcon(host: route.host)
                 }
-                if usage, let cpu = row.session.cpu, let memoryMB = row.session.memoryMB {
-                    Usage(cpu: cpu, memoryMB: memoryMB, history: row.session.cpuHistory, now: now)
+                if usage, row.session.showsUsage {
+                    Usage(cpu: row.session.cpu, memoryMB: row.session.memoryMB, history: row.session.cpuHistory, now: now)
                 } else {
                     Text(elapsed ?? "now")
                         .font(.subheadline)

@@ -60,13 +60,16 @@ func (f *fixture) yes(session, to string) string {
 	return digestIn(f.t, text)
 }
 
-func TestMoveRefusesUnknownSessionsBeforeReachingTheHost(t *testing.T) {
+func TestMoveRefusesUnknownAndUnmovableSessionsBeforeReachingTheHost(t *testing.T) {
 	f := newFixture(t)
 	f.moveHost(fakeClaudeThatStarts)
 	fresh := "0f0f0f0f-1111-2222-3333-eeeeeeeeeeee"
 	f.register(f.home, sleeping(t), `"entrypoint":"cli","sessionId":"`+fresh+`","status":"idle"`)
+	codex := "01a24d85-2721-7c92-886e-359cffbaaa4b"
+	f.codexThread(f.home, codex, f.local, true)
 	f.write(f.home, "ssh-down", "")
 	for id, want := range map[string]string{
+		codex:                                  "can't move: moving Codex sessions isn't supported yet",
 		fresh:                                  "session 0f0f0f0f hasn't started a conversation yet, so there's nothing to move",
 		"0f0f0f0f-1111-2222-3333-777777777777": "no session 0f0f0f0f-1111-2222-3333-777777777777",
 		"not-an-id":                            "is not a session id",

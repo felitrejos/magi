@@ -114,8 +114,6 @@ type Harness interface {
 	// Decode reads one session from a line the watcher printed for this
 	// harness, after the harness's name.
 	Decode(line []byte) (Session, error)
-	// Version reads the version of the agent's program on m.
-	Version(m sh.Machine) (string, error)
 	// IsAgent reports whether a process started as argv0, running script
 	// when argv0 is an interpreter, is the agent itself. magi doesn't
 	// forward the ports the agent listens on.

@@ -25,5 +25,8 @@ func NewTaskID() string {
 }
 
 func ShortID(id string) string {
+	if SessionIDPattern.MatchString(id) && id[14] == '7' {
+		return id[len(id)-8:]
+	}
 	return id[:min(8, len(id))]
 }

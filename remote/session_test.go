@@ -156,7 +156,7 @@ EOF
 	text := describeSessions(all)
 	for _, want := range []string{
 		"  0a0a0a0a  fix login  busy  /srv/api  https://claude.ai/code/cse_1\n",
-		"  01a24d85  shop  busy  /srv/shop  Codex  can't move: moving Codex sessions isn't supported yet\n",
+		"  ffbaaa49  shop  busy  /srv/shop  Codex  can't move: moving Codex sessions isn't supported yet\n",
 		"  0b0b0b0b  deploy  waiting (permission)  /srv/web  can't move: it isn't a terminal claude session\n",
 		"Waiting on you: deploy (0b0b0b0b) on " + f.machine().Name() + " (permission).\n",
 	} {
@@ -441,13 +441,29 @@ func TestHandoffPromptCarriesTheNoteWhatWasStillRunningAndSubagentTranscripts(t 
 }
 
 func TestNothingWaitingSaysWhichMachinesWentUnchecked(t *testing.T) {
-	server := machineSessions{Name: "server", Sessions: []harness.Session{{ID: "0a0a0a0a-1111-2222-3333-444444444444", Name: "fix login", Status: "idle", Cwd: "/srv/api"}}, Unread: errors.New("Codex sessions couldn't be read: timed out")}
+	server := machineSessions{Name: "server", Sessions: []harness.Session{{ID: "0a0a0a0a-1111-2222-3333-444444444444", Name: "fix login", Status: "idle", Cwd: "/srv/api"}}, Unread: map[string]error{"codex": errors.New("timed out")}}
 	text := describeSessions([]machineSessions{{Name: "laptop"}, {Name: "nas", Err: errors.New("timed out")}, server})
 	if want := "Nothing that magi could check is waiting on you. Not checked: nas, server.\n"; !strings.HasPrefix(text, want) {
 		t.Fatalf("sessions start %q, want %q", text, want)
 	}
 	if want := "server: Codex sessions couldn't be read: timed out\nserver:\n  0a0a0a0a  fix login  idle  /srv/api\n"; !strings.Contains(text, want) {
 		t.Errorf("sessions lack the ones that were read:\n%s", text)
+	}
+}
+
+func TestCodexThreadsStartedTogetherShowAndMatchApart(t *testing.T) {
+	box := machineSessions{Name: "box", Sessions: []harness.Session{
+		{Harness: "codex", ID: "019af2c4-1111-7aaa-8bbb-0000000000a1", Name: "cart", Status: "idle", Cwd: "/srv/shop"},
+		{Harness: "codex", ID: "019af2c4-2222-7ccc-8ddd-0000000000b2", Name: "tax", Status: "idle", Cwd: "/srv/shop"},
+	}}
+	text := describeSessions([]machineSessions{box})
+	for _, want := range []string{"  000000a1  cart  idle", "  000000b2  tax  idle"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("sessions lack %q:\n%s", want, text)
+		}
+	}
+	if _, s, err := findAnySession([]machineSessions{box}, "000000b2"); err != nil || s.Name != "tax" {
+		t.Errorf("the short id shown found %+v, %v", s, err)
 	}
 }
 

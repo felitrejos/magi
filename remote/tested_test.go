@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -80,5 +83,20 @@ func TestAnUnreadableRangeBlocksOnlyClaude(t *testing.T) {
 	}
 	if _, err := parseTested([]byte(`{"claude":{"min":"2.1.300","max":"soon"}}`)); err == nil {
 		t.Error("a garbled claude range was accepted")
+	}
+}
+
+func TestAnUntestedVersionFailsSetupOnlyForAnAgentMagiMoves(t *testing.T) {
+	r := testedRange{Min: "0.174.0", Max: "0.174.9"}
+	for h, want := range map[harness.Harness]string{
+		claude.H: "  ✗ server has Claude Code 0.175.0, which hasn't passed",
+		codex.H:  "  ! Codex 0.175.0 on server isn't a version magi was tested with\n      magi still shows its sessions\n",
+	} {
+		var out strings.Builder
+		c := checks{out: &out}
+		c.tested(r, h, "server", "0.175.0")
+		if !strings.HasPrefix(out.String(), want) || (c.failed > 0) != (h == claude.H) {
+			t.Errorf("%s: checks said %q with %d failed, want %q", h.Product(), out.String(), c.failed, want)
+		}
 	}
 }

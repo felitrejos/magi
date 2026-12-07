@@ -71,8 +71,9 @@ struct Session: Decodable {
     let state: String
     let waitingOn: String?
     let since: Date?
-    let cpu: Int?
-    let memoryMB: Int?
+    let measured: Bool?
+    let cpu: Int
+    let memoryMB: Int
     let cpuHistory: [CPUReading]?
     let remoteControl: URL?
     let hostSession: String?
@@ -87,6 +88,10 @@ struct Session: Decodable {
 
     var agent: String? {
         harness == "claude" ? nil : product
+    }
+
+    var showsUsage: Bool {
+        measured != false
     }
 }
 

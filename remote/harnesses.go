@@ -27,15 +27,26 @@ func isAgent(argv0, script string) bool {
 	return slices.ContainsFunc(harnesses, func(h harness.Harness) bool { return h.IsAgent(argv0, script) })
 }
 
-func liveSessions(m sh.Machine) (all []harness.Session, unread []error) {
+func liveSessions(m sh.Machine) (all []harness.Session, unread map[string]error) {
+	unread = map[string]error{}
 	for _, h := range harnesses {
 		sessions, err := h.Live(m)
 		if err != nil {
-			unread = append(unread, fmt.Errorf("%s sessions couldn't be read: %w", h.Product(), err))
+			unread[h.Name()] = err
 		}
 		all = append(all, sessions...)
 	}
 	return all, unread
+}
+
+func unreadable(unread map[string]error) error {
+	var errs []error
+	for _, h := range harnesses {
+		if err := unread[h.Name()]; err != nil {
+			errs = append(errs, fmt.Errorf("%s sessions couldn't be read: %w", h.Product(), err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func findSession(m sh.Machine, id string) (harness.Found, error) {

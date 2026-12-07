@@ -19,12 +19,12 @@ struct LiveTests {
         #expect(waiting.hostSession == "local_7cbf1d10" && waiting.app == "com.anthropic.claudefordesktop" && laptop.sessions.map(\.refusal) == ["it isn't a terminal claude session", nil])
         #expect(ghostty.tty == "/dev/ttys007" && ghostty.app == "com.mitchellh.ghostty")
         #expect(box.sessions[0].rex == RexBlock(block: "block:01a2") && box.sessions[0].remoteControl?.absoluteString == "https://claude.ai/code/session_01AbCdEfGhIjKlMnOpQrStUv")
-        #expect(box.sessions.map(\.agent) == [nil, "Codex"] && box.sessions[1].cpu == nil && box.sessions[1].memoryMB == nil && box.sessions[0].cpu == 1)
+        #expect(box.sessions.map(\.agent) == [nil, "Codex"] && box.sessions.map(\.showsUsage) == [true, false] && box.sessions[0].cpu == 1)
     }
 
     @Test func readsASessionFromAnOlderWatcher() throws {
-        let older = try JSONDecoder.magi.decode(Session.self, from: Data(#"{"id":"a","title":"api","folder":"/srv/api","state":"idle"}"#.utf8))
-        #expect(older.agent == nil && older.cpu == nil && older.memoryMB == nil)
+        let older = try JSONDecoder.magi.decode(Session.self, from: Data(#"{"id":"a","title":"api","folder":"/srv/api","state":"idle","cpu":3,"memoryMB":120}"#.utf8))
+        #expect(older.agent == nil && older.showsUsage)
     }
 
     @Test func stopsAnsweringWhenQuietForFortySecondsOrSaysSo() throws {
@@ -112,5 +112,5 @@ struct LiveTests {
 }
 
 func session(_ id: String = "a", state: String = "idle", since: TimeInterval = 0, hostSession: String? = nil, refusal: String? = nil, rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
-    Session(harness: "claude", product: "Claude Code", id: id, title: id, folder: "/", state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, refusal: refusal, rex: rex, app: app, tty: tty)
+    Session(harness: "claude", product: "Claude Code", id: id, title: id, folder: "/", state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), measured: true, cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, refusal: refusal, rex: rex, app: app, tty: tty)
 }

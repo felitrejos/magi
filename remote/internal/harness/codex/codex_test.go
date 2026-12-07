@@ -75,6 +75,7 @@ const (
 	started  = `{"timestamp":"2026-12-06T22:41:44.119Z","ordinal":1,"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}`
 	context1 = `{"timestamp":"2026-12-06T22:41:44.200Z","ordinal":2,"type":"turn_context","payload":{"turn_id":"t1","cwd":"/Users/sam/code/shop \"v2\"","approval_policy":"on-request"}}`
 	complete = `{"timestamp":"2026-12-06T22:41:46.994Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}`
+	later    = `{"timestamp":"2026-12-06T22:42:10.500Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}`
 )
 
 func TestLiveListsOnlyHeldThreadsWithTheirLatestFolderAndState(t *testing.T) {
@@ -96,93 +97,87 @@ func TestLiveListsOnlyHeldThreadsWithTheirLatestFolderAndState(t *testing.T) {
 	}
 }
 
-func TestLiveReadsAThreadBeforeItsFirstTurn(t *testing.T) {
-	dir := home(t)
-	rollout(t, dir, running)
-	hold(t, dir, running)
-
-	sessions, err := H.Live(local(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sessions) != 1 || sessions[0].Cwd != "/Users/sam/started" || sessions[0].Status != "idle" || sessions[0].StatusAt != 0 {
-		t.Fatalf("Live listed %+v, want the idle thread in the folder it started in", sessions)
-	}
-}
-
-func TestLiveFoldsAnEscapedFolderBackAndEndsATurnOnAbort(t *testing.T) {
-	dir := home(t)
-	rollout(t, dir, running, started, context1, `{"timestamp":"2026-12-06T22:41:45.000Z","type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}`)
-	hold(t, dir, running)
-
-	sessions, err := H.Live(local(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sessions) != 1 || sessions[0].Cwd != `/Users/sam/code/shop "v2"` || sessions[0].Status != "idle" {
-		t.Fatalf("Live listed %+v, want the idle thread in the quoted folder", sessions)
-	}
-}
-
-func TestLiveFindsTheLatestTurnBehindALongReply(t *testing.T) {
-	dir := home(t)
+func TestLiveReadsTheFolderAndStateOfATurn(t *testing.T) {
 	long := `{"timestamp":"2026-12-06T22:41:45.000Z","type":"response_item","payload":{"type":"message","content":"` + strings.Repeat("x", 1000) + `"}}`
-	lines := []string{started, context1, complete}
-	for range 300 {
-		lines = append(lines, long)
-	}
-	rollout(t, dir, running, append(lines, `{"timestamp":"2026-12-06T22:42:10.500Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}`)...)
-	hold(t, dir, running)
+	shop := `/Users/sam/code/shop "v2"`
+	for _, c := range []struct {
+		name   string
+		lines  []string
+		cwd    string
+		status string
+		at     time.Time
+	}{
+		{"before its first turn", nil, "/Users/sam/started", "idle", time.Time{}},
+		{"after an aborted turn", []string{started, context1, `{"timestamp":"2026-12-06T22:41:45.000Z","type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}`}, shop, "idle", time.Date(2026, 12, 6, 22, 41, 45, 0, time.UTC)},
+		{"behind a long reply", append(append([]string{started, context1, complete}, slices.Repeat([]string{long}, 300)...), later), shop, "busy", time.Date(2026, 12, 6, 22, 42, 10, 500e6, time.UTC)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := home(t)
+			rollout(t, dir, running, c.lines...)
+			hold(t, dir, running)
 
-	sessions, err := H.Live(local(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sessions) != 1 || sessions[0].Cwd != `/Users/sam/code/shop "v2"` || sessions[0].Status != "busy" || sessions[0].StatusAt != time.Date(2026, 12, 6, 22, 42, 10, 500e6, time.UTC).UnixMilli() {
-		t.Fatalf("Live listed %+v, want the busy thread in the folder of its last turn context", sessions)
+			sessions, err := H.Live(local(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var at int64
+			if !c.at.IsZero() {
+				at = c.at.UnixMilli()
+			}
+			if len(sessions) != 1 || sessions[0].Cwd != c.cwd || sessions[0].Status != c.status || sessions[0].StatusAt != at {
+				t.Fatalf("Live listed %+v, want one %s thread in %s at %v", sessions, c.status, c.cwd, c.at)
+			}
+		})
 	}
 }
 
-func TestTheWatcherRereadsAThreadOnlyWhenItChanges(t *testing.T) {
+func TestTheWatcherReadsOnlyWhatEachThreadAppended(t *testing.T) {
 	dir := home(t)
+	const other = "01a24d90-1111-7222-8333-444444444444"
 	path := rollout(t, dir, running, started, context1)
+	otherPath := rollout(t, dir, other, started, context1)
 	hold(t, dir, running)
+	hold(t, dir, other)
 	index := filepath.Join(dir, "session_index.jsonl")
 	write(t, index, "")
-	reply := `{"timestamp":"2026-12-06T22:41:45.000Z","ordinal":3,"type":"response_item","payload":{"type":"message","content":"` + strings.Repeat("x", 1000) + `"}}`
+	cut := strings.Index(later, "_msg")
 	out, err := sh.Run(local(t), ThreadFunctions+`
-for tick in 0 1 2 3 4; do
-  before=${codex_seen-}
+for tick in 0 1 2 3 4 5; do
   codex_watch $tick
-  if [ "${codex_seen-}" != "$before" ]; then
-    if [ -z "$codex" ]; then echo none; else printf '%s' "$codex" | sed 's/^codex //'; fi
-  else
-    echo same
-  fi
+  printf '%s--\n' "$codex"
   case $tick in
-    0) i=0; while [ $i -lt 300 ]; do printf '%s\n' "$5" >> "$1"; i=$((i + 1)); done; printf '%s\n' "$2" >> "$1" ;;
-    1) printf '%s\n' "$4" >> "$3" ;;
-    3) mv "$1" "$1.archived" ;;
+    0) printf '%s\n' "$2" >> "$1"; sed 's/task_started/turn_aborted/' "$7" > "$7.new"; cat "$7.new" > "$7" ;;
+    1) printf '%s' "$5" >> "$1" ;;
+    2) printf '%s\n' "$6" >> "$1" ;;
+    3) printf '%s\n' "$4" >> "$3" ;;
+    4) mv "$1" "$1.archived" ;;
   esac
-done`, path, complete, index, `{"id":"`+running+`","thread_name":"Cart","updated_at":"2026-12-06T22:42:00Z"}`, reply)
+done`, path, complete, index, `{"id":"`+running+`","thread_name":"Cart","updated_at":"2026-12-06T22:42:00Z"}`, later[:cut], later[cut:], otherPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got []string
-	for line := range strings.Lines(string(out)) {
-		s, err := H.Decode([]byte(line))
-		switch word := strings.TrimSpace(line); {
-		case word == "same" || word == "none":
-			got = append(got, word)
-		case err != nil:
-			t.Fatalf("unreadable line %q: %v", line, err)
-		default:
-			got = append(got, s.Status+" "+s.Name+" "+s.Cwd)
+	for tick := range strings.SplitSeq(strings.TrimSuffix(string(out), "--\n"), "--\n") {
+		var states []string
+		for line := range strings.Lines(tick) {
+			s, err := H.Decode([]byte(strings.TrimPrefix(line, "codex ")))
+			if err != nil {
+				t.Fatalf("unreadable line %q: %v", line, err)
+			}
+			states = append(states, s.ID[:8]+" "+s.Status+" "+s.Name)
 		}
+		got = append(got, strings.Join(states, ", "))
 	}
-	shop := ` /Users/sam/code/shop "v2"`
-	if want := []string{"busy " + shop, "idle " + shop, "idle Cart" + shop, "same", "none"}; !slices.Equal(got, want) {
-		t.Errorf("over five ticks the watcher read %q, want %q", got, want)
+	want := []string{
+		"01a24d85 busy , 01a24d90 busy ",
+		"01a24d85 idle , 01a24d90 busy ",
+		"01a24d85 idle , 01a24d90 busy ",
+		"01a24d85 busy , 01a24d90 busy ",
+		"01a24d85 busy Cart, 01a24d90 busy ",
+		"01a24d90 busy ",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("over six ticks the watcher read\n%q, want\n%q", got, want)
 	}
 }
 

@@ -50,9 +50,9 @@ func (Harness) Product() string { return "Codex" }
 
 var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
 
-// Version reads the version "codex --version" prints on m.
-func (Harness) Version(m sh.Machine) (string, error) {
-	out, err := sh.Run(m, `"$1" --version`, m.Program(name))
+// Version reads the version that program, a path to codex, prints on m.
+func (Harness) Version(m sh.Machine, program string) (string, error) {
+	out, err := sh.Run(m, `"$1" --version`, program)
 	if err != nil {
 		return "", err
 	}
@@ -101,11 +101,9 @@ func (h Harness) Live(m sh.Machine) ([]harness.Session, error) {
 	}
 	var sessions []harness.Session
 	for line := range bytes.Lines(out) {
-		s, err := h.Decode(line)
-		if err != nil {
-			return nil, fmt.Errorf("unreadable Codex thread on %s: %w", m.Name(), err)
+		if s, err := h.Decode(line); err == nil {
+			sessions = append(sessions, s)
 		}
-		sessions = append(sessions, s)
 	}
 	return sessions, nil
 }

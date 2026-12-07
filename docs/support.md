@@ -16,7 +16,9 @@ The machines are your Rex hosts, and the copies travel over your own SSH.
 Release builds exist for macOS and Linux on arm64 and amd64. The
 [README](../README.md#install) lists what each machine needs. magi accepts
 the Claude Code versions in `remote/tested.json`, from the oldest
-supported to the newest the nightly passed with.
+supported to the newest the nightly passed with. The Codex range there is
+raised by hand, and `setup_machine` warns about a newer Codex without
+refusing it.
 
 The menu bar app needs macOS 26 or later, on Apple silicon or Intel. It
 is built and tested on macOS 27, and hasn't run on macOS 26. It opens a
@@ -31,7 +33,7 @@ Control link.
 - **The CI suite** runs magi's Go tests on every push to `main`, every
   pull request and before a release, on macOS, Ubuntu and Alpine with
   BusyBox tools. The tests move sessions between two home folders on one
-  machine with a stand-in for `ssh`, `claude` and `rex`. They kill the hook at
+  machine with a stand-in for `ssh`, `claude`, `codex` and `rex`. They kill the hook at
   each step of a move and cut the connection. A macOS job builds the
   menu bar app and runs its tests.
 - **The nightly** installs the newest Claude Code on an Ubuntu and a
@@ -120,9 +122,10 @@ network, and before the lists. It hasn't been measured since.
   only the secret files whose pattern both machines list. A folder that
   isn't a git repository goes whole, and the list names every file
   either machine's patterns match.
-- magi shows Codex sessions but doesn't move them yet. A new Codex
-  session can take up to 30 seconds to show, and one waiting on the user
-  shows as busy until its turn ends. On a Mac, a thread counts as running
+- magi shows Codex sessions but doesn't move them yet. A Codex session
+  can take a little over 30 seconds to show after it starts or to go
+  after it ends, and one waiting on the user shows as busy until its
+  turn ends. On a Mac, a thread counts as running
   while any process has its lock file open, since macOS doesn't say who
   holds a lock.
 - For a busy session moved from the app, the watcher waits up to 30
@@ -181,7 +184,7 @@ the same, and breaking one needs the major version after it.
   only `machines`, `sessions`, `diff` and `task_status`. The `ssh` input
   of `setup_machine` is only used for a machine that isn't one of your
   Rex hosts yet.
-- The config keys `local_roots`, `exclude`, `claude`, `codex`, `roots`,
+- The config keys `local_roots`, `exclude`, `claude`, `roots`,
   `secrets`, `max_agents`, `min_free_memory`, `quiet_hours` and
   `forward_ssh_agent`, and
   `setup`, `services` and `ports` in `.magi.toml`. Each `[hosts.<name>]`
@@ -193,8 +196,9 @@ the same, and breaking one needs the major version after it.
   started, such as `cli` for the `claude` command. Its `refusal`
   field, when present, says why magi won't move the session. Its
   `harness` field names the agent, `claude` or `codex`, and `product`
-  is that agent's name to show. `cpu` and `memoryMB` are left out for a
-  session with no process of its own, such as a Codex thread.
+  is that agent's name to show. `measured` is false for a session with
+  no process of its own, such as a Codex thread, whose `cpu` and
+  `memoryMB` are then 0.
 - The lines of `~/.magi/handoffs.jsonl`, which can gain new fields.
 
 Anything else can change in any release. That includes message wording,

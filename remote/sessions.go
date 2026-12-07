@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,7 +29,7 @@ type machineSessions struct {
 	Machine  sh.Machine
 	Sessions []harness.Session
 	Err      error
-	Unread   error
+	Unread   map[string]error
 }
 
 func everySession(ctx context.Context) ([]machineSessions, error) {
@@ -60,9 +61,9 @@ func everySession(ctx context.Context) ([]machineSessions, error) {
 			}
 			sessions, unread := liveSessions(m.Machine)
 			if len(unread) == len(harnesses) {
-				m.Err = errors.Join(unread...)
+				m.Err = unreadable(unread)
 			} else {
-				m.Sessions, m.Unread = sessions, errors.Join(unread...)
+				m.Sessions, m.Unread = sessions, unread
 			}
 			m.Machine = m.Machine.With(ctx)
 		})
@@ -78,7 +79,7 @@ func describeSessions(all []machineSessions) string {
 	var b strings.Builder
 	var waiting, unchecked []string
 	for _, m := range all {
-		if m.Err != nil || m.Unread != nil {
+		if m.Err != nil || len(m.Unread) > 0 {
 			unchecked = append(unchecked, m.Name)
 		}
 		for _, s := range m.Sessions {
@@ -105,11 +106,13 @@ func describeSessions(all []machineSessions) string {
 			fmt.Fprintf(&b, "%s: not reachable (%v)\n", m.Name, m.Err)
 			continue
 		}
-		if m.Unread != nil {
-			fmt.Fprintf(&b, "%s: %v\n", m.Name, m.Unread)
+		if len(m.Unread) > 0 {
+			fmt.Fprintf(&b, "%s: %v\n", m.Name, unreadable(m.Unread))
 		}
 		if len(m.Sessions) == 0 {
-			fmt.Fprintf(&b, "%s: no sessions running\n", m.Name)
+			if len(m.Unread) == 0 {
+				fmt.Fprintf(&b, "%s: no sessions running\n", m.Name)
+			}
 			continue
 		}
 		fmt.Fprintf(&b, "%s:\n", m.Name)
@@ -147,7 +150,7 @@ func findAnySession(all []machineSessions, query string) (machineSessions, harne
 	var found harness.Session
 	for _, m := range all {
 		for _, s := range m.Sessions {
-			if strings.HasPrefix(s.ID, query) || len(query) >= 4 && strings.Contains(strings.ToLower(s.Title()), strings.ToLower(query)) {
+			if strings.HasPrefix(s.ID, query) || strings.HasPrefix(store.ShortID(s.ID), query) || len(query) >= 4 && strings.Contains(strings.ToLower(s.Title()), strings.ToLower(query)) {
 				matches = append(matches, sessionLabel(m.Name, s))
 				foundOn, found = m, s
 			}
@@ -191,7 +194,7 @@ func waitSession(query string, every time.Duration) (string, error) {
 		if i < 0 {
 			return sessionLabel(m.Name, s) + " ended.", nil
 		}
-		failed := errors.Join(all[i].Err, all[i].Unread)
+		failed := cmp.Or(all[i].Err, all[i].Unread[s.Harness])
 		if failed == nil {
 			return sessionLabel(m.Name, s) + " ended.", nil
 		}

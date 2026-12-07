@@ -328,19 +328,28 @@ func (r *moveRun) inspect(ctx context.Context) error {
 	if r.local, err = sh.NewLocal(ctx); err != nil {
 		return err
 	}
-	if r.source.here() && r.Session.History == "" {
-		if r.Session, err = findLocalSession(r.local, r.Session.ID); err != nil {
-			return err
-		}
+	if r.destination.here() && len(r.Host.LocalRoots) == 0 {
+		return errors.New("local_roots isn't set in magi's config, so magi doesn't know where projects go on this machine; call setup_machine with local_roots")
 	}
-	if err := r.connect(ctx); err != nil {
+	if r.from, r.res.From, r.fromRoots, err = r.reach(ctx, r.source); err != nil {
 		return err
 	}
-	if !r.source.here() {
+	switch {
+	case !r.source.here():
 		r.followed = currentForward(r.Session.ID)
 		if r.Session, err = findSession(r.from, r.Session.ID); err != nil {
 			return err
 		}
+	case r.Session.History == "":
+		if r.Session, err = findLocalSession(r.local, r.Session.ID); err != nil {
+			return err
+		}
+	}
+	if err := r.refuseUnmovable(); err != nil {
+		return err
+	}
+	if r.to, r.res.To, r.toRoots, err = r.reach(ctx, r.destination); err != nil {
+		return err
 	}
 	if !r.destination.here() {
 		if err := r.plan(); err != nil {
@@ -363,20 +372,6 @@ func (r *moveRun) refuseRunningThere() error {
 	}
 	if running {
 		return fmt.Errorf("session %s is already running on %s; close it there before moving it again", store.ShortID(r.Session.ID), r.res.To)
-	}
-	return nil
-}
-
-func (r *moveRun) connect(ctx context.Context) error {
-	var err error
-	if r.from, r.res.From, r.fromRoots, err = r.reach(ctx, r.source); err != nil {
-		return err
-	}
-	if r.to, r.res.To, r.toRoots, err = r.reach(ctx, r.destination); err != nil {
-		return err
-	}
-	if r.destination.here() && len(r.toRoots) == 0 {
-		return errors.New("local_roots isn't set in magi's config, so magi doesn't know where projects go on this machine; call setup_machine with local_roots")
 	}
 	return nil
 }
@@ -415,9 +410,6 @@ func (r *moveRun) secretPatterns() []string {
 }
 
 func (r *moveRun) plan() error {
-	if err := r.refuseUnmovable(); err != nil {
-		return err
-	}
 	var err error
 	if r.ws, err = sourceWorkspace(r.from, r.res.From, r.Session.Cwd, r.secretPatterns(), r.Host.Exclude); err != nil {
 		return err

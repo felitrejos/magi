@@ -74,11 +74,6 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
 	}
-	t.Setenv("MAGI_FAKE_CODEX_VERSION", "0.175.0")
-	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "! Codex 0.175.0 on server isn't a version magi was tested with\n      magi still shows its sessions") || !strings.Contains(text, "No check failed") {
-		t.Errorf("an untested Codex failed the check or wasn't mentioned:\n%s", text)
-	}
-	t.Setenv("MAGI_FAKE_CODEX_VERSION", tested)
 	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "server install ssh://fakehost --label server --yes\n") || f.read(server, "rex-skill") == "<missing>" || f.read(f.home, "rex-skill") == "<missing>" {
 		t.Errorf("Rex wasn't installed on the server with its skill on both machines:\n%s", calls)
 	}
