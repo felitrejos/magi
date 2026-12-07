@@ -541,6 +541,7 @@ func (w *watcher) hear(line string, now time.Time) {
 
 func (w *watcher) sessions() {
 	var sessions []harness.Session
+	var products []string
 	waiting := map[int]string{}
 	places := map[int]location{}
 	for _, line := range w.block {
@@ -548,6 +549,7 @@ func (w *watcher) sessions() {
 		if h, ok := harnessNamed(kind); ok {
 			if s, err := h.Decode([]byte(rest)); err == nil {
 				sessions = append(sessions, s)
+				products = append(products, h.Product())
 			}
 			continue
 		}
@@ -578,9 +580,8 @@ func (w *watcher) sessions() {
 	w.block = nil
 	entries := []liveEntry{}
 	at := map[string]int{}
-	for _, s := range sessions {
-		h, _ := harnessNamed(s.Harness)
-		e := liveEntry{Harness: s.Harness, Product: h.Product(), ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Entrypoint: s.Entrypoint, Refusal: s.Refusal, location: places[s.PID], pid: s.PID}
+	for i, s := range sessions {
+		e := liveEntry{Harness: s.Harness, Product: products[i], ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Entrypoint: s.Entrypoint, Refusal: s.Refusal, location: places[s.PID], pid: s.PID}
 		if s.StatusAt > 0 {
 			e.Since = time.UnixMilli(s.StatusAt)
 		}

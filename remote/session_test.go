@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -464,6 +465,31 @@ func TestCodexThreadsStartedTogetherShowAndMatchApart(t *testing.T) {
 	}
 	if _, s, err := findAnySession([]machineSessions{box}, "000000b2"); err != nil || s.Name != "tax" {
 		t.Errorf("the short id shown found %+v, %v", s, err)
+	}
+}
+
+func TestASessionThatEndsHasEndedEvenWhenAnotherAgentCantBeRead(t *testing.T) {
+	f := newFixture(t)
+	id := "0f0f0f0f-1111-2222-3333-dddddddddddd"
+	proc, _ := f.localSession(id, "busy")
+	f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa49", `/srv/bad\u12`, true)
+	done := make(chan string, 1)
+	go func() {
+		text, err := waitSession("0f0f0f0f", 50*time.Millisecond)
+		done <- text + fmt.Sprint(err)
+	}()
+	time.Sleep(300 * time.Millisecond)
+	if err := syscall.Kill(proc.pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	<-proc.exited
+	select {
+	case got := <-done:
+		if want := "api (0f0f0f0f) on " + f.machine().Name() + " ended.<nil>"; got != want {
+			t.Errorf("wait = %q, want %q", got, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the wait didn't return once the session ended")
 	}
 }
 

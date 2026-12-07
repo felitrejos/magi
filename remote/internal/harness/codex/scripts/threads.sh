@@ -88,13 +88,13 @@ EOT
 codex_size_of() {
   codex_size=
   while read -r _ _ _ _ codex_bytes _ _ _ codex_path; do
-    if [ "$codex_path" = "$1" ]; then codex_size=$codex_bytes; fi
+    case $codex_path in */"${1##*/}") codex_size=$codex_bytes ;; esac
   done <<EOT
 ${codex_seen-}
 EOT
 }
 codex_scan() {
-  codex_was=${codex_cache-} codex_cache='' codex=''
+  codex_old=${codex_cache-} codex_cache='' codex=''
   codex_size_of "$codex_index"
   codex_renamed=
   if [ "$codex_size" != "${codex_indexed-}" ]; then codex_renamed=1 codex_indexed=$codex_size; fi
@@ -107,7 +107,7 @@ codex_scan() {
         codex_from=$codex_was_from codex_cwd=$codex_was_cwd codex_status=$codex_was_status codex_at=$codex_was_at codex_name=$codex_was_name
       fi
     done <<EOT
-$codex_was
+$codex_old
 EOT
     if [ -n "$codex_renamed" ]; then codex_name=; fi
     codex_thread "$codex_id" "$codex_file" "$codex_size"

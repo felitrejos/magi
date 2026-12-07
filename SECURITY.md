@@ -237,11 +237,11 @@ unit on Linux. It runs as you, never as root, and starts at login.
   rollout under `$CODEX_HOME/sessions` with `find`. Every 2 seconds it
   runs `ls -ln` on those rollouts and on `session_index.jsonl`. When a
   rollout grew it reads what was added, or the first time its last
-  256 KiB (the whole file when that holds no turn), for the lines that
-  start or end a turn and give its folder. From those it keeps the
-  folder, whether a turn is running and when that changed, and it reads
-  the thread's name from `session_index.jsonl`. The rollout's text
-  stays on that machine.
+  256 KiB (the whole file when that holds no turn or no folder), for
+  the lines that start or end a turn and give its folder. From those it
+  keeps the folder, whether a turn is running and when that changed,
+  and it reads the thread's name from `session_index.jsonl`. The
+  rollout's text stays on that machine.
 - About every 30 seconds it reads load, memory, memory pressure, swap,
   the boot time, the disk your home folder is on, the battery's charge
   and whether the machine runs on it, and every process's number,

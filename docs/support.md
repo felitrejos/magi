@@ -17,8 +17,8 @@ Release builds exist for macOS and Linux on arm64 and amd64. The
 [README](../README.md#install) lists what each machine needs. magi accepts
 the Claude Code versions in `remote/tested.json`, from the oldest
 supported to the newest the nightly passed with. The Codex range there is
-raised by hand, and `setup_machine` warns about a newer Codex without
-refusing it.
+raised by hand, and `setup_machine` warns about a Codex outside that range
+without refusing it.
 
 The menu bar app needs macOS 26 or later, on Apple silicon or Intel. It
 is built and tested on macOS 27, and hasn't run on macOS 26. It opens a

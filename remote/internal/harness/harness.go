@@ -109,7 +109,8 @@ type Harness interface {
 	// Product is the agent's name as people know it, such as "Claude
 	// Code".
 	Product() string
-	// Live lists the sessions running on m.
+	// Live lists the sessions running on m. When it can read only some of
+	// them, it returns those along with an error for the rest.
 	Live(m sh.Machine) ([]Session, error)
 	// Decode reads one session from a line the watcher printed for this
 	// harness, after the harness's name.

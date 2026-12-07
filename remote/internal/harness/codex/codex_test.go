@@ -97,6 +97,19 @@ func TestLiveListsOnlyHeldThreadsWithTheirLatestFolderAndState(t *testing.T) {
 	}
 }
 
+func TestLiveListsTheThreadsItCanReadAndSaysWhichItCant(t *testing.T) {
+	dir := home(t)
+	rollout(t, dir, running, started, context1)
+	rollout(t, dir, stopped, started, `{"timestamp":"2026-12-06T22:41:44.200Z","type":"turn_context","payload":{"cwd":"/srv/bad\u12"}}`)
+	hold(t, dir, running)
+	hold(t, dir, stopped)
+
+	sessions, err := H.Live(local(t))
+	if len(sessions) != 1 || sessions[0].ID != running || err == nil || !strings.Contains(err.Error(), stopped) {
+		t.Fatalf("Live listed %+v with %v, want the readable thread and an error naming the other", sessions, err)
+	}
+}
+
 func TestLiveReadsTheFolderAndStateOfATurn(t *testing.T) {
 	long := `{"timestamp":"2026-12-06T22:41:45.000Z","type":"response_item","payload":{"type":"message","content":"` + strings.Repeat("x", 1000) + `"}}`
 	shop := `/Users/sam/code/shop "v2"`
