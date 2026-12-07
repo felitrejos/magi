@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
+	"github.com/felitrejos/magi/remote/internal/store"
 )
 
 const (
@@ -140,7 +140,6 @@ func collectTask(id string, cancelIt bool) (*taskReport, error) {
 	if cancelled {
 		o.State, o.Exit = "cancelled", "cancelled"
 	}
-	o.Kept = t.Kind == kindDelegate && st.State == "done" && !cancelled
 	if t.Kind == kindSession {
 		o.Tail = ""
 	} else if st.State != "gone" {
@@ -148,15 +147,18 @@ func collectTask(id string, cancelIt bool) (*taskReport, error) {
 			return nil, fmt.Errorf("copying task %s's log back from %s failed, so its copy there was kept; try again: %w", t.ID, t.Host, err)
 		}
 	}
+	var notes []error
 	if t.Kind == kindDelegate && o.Log != "" {
-		o.Message = finalMessage(o.Log)
+		if err := t.readResult(o); err != nil {
+			notes = append(notes, fmt.Errorf("reading its final message failed: %w", err))
+		}
 	}
+	o.Kept = t.Kind == kindDelegate && st.State == "done" && !cancelled && t.Session != ""
 	if t.Kind != kindRun && st.State != "gone" && !cancelled {
 		if err := bringChanges(local, r, host, t, o); err != nil {
 			return nil, fmt.Errorf("%w; task %s's copy on %s was kept, so try again", err, t.ID, t.Host)
 		}
 	}
-	var notes []error
 	if err := (sh.Rex{Machine: r}).Discard(t.Tab); err != nil {
 		notes = append(notes, fmt.Errorf("closing its tab on %s failed: %w", t.Host, err))
 	}
@@ -208,12 +210,21 @@ func fetchLog(r *sh.Remote, t *Task) (string, error) {
 	return path, nil
 }
 
-func finalMessage(logPath string) string {
-	data, err := os.ReadFile(logPath)
+func (t *Task) readResult(o *Outcome) error {
+	d, err := t.delegator()
 	if err != nil {
-		return ""
+		return err
 	}
-	return claude.H.FinalMessage(data)
+	data, err := os.ReadFile(o.Log)
+	if err != nil {
+		return err
+	}
+	session, message := d.TaskResult(data)
+	if store.SessionIDPattern.MatchString(session) {
+		t.Session = session
+	}
+	o.Message = message
+	return nil
 }
 
 func bringChanges(local *sh.Local, r *sh.Remote, host Host, t *Task, o *Outcome) error {
@@ -286,8 +297,10 @@ func applyChanges(local *sh.Local, t *Task, o *Outcome) {
 func (t *Task) removeCopy(r *sh.Remote) error {
 	var cleanErr error
 	if t.Kind == kindDelegate && t.Dir == taskDir(r, t.ID) && strings.HasPrefix(t.RunDir, t.Dir+"/") {
-		if err := claude.H.CleanTask(r, t.RunDir); err != nil {
-			cleanErr = fmt.Errorf("removing its transcripts on %s failed: %w", t.Host, err)
+		if d, err := t.delegator(); err == nil {
+			if err := d.CleanTask(r, t.RunDir, t.Session); err != nil {
+				cleanErr = fmt.Errorf("removing its session history on %s failed: %w", t.Host, err)
+			}
 		}
 	}
 	if _, err := sh.Run(r, taskScript, "remove", t.Dir); err != nil {

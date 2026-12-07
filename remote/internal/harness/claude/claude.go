@@ -1,4 +1,5 @@
-// Package claude is the [harness.Mover] for Claude Code.
+// Package claude is the [harness.Mover] and [harness.Delegator] for Claude
+// Code.
 //
 // Claude Code lists its running sessions with "claude agents --json" and
 // keeps a registry file for each one under ~/.claude/sessions. It keeps each
@@ -279,4 +280,7 @@ func (Harness) Turns(m sh.Machine, history string) (int, error) {
 	return n, nil
 }
 
-var _ harness.Mover = H
+var (
+	_ harness.Mover     = H
+	_ harness.Delegator = H
+)

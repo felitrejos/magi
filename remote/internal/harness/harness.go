@@ -2,12 +2,15 @@
 // and moves, such as Claude Code and Codex, and what magi needs from each.
 //
 // Each agent is a [Harness]. Its package knows where the agent keeps its
-// sessions and how to tell whether one is running. An agent whose sessions
-// magi can also stop, copy and resume is a [Mover].
+// sessions and how to tell whether one is running. An agent magi can give
+// a task to run headless is a [Delegator], and one whose sessions magi can
+// also stop, copy and resume is a [Mover].
 package harness
 
 import (
 	"errors"
+	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -101,6 +104,17 @@ type Delegation struct {
 	Model string
 }
 
+var modelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]*$`)
+
+// CheckModel reports an error when d's model isn't a model name, so
+// that the agent can't read it as one of its options.
+func (d Delegation) CheckModel() error {
+	if d.Model != "" && !modelPattern.MatchString(d.Model) {
+		return fmt.Errorf("model %q isn't a model name", d.Model)
+	}
+	return nil
+}
+
 // A Harness is one coding agent magi shows sessions for.
 type Harness interface {
 	// Name is the agent's short name, such as "claude". magi finds the
@@ -126,8 +140,35 @@ type Harness interface {
 	Refusal(m sh.Machine, f Found) (string, error)
 }
 
-// A Mover is a Harness whose sessions magi can move, resume and delegate
-// to.
+// A Delegator is a Harness that can run a task headless, with no one
+// watching, and continue it later with a follow-up.
+type Delegator interface {
+	Harness
+	// DelegateArgs checks d, including d.CheckModel, and returns the
+	// arguments that run a delegated task headless with it, with
+	// systemPrompt added to the agent's instructions.
+	DelegateArgs(d Delegation, systemPrompt string) ([]string, error)
+	// Delegate is the command that runs a delegated task headless on m
+	// with args from DelegateArgs. The command reads the task from its
+	// standard input and logs what the agent does to its standard output.
+	// It starts a new session when session is "", and otherwise continues
+	// that session. addDir is another folder the task may use, or "".
+	Delegate(m sh.Machine, session, addDir string, args []string) []string
+	// TaskResult reads the log a delegated task wrote: the session it ran
+	// in, and the agent's final message. Each is "" when the log doesn't
+	// say, such as when the agent stopped before it started a session.
+	TaskResult(log []byte) (session, message string)
+	// View is a jq filter that turns one event $m of the log Delegate
+	// writes into the text the task's tab shows, or into empty when the
+	// event shows nothing.
+	View() string
+	// CleanTask removes what the agent kept on m about session, which a
+	// delegated task ran in runDir. The caller makes sure runDir is a
+	// task's copy.
+	CleanTask(m sh.Machine, runDir, session string) error
+}
+
+// A Mover is a Harness whose sessions magi can move and resume.
 type Mover interface {
 	Harness
 	// RunningThere reports whether anything on m runs session id,
@@ -164,20 +205,6 @@ type Mover interface {
 	Trusted(m sh.Machine, dir string) (bool, error)
 	// CarryTrust trusts toDir on to when the agent trusts fromDir on from.
 	CarryTrust(from, to sh.Machine, fromDir, toDir string) error
-	// DelegateArgs checks d and returns the arguments that run a delegated
-	// task headless with it, with systemPrompt added to the agent's
-	// instructions.
-	DelegateArgs(d Delegation, systemPrompt string) ([]string, error)
-	// Delegate is the command that runs a delegated task headless on m as
-	// session id with args from DelegateArgs, or continues it with
-	// resume. addDir is another folder the task may use, or "".
-	Delegate(m sh.Machine, id, addDir string, resume bool, args []string) []string
-	// FinalMessage reads a delegated task's final message from its log,
-	// or returns "" when it has none.
-	FinalMessage(log []byte) string
-	// CleanTask removes what the agent kept on m about the tasks run in
-	// runDir. The caller makes sure runDir is a task's copy.
-	CleanTask(m sh.Machine, runDir string) error
 	// Retire sets f's copy on m aside once the session has moved to host,
 	// so nothing resumes that copy again. Retiring a copy twice is
 	// harmless.

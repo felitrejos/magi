@@ -61,6 +61,7 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		Label:    cmp.Or(label, fmt.Sprintf("%s · %s %s", ws.Name, spec.Kind, id)),
 		Turn:     1,
 		Keep:     spec.Keep,
+		Harness:  spec.Harness,
 	}
 	t.Checkout = t.Dir + "/checkout/" + ws.Name
 	t.RunDir = filepath.Join(t.Checkout, ws.Subdir)
@@ -127,8 +128,10 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		if _, err := sh.RunInput(remote, `cat > "$1"`, []byte(spec.Prompt), t.Dir+"/prompt"); err != nil {
 			return nil, removeCopy(err)
 		}
-		t.Session, t.Args = store.NewSessionID(), spec.Args
-		command = t.delegateCommand(remote, setup, false)
+		t.Args = spec.Args
+		if command, err = t.delegateCommand(remote, setup); err != nil {
+			return nil, removeCopy(err)
+		}
 	case kindSession:
 		agent := []string{remote.Program(claude.H.Name()), "--remote-control", ws.Name + " task " + id}
 		if spec.Prompt != "" {

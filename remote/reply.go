@@ -7,17 +7,20 @@ import (
 	"strings"
 	"time"
 
-	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
-func (t *Task) delegateCommand(m sh.Machine, setup string, resume bool) []string {
+func (t *Task) delegateCommand(m sh.Machine, setup string) ([]string, error) {
+	d, err := t.delegator()
+	if err != nil {
+		return nil, err
+	}
 	addDir := ""
 	if t.RunDir != t.Checkout {
 		addDir = t.Checkout
 	}
-	command := []string{"sh", "-c", taskScript, "magi", "delegate", t.Dir, setup, "env", delegateVar + "=1"}
-	return append(command, claude.H.Delegate(m, t.Session, addDir, resume, t.Args)...)
+	command := []string{"sh", "-c", taskScript, "magi", "delegate", t.Dir, d.View(), setup, "env", delegateVar + "=1"}
+	return append(command, d.Delegate(m, t.Session, addDir, t.Args)...), nil
 }
 
 func replyTask(ctx context.Context, id, message string) (*started, error) {
@@ -29,7 +32,7 @@ func replyTask(ctx context.Context, id, message string) (*started, error) {
 		return nil, err
 	}
 	if t.Kind != kindDelegate {
-		return nil, fmt.Errorf("task %s is a %s task; only a delegated Claude takes follow-ups", id, t.Kind)
+		return nil, fmt.Errorf("task %s is a %s task; only a delegated agent takes follow-ups", id, t.Kind)
 	}
 	if t.Outcome == nil {
 		r, err := collectTask(id, false)
@@ -51,6 +54,9 @@ func replyTask(ctx context.Context, id, message string) (*started, error) {
 	if t.Outcome == nil {
 		return nil, fmt.Errorf("task %s is already working on another follow-up; wait for it to finish", id)
 	}
+	if t.neverStarted() {
+		return nil, fmt.Errorf("task %s never started a session, because its setup failed or the agent stopped first, so it can't continue; start a new delegate", id)
+	}
 	if !t.Outcome.Kept {
 		return nil, fmt.Errorf("task %s's copy on %s is gone, so it can't continue; start a new delegate", id, t.Host)
 	}
@@ -61,6 +67,10 @@ func replyTask(ctx context.Context, id, message string) (*started, error) {
 		return nil, err
 	}
 	if err := checkRoom(r, host, t, "room"); err != nil {
+		return nil, err
+	}
+	command, err := t.delegateCommand(r, "")
+	if err != nil {
 		return nil, err
 	}
 	if _, err := sh.RunInput(r, `cd -- "$1" && rm -f exit status pid log view agent-wanted agent-ready && cat > prompt`, []byte(message), t.Dir); err != nil {
@@ -79,7 +89,7 @@ func replyTask(ctx context.Context, id, message string) (*started, error) {
 		res.Notes = append(res.Notes, note)
 	}
 	launcher := sh.Rex{Machine: r}
-	tab, err := launcher.Start(t.Group, t.Label, t.RunDir, t.delegateCommand(r, "", true), false)
+	tab, err := launcher.Start(t.Group, t.Label, t.RunDir, command, false)
 	if err != nil {
 		return nil, err
 	}

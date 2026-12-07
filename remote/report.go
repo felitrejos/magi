@@ -101,7 +101,11 @@ func describeReport(r *taskReport) string {
 	}
 	fmt.Fprintf(&b, "%s\n%s.\n", head, outcomeState(o))
 	if t.Kind == kindDelegate && o.Message != "" {
-		fmt.Fprintf(&b, "Claude's final message:\n%s\n", strings.TrimSpace(o.Message))
+		agent := "The agent"
+		if d, err := t.delegator(); err == nil {
+			agent = d.Product()
+		}
+		fmt.Fprintf(&b, "%s's final message:\n%s\n", agent, strings.TrimSpace(o.Message))
 	}
 	if t.Kind == kindRun || t.Kind == kindDelegate && o.Message == "" {
 		fmt.Fprintf(&b, "Last output:\n%s", fence(tail(o.Tail)))
@@ -137,6 +141,9 @@ func describeReport(r *taskReport) string {
 	}
 	if o.Closed {
 		fmt.Fprintf(&b, "Its copy on %s has been removed, so it takes no more follow-ups.\n", t.Host)
+	}
+	if t.neverStarted() {
+		b.WriteString("It never started a session, because its setup failed or the agent stopped first, so its copy was removed and it takes no follow-ups; start a new delegate for what's left.\n")
 	}
 	if o.Kept {
 		fmt.Fprintf(&b, "Its copy stays on %s so you can send a follow-up with task_reply, which keeps its context. When you're done with it, cancel_task removes the copy; otherwise it's removed once it has been idle for a day.\n", t.Host)

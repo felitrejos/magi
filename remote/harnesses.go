@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
@@ -21,6 +22,22 @@ func harnessNamed(name string) (harness.Harness, bool) {
 		}
 	}
 	return nil, false
+}
+
+func delegatorNamed(name string) (harness.Delegator, error) {
+	if name == "" {
+		return claude.H, nil
+	}
+	var names []string
+	for _, h := range harnesses {
+		if d, ok := h.(harness.Delegator); ok {
+			if h.Name() == name {
+				return d, nil
+			}
+			names = append(names, h.Name())
+		}
+	}
+	return nil, fmt.Errorf("agent %q isn't one magi delegates to; use %s", name, strings.Join(names, " or "))
 }
 
 func isAgent(argv0, script string) bool {

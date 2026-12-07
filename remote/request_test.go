@@ -1,8 +1,10 @@
 package main
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -53,7 +55,7 @@ func (a *appFixture) live(machine string, sessions ...liveEntry) {
 }
 
 func appRequest(kind, session, from, to, digest string) request {
-	return request{V: 1, ID: store.NewSessionID(), Kind: kind, Session: session, From: from, To: to, PID: os.Getpid(), Created: time.Now(), Digest: digest}
+	return request{V: 1, ID: newSessionID(), Kind: kind, Session: session, From: from, To: to, PID: os.Getpid(), Created: time.Now(), Digest: digest}
 }
 
 func (a *appFixture) write(req request) string {
@@ -366,7 +368,7 @@ func TestTheAppsRequestIsCheckedBeforeAnythingRuns(t *testing.T) {
 		}, want: "isn't JSON with only the fields magi reads"},
 		"more after":       {after: func(p string) { f.rewrite(p, func(s string) string { return s + "{}" }) }, want: "more after its JSON"},
 		"another version":  {change: func(r *request) { r.V = 2 }, want: "isn't version 1"},
-		"another id":       {change: func(r *request) { r.ID = store.NewSessionID() }, want: "isn't its file name"},
+		"another id":       {change: func(r *request) { r.ID = newSessionID() }, want: "isn't its file name"},
 		"another kind":     {change: func(r *request) { r.Kind = "delete" }, want: "neither a preview nor a move"},
 		"not a session":    {change: func(r *request) { r.Session = "../x" }, want: "isn't a session id"},
 		"unknown machine":  {change: func(r *request) { r.To = "nas" }, want: "a machine magi doesn't know"},
@@ -478,7 +480,7 @@ func TestTakenRequestsGoOnceTheyExpireAndNoLongerRun(t *testing.T) {
 	if err := os.Mkdir(taken, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	expired, running, fresh, folder := store.NewSessionID(), store.NewSessionID(), store.NewSessionID(), store.NewSessionID()
+	expired, running, fresh, folder := newSessionID(), newSessionID(), newSessionID(), newSessionID()
 	for _, id := range []string{expired, running, fresh} {
 		f.write(taken, id+".json", "{}")
 	}
@@ -501,7 +503,7 @@ func TestTakenRequestsGoOnceTheyExpireAndNoLongerRun(t *testing.T) {
 func TestARestartMarksTheAppsUnfinishedMovesAndSettlesTheInterruptedOnes(t *testing.T) {
 	f := newFixture(t)
 	a := f.app()
-	cutOff, gone, done, old, failed, elsewhere := store.NewSessionID(), store.NewSessionID(), store.NewSessionID(), store.NewSessionID(), store.NewSessionID(), store.NewSessionID()
+	cutOff, gone, done, old, failed, elsewhere := newSessionID(), newSessionID(), newSessionID(), newSessionID(), newSessionID(), newSessionID()
 	var journals []string
 	for _, id := range []string{cutOff, failed, elsewhere} {
 		journal, _ := movePath(id)
@@ -608,4 +610,14 @@ func TestMoveSessionLeavesASessionThatIsntATerminalSessionWhereItIs(t *testing.T
 			}
 		})
 	}
+}
+
+func newSessionID() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }

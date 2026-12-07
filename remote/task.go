@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -48,7 +49,8 @@ type Task struct {
 	Label    string    `json:"tab_label,omitempty"`
 	Outcome  *Outcome  `json:"outcome,omitempty"`
 	Group    string    `json:"group,omitempty"`
-	Session  string    `json:"claude_session,omitempty"`
+	Harness  string    `json:"harness,omitempty"`
+	Session  string    `json:"claude_session,omitempty"` // any agent's, as is Args; the JSON names predate Codex
 	Args     []string  `json:"claude_args,omitempty"`
 	Turn     int       `json:"turn,omitempty"`
 	Reply    string    `json:"reply,omitempty"`
@@ -81,6 +83,7 @@ type TaskSpec struct {
 	Command string
 	Prompt  string
 	Setup   bool
+	Harness string
 	Args    []string
 	Keep    bool
 	Caller  int
@@ -161,6 +164,14 @@ func oneLine(text string) string {
 		text = string(r[:67]) + "..."
 	}
 	return text
+}
+
+func (t *Task) delegator() (harness.Delegator, error) {
+	return delegatorNamed(t.Harness)
+}
+
+func (t *Task) neverStarted() bool {
+	return t.Kind == kindDelegate && t.Outcome != nil && t.Outcome.State == "done" && t.Session == ""
 }
 
 func (t *Task) branch() string {

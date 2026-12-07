@@ -1,17 +1,15 @@
 package claude
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
-
-var modelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:\[\]-]*$`)
 
 var delegateModes = []string{"acceptEdits", "dontAsk", "auto"}
 
@@ -20,6 +18,9 @@ var delegateModes = []string{"acceptEdits", "dontAsk", "auto"}
 // permission modes that would let the task approve itself, and allowed
 // tools that aren't permission rules.
 func (Harness) DelegateArgs(d harness.Delegation, systemPrompt string) ([]string, error) {
+	if err := d.CheckModel(); err != nil {
+		return nil, err
+	}
 	mode := d.PermissionMode
 	if mode == "" {
 		mode = "acceptEdits"
@@ -42,9 +43,6 @@ func (Harness) DelegateArgs(d harness.Delegation, systemPrompt string) ([]string
 	}
 	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", mode, "--permission-prompts", "none", "--append-system-prompt", prompt}
 	if d.Model != "" {
-		if !modelPattern.MatchString(d.Model) {
-			return nil, fmt.Errorf("model %q isn't a model name", d.Model)
-		}
 		args = append(args, "--model", d.Model)
 	}
 	if len(allowed) > 0 {
@@ -53,49 +51,67 @@ func (Harness) DelegateArgs(d harness.Delegation, systemPrompt string) ([]string
 	return args, nil
 }
 
-// Delegate is the command that runs a delegated task headless on m as
-// session id, with args from DelegateArgs. With resume it continues the
-// session. addDir is another folder the task may use, or "".
-func (Harness) Delegate(m sh.Machine, id, addDir string, resume bool, args []string) []string {
+// Delegate is the command that runs claude -p for a delegated task on m,
+// with args from DelegateArgs. It starts a new session when session is "",
+// and otherwise resumes that session. addDir is another folder the task
+// may use, or "".
+func (Harness) Delegate(m sh.Machine, session, addDir string, args []string) []string {
 	command := []string{program(m)}
 	if addDir != "" {
 		command = append(command, "--add-dir", addDir)
 	}
-	if resume {
-		command = append(command, "--resume", id)
-	} else {
-		command = append(command, "--session-id", id)
+	if session != "" {
+		command = append(command, "--resume", session)
 	}
 	return append(command, args...)
 }
 
-// FinalMessage reads the result claude -p wrote last to its stream-json
-// log, with the turns and cost it took, or returns "" when there is none.
-func (Harness) FinalMessage(log []byte) string {
-	lines := strings.Split(string(log), "\n")
-	for _, line := range slices.Backward(lines) {
+// TaskResult reads the stream-json log of claude -p: the session it ran
+// in, and the result it wrote last with the turns and cost it took.
+func (Harness) TaskResult(log []byte) (session, message string) {
+	for line := range strings.Lines(string(log)) {
 		var m struct {
-			Type    string  `json:"type"`
-			Subtype string  `json:"subtype"`
-			Result  string  `json:"result"`
-			IsError bool    `json:"is_error"`
-			Turns   int     `json:"num_turns"`
-			Cost    float64 `json:"total_cost_usd"`
+			Type      string  `json:"type"`
+			Subtype   string  `json:"subtype"`
+			SessionID string  `json:"session_id"`
+			Result    string  `json:"result"`
+			IsError   bool    `json:"is_error"`
+			Turns     int     `json:"num_turns"`
+			Cost      float64 `json:"total_cost_usd"`
 		}
-		if json.Unmarshal([]byte(line), &m) != nil || m.Type != "result" {
+		if json.Unmarshal([]byte(line), &m) != nil {
 			continue
 		}
-		if m.IsError || m.Subtype != "success" {
-			return fmt.Sprintf("Claude stopped with %s after %d turns ($%.2f). %s", m.Subtype, m.Turns, m.Cost, m.Result)
+		if m.Type == "system" && m.Subtype == "init" {
+			session = m.SessionID
 		}
-		return fmt.Sprintf("%s\n\n(%d turns, $%.2f)", m.Result, m.Turns, m.Cost)
+		if m.Type != "result" {
+			continue
+		}
+		session = cmp.Or(m.SessionID, session)
+		if m.IsError || m.Subtype != "success" {
+			message = fmt.Sprintf("Claude stopped with %s after %d turns ($%.2f). %s", m.Subtype, m.Turns, m.Cost, m.Result)
+		} else {
+			message = fmt.Sprintf("%s\n\n(%d turns, $%.2f)", m.Result, m.Turns, m.Cost)
+		}
 	}
-	return ""
+	return session, message
+}
+
+// View shows what Claude says, each tool it runs, and when it finishes.
+func (Harness) View() string {
+	return `if $m.type == "assistant" then
+	  ($m.message.content[]?
+	    | if .type == "text" then .text
+	      elif .type == "tool_use" then "→ \(.name) \((.input.command // .input.file_path // .input.pattern // .input.description // "") | tostring | .[0:160])"
+	      else empty end)
+	elif $m.type == "result" then "\nmagi: Claude finished (\($m.subtype // "done"))"
+	else empty end`
 }
 
 // CleanTask removes the project folder of transcripts Claude Code kept on
-// m for the tasks run in runDir.
-func (Harness) CleanTask(m sh.Machine, runDir string) error {
+// m for the tasks run in runDir, session among them.
+func (Harness) CleanTask(m sh.Machine, runDir, _ string) error {
 	slug, err := projectSlug(runDir)
 	if err != nil {
 		return err

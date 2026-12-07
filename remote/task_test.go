@@ -64,8 +64,10 @@ func (f *fixture) finishedTask(spec TaskSpec) (*started, *taskReport) {
 	return s, r
 }
 
+const claudeSession = "0b7c1a9e-1f2d-4e5a-9c3b-8d7e6f5a4b3c"
+
 func fakeDelegate(does string) string {
-	return "#!/bin/sh\ncat >/dev/null\n" + does + `echo '{"type":"result","subtype":"success","result":"ok"}'` + "\n"
+	return "#!/bin/sh\ncat >/dev/null\n" + does + `echo '{"type":"result","subtype":"success","result":"ok","session_id":"` + claudeSession + `"}'` + "\n"
 }
 
 func (f *fixture) untouched(before string) {
@@ -145,7 +147,7 @@ func TestARunElsewhereTaskRunsOnACopyOfTheWorkingTreeAndReturnsItsOutput(t *test
 const fakeDelegateClaude = `#!/bin/sh
 prompt=$(cat)
 printf '%s\n' "$@" "MAGI_DELEGATE=$MAGI_DELEGATE" > "$HOME/claude-args"
-printf '{"type":"system","subtype":"init"}\n'
+printf '{"type":"system","subtype":"init","session_id":"` + claudeSession + `"}\n'
 printf 'claude was here\n' > claude.txt
 printf 'changed by claude\n' > kept.txt
 rm -f committed.txt
@@ -197,6 +199,11 @@ func TestADelegatedTaskAppliesItsChangesHereAndKeepsThemOnABranch(t *testing.T) 
 		t.Errorf("what's staged changed:\n%s\nwas:\n%s", got, staged)
 	}
 	f.serverUntouched()
+	if _, err := exec.LookPath("jq"); err == nil {
+		if view := f.read(s.Task.Dir, "view"); !strings.Contains(view, "magi: Claude finished (success)") {
+			t.Errorf("the tab shows:\n%s", view)
+		}
+	}
 	if claudeArgs := f.read(f.home, "claude-args"); !strings.Contains(claudeArgs, "--allowedTools\nBash(go test:*)") || !strings.Contains(claudeArgs, "MAGI_DELEGATE=1") {
 		t.Errorf("claude didn't get the task's arguments:\n%s", claudeArgs)
 	}
@@ -635,6 +642,7 @@ case " $* " in
   *" --resume "*) printf two > two.txt ;;
   *) printf one > one.txt ;;
 esac
+printf '{"type":"system","subtype":"init","session_id":"` + claudeSession + `"}\n'
 printf '{"type":"result","subtype":"success","num_turns":1,"result":"did: %s"}\n' "$prompt"
 `
 
@@ -681,11 +689,11 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 		t.Errorf("log = %s", o.Log)
 	}
 	turns := strings.Split(f.read(f.home, "claude-turns"), "---\n")
-	if !strings.Contains(turns[0], "--session-id\n"+s.Task.Session+"\n") || !strings.Contains(turns[1], "--resume\n"+s.Task.Session+"\n") || !strings.Contains(turns[1], "acceptEdits") {
+	if second.Task.Session != claudeSession || strings.Contains(turns[0], "--resume") || !strings.Contains(turns[1], "--resume\n"+second.Task.Session+"\n") || !strings.Contains(turns[1], "acceptEdits") {
 		t.Errorf("claude was run with:\n%s", strings.Join(turns, "---\n"))
 	}
 
-	transcript := f.transcript(f.home, s.Task.RunDir, s.Task.Session)
+	transcript := f.transcript(f.home, s.Task.RunDir, second.Task.Session)
 	f.write(filepath.Dir(transcript), filepath.Base(transcript), "{}\n")
 	closed, err := collectTask(id, true)
 	if err != nil {
@@ -705,11 +713,11 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 	}
 }
 
-func TestOnlyADelegatedClaudeTakesFollowUps(t *testing.T) {
+func TestOnlyADelegatedAgentWhoseSessionIsKnownTakesFollowUps(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	s := f.task(TaskSpec{Kind: kindRun, Command: "true"})
-	if _, err := replyTask(context.Background(), s.Task.ID, "more"); err == nil || !strings.Contains(err.Error(), "only a delegated Claude") {
+	if _, err := replyTask(context.Background(), s.Task.ID, "more"); err == nil || !strings.Contains(err.Error(), "only a delegated agent") {
 		t.Errorf("reply to a run task = %v", err)
 	}
 	f.tool("claude", "#!/bin/sh\ncat >/dev/null\nsleep 30\n")
@@ -718,6 +726,12 @@ func TestOnlyADelegatedClaudeTakesFollowUps(t *testing.T) {
 		t.Errorf("reply to a running delegate = %v", err)
 	}
 	collectTask(d.Task.ID, true)
+	f.tool("claude", "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"--dangerously-skip-permissions\"}'\necho 'claude: not logged in'\n")
+	_, quiet := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "x"})
+	if _, err := replyTask(context.Background(), quiet.Task.ID, "more"); quiet.Task.Session != "" || quiet.Task.Outcome.Kept || !strings.Contains(describeReport(quiet), "never started a session") || err == nil || !strings.Contains(err.Error(), "never started a session") {
+		t.Errorf("a delegate whose log names no session took %q, kept its copy (%v), and a reply = %v", quiet.Task.Session, quiet.Task.Outcome.Kept, err)
+	}
+	collectTask(quiet.Task.ID, true)
 }
 
 func TestClosingIdleCopiesReportsWhatFailedAndSkipsOneAnotherMagiHolds(t *testing.T) {
@@ -743,7 +757,7 @@ func TestClosingIdleCopiesReportsWhatFailedAndSkipsOneAnotherMagiHolds(t *testin
 }
 
 const fakeSenderClaude = "#!/bin/sh\n" + fakeAgents + `prompt=$(cat)
-printf '{"type":"result","subtype":"success","num_turns":1,"result":"did: %s"}\n' "$prompt"
+printf '{"type":"result","subtype":"success","num_turns":1,"result":"did: %s","session_id":"` + claudeSession + `"}\n' "$prompt"
 `
 
 func TestAFollowUpLeavesATaskBranchCheckedOutHereAlone(t *testing.T) {
