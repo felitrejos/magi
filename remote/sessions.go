@@ -60,7 +60,7 @@ func everySession(ctx context.Context) ([]machineSessions, error) {
 				m.Machine = r
 			}
 			sessions, unread := liveSessions(m.Machine)
-			if len(unread) == len(harnesses) {
+			if len(sessions) == 0 && len(unread) == len(harnesses) {
 				m.Err = unreadable(unread)
 			} else {
 				m.Sessions, m.Unread = sessions, unread

@@ -478,7 +478,7 @@ func TestASessionThatEndsHasEndedEvenWhenAnotherAgentCantBeRead(t *testing.T) {
 		text, err := waitSession("0f0f0f0f", 50*time.Millisecond)
 		done <- text + fmt.Sprint(err)
 	}()
-	time.Sleep(300 * time.Millisecond)
+	time.Sleep(time.Second)
 	if err := syscall.Kill(proc.pid, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
