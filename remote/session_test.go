@@ -109,18 +109,20 @@ func TestStatusListsHandoffsAndParkedCheckouts(t *testing.T) {
 		t.Fatal(err)
 	}
 	wanted := filepath.Join(f.home, ".magi", "wanted")
-	f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa54", f.local, false)
+	f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa54", f.local, true)
+	f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa58", f.local, false)
 	f.write(wanted, "01a24d85-2721-7c92-886e-359cffbaaa54.refused", `{"to":"laptop","pid":0,"harness":"codex"}`)
+	f.write(wanted, "01a24d85-2721-7c92-886e-359cffbaaa58.refused", `{"to":"laptop","pid":0,"harness":"codex"}`)
 	f.write(wanted, "01a24d85-2721-7c92-886e-359cffbaaa57.refused", `{"to":"laptop","pid":0,"harness":"codex"}`)
 	text, failed := f.call("status", nil)
-	if failed || !strings.Contains(text, "33333333") || !strings.Contains(text, ":"+f.local+" → server:/e") || !strings.Contains(text, "call unpark with its folder:\n  "+f.local+"\n") || !strings.Contains(text, "Not taken back, since what goes needs the user's yes:\n  ffbaaa54  by laptop. In that session, call the handoff tool again with to laptop") || strings.Contains(text, "ffbaaa57") {
+	if failed || !strings.Contains(text, "33333333") || !strings.Contains(text, ":"+f.local+" → server:/e") || !strings.Contains(text, "call unpark with its folder:\n  "+f.local+"\n") || !strings.Contains(text, "Not taken back, since what goes needs the user's yes:\n  ffbaaa54  by laptop. In that session, call the handoff tool again with to laptop") || strings.Contains(text, "ffbaaa57") || strings.Contains(text, "ffbaaa58") {
 		t.Fatalf("status:\n%s", text)
 	}
 	if text, failed := f.call("unpark", map[string]any{"dir": f.local}); failed || !strings.Contains(text, "no longer parked") {
 		t.Fatalf("unpark: %s", text)
 	}
-	if f.read(wanted, "01a24d85-2721-7c92-886e-359cffbaaa57.refused") != "<missing>" {
-		t.Error("status kept a refused hand-back of a session that isn't here any more")
+	if f.read(wanted, "01a24d85-2721-7c92-886e-359cffbaaa57.refused") != "<missing>" || f.read(wanted, "01a24d85-2721-7c92-886e-359cffbaaa58.refused") != "<missing>" {
+		t.Error("status kept a refused hand-back of a session that isn't here or isn't running any more")
 	}
 	if text, _ := f.call("status", nil); strings.Contains(text, "call unpark") {
 		t.Errorf("after unpark:\n%s", text)
@@ -217,7 +219,7 @@ func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	}()
 	var out strings.Builder
 	started := time.Now()
-	if _, err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: fake.pid}}, &out); err != nil {
+	if _, err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: fake.pid}}, 0, &out); err != nil {
 		t.Fatal(err)
 	}
 	if time.Since(started) < 500*time.Millisecond || !strings.Contains(out.String(), "Waiting") {
@@ -230,7 +232,7 @@ func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	}
 
 	other := sleeping(t)
-	if _, err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: other}}, &out); err != nil {
+	if _, err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: other}}, 0, &out); err != nil {
 		t.Fatal(err)
 	}
 	if !alive(other) {

@@ -23,6 +23,9 @@ codex_held() {
     case $codex_lock in '' | *[!0-9a-f-]*) ;; *) printf '%s %s\n' "$codex_lock" "$codex_pid" ;; esac
   done | sort -u
 }
+codex_holders() {
+  codex_held | awk -v id="$1" '$1 == id { print $2 }'
+}
 codex_rollout() {
   find -H "$codex_dir/sessions" \( -name "rollout-*-$1.jsonl" -o -name "rollout-*-$1.jsonl.zst" \) 2>/dev/null | sort | head -n 1
 }

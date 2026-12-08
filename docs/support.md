@@ -150,10 +150,11 @@ network, and before the lists. It hasn't been measured since.
 - A Codex thread hands itself off when the turn that armed the handoff
   ends. magi adds no hooks to Codex, so it waits for that turn itself,
   checking every 2 seconds. If you interrupt that turn, or start another
-  before it moves, the handoff is dropped. A dropped handoff, one that
-  fails after the turn, and a hand-back the other machine refused show
-  in `status` rather than in the thread, and the thread keeps running
-  where it was.
+  before it moves, the handoff is dropped, and so is a request to be
+  taken back. A dropped handoff, one that fails after the turn, and a
+  hand-back the other machine refused show in `status` here or in the
+  other machine's watcher log, rather than in the thread, and the thread
+  keeps running where it was.
 - A moved Codex thread has no Remote Control link. Its goals, pins,
   queued messages and drafts stay behind, and so do its subagents'
   threads, archived.
@@ -256,8 +257,7 @@ the same, and breaking one needs the major version after it.
 
 - What you ask for. "Hand this off to" and "hand this back" move the
   session you are in, a failed move leaves it running where it was, and
-  the copy it left refuses new messages. Claude still asks first as it
-  does today, and a `.magi.toml` runs nothing until you approve it.
+  the copy it left refuses new messages. The agent still asks first, and a `.magi.toml` runs nothing until you approve it.
 - The tools' names and existing inputs. A delegated Claude or Codex
   keeps getting only `machines`, `sessions`, `diff` and `task_status`.
 - `magi install codex`, and the `magi mcp --harness codex` entry it

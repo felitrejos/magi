@@ -343,9 +343,23 @@ func (f *fixture) codexDaemon(home, id string) {
 	}
 }
 
+const (
+	codexTurnComplete = `{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}` + "\n"
+	codexTurnAborted  = `{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t1","reason":"interrupted"}}` + "\n"
+	codexNextTurn     = `{"timestamp":"2026-12-06T22:42:30.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}` + "\n"
+)
+
 func (f *fixture) codexTurnEnded(rollout string) {
+	f.codexAppends(rollout, codexTurnComplete)
+}
+
+func (f *fixture) codexAppends(rollout, lines string) {
 	f.t.Helper()
-	f.write(filepath.Dir(rollout), filepath.Base(rollout), f.read(filepath.Dir(rollout), filepath.Base(rollout))+`{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}`+"\n")
+	dir := filepath.Dir(rollout)
+	f.write(dir, ".next", f.read(dir, filepath.Base(rollout))+lines)
+	if err := os.Rename(filepath.Join(dir, ".next"), rollout); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 func (f *fixture) fakeCodex() string {
@@ -536,30 +550,31 @@ func (f *fixture) endRex() {
 }
 
 func (f *fixture) awaitRetirers() {
+	self, _ := os.Executable()
 	moves := filepath.Join(f.home, ".magi", "moves") + "/"
-	retirers := func() []int {
+	detached := func() []int {
 		var pids []int
 		if cmdlines, _ := filepath.Glob("/proc/[0-9]*/cmdline"); len(cmdlines) > 0 {
 			for _, path := range cmdlines {
-				if args, err := os.ReadFile(path); err == nil && bytes.Contains(args, []byte(moves)) {
+				if args, err := os.ReadFile(path); err == nil && (bytes.Contains(args, []byte(moves)) || bytes.HasPrefix(args, []byte(self+"\x00handoff\x00"))) {
 					pid, _ := strconv.Atoi(filepath.Base(filepath.Dir(path)))
 					pids = append(pids, pid)
 				}
 			}
 			return pids
 		}
-		out, _ := exec.Command("pgrep", "-f", regexp.QuoteMeta(moves)).Output()
+		out, _ := exec.Command("pgrep", "-f", regexp.QuoteMeta(moves)+"|^"+regexp.QuoteMeta(self)+" handoff ").Output()
 		for _, field := range strings.Fields(string(out)) {
 			pid, _ := strconv.Atoi(field)
 			pids = append(pids, pid)
 		}
 		return pids
 	}
-	if eventually(10*time.Second, func() bool { return len(retirers()) == 0 }) {
+	if eventually(10*time.Second, func() bool { return len(detached()) == 0 }) {
 		return
 	}
-	for _, pid := range retirers() {
-		f.t.Errorf("magi's retirer %d outlived the test", pid)
+	for _, pid := range detached() {
+		f.t.Errorf("magi's retirer or handoff waiter %d outlived the test", pid)
 		syscall.Kill(-pid, syscall.SIGKILL)
 	}
 }

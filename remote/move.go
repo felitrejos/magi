@@ -11,6 +11,8 @@ import (
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
+const startedTurnInGap = "the session started a turn just as it was about to move, so it stays where it is"
+
 type busySession string
 
 func (s busySession) Error() string {
@@ -88,5 +90,5 @@ func findLocalSession(local *sh.Local, id string) (harness.Found, error) {
 	if live, _ := liveSessions(local); slices.ContainsFunc(live, func(l harness.Session) bool { return l.ID == id }) {
 		return s, fmt.Errorf("session %s hasn't started a conversation yet, so there's nothing to move", store.ShortID(id))
 	}
-	return s, fmt.Errorf("no session %s on %s", id, local.Name())
+	return s, err
 }

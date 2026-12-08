@@ -236,7 +236,7 @@ while :; do
       id=${f##*/}
       id=${id%.json}
       if grep -qF '"harness":"codex"' "$f"; then
-        held=$(codex_held | awk -v id="$id" '$1 == id { print $2; exit }')
+        held=$(codex_holders "$id")
       else
         held=$(alive "$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$f")")
       fi

@@ -43,6 +43,7 @@ type wanted struct {
 	Harness string `json:"harness,omitempty"`
 	Note    string `json:"note"`
 	Digest  string `json:"digest,omitempty"`
+	Since   int64  `json:"since,omitempty"`
 }
 
 func readWanted(m sh.Machine, sessionID string) (wanted, error) {
@@ -166,7 +167,7 @@ func reportWanted(w io.Writer) error {
 		for _, path := range paths {
 			id := strings.TrimSuffix(filepath.Base(path), kind.ext)
 			if kind.ext == ".refused" {
-				if _, err := findSession(local, id); errors.Is(err, harness.ErrNoSession) {
+				if f, err := findSession(local, id); errors.Is(err, harness.ErrNoSession) || err == nil && f.Live == nil {
 					if err := ignoreMissing(os.Remove(path)); err != nil {
 						return err
 					}
@@ -921,7 +922,7 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 		logger.Printf("%s: taking session %s back: %s", name, store.ShortID(id), step)
 	}
 	res, err := pullHere(Move{HostName: name, Session: harness.Found{ID: id}, Progress: progress})
-	if _, asks := errors.AsType[needsYes](err); err == nil || asks {
+	if _, asks := errors.AsType[needsYes](err); err == nil || asks || droppedTurn(err) {
 		request := `rm -f "$HOME/.magi/wanted/$1.json"`
 		if asks {
 			request = `mv -f "$HOME/.magi/wanted/$1.json" "$HOME/.magi/wanted/$1.refused"`

@@ -184,6 +184,7 @@ type moveRun struct {
 	mover       harness.Mover
 	launchedAt  time.Time
 	stopped     bool
+	since       int64
 	j           *moveJournal
 }
 
@@ -367,7 +368,7 @@ func (r *moveRun) inspect(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		r.Note, r.Digest = w.Note, cmp.Or(r.Digest, w.Digest)
+		r.Note, r.Digest, r.since = w.Note, cmp.Or(r.Digest, w.Digest), w.Since
 	}
 	if err := r.plan(); err != nil {
 		return err
@@ -456,7 +457,7 @@ func (r *moveRun) confirm() error {
 func (r *moveRun) stopThere() (bool, error) {
 	wait, cancel := context.WithTimeout(r.parent, turnWait)
 	defer cancel()
-	return stopAtTurnEnd(r.mover, r.from.With(wait), r.Session, r.Out)
+	return stopAtTurnEnd(r.mover, r.from.With(wait), r.Session, r.since, r.Out)
 }
 
 func (r *moveRun) stopHere() (bool, error) {

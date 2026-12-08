@@ -4,9 +4,6 @@ codex_daemon() {
   case $codex_args in *--managed-daemon*) ;; *) return 1 ;; esac
   case $codex_args in *' app-server '*) ;; *) return 1 ;; esac
 }
-codex_holders() {
-  codex_held | awk -v id="$1" '$1 == id { print $2 }'
-}
 codex_resuming() {
   processes | codex_id=" resume $1" awk '{
     program = $2

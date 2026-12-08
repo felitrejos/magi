@@ -257,8 +257,8 @@ your yes.
   fingerprint.
 
 The rule lives in magi, so the agent can't skip the first answer. The yes
-itself still passes through Claude, and magi can't check that you gave
-it, as with every tool Claude calls for you. What magi checks is that
+itself still passes through the agent, and magi can't check that you gave
+it, as with every tool the agent calls for you. What magi checks is that
 the yes is for the list it returned, as far as the fingerprint covers
 it. In the menu bar app the yes is your click, and magi can't check
 that one either:
@@ -337,7 +337,8 @@ unit on Linux. It runs as you, never as root, and starts at login.
   and it reads the thread's name from `session_index.jsonl`. For a
   thread magi moved there, it reads the Rex block from
   `~/.magi/tabs/<thread id>.block`, which magi wrote when it opened the
-  tab.
+  tab. While a thread waits to be taken back by another machine, it
+  checks every 2 seconds whether a process still holds that thread.
   The rollout's text stays on that machine.
 - About every 30 seconds it reads load, memory, memory pressure, swap,
   the boot time, the disk your home folder is on, the battery's charge

@@ -329,17 +329,13 @@ func TestACodexThreadAsksToBeTakenBackInsteadOfAnEarlierHandoff(t *testing.T) {
 	t.Setenv("HOME", server)
 	f.write(filepath.Join(server, ".magi", "watchers"), here, `{"secrets":[".env"]}`)
 	id := "01a24d85-2721-7c92-886e-359cffbaaa58"
-	f.codexThread(server, id, f.remote, true)
+	rollout := f.codexThread(server, id, f.remote, true)
 	f.write(filepath.Join(server, ".magi", "wanted"), id+".refused", `{"to":"`+here+`","pid":0,"harness":"codex"}`)
 	f.write(filepath.Join(server, ".magi", "armed"), id+".json", `{"host":"elsewhere","nonce":"earlier"}`)
 	f.agent = codex.H
 	f.meta = map[string]any{"threadId": id}
-	out, err := f.handoff(here, "", "")
-	if err == nil && strings.HasPrefix(out, "Not armed") {
-		out, err = f.handoff(here, "", digestIn(t, out))
-	}
-	if err != nil || !strings.HasPrefix(out, "Asked "+here) {
-		t.Fatalf("handoff back: %v\n%s", err, out)
+	if out := f.codexHandsOff(id, here, ""); !strings.HasPrefix(out, "Asked "+here) {
+		t.Fatalf("handoff back:\n%s", out)
 	}
 	wanted := filepath.Join(server, ".magi", "wanted")
 	if got := f.read(wanted, id+".json"); !strings.Contains(got, `"harness":"codex"`) {
@@ -347,5 +343,15 @@ func TestACodexThreadAsksToBeTakenBackInsteadOfAnEarlierHandoff(t *testing.T) {
 	}
 	if f.read(wanted, id+".refused") != "<missing>" || f.read(filepath.Join(server, ".magi", "armed"), id+".json") != "<missing>" {
 		t.Error("asking to be taken back left the earlier refusal or the handoff armed elsewhere, so two moves could run")
+	}
+	f.codexAppends(rollout, codexTurnAborted)
+	t.Setenv("HOME", f.home)
+	var logged strings.Builder
+	take("server", f.remoteHost(), id, log.New(&logged, "", 0))
+	if got := logged.String(); !strings.Contains(got, "its turn was interrupted before magi could move it") {
+		t.Errorf("taking back a thread whose turn the user interrupted logged:\n%s", got)
+	}
+	if f.read(wanted, id+".json") != "<missing>" || f.codexCalls(server) != "" {
+		t.Errorf("the request is still there (%s) or magi acted on the thread on the server:\n%s", f.read(wanted, id+".json"), f.codexCalls(server))
 	}
 }

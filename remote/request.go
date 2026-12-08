@@ -326,7 +326,7 @@ func (q *requests) handle(req request) {
 	case errors.Is(err, errCancelled):
 		e.State = "cancelled"
 	case busy:
-		e.State, e.Error = "failed", "the session started a turn just as it was about to move, so it stays where it is"
+		e.State, e.Error = "failed", startedTurnInGap
 	default:
 		e.State, e.Error = "failed", reason(err)
 	}

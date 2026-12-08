@@ -136,15 +136,16 @@ func TestLiveReadsTheFolderAndStateOfATurn(t *testing.T) {
 	long := `{"timestamp":"2026-12-06T22:41:45.000Z","type":"response_item","payload":{"type":"message","content":"` + strings.Repeat("x", 1000) + `"}}`
 	shop := `/Users/sam/code/shop "v2"`
 	for _, c := range []struct {
-		name   string
-		lines  []string
-		cwd    string
-		status string
-		at     time.Time
+		name        string
+		lines       []string
+		cwd         string
+		status      string
+		interrupted bool
+		at          time.Time
 	}{
-		{"before its first turn", nil, "/Users/sam/started", "idle", time.Time{}},
-		{"after an aborted turn", []string{started, context1, `{"timestamp":"2026-12-06T22:41:45.000Z","type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}`}, shop, "idle", time.Date(2026, 12, 6, 22, 41, 45, 0, time.UTC)},
-		{"behind a long reply", append(append([]string{started, context1, complete}, slices.Repeat([]string{long}, 300)...), later), shop, "busy", time.Date(2026, 12, 6, 22, 42, 10, 500e6, time.UTC)},
+		{"before its first turn", nil, "/Users/sam/started", "idle", false, time.Time{}},
+		{"after an aborted turn", []string{started, context1, `{"timestamp":"2026-12-06T22:41:45.000Z","type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}`}, shop, "idle", true, time.Date(2026, 12, 6, 22, 41, 45, 0, time.UTC)},
+		{"behind a long reply", append(append([]string{started, context1, complete}, slices.Repeat([]string{long}, 300)...), later), shop, "busy", false, time.Date(2026, 12, 6, 22, 42, 10, 500e6, time.UTC)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := home(t)
@@ -159,8 +160,8 @@ func TestLiveReadsTheFolderAndStateOfATurn(t *testing.T) {
 			if !c.at.IsZero() {
 				at = c.at.UnixMilli()
 			}
-			if len(sessions) != 1 || sessions[0].Cwd != c.cwd || sessions[0].Status != c.status || sessions[0].StatusAt != at {
-				t.Fatalf("Live listed %+v, want one %s thread in %s at %v", sessions, c.status, c.cwd, c.at)
+			if len(sessions) != 1 || sessions[0].Cwd != c.cwd || sessions[0].Status != c.status || sessions[0].Interrupted != c.interrupted || sessions[0].StatusAt != at {
+				t.Fatalf("Live listed %+v, want one %s thread in %s at %v, interrupted %v", sessions, c.status, c.cwd, c.at, c.interrupted)
 			}
 		})
 	}

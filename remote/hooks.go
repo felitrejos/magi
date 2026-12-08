@@ -1,9 +1,7 @@
 package main
 
 import (
-	"cmp"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +10,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -23,87 +20,6 @@ import (
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
-
-type armed struct {
-	Host   string `json:"host"`
-	PID    int    `json:"pid"`
-	Note   string `json:"note"`
-	Digest string `json:"digest,omitempty"`
-	Since  int64  `json:"since,omitempty"`
-	Nonce  string `json:"nonce,omitempty"`
-}
-
-func arm(agent harness.Client, self harness.Session, hostName, note, digest string, out io.Writer) error {
-	if self.Refusal != "" {
-		return refused("this session", self.Refusal)
-	}
-	to := hostName
-	host, err := loadHost(hostName)
-	back := err != nil
-	if back {
-		if to, err = takesBack(hostName, err); err != nil {
-			return err
-		}
-		if host, err = takerCopies(to); err != nil {
-			return err
-		}
-	}
-	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		return err
-	}
-	list, err := describeSession(local, to, host, self.ID)
-	if err != nil {
-		return fmt.Errorf("what goes to %s couldn't be read, so nothing was armed: %w", to, err)
-	}
-	yes, asks := errors.AsType[needsYes](list.agreedTo(digest))
-	if asks {
-		fmt.Fprintf(out, "Not armed: %v. %s\n%s\n", yes, armAgain(hostName, yes), list)
-		return nil
-	}
-	if back {
-		err = writeWanted(self.ID, wanted{To: to, PID: self.PID, Harness: self.Harness, Note: note, Digest: digest})
-		fmt.Fprintf(out, "Asked %s to take this session back: it moves there as soon as this turn ends. End the turn now.\n", to)
-	} else {
-		err = armHere(agent, self, armed{Host: hostName, PID: self.PID, Note: note, Digest: digest, Since: self.StatusAt, Nonce: rand.Text()})
-		fmt.Fprintf(out, "Armed: this session moves to %s as soon as this turn ends. End the turn now.\n", hostName)
-	}
-	if err := errors.Join(err, forgetOtherWays(self.ID, back)); err != nil {
-		return err
-	}
-	fmt.Fprintln(out, list)
-	return nil
-}
-
-func forgetOtherWays(sessionID string, back bool) error {
-	other := [2]string{"wanted", ".json"}
-	if back {
-		other = [2]string{"armed", ".json"}
-	}
-	var errs []error
-	for _, stale := range [][2]string{{"wanted", ".refused"}, other} {
-		path, err := store.SessionPath(stale[0], sessionID, stale[1])
-		if err == nil {
-			err = ignoreMissing(os.Remove(path))
-		}
-		errs = append(errs, err)
-	}
-	return errors.Join(errs...)
-}
-
-func armHere(agent harness.Client, self harness.Session, a armed) error {
-	path, err := store.SessionPath("armed", self.ID, ".json")
-	if err != nil {
-		return err
-	}
-	if err := store.WriteJSON(path, a); err != nil || agent.StopHook() {
-		return err
-	}
-	if _, err := detach("handoff", self.ID, a.Nonce, handoffEvery.String()); err != nil {
-		return errors.Join(err, os.Remove(path))
-	}
-	return nil
-}
 
 func detach(args ...string) (int, error) {
 	exe, err := os.Executable()
@@ -117,159 +33,6 @@ func detach(args ...string) (int, error) {
 	}
 	go cmd.Wait()
 	return cmd.Process.Pid, nil
-}
-
-var handoffEvery = 2 * time.Second
-
-var (
-	errNotArmed    = errors.New("the handoff isn't armed any more")
-	errInterrupted = errors.New("the turn that armed it was interrupted")
-)
-
-type armedHandoff struct {
-	path, id, nonce string
-}
-
-func handoffCommand(args []string) error {
-	every, err := time.ParseDuration(args[2])
-	if err != nil {
-		return err
-	}
-	path, err := store.SessionPath("armed", args[0], ".json")
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), turnWait+time.Minute)
-	defer cancel()
-	local, err := sh.NewLocal(ctx)
-	if err != nil {
-		return err
-	}
-	h := armedHandoff{path: path, id: args[0], nonce: args[1]}
-	for {
-		a, err := h.awaitTurnEnd(local, every)
-		if err == nil {
-			moving, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
-			_, err = moveHere(moving, Move{Kind: "push", HostName: a.Host, Session: harness.Found{ID: h.id}, Note: a.Note, Digest: a.Digest, StillWanted: h.ours})
-			stop()
-		}
-		if !errors.Is(err, errBeingMoved) {
-			return h.finish(a, err)
-		}
-	}
-}
-
-func (h armedHandoff) finish(a armed, err error) error {
-	switch {
-	case errors.Is(err, errNotArmed):
-		return nil
-	case errors.Is(err, harness.ErrNoSession):
-		return h.settle()
-	}
-	kind := "failed"
-	if _, busy := errors.AsType[busySession](err); busy {
-		err = errors.New("a turn started just as it was about to move, so it stays where it is")
-	}
-	if yes, ok := errors.AsType[needsYes](err); ok {
-		err = fmt.Errorf("%v; hand it off again from that session to see what goes now", yes)
-	}
-	if errors.Is(err, errInterrupted) {
-		kind = "cancelled"
-	}
-	var logged error
-	if err != nil {
-		note := fmt.Sprintf("magi didn't hand session %s off to %s: %v", store.ShortID(h.id), cmp.Or(a.Host, "the machine it was armed for"), err)
-		logged = appendLog(logEntry{Time: time.Now(), Kind: kind, Session: h.id, To: a.Host, Note: flatten(note)})
-	}
-	return errors.Join(logged, h.settle())
-}
-
-func (h armedHandoff) read() (armed, error) {
-	var a armed
-	err := store.ReadJSON(h.path, &a)
-	if errors.Is(err, os.ErrNotExist) || err == nil && a.Nonce != h.nonce {
-		return a, errNotArmed
-	}
-	return a, err
-}
-
-func (h armedHandoff) ours() error {
-	_, err := h.read()
-	return err
-}
-
-func (h armedHandoff) settle() error {
-	claimed := h.path + "." + h.nonce
-	if err := os.Rename(h.path, claimed); err != nil {
-		return ignoreMissing(err)
-	}
-	var a armed
-	err := store.ReadJSON(claimed, &a)
-	if err == nil && a.Nonce != h.nonce {
-		if err = os.Link(claimed, h.path); errors.Is(err, os.ErrExist) {
-			err = nil
-		}
-	}
-	return errors.Join(err, os.Remove(claimed))
-}
-
-func (h armedHandoff) awaitTurnEnd(local *sh.Local, every time.Duration) (armed, error) {
-	deadline := time.Now().Add(turnWait)
-	for {
-		time.Sleep(every)
-		a, err := h.read()
-		if err != nil {
-			return a, err
-		}
-		f, err := findSession(local, h.id)
-		late := time.Now().After(deadline)
-		switch {
-		case errors.Is(err, harness.ErrNoSession), err != nil && late:
-			return a, err
-		case err != nil:
-		case f.Live == nil:
-			return a, nil
-		case f.Live.Interrupted:
-			return a, errInterrupted
-		case f.Live.Status == "idle":
-			return a, nil
-		case f.Live.StatusAt != a.Since:
-			return a, errors.New("a new turn started before magi could move it")
-		case late:
-			return a, fmt.Errorf("the turn that armed it was still running after %s", turnWait)
-		}
-	}
-}
-
-func takesBack(hostName string, notHost error) (string, error) {
-	watching, err := watchers()
-	if err != nil {
-		return "", errors.Join(notHost, err)
-	}
-	watcher := matchMachine(watching, hostName)
-	if watcher == "" && len(watching) > 0 {
-		return "", fmt.Errorf("%w, and no machine called %q takes sessions back from this one; these do: %s", notHost, hostName, strings.Join(watching, ", "))
-	}
-	if watcher == "" {
-		return "", fmt.Errorf("%w, and no machine called %q takes sessions back from this one. That machine isn't set up to take sessions back; the user can set it up from there by asking an agent there to set up magi with this machine", notHost, hostName)
-	}
-	return watcher, nil
-}
-
-func matchMachine(names []string, wanted string) string {
-	if slices.Contains(names, wanted) {
-		return wanted
-	}
-	var found []string
-	for _, name := range names {
-		if strings.Contains(strings.ToLower(name), strings.ToLower(wanted)) {
-			found = append(found, name)
-		}
-	}
-	if len(found) != 1 {
-		return ""
-	}
-	return found[0]
 }
 
 type hookInput struct {
