@@ -31,8 +31,8 @@ struct PanelView: View {
         store.rows.filter { scope == nil || $0.machine == scope }.ordered(keeping: order)
     }
 
-    private var showsMachine: Bool {
-        scope == nil && names.count > 1
+    private var rowDevices: [String: Device] {
+        scope == nil && names.count > 1 ? store.machines.devices : [:]
     }
 
     private var showsAgents: Bool {
@@ -112,7 +112,7 @@ struct PanelView: View {
                                             .padding([.horizontal, .bottom], 16)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                     } else if !rows.isEmpty || scope != nil {
-                                        SessionList(store: store, rows: rows, place: place, machine: scope.flatMap { store.machines[$0] }, showsMachine: showsMachine, showsAgent: showsAgents, now: context.date, frames: frames, carry: carry, proxy: proxy, highlight: $highlight, order: $order, open: open) { place.module = $0 }
+                                        SessionList(store: store, rows: rows, place: place, machine: scope.flatMap { store.machines[$0] }, devices: rowDevices, showsAgent: showsAgents, now: context.date, frames: frames, carry: carry, proxy: proxy, highlight: $highlight, order: $order, open: open) { place.module = $0 }
                                     }
                                 }
                                 .transition(Push(edge: .leading, reduced: reduceMotion))
@@ -133,7 +133,7 @@ struct PanelView: View {
                     }
                     .coordinateSpace(.named(Carry.space))
                     .background {
-                        CarryWindow(carry: carry, label: carry.row.map { RowLabel(row: $0, showsMachine: showsMachine, showsAgent: showsAgents, usage: scope != nil, now: context.date) })
+                        CarryWindow(carry: carry, label: carry.row.map { RowLabel(row: $0, device: rowDevices[$0.machine], showsAgent: showsAgents, usage: scope != nil, now: context.date) })
                     }
                 }
                 .frame(width: PanelView.width)
@@ -190,7 +190,7 @@ struct PanelView: View {
     }
 
     private func strip(now: Date) -> some View {
-        HStack(spacing: 6) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: min(names.count, 3)), spacing: 6) {
             ForEach(names, id: \.self) { name in
                 if let machine = store.machines[name] {
                     tile(name, machine, now: now)
@@ -206,7 +206,7 @@ struct PanelView: View {
                 place.show(scope == name ? nil : name, in: store.machines)
             }
         } label: {
-            Tile(name: name, machine: machine, answers: store.answering.contains(name), selected: scope == name, refusal: carry.row.flatMap { store.refusal($0, to: name) }, targeted: carry.over == name, landings: carry.landings[name, default: 0], now: now)
+            Tile(name: name, machine: machine, device: store.machines.device(of: name, machine), answers: store.answering.contains(name), selected: scope == name, refusal: carry.row.flatMap { store.refusal($0, to: name) }, targeted: carry.over == name, landings: carry.landings[name, default: 0], now: now)
         }
         .buttonStyle(Press())
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Carry.space)) } action: { frames.tiles[name] = $0 }
@@ -292,7 +292,7 @@ struct SessionList: View {
     let rows: [Row]
     let place: Place
     let machine: Machine?
-    let showsMachine: Bool
+    let devices: [String: Device]
     let showsAgent: Bool
     let now: Date
     let frames: Frames
@@ -327,7 +327,7 @@ struct SessionList: View {
                 let transfer = store.transfer(row.id)
                 let focused = CardButton.focused(highlight, on: row.id)
                 VStack(spacing: 0) {
-                    SessionRow(row: row, showsMachine: showsMachine, showsAgent: showsAgent, highlighted: transfer == nil && focused, usage: scope != nil, now: now, movable: store.movable(row), targets: { store.targets(row) }, open: open) { store.move(row, to: $0) }
+                    SessionRow(row: row, device: devices[row.machine], showsAgent: showsAgent, highlighted: transfer == nil && focused, usage: scope != nil, now: now, movable: store.movable(row), targets: { store.targets(row) }, open: open) { store.move(row, to: $0) }
                         .opacity(carry.lifts(row) ? 0.4 : 1)
                         .animation(Carry.fade, value: carry.lifts(row))
                         .gesture(lifting(row), isEnabled: store.movable(row))
@@ -470,7 +470,7 @@ struct Push: Transition {
 
 struct SessionRow: View {
     let row: Row
-    let showsMachine: Bool
+    let device: Device?
     let showsAgent: Bool
     let highlighted: Bool
     let usage: Bool
@@ -481,7 +481,7 @@ struct SessionRow: View {
     let move: (String) -> Void
 
     var body: some View {
-        RowLabel(row: row, showsMachine: showsMachine, showsAgent: showsAgent, usage: usage, now: now)
+        RowLabel(row: row, device: device, showsAgent: showsAgent, usage: usage, now: now)
             .choice(row.route, highlighted: highlighted, height: row.waiting && row.session.waitingOn != nil ? 62 : 44, label: accessibility, open: open)
             .accessibilityActions {
                 if movable {
@@ -526,17 +526,39 @@ struct SessionRow: View {
 
 struct RowLabel: View {
     let row: Row
-    let showsMachine: Bool
+    let device: Device?
     let showsAgent: Bool
     let usage: Bool
     let now: Date
 
     private static let widest = [59 * 60, 23 * 3600, 99 * 86_400].map { span(TimeInterval($0)) }
 
-    private func place(_ route: Route?) -> Text {
-        let words = [row.session.folderName, showsMachine ? row.machine : nil].compactMap(\.self).joined(separator: " \u{00B7} ")
-        guard row.namesAgent(among: showsAgent, route: route), let agent = row.session.agent else { return Text(words) }
-        return Text("\(words) \u{00B7} \(Image(agent.mark))")
+    private var agent: Agent? {
+        showsAgent ? row.session.agent : nil
+    }
+
+    private var place: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if device != nil || agent != nil {
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    if let device {
+                        Image(systemName: device.symbol)
+                            .imageScale(.small)
+                            .foregroundStyle(device.tint)
+                            .frame(width: 15)
+                            .help(row.machine)
+                    }
+                    if let agent {
+                        Image(agent.mark)
+                            .help(agent.name)
+                    }
+                }
+                Text("\u{00B7}")
+            }
+            Text(row.session.folderName)
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
     }
 
     var body: some View {
@@ -548,9 +570,7 @@ struct RowLabel: View {
                 Text(row.session.title)
                     .font(.body.weight(row.waiting ? .semibold : .regular))
                     .truncationMode(.tail)
-                place(route)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                place
                 if row.waiting, let question = row.session.waitingOn {
                     Text(question)
                         .font(.callout)
@@ -800,6 +820,7 @@ struct Press: ButtonStyle {
 struct Tile: View {
     let name: String
     let machine: Machine
+    let device: Device
     let answers: Bool
     let selected: Bool
     let refusal: Refusal?
@@ -821,9 +842,9 @@ struct Tile: View {
 
     private var heading: some View {
         HStack(spacing: 4) {
-            Image(systemName: machine.device)
+            Image(systemName: device.symbol)
                 .font(.system(size: 10))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(device.tint)
             Text(name)
                 .font(.subheadline.weight(.semibold))
                 .truncationMode(.middle)
@@ -937,8 +958,29 @@ extension Machine {
         return "not answering for \(span(now.timeIntervalSince(heard)))"
     }
 
-    var device: String {
+    var deviceSymbol: String {
         if battery != nil { return "macbook" }
         return remote == nil ? "desktopcomputer" : "server.rack"
+    }
+}
+
+struct Device: Equatable {
+    let symbol: String
+    let shade: Int?
+
+    var tint: AnyShapeStyle {
+        guard let shade else { return AnyShapeStyle(.secondary) }
+        return AnyShapeStyle([Color.purple, .indigo, .teal, .brown][shade % 4])
+    }
+}
+
+extension [String: Machine] {
+    var devices: [String: Device] {
+        [String: Device](uniqueKeysWithValues: map { ($0.key, device(of: $0.key, $0.value)) })
+    }
+
+    func device(of name: String, _ machine: Machine) -> Device {
+        let peers = filter { $0.value.deviceSymbol == machine.deviceSymbol }.keys.sorted()
+        return Device(symbol: machine.deviceSymbol, shade: peers.count > 1 ? peers.firstIndex(of: name) : nil)
     }
 }

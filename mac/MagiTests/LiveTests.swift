@@ -32,6 +32,12 @@ struct LiveTests {
         #expect(![claudeOnly].runSeveralAgents && [claudeOnly, box].runSeveralAgents && [codexThere].runSeveralAgents)
     }
 
+    @Test func tintsADeviceIconOnlyWhenAnotherMachineSharesIt() throws {
+        let machines = try ["laptop", "box", "homelab"].reduce(into: [String: Machine]()) { $0[$1] = try JSONDecoder.magi.decode(Machine.self, from: fixture("live/\($1).json")) }
+        #expect(machines.devices == ["laptop": Device(symbol: "macbook", shade: nil), "box": Device(symbol: "server.rack", shade: 0), "homelab": Device(symbol: "server.rack", shade: 1)])
+        #expect(machines.filter { $0.key != "box" }.devices["homelab"] == Device(symbol: "server.rack", shade: nil))
+    }
+
     @Test func readsASessionFromAnOlderWatcher() throws {
         let older = try JSONDecoder.magi.decode(Session.self, from: Data(#"{"id":"a","title":"api","folder":"/srv/api","state":"idle","cpu":3,"memoryMB":120}"#.utf8))
         #expect(older.agentName == "Claude Code" && older.showsUsage)

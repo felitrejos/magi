@@ -15,9 +15,15 @@ struct Snapshots {
         let quiet = try await store(machines(sessions: false))
         let bare = try await store([:])
         let strained = try await store(machines(sessions: true, critical: true))
+        var five = machines(sessions: true)
+        for name in ["nas", "pi"] {
+            five[name] = five["homelab"]!.merging(["ssh": name, "sessions": []]) { $1 }
+        }
+        let fiveMachines = try await store(five)
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .light ? "light" : "dark"
             try await shot("main-\(suffix)", full, scheme)
+            try await shot("five-machines-\(suffix)", fiveMachines, scheme)
             for (times, host) in [(1, "rex"), (2, "claude"), (3, "ghostty"), (5, "rex-here")] {
                 try await shot("open-\(host)-row-\(suffix)", full, scheme, act: { down($0, times: times) })
             }
@@ -118,7 +124,7 @@ struct Snapshots {
                                 .foregroundStyle(.secondary)
                             HStack(spacing: 6) {
                                 ForEach(names.prefix(count), id: \.self) { name in
-                                    Tile(name: name, machine: store.machines[name]!, answers: true, selected: state == "selected" && name == names[0], refusal: nil, targeted: state == "targeted by a drag" && name == names[0], landings: 0, now: now)
+                                    Tile(name: name, machine: store.machines[name]!, device: store.machines.devices[name]!, answers: true, selected: state == "selected" && name == names[0], refusal: nil, targeted: state == "targeted by a drag" && name == names[0], landings: 0, now: now)
                                 }
                             }
                             .frame(width: count == 1 ? 150 : 344)
@@ -140,7 +146,7 @@ struct Snapshots {
                     ForEach(refusals.indices, id: \.self) { line in
                         HStack(spacing: 6) {
                             ForEach(refusals[line], id: \.0) { name, refusal in
-                                Tile(name: name, machine: store.machines[name]!, answers: store.answering.contains(name), selected: false, refusal: refusal, targeted: false, landings: 0, now: now)
+                                Tile(name: name, machine: store.machines[name]!, device: store.machines.devices[name]!, answers: store.answering.contains(name), selected: false, refusal: refusal, targeted: false, landings: 0, now: now)
                             }
                         }
                         .frame(width: 344, alignment: .leading)

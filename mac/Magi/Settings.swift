@@ -354,7 +354,7 @@ struct MonitorPane: View {
                         .pickerStyle(.inline)
                     } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: machine.device)
+                            Image(systemName: machine.deviceSymbol)
                                 .font(.system(size: 10))
                             Text(name)
                                 .font(.system(size: 13, weight: .medium))

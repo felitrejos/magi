@@ -74,6 +74,7 @@ struct Waiting: Equatable {
 extension Waiting {
     @MainActor init(row: Row, among several: Bool) {
         let route = row.route
-        self.init(title: row.session.title, machine: row.machine, folder: row.session.folderName, agent: row.namesAgent(among: several, route: route) ? row.session.agentName : nil, on: row.session.waitingOn, host: route?.host)
+        let inItsApp = row.session.agent.map { route?.host == .app($0.app) } ?? false
+        self.init(title: row.session.title, machine: row.machine, folder: row.session.folderName, agent: several && !inItsApp ? row.session.agentName : nil, on: row.session.waitingOn, host: route?.host)
     }
 }

@@ -231,13 +231,6 @@ enum Agent: String {
     }
 }
 
-extension Row {
-    @MainActor func namesAgent(among several: Bool, route: Route?) -> Bool {
-        guard several, let agent = session.agent else { return several }
-        return route?.host != .app(agent.app)
-    }
-}
-
 extension Collection<Machine> {
     var runSeveralAgents: Bool {
         Set(flatMap { ($0.agents ?? []) + $0.sessions.map { $0.harness ?? "claude" } }).count > 1

@@ -105,9 +105,13 @@ the menu bar gets a badge when a session is waiting on you.
   session in Rex opens in Rex, on this Mac or another machine. A Codex
   thread on this Mac opens in the ChatGPT app, when that app is
   installed, if the app has it open or magi doesn't know its terminal.
-  When your machines run both Claude Code and Codex, a row's grey line
-  ends with Claude's or OpenAI's mark, unless the row already shows that
-  agent's app, and a notification names the agent the same way.
+  With more than one machine, a row's grey line starts with its
+  machine's icon; hover it for the machine's name. Machines of the same
+  kind, such as two servers, get their own colour, up to four, which
+  their tiles at the bottom of the panel show too. When your machines
+  run both Claude Code and Codex, Claude's or OpenAI's mark follows. A
+  notification names the agent too, unless the notification already
+  shows that agent's app.
   The first time, macOS asks whether magi may control Rex, or Ghostty or
   Terminal for a session in one of their windows. Allow it, then click
   again if nothing came to the front.

@@ -52,9 +52,10 @@ and brings the changes back into your working tree.
 On a Mac with macOS 26 or later, magi adds a menu bar app.
 
 - **Sessions.** It lists the sessions on all your machines, the ones
-  waiting on you first. Click one to open it where it runs. When your
-  machines run both Claude Code and Codex, a row's grey line ends with
-  its agent's mark, unless the row already shows that agent's app.
+  waiting on you first. Click one to open it where it runs. With more
+  than one machine, a row's grey line starts with its machine's icon, in
+  colour when another machine has the same icon, then its agent's mark
+  when your machines run both Claude Code and Codex.
 - **Notifications.** You get one when a session starts waiting on you. A
   click on it opens that session.
 - **Monitor.** Click a machine for its CPU, memory, temperature and disk
