@@ -87,8 +87,12 @@ struct Session: Decodable {
         URL(filePath: folder).lastPathComponent
     }
 
-    var agent: String? {
-        harness == "claude" ? nil : product
+    var agent: Agent? {
+        Agent(rawValue: harness ?? "claude")
+    }
+
+    var agentName: String? {
+        product ?? agent?.name
     }
 
     var showsUsage: Bool {
@@ -207,4 +211,35 @@ extension JSONEncoder {
         encoder.dateEncodingStrategy = .iso8601
         return encoder
     }()
+}
+
+enum Agent: String {
+    case claude, codex
+
+    var name: String {
+        switch self {
+        case .claude: "Claude Code"
+        case .codex: "Codex"
+        }
+    }
+
+    var app: String {
+        switch self {
+        case .claude: BundleID.claude
+        case .codex: BundleID.chatGPT
+        }
+    }
+}
+
+extension Row {
+    @MainActor func namesAgent(among several: Bool, route: Route?) -> Bool {
+        guard several, let agent = session.agent else { return several }
+        return route?.host != .app(agent.app)
+    }
+}
+
+extension Collection<Machine> {
+    var runSeveralAgents: Bool {
+        Set(flatMap { ($0.agents ?? []) + $0.sessions.map { $0.harness ?? "claude" } }).count > 1
+    }
 }

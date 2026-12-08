@@ -558,7 +558,7 @@ struct Snapshots {
         }
         return [
             "laptop": [
-                "answering": true, "ssh": "", "cores": 10, "load": 2.4, "pressure": critical ? "warning" : "normal",
+                "answering": true, "ssh": "", "agents": ["claude", "codex"], "cores": 10, "load": 2.4, "pressure": critical ? "warning" : "normal",
                 "memory": ["usedMB": 13100, "totalMB": 16384], "disk": ["usedMB": 282192, "totalMB": 471482], "swap": ["usedMB": 1536, "totalMB": 4096],
                 "bootedAt": stamp(now.addingTimeInterval(-3 * 86_400)), "battery": ["percent": critical ? 14 : 64, "onBattery": true],
                 "sample": ["cpu": critical ? 61 : 18, "thermal": critical ? 1 : 0],
@@ -573,10 +573,11 @@ struct Snapshots {
                     session("Shop checkout fix", "/Users/sam/code/shop", "waiting", 4, cpu: 0, memory: 229, waitingOn: "Allow Bash to run npm test in the shop folder?", runs: ["id": "shop-fix", "hostSession": "local_7cbf", "app": "com.anthropic.claudefordesktop"]),
                     session("magi README demo videos", "/Users/sam/code/magi", "busy", 12, cpu: 34, memory: 547, runs: ["id": "magi-demo", "app": "com.mitchellh.ghostty", "tty": "/dev/ttys004"]),
                     session("Blog drafts", "/Users/sam/code/blog", "idle", 190, cpu: 0, memory: 212, runs: ["rex": ["session": "session:02b1", "block": "block:02b2"], "app": "com.superlogical.rex", "tty": "/dev/ttys009"]),
+                    session("Cart totals in cents", "/Users/sam/code/shop", "busy", 6, cpu: 0, memory: 0, runs: ["id": "cart-cents", "harness": "codex", "product": "Codex", "measured": false, "hostSession": "019b0c1e-58f2-7c31-9a54-7d4e2b6f0a11"]),
                 ] : [],
             ],
             "homelab": [
-                "answering": true, "ssh": "homelab", "cores": 12, "load": 3.1,
+                "answering": true, "ssh": "homelab", "agents": ["claude", "codex"], "cores": 12, "load": 3.1,
                 "memory": ["usedMB": 6450, "totalMB": 15384], "disk": ["usedMB": 1212000, "totalMB": 1875626], "swap": ["usedMB": 0, "totalMB": 2048],
                 "bootedAt": stamp(now.addingTimeInterval(-6 * 60)),
                 "sample": ["cpu": 26, "temp": critical ? 83 : 54],
@@ -592,7 +593,7 @@ struct Snapshots {
                     session("Nightly backup audit with a long title that runs out of room", "/home/sam/ops/backups/nightly", "waiting", 11, cpu: 0, memory: 310, waitingOn: "Which retention policy should I keep for the nightly snapshots, 30 days or 90 days?", runs: ["id": "backup-audit", "rex": ["session": "session:01a1", "block": "block:01a2"]]),
                     session("shop-db migration", "/home/sam/code/shop", "busy", 20, cpu: 82, memory: 1100, runs: ["id": "shop-db", "rex": ["session": "session:01a1", "block": "block:01a3"]]),
                     session("infra notes", "/home/sam/notes", "idle", 1_500, cpu: 0, memory: 180, runs: ["remoteControl": "https://claude.ai/code/session_01"]),
-                    session("update price rounding", "/home/sam/code/shop", "idle", 35, cpu: 0, memory: 0, runs: ["harness": "codex", "product": "Codex", "measured": false]),
+                    session("update price rounding", "/home/sam/code/shop", "busy", 4, cpu: 0, memory: 0, runs: ["harness": "codex", "product": "Codex", "measured": false, "rex": ["session": "session:01a1", "block": "block:01a4"]]),
                 ] : [],
             ],
             "box": [

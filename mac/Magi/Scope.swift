@@ -611,6 +611,8 @@ struct SparkDescriptor: AXChartDescriptorRepresentable {
 }
 
 struct Usage: View {
+    static let width: CGFloat = 108
+
     let cpu: Int
     let memoryMB: Int
     let history: [CPUReading]?
@@ -635,6 +637,7 @@ struct Usage: View {
             .monospacedDigit()
             .frame(width: 56, alignment: .trailing)
         }
+        .frame(width: Self.width, alignment: .trailing)
     }
 }
 

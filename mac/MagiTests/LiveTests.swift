@@ -20,12 +20,21 @@ struct LiveTests {
         #expect(ghostty.tty == "/dev/ttys007" && ghostty.app == "com.mitchellh.ghostty")
         #expect(box.sessions[0].rex == RexBlock(block: "block:01a2") && box.sessions[0].remoteControl?.absoluteString == "https://claude.ai/code/session_01AbCdEfGhIjKlMnOpQrStUv")
         #expect(box.sessions[1].rex == RexBlock(block: "block:01c3") && laptop.agents == ["claude", "codex"])
-        #expect(box.sessions.map(\.agent) == [nil, "Codex"] && box.sessions.map(\.showsUsage) == [true, false] && box.sessions[0].cpu == 1)
+        #expect(box.sessions.map(\.agentName) == ["Claude Code", "Codex"] && box.sessions.map(\.showsUsage) == [true, false] && box.sessions[0].cpu == 1)
+        #expect(box.sessions.map(\.agent) == [.claude, .codex])
+    }
+
+    @Test func showsWhichAgentRunsASessionOnlyOnceMachinesRunMoreThanOne() throws {
+        let box = try JSONDecoder.magi.decode(Machine.self, from: fixture("live/box.json"))
+        let homelab = try fixture("live/homelab.json")
+        let claudeOnly = try JSONDecoder.magi.decode(Machine.self, from: homelab)
+        let codexThere = try JSONDecoder.magi.decode(Machine.self, from: Data(String(decoding: homelab, as: UTF8.self).replacing(#""harness":"claude""#, with: #""harness":"codex""#).utf8))
+        #expect(![claudeOnly].runSeveralAgents && [claudeOnly, box].runSeveralAgents && [codexThere].runSeveralAgents)
     }
 
     @Test func readsASessionFromAnOlderWatcher() throws {
         let older = try JSONDecoder.magi.decode(Session.self, from: Data(#"{"id":"a","title":"api","folder":"/srv/api","state":"idle","cpu":3,"memoryMB":120}"#.utf8))
-        #expect(older.agent == nil && older.showsUsage)
+        #expect(older.agentName == "Claude Code" && older.showsUsage)
     }
 
     @Test func stopsAnsweringWhenQuietForFortySecondsOrSaysSo() throws {
@@ -112,6 +121,6 @@ struct LiveTests {
     }
 }
 
-func session(_ id: String = "a", state: String = "idle", harness: String = "claude", product: String = "Claude Code", since: TimeInterval = 0, hostSession: String? = nil, refusal: String? = nil, rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
-    Session(harness: harness, product: product, id: id, title: id, folder: "/", state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), measured: true, cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, refusal: refusal, rex: rex, app: app, tty: tty)
+func session(_ id: String = "a", folder: String = "/", state: String = "idle", harness: String = "claude", product: String = "Claude Code", since: TimeInterval = 0, hostSession: String? = nil, refusal: String? = nil, rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
+    Session(harness: harness, product: product, id: id, title: id, folder: folder, state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), measured: true, cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, refusal: refusal, rex: rex, app: app, tty: tty)
 }

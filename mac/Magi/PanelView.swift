@@ -35,6 +35,10 @@ struct PanelView: View {
         scope == nil && names.count > 1
     }
 
+    private var showsAgents: Bool {
+        store.showsAgents
+    }
+
     private var inset: CGFloat {
         names.count == 1 ? 158 : 0
     }
@@ -102,13 +106,13 @@ struct PanelView: View {
                                 VStack(spacing: 0) {
                                     header(now: context.date)
                                     if store.machines.isEmpty {
-                                        Text("Ask Claude to \u{201C}set up magi with my homelab\u{201D}, and your machines and sessions show here.")
+                                        Text("Ask Claude Code or Codex to \(said("set up magi with my homelab")). Your machines and sessions show here.")
                                             .font(.callout)
                                             .foregroundStyle(.secondary)
                                             .padding([.horizontal, .bottom], 16)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                     } else if !rows.isEmpty || scope != nil {
-                                        SessionList(store: store, rows: rows, place: place, machine: scope.flatMap { store.machines[$0] }, showsMachine: showsMachine, now: context.date, frames: frames, carry: carry, proxy: proxy, highlight: $highlight, order: $order, open: open) { place.module = $0 }
+                                        SessionList(store: store, rows: rows, place: place, machine: scope.flatMap { store.machines[$0] }, showsMachine: showsMachine, showsAgent: showsAgents, now: context.date, frames: frames, carry: carry, proxy: proxy, highlight: $highlight, order: $order, open: open) { place.module = $0 }
                                     }
                                 }
                                 .transition(Push(edge: .leading, reduced: reduceMotion))
@@ -129,7 +133,7 @@ struct PanelView: View {
                     }
                     .coordinateSpace(.named(Carry.space))
                     .background {
-                        CarryWindow(carry: carry, label: carry.row.map { RowLabel(row: $0, showsMachine: showsMachine, usage: scope != nil, now: context.date) })
+                        CarryWindow(carry: carry, label: carry.row.map { RowLabel(row: $0, showsMachine: showsMachine, showsAgent: showsAgents, usage: scope != nil, now: context.date) })
                     }
                 }
                 .frame(width: PanelView.width)
@@ -289,6 +293,7 @@ struct SessionList: View {
     let place: Place
     let machine: Machine?
     let showsMachine: Bool
+    let showsAgent: Bool
     let now: Date
     let frames: Frames
     let carry: Carry
@@ -322,7 +327,7 @@ struct SessionList: View {
                 let transfer = store.transfer(row.id)
                 let focused = CardButton.focused(highlight, on: row.id)
                 VStack(spacing: 0) {
-                    SessionRow(row: row, showsMachine: showsMachine, highlighted: transfer == nil && focused, usage: scope != nil, now: now, movable: store.movable(row), targets: { store.targets(row) }, open: open) { store.move(row, to: $0) }
+                    SessionRow(row: row, showsMachine: showsMachine, showsAgent: showsAgent, highlighted: transfer == nil && focused, usage: scope != nil, now: now, movable: store.movable(row), targets: { store.targets(row) }, open: open) { store.move(row, to: $0) }
                         .opacity(carry.lifts(row) ? 0.4 : 1)
                         .animation(Carry.fade, value: carry.lifts(row))
                         .gesture(lifting(row), isEnabled: store.movable(row))
@@ -466,6 +471,7 @@ struct Push: Transition {
 struct SessionRow: View {
     let row: Row
     let showsMachine: Bool
+    let showsAgent: Bool
     let highlighted: Bool
     let usage: Bool
     let now: Date
@@ -475,7 +481,7 @@ struct SessionRow: View {
     let move: (String) -> Void
 
     var body: some View {
-        RowLabel(row: row, showsMachine: showsMachine, usage: usage, now: now)
+        RowLabel(row: row, showsMachine: showsMachine, showsAgent: showsAgent, usage: usage, now: now)
             .choice(row.route, highlighted: highlighted, height: row.waiting && row.session.waitingOn != nil ? 62 : 44, label: accessibility, open: open)
             .accessibilityActions {
                 if movable {
@@ -514,15 +520,22 @@ struct SessionRow: View {
         } else {
             row.elapsed(now: now).map { "for \($0)" }
         }
-        return [row.session.title, row.session.agent, state, "\(row.session.folderName) on \(row.machine)", detail].compactMap(\.self).joined(separator: ", ")
+        return [row.session.title, showsAgent ? row.session.agentName : nil, state, "\(row.session.folderName) on \(row.machine)", detail].compactMap(\.self).joined(separator: ", ")
     }
 }
 
 struct RowLabel: View {
     let row: Row
     let showsMachine: Bool
+    let showsAgent: Bool
     let usage: Bool
     let now: Date
+
+    private func place(_ route: Route?) -> Text {
+        let words = [row.session.folderName, showsMachine ? row.machine : nil].compactMap(\.self).joined(separator: " \u{00B7} ")
+        guard row.namesAgent(among: showsAgent, route: route), let agent = row.session.agent else { return Text(words) }
+        return Text("\(words) \u{00B7} \(Image(agent.mark))")
+    }
 
     var body: some View {
         let route = row.route
@@ -532,7 +545,8 @@ struct RowLabel: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.session.title)
                     .font(.body.weight(row.waiting ? .semibold : .regular))
-                Text([row.session.folderName, showsMachine ? row.machine : nil, row.session.agent].compactMap(\.self).joined(separator: " \u{00B7} "))
+                    .truncationMode(.tail)
+                place(route)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 if row.waiting, let question = row.session.waitingOn {
@@ -553,14 +567,27 @@ struct RowLabel: View {
                 if usage, row.session.showsUsage {
                     Usage(cpu: row.session.cpu, memoryMB: row.session.memoryMB, history: row.session.cpuHistory, now: now)
                 } else {
-                    Text(elapsed ?? "now")
-                        .font(.subheadline)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .contentTransition(.opacity)
-                        .animation(.easeOut(duration: 0.2), value: elapsed)
+                    ZStack(alignment: .trailing) {
+                        ForEach([59 * 60, 23 * 3600, 99 * 86_400], id: \.self) { Text(span(TimeInterval($0))).hidden() }
+                        Text(elapsed ?? "now")
+                            .contentTransition(.opacity)
+                            .animation(.easeOut(duration: 0.2), value: elapsed)
+                    }
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: usage ? Usage.width : nil, alignment: .trailing)
                 }
             }
+        }
+    }
+}
+
+extension Agent {
+    var mark: ImageResource {
+        switch self {
+        case .claude: .agentClaude
+        case .codex: .agentOpenai
         }
     }
 }
@@ -892,6 +919,10 @@ struct Tile: View {
                     .opacity(targeted ? 1 : 0)
             }
     }
+}
+
+func said(_ prompt: String) -> String {
+    "\u{201C}\(prompt.replacing(" ", with: "\u{00A0}"))\u{201D}"
 }
 
 func span(_ seconds: TimeInterval) -> String {

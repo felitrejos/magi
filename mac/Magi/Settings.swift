@@ -273,7 +273,7 @@ struct General: View {
 
 extension RexHost {
     var subtitle: String? {
-        let facts = [rex.map { "Rex \($0)" }, setUp ? nil : "Ask Claude to \u{201C}set up magi with \(label)\u{201D}."].compactMap(\.self)
+        let facts = [rex.map { "Rex \($0)" }, setUp ? nil : "Ask Claude Code or Codex to \(said("set up magi with \(label)"))."].compactMap(\.self)
         return facts.isEmpty ? nil : facts.joined(separator: " \u{00B7} ")
     }
 }
@@ -558,8 +558,8 @@ struct Welcome: View {
     @Environment(\.dismiss) private var dismiss
 
     private var status: String {
-        if store.machines.isEmpty { return "Ask Claude to \u{201C}set up magi with my homelab\u{201D}." }
-        if store.answering.isEmpty { return "No machine is answering. Ask Claude to \u{201C}check magi on this Mac\u{201D}." }
+        if store.machines.isEmpty { return "Ask Claude Code or Codex to \(said("set up magi with my homelab"))." }
+        if store.answering.isEmpty { return "No machine is answering. Ask Claude Code or Codex to \(said("check magi on this Mac"))." }
         return "magi is set up here."
     }
 

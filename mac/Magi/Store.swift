@@ -24,6 +24,10 @@ final class Store {
     @ObservationIgnored private var dismissed: Set<String> = []
     @ObservationIgnored private let patience: Duration
 
+    var showsAgents: Bool {
+        machines.values.runSeveralAgents
+    }
+
     init(home: URL, patience: Duration = .seconds(130)) {
         self.patience = patience
         live = home.appending(path: "live")

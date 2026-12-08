@@ -3,7 +3,7 @@ import Testing
 
 struct GlanceTests {
     let id = "laptop/07f37932-4bda-4e5a-a489-719326b0f477"
-    let question = Waiting(title: "Shop checkout fix", machine: "laptop", folder: "shop", on: "Allow Bash to run npm test?", host: .browser)
+    let question = Waiting(title: "Shop checkout fix", machine: "laptop", folder: "shop", agent: nil, on: "Allow Bash to run npm test?", host: .browser)
 
     @MainActor @Test func notifiesOncePerChangeToWaitingAndWithdrawsItWhenTheWaitEnds() throws {
         let launch = glance([id: question])
@@ -24,12 +24,20 @@ struct GlanceTests {
         let still = glance([id: question])
         #expect(still.started(after: waiting).isEmpty && still.asking(after: waiting).isEmpty && still.stopped(after: waiting).isEmpty)
 
-        let asked = glance([id: Waiting(title: question.title, machine: question.machine, folder: question.folder, on: "Allow Edit of package.json?", host: nil)])
+        let asked = glance([id: Waiting(title: question.title, machine: question.machine, folder: question.folder, agent: nil, on: "Allow Edit of package.json?", host: nil)])
         #expect(asked.started(after: still).isEmpty && asked.asking(after: still) == [id] && asked.stopped(after: still).isEmpty)
         #expect(try asked.waiting[id]?.content().attachments.isEmpty == true)
 
         let gone = glance([:])
         #expect(gone.started(after: asked).isEmpty && gone.asking(after: asked).isEmpty && gone.stopped(after: asked) == [id])
+    }
+
+    @MainActor @Test func namesTheAgentOnlyAmongSeveralAndOutsideItsOwnApp() throws {
+        let thread = "019b0c1e-58f2-7c31-9a54-7d4e2b6f0a11"
+        let remote = Row(machine: "lab", remote: "sam@lab", session: session(thread, folder: "/home/sam/shop", state: "waiting", harness: "codex", product: "Codex"))
+        let inChatGPT = Row(machine: "laptop", remote: nil, session: session(thread, state: "waiting", harness: "codex", product: "Codex", hostSession: thread))
+        #expect(try Waiting(row: remote, among: true).content().subtitle == "lab \u{00B7} shop \u{00B7} Codex")
+        #expect(Waiting(row: remote, among: false).agent == nil && Waiting(row: inChatGPT, among: true).agent == nil)
     }
 
     private func glance(_ waiting: [String: Waiting]) -> Glance {
