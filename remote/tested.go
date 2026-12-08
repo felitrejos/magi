@@ -6,14 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
-	"regexp"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/semver"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -25,38 +26,45 @@ var testedURL = "https://raw.githubusercontent.com/felitrejos/magi/main/remote/t
 
 const testedFresh = time.Hour
 
-var versionPattern = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
-
 type testedRange struct {
 	Min    string   `json:"min"`
 	Max    string   `json:"max"`
 	Broken []string `json:"broken"`
 }
 
-func parseTested(data []byte) (testedRange, error) {
-	var t struct {
-		Claude testedRange `json:"claude"`
-	}
+type testedVersions map[string]testedRange
+
+func parseTested(data []byte) (testedVersions, error) {
+	var t testedVersions
 	if err := json.Unmarshal(data, &t); err != nil {
-		return t.Claude, err
+		return nil, err
 	}
-	for _, v := range []string{t.Claude.Min, t.Claude.Max} {
-		if _, ok := parseVersion(v); !ok {
-			return t.Claude, fmt.Errorf("unreadable tested version %q", v)
-		}
+	r, ok := t[claude.H.Name()]
+	if !ok {
+		return nil, errors.New("no tested versions of claude")
 	}
-	return t.Claude, nil
+	if !r.readable() {
+		return nil, fmt.Errorf("unreadable tested versions of claude: %q to %q", r.Min, r.Max)
+	}
+	maps.DeleteFunc(t, func(_ string, r testedRange) bool { return !r.readable() })
+	return t, nil
 }
 
-func loadTested() (testedRange, error) {
+func (r testedRange) readable() bool {
+	_, low := semver.Parse(r.Min)
+	_, high := semver.Parse(r.Max)
+	return low && high
+}
+
+func loadTested() (testedVersions, error) {
 	path, err := store.Dir("tested.json")
 	if err != nil {
-		return testedRange{}, err
+		return nil, err
 	}
 	if info, err := os.Stat(path); err != nil || time.Since(info.ModTime()) > testedFresh {
 		if data, err := fetchTested(); err == nil {
 			if err := store.WriteAtomic(path, data); err != nil {
-				return testedRange{}, err
+				return nil, err
 			}
 		}
 	}
@@ -64,7 +72,7 @@ func loadTested() (testedRange, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		data = builtinTested
 	} else if err != nil {
-		return testedRange{}, err
+		return nil, err
 	}
 	return parseTested(data)
 }
@@ -87,65 +95,48 @@ func fetchTested() ([]byte, error) {
 	return data, err
 }
 
-func (r testedRange) refuse(where, version string) error {
-	v, ok := parseVersion(version)
-	low, _ := parseVersion(r.Min)
-	high, _ := parseVersion(r.Max)
+func (r testedRange) refuse(product, where, version string) error {
+	v, ok := semver.Parse(version)
+	low, _ := semver.Parse(r.Min)
+	high, _ := semver.Parse(r.Max)
 	switch {
 	case !ok:
-		return fmt.Errorf("couldn't read the Claude Code version on %s, so magi can't tell whether it was tested", where)
-	case compareVersions(v, low) < 0:
-		return fmt.Errorf("%s has Claude Code %s, older than magi supports; update it to %s or newer", where, version, r.Min)
+		return fmt.Errorf("couldn't read the %s version on %s, so magi can't tell whether it was tested", product, where)
+	case semver.Compare(v, low) < 0:
+		return fmt.Errorf("%s has %s %s, older than magi supports; update it to %s or newer", where, product, version, r.Min)
 	case slices.Contains(r.Broken, version):
-		return fmt.Errorf("%s has Claude Code %s, which fails magi's tests, so magi doesn't move sessions with it; update it", where, version)
-	case compareVersions(v, high) > 0:
-		return fmt.Errorf("%s has Claude Code %s, which hasn't passed magi's nightly tests yet (tested up to %s); a new version usually passes within a day, so try again later", where, version, r.Max)
+		return fmt.Errorf("%s has %s %s, which fails magi's tests, so magi doesn't move sessions with it; update it", where, product, version)
+	case semver.Compare(v, high) > 0:
+		return fmt.Errorf("%s has %s %s, which hasn't passed magi's nightly tests yet (tested up to %s); a new version usually passes within a day, so try again later", where, product, version, r.Max)
 	}
 	return nil
 }
 
-func refuseUntested(machines ...sh.Machine) error {
+func refuseUntested(h harness.Harness, machines ...sh.Machine) error {
 	tested, err := loadTested()
 	if err != nil {
 		return fmt.Errorf("reading which versions magi was tested with failed: %w", err)
 	}
 	for _, m := range machines {
-		out, err := sh.Run(m, `"$1" --version`, m.Claude())
-		if err != nil {
-			return fmt.Errorf("reading the Claude Code version on %s failed: %w", m.Name(), err)
+		if m.Program(h.Name()) == "" {
+			return fmt.Errorf("%s doesn't have %s, so a %s session can't move there or from there", m.Name(), h.Product(), h.Product())
 		}
-		if err := tested.refuse(m.Name(), versionPattern.FindString(string(out))); err != nil {
+		version, err := harness.Version(h, m)
+		if err != nil {
+			return fmt.Errorf("reading the %s version on %s failed: %w", h.Product(), m.Name(), err)
+		}
+		if err := tested[h.Name()].refuse(h.Product(), m.Name(), version); err != nil {
 			return err
+		}
+		servers, err := h.ServerVersions(m)
+		if err != nil {
+			return fmt.Errorf("reading the version of %s's background server on %s failed: %w", h.Product(), m.Name(), err)
+		}
+		for _, server := range servers {
+			if err := tested[h.Name()].refuse(h.Product()+"'s background server", m.Name(), server); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
-}
-
-func parseVersion(text string) ([3]int, bool) {
-	var v [3]int
-	words := strings.Fields(text)
-	if len(words) == 0 {
-		return v, false
-	}
-	parts := strings.SplitN(words[0], ".", 3)
-	if len(parts) != 3 {
-		return v, false
-	}
-	for i, p := range parts {
-		n, err := strconv.Atoi(p)
-		if err != nil {
-			return v, false
-		}
-		v[i] = n
-	}
-	return v, true
-}
-
-func compareVersions(a, b [3]int) int {
-	for i := range a {
-		if a[i] != b[i] {
-			return a[i] - b[i]
-		}
-	}
-	return 0
 }

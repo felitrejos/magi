@@ -15,9 +15,15 @@ struct Snapshots {
         let quiet = try await store(machines(sessions: false))
         let bare = try await store([:])
         let strained = try await store(machines(sessions: true, critical: true))
+        var five = machines(sessions: true)
+        for name in ["nas", "pi"] {
+            five[name] = five["homelab"]!.merging(["ssh": name, "sessions": []]) { $1 }
+        }
+        let fiveMachines = try await store(five)
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .light ? "light" : "dark"
             try await shot("main-\(suffix)", full, scheme)
+            try await shot("five-machines-\(suffix)", fiveMachines, scheme)
             for (times, host) in [(1, "rex"), (2, "claude"), (3, "ghostty"), (5, "rex-here")] {
                 try await shot("open-\(host)-row-\(suffix)", full, scheme, act: { down($0, times: times) })
             }
@@ -118,7 +124,7 @@ struct Snapshots {
                                 .foregroundStyle(.secondary)
                             HStack(spacing: 6) {
                                 ForEach(names.prefix(count), id: \.self) { name in
-                                    Tile(name: name, machine: store.machines[name]!, answers: true, selected: state == "selected" && name == names[0], refusal: nil, targeted: state == "targeted by a drag" && name == names[0], landings: 0, now: now)
+                                    Tile(name: name, machine: store.machines[name]!, device: store.machines.devices[name]!, answers: true, selected: state == "selected" && name == names[0], refusal: nil, targeted: state == "targeted by a drag" && name == names[0], landings: 0, now: now)
                                 }
                             }
                             .frame(width: count == 1 ? 150 : 344)
@@ -131,7 +137,7 @@ struct Snapshots {
                 try await render("tiles-\(kind)-\(scheme == .light ? "light" : "dark")", grid, scheme)
                 let refusals: [[(String, Refusal)]] = [
                     [("homelab", .waiting), ("laptop", .alreadyHere), ("box", .notAnswering("box"))],
-                    [("homelab", .notCLI)],
+                    [("homelab", .cannot("it isn't a terminal claude session"))],
                 ]
                 let refusing = VStack(alignment: .leading, spacing: 6) {
                     Text("Tiles that can't take the dragged session")
@@ -140,7 +146,7 @@ struct Snapshots {
                     ForEach(refusals.indices, id: \.self) { line in
                         HStack(spacing: 6) {
                             ForEach(refusals[line], id: \.0) { name, refusal in
-                                Tile(name: name, machine: store.machines[name]!, answers: store.answering.contains(name), selected: false, refusal: refusal, targeted: false, landings: 0, now: now)
+                                Tile(name: name, machine: store.machines[name]!, device: store.machines.devices[name]!, answers: store.answering.contains(name), selected: false, refusal: refusal, targeted: false, landings: 0, now: now)
                             }
                         }
                         .frame(width: 344, alignment: .leading)
@@ -460,7 +466,7 @@ struct Snapshots {
 
     private func movable() -> [String: [String: Any]] {
         machines(sessions: true).mapValues { machine in
-            machine.merging(["sessions": (machine["sessions"] as! [[String: Any]]).map { $0.merging(["entrypoint": "cli"]) { $1 } }]) { $1 }
+            machine.merging(["sessions": (machine["sessions"] as! [[String: Any]]).map { $0.filter { $0.key != "refusal" } }]) { $1 }
         }
     }
 
@@ -540,7 +546,9 @@ struct Snapshots {
 
     private func machines(sessions: Bool, critical: Bool = false) -> [String: [String: Any]] {
         func session(_ title: String, _ folder: String, _ state: String, _ minutes: Double, cpu: Int, memory: Int, waitingOn: String? = nil, runs place: [String: Any] = [:]) -> [String: Any] {
-            var session: [String: Any] = ["id": UUID().uuidString, "title": title, "folder": folder, "state": state, "since": stamp(now.addingTimeInterval(-minutes * 60)), "cpu": cpu, "memoryMB": memory]
+            var session: [String: Any] = ["id": UUID().uuidString, "title": title, "folder": folder, "state": state, "since": stamp(now.addingTimeInterval(-minutes * 60))]
+            session["cpu"] = cpu
+            session["memoryMB"] = memory
             session["waitingOn"] = waitingOn
             return session.merging(place) { $1 }
         }
@@ -556,7 +564,7 @@ struct Snapshots {
         }
         return [
             "laptop": [
-                "answering": true, "ssh": "", "cores": 10, "load": 2.4, "pressure": critical ? "warning" : "normal",
+                "answering": true, "ssh": "", "agents": ["claude", "codex"], "cores": 10, "load": 2.4, "pressure": critical ? "warning" : "normal",
                 "memory": ["usedMB": 13100, "totalMB": 16384], "disk": ["usedMB": 282192, "totalMB": 471482], "swap": ["usedMB": 1536, "totalMB": 4096],
                 "bootedAt": stamp(now.addingTimeInterval(-3 * 86_400)), "battery": ["percent": critical ? 14 : 64, "onBattery": true],
                 "sample": ["cpu": critical ? 61 : 18, "thermal": critical ? 1 : 0],
@@ -571,10 +579,11 @@ struct Snapshots {
                     session("Shop checkout fix", "/Users/sam/code/shop", "waiting", 4, cpu: 0, memory: 229, waitingOn: "Allow Bash to run npm test in the shop folder?", runs: ["id": "shop-fix", "hostSession": "local_7cbf", "app": "com.anthropic.claudefordesktop"]),
                     session("magi README demo videos", "/Users/sam/code/magi", "busy", 12, cpu: 34, memory: 547, runs: ["id": "magi-demo", "app": "com.mitchellh.ghostty", "tty": "/dev/ttys004"]),
                     session("Blog drafts", "/Users/sam/code/blog", "idle", 190, cpu: 0, memory: 212, runs: ["rex": ["session": "session:02b1", "block": "block:02b2"], "app": "com.superlogical.rex", "tty": "/dev/ttys009"]),
+                    session("Cart totals in cents", "/Users/sam/code/shop", "busy", 6, cpu: 0, memory: 0, runs: ["id": "cart-cents", "harness": "codex", "product": "Codex", "measured": false, "hostSession": "019b0c1e-58f2-7c31-9a54-7d4e2b6f0a11"]),
                 ] : [],
             ],
             "homelab": [
-                "answering": true, "ssh": "homelab", "cores": 12, "load": 3.1,
+                "answering": true, "ssh": "homelab", "agents": ["claude", "codex"], "cores": 12, "load": 3.1,
                 "memory": ["usedMB": 6450, "totalMB": 15384], "disk": ["usedMB": 1212000, "totalMB": 1875626], "swap": ["usedMB": 0, "totalMB": 2048],
                 "bootedAt": stamp(now.addingTimeInterval(-6 * 60)),
                 "sample": ["cpu": 26, "temp": critical ? 83 : 54],
@@ -590,6 +599,7 @@ struct Snapshots {
                     session("Nightly backup audit with a long title that runs out of room", "/home/sam/ops/backups/nightly", "waiting", 11, cpu: 0, memory: 310, waitingOn: "Which retention policy should I keep for the nightly snapshots, 30 days or 90 days?", runs: ["id": "backup-audit", "rex": ["session": "session:01a1", "block": "block:01a2"]]),
                     session("shop-db migration", "/home/sam/code/shop", "busy", 20, cpu: 82, memory: 1100, runs: ["id": "shop-db", "rex": ["session": "session:01a1", "block": "block:01a3"]]),
                     session("infra notes", "/home/sam/notes", "idle", 1_500, cpu: 0, memory: 180, runs: ["remoteControl": "https://claude.ai/code/session_01"]),
+                    session("update price rounding", "/home/sam/code/shop", "busy", 4, cpu: 0, memory: 0, runs: ["harness": "codex", "product": "Codex", "measured": false, "rex": ["session": "session:01a1", "block": "block:01a4"]]),
                 ] : [],
             ],
             "box": [

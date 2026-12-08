@@ -25,19 +25,22 @@ It keeps going in a Rex tab on the homelab, in the Rex session of its
 project group, and in the Claude app through Remote Control. Say
 **"hand this back to my Mac"** and it returns.
 
-magi moves sessions you start with `claude` in a terminal. Start them
-in a Rex pane with `claude --remote-control`, and you can also continue
-them in the Claude app and on your phone. Sessions in the Claude desktop
-app or under `claude rc` stay where they are: the menu bar app lists and
-opens them, but doesn't move them.
+magi moves Claude Code sessions you start with `claude` in a terminal.
+Start them in a Rex pane with `claude --remote-control`, and you can
+also continue them in the Claude app and on your phone. Sessions in the
+Claude desktop app or under `claude rc` stay where they are: the menu
+bar app lists and opens them, but doesn't move them. A Codex thread
+started in Codex's terminal UI hands itself off the same way, when you
+ask it to, and also moves from the menu bar app or another session. It
+has no Remote Control link there.
 
-Claude asks first when secret files, untracked files or 50 MB or more
+The agent asks first when secret files, untracked files or 50 MB or more
 would go. Nothing that is running moves, and a handoff that fails leaves
 the session running where it was.
 
-You can also ask Claude to run a command or a background Claude on
-another machine. It proposes a machine, waits for your yes, and brings
-the changes back into your working tree.
+You can also ask Claude to run a command, or a background Claude or
+Codex, on another machine. It proposes a machine, waits for your yes,
+and brings the changes back into your working tree.
 
 ## The menu bar app
 
@@ -49,7 +52,10 @@ the changes back into your working tree.
 On a Mac with macOS 26 or later, magi adds a menu bar app.
 
 - **Sessions.** It lists the sessions on all your machines, the ones
-  waiting on you first. Click one to open it where it runs.
+  waiting on you first. Click one to open it where it runs. With more
+  than one machine, a row's grey line starts with its machine's icon, in
+  colour when another machine has the same icon, then its agent's mark
+  when your machines run both Claude Code and Codex.
 - **Notifications.** You get one when a session starts waiting on you. A
   click on it opens that session.
 - **Monitor.** Click a machine for its CPU, memory, temperature and disk
@@ -76,8 +82,22 @@ Then say **"set up magi with my homelab"**. Claude says what it will
 install and waits for your yes. On a Mac, setup also installs the menu
 bar app.
 
+To use magi from Codex, run this on the machine you'll use Codex on,
+with `VERSION` set to a magi release newer than 2.0.0, then start a new
+Codex session and ask it to set up your other machines.
+
+```sh
+curl -fsSL "https://raw.githubusercontent.com/felitrejos/magi/v$VERSION/plugin/bin/magi" | MAGI_VERSION=$VERSION sh -s -- install codex
+```
+
+That downloads magi's binary to `~/.magi/bin`, adds magi to Codex's
+MCP servers and its handoff skill to `~/.agents/skills`.
+`setup_machine` does the same on each machine it sets up that has
+Codex, this one included.
+
 Each machine needs `curl`, git 2.31 or newer, `tar`, Rex and Claude Code
-signed in with a claude.ai account. Rex needs API revision 24 or newer
+signed in with a claude.ai account, or Codex, or both. A session moves
+only between machines that have its agent. Rex needs API revision 24 or newer
 (preview.25 or newer) on every machine, your laptop included. Setup
 installs it on a Linux machine after your yes. On a Mac you install it
 yourself.

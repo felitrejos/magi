@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -115,7 +117,7 @@ var probeMachine = func(ctx context.Context, name string, h Host) (*fleetMachine
 }
 
 func probePlatform(m sh.Machine, name string) (*fleetMachine, error) {
-	out, err := sh.Run(m, platformScript, m.Claude())
+	out, err := sh.Run(m, platformScript, m.Program(claude.H.Name()))
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +192,7 @@ func (view fleetView) candidates() (picks []choice, skipped []string) {
 	return picks, skipped
 }
 
-func chooseHosts(ctx context.Context, requested string, agents bool) ([]choice, []string, error) {
+func chooseHosts(ctx context.Context, requested string, agent harness.Harness) ([]choice, []string, error) {
 	cfg, path, err := loadMachines()
 	if err != nil {
 		return nil, nil, err
@@ -198,13 +200,24 @@ func chooseHosts(ctx context.Context, requested string, agents bool) ([]choice, 
 	if len(cfg.Hosts) == 0 {
 		return nil, nil, fmt.Errorf("no hosts in %s yet; setup_machine adds one", path)
 	}
+	lacks := func(name string) bool { return agent != nil && cfg.Hosts[name].programs()[agent.Name()] == "" }
 	if requested != "" {
 		if _, err := cfg.machine(requested, path); err != nil {
 			return nil, nil, err
 		}
+		if lacks(requested) {
+			return nil, nil, fmt.Errorf("%s isn't set up on %s; once it's installed there, call setup_machine for %s again", agent.Product(), requested, requested)
+		}
 		return []choice{{Host: requested, Why: "the machine you asked for"}}, nil, nil
 	}
-	view := surveyFleet(ctx, cfg, agents)
-	picks, skipped := view.candidates()
-	return picks, skipped, nil
+	var skipped []string
+	cfg.Order = slices.DeleteFunc(cfg.Order, func(name string) bool {
+		if lacks(name) {
+			skipped = append(skipped, fmt.Sprintf("%s doesn't have %s set up", name, agent.Product()))
+			return true
+		}
+		return false
+	})
+	picks, full := surveyFleet(ctx, cfg, agent != nil).candidates()
+	return picks, append(skipped, full...), nil
 }

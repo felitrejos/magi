@@ -6,15 +6,22 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
+const startedTurnInGap = "the session started a turn just as it was about to move, so it stays where it is"
+
 type busySession string
 
 func (s busySession) Error() string {
+	return s.advise(waits{shell: true})
+}
+
+func (s busySession) advise(w waits) string {
 	id := store.ShortID(string(s))
-	return fmt.Sprintf("session %s is in the middle of a turn or waiting on the user, so it wasn't moved; run magi wait %s as a background shell command, then move it if that says it's idle, or ask the user to answer it first if that says it's waiting on them", id, id)
+	return fmt.Sprintf("session %s is in the middle of a turn or waiting on the user, so it wasn't moved; %s, then move it if it's idle, or ask the user to answer it first if it's waiting on them", id, w.session(id))
 }
 
 func moveBetween(here, from, to string, m Move) (Result, error) {
@@ -65,21 +72,23 @@ func moveHere(ctx context.Context, m Move) (Result, error) {
 	return m.Run(ctx)
 }
 
+var errBeingMoved = errors.New("already being moved")
+
 func lockMove(sessionID string) (func(), error) {
 	path, err := store.SessionPath("armed", sessionID, ".lock")
 	if err != nil {
 		return nil, err
 	}
-	return store.Lock(path, fmt.Errorf("session %s is already being moved", store.ShortID(sessionID)))
+	return store.Lock(path, fmt.Errorf("session %s is %w", store.ShortID(sessionID), errBeingMoved))
 }
 
-func findLocalSession(local *sh.Local, id string) (remoteSession, error) {
+func findLocalSession(local *sh.Local, id string) (harness.Found, error) {
 	s, err := findSession(local, id)
-	if !errors.Is(err, errNoSession) {
+	if !errors.Is(err, harness.ErrNoSession) {
 		return s, err
 	}
-	if live, _ := liveSessions(local); slices.ContainsFunc(live, func(l liveSession) bool { return l.SessionID == id }) {
+	if live, _ := liveSessions(local); slices.ContainsFunc(live, func(l harness.Session) bool { return l.ID == id }) {
 		return s, fmt.Errorf("session %s hasn't started a conversation yet, so there's nothing to move", store.ShortID(id))
 	}
-	return s, fmt.Errorf("no Claude Code session %s on %s", id, local.Name())
+	return s, err
 }

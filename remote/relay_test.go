@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -20,6 +21,7 @@ func (f *fixture) boxHome(secrets string) (box, repo string) {
 	f.addConfig(`
 [hosts.box]
 claude = "` + filepath.Join(f.home, "bin", "claude") + `"
+codex = "` + filepath.Join(f.home, "bin", "codex") + `"
 roots = ["~/code"]
 secrets = [` + secrets + `]
 `)
@@ -198,7 +200,7 @@ func TestARelayThatFailsAfterStoppingTheSessionReopensItOnTheSourceAndKeepsItsFo
 	if err := store.WriteJSON(path, forwardRecord{Session: id, Project: "api", Host: "server", RexSession: "session:1", Window: "window:1", Ports: []int{3000}}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := moveBetween(f.machine().Name(), "server", "box", Move{Session: remoteSession{ID: id}, Digest: f.yes(id[:8], "box"), Out: io.Discard, Progress: f.commitOnRecheck(repo)})
+	_, err := moveBetween(f.machine().Name(), "server", "box", Move{Session: harness.Found{ID: id}, Digest: f.yes(id[:8], "box"), Out: io.Discard, Progress: f.commitOnRecheck(repo)})
 	if err == nil || !strings.HasPrefix(err.Error(), "sync: ") || !strings.Contains(err.Error(), "magi reopened it on server in a Rex tab") {
 		t.Fatalf("err = %v", err)
 	}
@@ -207,5 +209,70 @@ func TestARelayThatFailsAfterStoppingTheSessionReopensItOnTheSourceAndKeepsItsFo
 	}
 	if record, err := readForward(path); err != nil || record.Host != "server" || record.Window == "window:1" || !slices.Equal(record.Ports, []int{3000}) {
 		t.Errorf("this machine follows %+v (%v), want port 3000 on server, in the tab the session reopened in", record, err)
+	}
+}
+
+func TestACodexThreadOnAHostMovesOnUnlessItIsResumedThereDuringTheMove(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		to      string
+		resumed bool
+	}{
+		{"relayed to box", "box", false},
+		{"relayed to box and resumed on the server", "box", true},
+		{"pulled here and resumed on the server", "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			server := f.serverHome()
+			f.codexHost()
+			f.clone(f.remote)
+			id := "01a24d85-2721-7c92-886e-359cffbaaa70"
+			there := f.idleCodexThread(server, id, f.remote)
+			sent := f.read(filepath.Dir(there), filepath.Base(there))
+			to, toHome := f.machine().Name(), f.home
+			if c.to == "box" {
+				box, _ := f.boxHome(`".env"`)
+				to, toHome = "box", box
+			}
+			m := Move{Session: harness.Found{ID: id}, Out: io.Discard, Progress: func(step string) {
+				if c.resumed && step == "transcript" {
+					f.codexDaemon(server, id)
+				}
+			}}
+			move := func(m Move) (Result, error) { return moveBetween(f.machine().Name(), "server", to, m) }
+			_, err := move(agreed(t, move, m))
+			copied := strings.Replace(there, server, toHome, 1)
+			if !c.resumed {
+				if err != nil {
+					t.Fatalf("relaying: %v", err)
+				}
+				if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" || f.read(filepath.Dir(archivedRollout(there)), filepath.Base(there)) != sent {
+					t.Error("the thread on the server wasn't archived as it was sent")
+				}
+				if !waitForFile(t, filepath.Join(toHome, ".codex", "fake-daemons", id), 10*time.Second) {
+					t.Fatal("the thread wasn't resumed on box")
+				}
+				if got := f.read(filepath.Dir(copied), filepath.Base(copied)); !strings.HasPrefix(got, sent) || !strings.Contains(got, `"cwd":"`+filepath.Join(toHome, "code", "acme", "api")+`"`) {
+					t.Errorf("the rollout on box is\n%s", got)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "the session on fakehost was resumed during the move, so magi left it as it is") {
+				t.Fatalf("err = %v", err)
+			}
+			if f.read(filepath.Dir(there), filepath.Base(there)) != sent {
+				t.Errorf("the thread resumed on the server is\n%s", f.read(filepath.Dir(there), filepath.Base(there)))
+			}
+			if f.read(filepath.Dir(copied), filepath.Base(copied)) != "<missing>" || exists(filepath.Join(toHome, ".codex", "fake-daemons"), id) {
+				t.Errorf("the copy on %s was left live", to)
+			}
+			if journaled(id) {
+				t.Error("the undone move's journal was left behind")
+			}
+			if entries, err := readLog(); err != nil || len(entries) > 0 {
+				t.Errorf("the undone move was logged as a handoff: %+v, %v", entries, err)
+			}
+		})
 	}
 }

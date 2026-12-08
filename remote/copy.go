@@ -28,10 +28,11 @@ type Copy struct {
 	Size      int64    `json:"size"`
 	Secrets   []string `json:"secrets,omitempty"`
 	LFS       int      `json:"lfs,omitempty"`
+	Memory    *bool    `json:"memory,omitempty"`
 	Project   string   `json:"-"`
 }
 
-func describeCopy(m sh.Machine, hostName, sessionID string, host Host, ws Workspace, here bool) (Copy, error) {
+func describeCopy(m sh.Machine, hostName, sessionID string, host Host, ws Workspace, here, memory bool) (Copy, error) {
 	c := Copy{
 		To:        hostName,
 		Session:   sessionID,
@@ -40,6 +41,9 @@ func describeCopy(m sh.Machine, hostName, sessionID string, host Host, ws Worksp
 		Untracked: nested(ws, func(w Workspace) []string { return w.Untracked }),
 		Size:      total(ws, func(w Workspace) int64 { return w.Size }),
 		LFS:       len(nested(ws, func(w Workspace) []string { return w.LFSObjects })),
+	}
+	if !memory {
+		c.Memory = &memory
 	}
 	if ws.Git == nil {
 		var err error
@@ -64,7 +68,7 @@ func describeCopy(m sh.Machine, hostName, sessionID string, host Host, ws Worksp
 		case err != nil:
 			c.Project = err.Error()
 		case project != nil && !approved:
-			c.Project = fmt.Sprintf("from %s, nothing on this move: it isn't allowed here. It has %s. A Claude session here can let it run on later moves by calling allow_project with dir %s and sha256 %s.", projectFile, project.runs(), filepath.Dir(project.Path), project.Hash)
+			c.Project = fmt.Sprintf("from %s, nothing on this move: it isn't allowed here. It has %s. A session here can let it run on later moves by calling allow_project with dir %s and sha256 %s.", projectFile, project.runs(), filepath.Dir(project.Path), project.Hash)
 		case project != nil:
 			c.Project = "from " + projectFile + ": " + project.runs()
 		}
@@ -142,7 +146,11 @@ func (c Copy) String() string {
 	if c.Project != "" {
 		lines = append(lines, "  "+c.Project)
 	}
-	lines = append(lines, "  the conversation and its project memory")
+	if c.Memory == nil {
+		lines = append(lines, "  the conversation and its project memory")
+	} else {
+		lines = append(lines, "  the conversation")
+	}
 	return strings.Join(append(lines, closing), "\n")
 }
 
@@ -151,11 +159,15 @@ func describeSession(m sh.Machine, hostName string, host Host, sessionID string)
 	if err != nil {
 		return Copy{}, err
 	}
+	mover, err := harnessNamed(s.Harness)
+	if err != nil {
+		return Copy{}, err
+	}
 	ws, err := sourceWorkspace(m, m.Name(), s.Cwd, host.Secrets, host.Exclude)
 	if err != nil {
 		return Copy{}, err
 	}
-	return describeCopy(m, hostName, sessionID, host, ws, true)
+	return describeCopy(m, hostName, sessionID, host, ws, true, mover.KeepsMemory())
 }
 
 func nested(ws Workspace, list func(Workspace) []string) []string {

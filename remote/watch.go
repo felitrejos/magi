@@ -23,6 +23,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -36,10 +38,12 @@ const (
 )
 
 type wanted struct {
-	To     string `json:"to"`
-	PID    int    `json:"pid"`
-	Note   string `json:"note"`
-	Digest string `json:"digest,omitempty"`
+	To      string `json:"to"`
+	PID     int    `json:"pid"`
+	Harness string `json:"harness,omitempty"`
+	Note    string `json:"note"`
+	Digest  string `json:"digest,omitempty"`
+	Since   int64  `json:"since,omitempty"`
 }
 
 func readWanted(m sh.Machine, sessionID string) (wanted, error) {
@@ -101,7 +105,7 @@ func watchers() ([]string, error) {
 	return fresh, nil
 }
 
-func waitForPull(input stopInput, out io.Writer) error {
+func waitForPull(input hookInput, out io.Writer) error {
 	path, err := store.SessionPath("wanted", input.SessionID, ".json")
 	if err != nil {
 		return err
@@ -122,7 +126,7 @@ func waitForPull(input stopInput, out io.Writer) error {
 		if err := os.Remove(path); err != nil {
 			return err
 		}
-		return block(out, askAgain(w.To, input.SessionID, yes))
+		return block(out, askAgain(w.To, yes))
 	}
 	w.Note = stillRunning(w.Note, input.BackgroundTasks)
 	if err := writeWanted(input.SessionID, w); err != nil {
@@ -150,19 +154,42 @@ func reportWanted(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	paths, err := filepath.Glob(filepath.Join(dir, "*.json"))
-	if err != nil || len(paths) == 0 {
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
 		return err
 	}
-	fmt.Fprintln(w, "Waiting to be taken back:")
-	for _, path := range paths {
-		var request wanted
-		if err := store.ReadJSON(path, &request); err != nil {
-			return err
+	for _, kind := range []struct{ ext, heading, then string }{
+		{".json", "Waiting to be taken back:", ""},
+		{".refused", "Not taken back, since what goes needs the user's yes:", ". In that session, call the handoff tool again with to %s to see what goes, and ask the user"},
+	} {
+		paths, _ := filepath.Glob(filepath.Join(dir, "*"+kind.ext))
+		var lines []string
+		for _, path := range paths {
+			id := strings.TrimSuffix(filepath.Base(path), kind.ext)
+			if kind.ext == ".refused" {
+				if f, err := findSession(local, id); errors.Is(err, harness.ErrNoSession) || err == nil && f.Live == nil {
+					if err := ignoreMissing(os.Remove(path)); err != nil {
+						return err
+					}
+					continue
+				}
+			}
+			var request wanted
+			if err := store.ReadJSON(path, &request); errors.Is(err, os.ErrNotExist) {
+				continue
+			} else if err != nil {
+				return err
+			}
+			line := fmt.Sprintf("  %s  by %s", store.ShortID(id), request.To)
+			if kind.then != "" {
+				line += fmt.Sprintf(kind.then, request.To)
+			}
+			lines = append(lines, line)
 		}
-		fmt.Fprintf(w, "  %s  by %s\n", store.ShortID(strings.TrimSuffix(filepath.Base(path), ".json")), request.To)
+		if len(lines) > 0 {
+			fmt.Fprintf(w, "%s\n%s\n\n", kind.heading, strings.Join(lines, "\n"))
+		}
 	}
-	fmt.Fprintln(w)
 	return nil
 }
 
@@ -185,10 +212,14 @@ func watch() error {
 		return err
 	}
 	logger := log.New(os.Stderr, "", log.LstdFlags)
+	machines := append([]string{local.Name()}, cfg.Order...)
+	if err := forgetOtherMachines(machines); err != nil {
+		logger.Printf("removing machines that are no longer set up failed: %v", err)
+	}
 	forwards, stopForwarding := context.WithCancel(context.Background())
 	quit := func() {
 		stopForwarding()
-		stopWatching(append([]string{local.Name()}, cfg.Order...), logger)
+		stopWatching(machines, logger)
 	}
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
@@ -196,7 +227,7 @@ func watch() error {
 		<-signals
 		quit()
 	}()
-	app := &requests{here: local.Name(), machines: append([]string{local.Name()}, cfg.Order...), logger: logger, claims: map[string]*claim{}}
+	app := &requests{here: local.Name(), machines: machines, logger: logger, claims: map[string]*claim{}}
 	go heartbeat(logger, cfg.seen(), quit, app.settle)
 	go keepForwards(forwards, logger)
 	go followRequests(app)
@@ -315,6 +346,7 @@ type liveMachine struct {
 	Answering bool        `json:"answering"`
 	Heard     time.Time   `json:"heard,omitzero"`
 	SSH       string      `json:"ssh,omitempty"`
+	Agents    []string    `json:"agents"`
 	Cores     int         `json:"cores"`
 	Load      float64     `json:"load"`
 	Memory    space       `json:"memory"`
@@ -413,6 +445,8 @@ type battery struct {
 }
 
 type liveEntry struct {
+	Harness       string    `json:"harness"`
+	Product       string    `json:"product"`
 	ID            string    `json:"id"`
 	Title         string    `json:"title"`
 	Folder        string    `json:"folder"`
@@ -422,7 +456,9 @@ type liveEntry struct {
 	RemoteControl string    `json:"remoteControl,omitempty"`
 	HostSession   string    `json:"hostSession,omitempty"`
 	Entrypoint    string    `json:"entrypoint,omitempty"`
+	Refusal       string    `json:"refusal,omitempty"`
 	location
+	Measured   bool         `json:"measured"`
 	CPU        int          `json:"cpu"`
 	MemoryMB   int          `json:"memoryMB"`
 	CPUHistory []cpuReading `json:"cpuHistory,omitempty"`
@@ -467,7 +503,11 @@ func recent[T any](readings []T, at func(T) int64, now time.Time) []T {
 
 func (w *watcher) follow(me string) error {
 	w.block, w.measured = nil, false
-	cmd := w.m.Command(watchScript, me, w.m.Claude(), w.copies)
+	w.live.Agents = []string{}
+	for _, h := range agentsOn(w.m) {
+		w.live.Agents = append(w.live.Agents, h.Name())
+	}
+	cmd := w.m.Command(watchScript, me, w.m.Program(claude.H.Name()), w.copies)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -494,8 +534,7 @@ func (w *watcher) follow(me string) error {
 				go take(w.name, w.m, line, w.logger)
 			}
 		case kind == "archived":
-			var s liveSession
-			if json.Unmarshal([]byte(rest), &s) == nil && due(kind+" "+s.SessionID) {
+			if s, err := claude.H.Decode([]byte(rest)); err == nil && due(kind+" "+s.ID) {
 				go endArchived(w.name, w.m, s, w.logger)
 			}
 		default:
@@ -509,10 +548,11 @@ func (w *watcher) follow(me string) error {
 
 func (w *watcher) hear(line string, now time.Time) {
 	kind, rest, _ := strings.Cut(line, " ")
-	switch kind {
-	case "claude", "waiting", "place":
+	if _, err := harnessNamed(kind); err == nil || kind == "waiting" || kind == "place" {
 		w.block = append(w.block, line)
 		return
+	}
+	switch kind {
 	case "sessions":
 		w.sessions()
 	case "stats":
@@ -534,28 +574,31 @@ func (w *watcher) hear(line string, now time.Time) {
 }
 
 func (w *watcher) sessions() {
-	var sessions []liveSession
+	var sessions []harness.Session
+	var products []string
 	waiting := map[int]string{}
-	places := map[int]location{}
+	places := map[string]location{}
 	for _, line := range w.block {
 		kind, rest, _ := strings.Cut(line, " ")
-		switch kind {
-		case "claude":
-			var s liveSession
-			if json.Unmarshal([]byte(rest), &s) == nil {
+		if h, err := harnessNamed(kind); err == nil {
+			if s, err := h.Decode([]byte(rest)); err == nil {
 				sessions = append(sessions, s)
+				products = append(products, h.Product())
 			}
+			continue
+		}
+		switch kind {
 		case "waiting":
-			var listed []liveSession
-			json.Unmarshal([]byte(rest), &listed)
+			listed, _ := claude.DecodeList([]byte(rest))
 			for _, s := range listed {
-				waiting[s.PID] = s.WaitingFor
+				if s.PID > 0 {
+					waiting[s.PID] = s.WaitingFor
+				}
 			}
 		case "place":
-			pid, rest, _ := strings.Cut(rest, " ")
+			of, rest, _ := strings.Cut(rest, " ")
 			key, value, _ := strings.Cut(rest, " ")
-			n, _ := strconv.Atoi(pid)
-			p := places[n]
+			p := places[of]
 			switch key {
 			case "rex":
 				p.Rex = &rex{Block: value}
@@ -564,17 +607,14 @@ func (w *watcher) sessions() {
 			case "tty":
 				p.TTY = value
 			}
-			places[n] = p
+			places[of] = p
 		}
 	}
 	w.block = nil
 	entries := []liveEntry{}
 	at := map[string]int{}
-	for _, s := range sessions {
-		e := liveEntry{ID: s.SessionID, Title: sessionTitle(s), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.remoteControl(), Entrypoint: s.Entrypoint, location: places[s.PID], pid: s.PID}
-		if s.Entrypoint == "claude-desktop" {
-			e.HostSession = s.HostSessionID
-		}
+	for i, s := range sessions {
+		e := liveEntry{Harness: s.Harness, Product: products[i], ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Entrypoint: s.Entrypoint, Refusal: s.Refusal, location: cmp.Or(places[strconv.Itoa(s.PID)], places[s.ID]), pid: s.PID}
 		if s.StatusAt > 0 {
 			e.Since = time.UnixMilli(s.StatusAt)
 		}
@@ -603,7 +643,9 @@ func (w *watcher) stats(line string, now time.Time) error {
 	ids := map[int]string{}
 	cpu := map[string][]cpuReading{}
 	for _, s := range l.Sessions {
-		ids[s.pid] = s.ID
+		if s.pid > 0 {
+			ids[s.pid] = s.ID
+		}
 		cpu[s.ID] = w.cpu[s.ID]
 	}
 	usage := map[int]use{}
@@ -840,7 +882,8 @@ func writeMachines(setUp []string) error {
 func (w *watcher) save() error {
 	for i := range w.live.Sessions {
 		s := &w.live.Sessions[i]
-		s.CPU, s.MemoryMB, s.CPUHistory = w.usage[s.pid].cpu, w.usage[s.pid].memoryMB, w.cpu[s.ID]
+		u := w.usage[s.pid]
+		s.Measured, s.CPU, s.MemoryMB, s.CPUHistory = s.pid > 0, u.cpu, u.memoryMB, w.cpu[s.ID]
 	}
 	path, err := livePath(w.name)
 	if err != nil {
@@ -855,6 +898,27 @@ var liveFiles sync.Mutex
 
 func livePath(name string) (string, error) {
 	return store.Dir(filepath.Join("live", name+".json"))
+}
+
+func forgetOtherMachines(machines []string) error {
+	dir, err := store.Dir("live")
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		if name, ok := strings.CutSuffix(e.Name(), ".json"); ok && !slices.Contains(machines, name) {
+			errs = append(errs, os.Remove(filepath.Join(dir, e.Name())))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func stopWatching(names []string, logger *log.Logger) {
@@ -882,13 +946,23 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 	progress := func(step string) {
 		logger.Printf("%s: taking session %s back: %s", name, store.ShortID(id), step)
 	}
-	res, err := pullHere(Move{HostName: name, Session: remoteSession{ID: id}, Progress: progress})
-	if _, asks := errors.AsType[needsYes](err); err == nil || asks {
-		request := `rm -f "$HOME/.magi/wanted/$1.json"`
-		if asks {
-			request = `mv -f "$HOME/.magi/wanted/$1.json" "$HOME/.magi/wanted/$1.refused"`
+	w, err := readWanted(remote, id)
+	if err != nil {
+		logger.Printf("%s: taking session %s back failed: %s", name, store.ShortID(id), flatten(err.Error()))
+		return
+	}
+	if w.To == "" {
+		return
+	}
+	stillWanted := func() error {
+		if now, err := readWanted(remote, id); err != nil || now.To != "" && now.Since == w.Since {
+			return err
 		}
-		if _, err := sh.Run(remote, request, id); err != nil {
+		return fmt.Errorf("the request to take session %s back was withdrawn on %s", store.ShortID(id), name)
+	}
+	res, err := pullHere(Move{HostName: name, Session: harness.Found{ID: id}, Since: w.Since, Progress: progress, StillWanted: stillWanted})
+	if _, asks := errors.AsType[needsYes](err); err == nil || asks || droppedTurn(err) || errors.Is(err, harness.ErrQuitThere) {
+		if err := settleRequest(remote, id, w.Since, asks); err != nil {
 			logger.Printf("%s: settling the request for session %s failed: %v", name, store.ShortID(id), err)
 		}
 	}
@@ -899,21 +973,30 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 	logger.Print(flatten(res.Report()))
 }
 
-func endArchived(name string, m sh.Machine, s liveSession, logger *log.Logger) {
+func settleRequest(remote sh.Machine, id string, since int64, refused bool) error {
+	settle := `rm -f "$f"`
+	if refused {
+		settle = `mv -f "$f" "$HOME/.magi/wanted/$1.refused"`
+	}
+	_, err := sh.Run(remote, `f="$HOME/.magi/wanted/$1.json"; if [ "$2" = 0 ] || grep -qE "\"since\":$2[,}]" "$f" 2>/dev/null; then `+settle+`; fi`, id, strconv.FormatInt(since, 10))
+	return err
+}
+
+func endArchived(name string, m sh.Machine, s harness.Session, logger *log.Logger) {
 	taking.RLock()
 	defer taking.RUnlock()
-	out, err := sh.Run(m, sessionScript, "stop", strconv.Itoa(s.PID), s.SessionID, s.since(), m.Claude())
-	if sh.ExitCode(err) == sh.ExitBusy || err == nil && string(out) != "stopped\n" {
+	stopped, err := claude.H.StopIfIdle(m, s)
+	if errors.Is(err, harness.ErrBusy) || err == nil && !stopped {
 		return
 	}
 	if err == nil {
-		err = closeRecordedTab(m, s.SessionID)
+		err = closeRecordedTab(m, s.ID)
 	}
 	if err != nil {
-		logger.Printf("%s: ending session %s, archived in the Claude app, failed: %s", name, store.ShortID(s.SessionID), flatten(err.Error()))
+		logger.Printf("%s: ending session %s, archived in the Claude app, failed: %s", name, store.ShortID(s.ID), flatten(err.Error()))
 		return
 	}
-	logger.Printf("%s: ended session %s: it was archived in the Claude app and idle", name, store.ShortID(s.SessionID))
+	logger.Printf("%s: ended session %s: it was archived in the Claude app and idle", name, store.ShortID(s.ID))
 }
 
 func flatten(s string) string {

@@ -15,18 +15,9 @@ case ${dir#"$HOME"/.magi/tasks/} in
     ;;
 esac
 
-render() {
+view() {
   if command -v jq >/dev/null 2>&1; then
-    # shellcheck disable=SC2016
-    jq -R -r --unbuffered '. as $line | (try fromjson catch null) as $m
-      | if ($m | type) != "object" then $line
-        elif $m.type == "assistant" then
-          ($m.message.content[]?
-            | if .type == "text" then .text
-              elif .type == "tool_use" then "→ \(.name) \((.input.command // .input.file_path // .input.pattern // .input.description // "") | tostring | .[0:160])"
-              else empty end)
-        elif $m.type == "result" then "\nmagi: Claude finished (\($m.subtype // "done"))"
-        else empty end'
+    jq -R -r --unbuffered ". as \$line | (try fromjson catch null) as \$m | if (\$m | type) != \"object\" then \$line else ($1) end"
   else
     cat
   fi
@@ -87,8 +78,8 @@ case $command in
     finish
     ;;
   delegate)
-    setup=$1
-    shift
+    filter=$1 setup=$2
+    shift 2
     begin
     {
       if setup "$setup"; then
@@ -97,7 +88,7 @@ case $command in
       else
         echo "setup failed" > "$dir/status"
       fi
-    } 2>&1 | tee "$dir/log" | render | tee "$dir/view"
+    } 2>&1 | tee "$dir/log" | view "$filter" | tee "$dir/view"
     finish
     ;;
   session)
@@ -188,12 +179,7 @@ case $command in
     fi
     ;;
   remove)
-    slug=$1
     rm -rf -- "$dir" 2>/dev/null
-    case $slug in
-      */* | *..*) ;;
-      *-magi-tasks-"${dir##*/}"-*) rm -rf -- "$HOME/.claude/projects/$slug" ;;
-    esac
     if [ -e "$dir" ]; then
       echo "some of $dir couldn't be removed; files a container wrote there as root need sudo or the container to delete" >&2
       exit 1

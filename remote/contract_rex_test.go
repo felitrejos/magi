@@ -10,13 +10,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -161,6 +164,14 @@ func TestContractRexScripts(t *testing.T) {
 	if _, err := appFocus("block:01a234af-c782-78ca-8537-da173ee60000"); sh.ExitCode(err) != sh.RexNotFound {
 		t.Errorf("the menu bar app's focus script on a block Rex doesn't know gave %v, want exit 3", err)
 	}
+	for _, call := range [][]string{{"call", "-b", "block:01a234af-c782-78ca-8537-da173ee60000", "process"}, {"send-key", "-b", "block:01a234af-c782-78ca-8537-da173ee60000", "ctrl+c"}} {
+		if out, err := exec.Command("rex", append([]string{"--autostart=false", "block"}, call...)...).CombinedOutput(); sh.ExitCode(err) != sh.RexNotFound {
+			t.Errorf("rex block %s on a block Rex doesn't know gave %s, %v, want exit 3, which magi takes for a Codex pane that's gone", call[0], out, err)
+		}
+	}
+	if out, err := exec.Command("rex", "--autostart=false", "block", "call", "-b", one.Block, "process").Output(); err != nil || !regexp.MustCompile(`^\{.*"foreground":\{"pid":[0-9]+[,}]`).Match(out) || strings.Contains(strings.TrimSpace(string(out)), "\n") {
+		t.Errorf("rex block call process gave %s, %v, want one line of JSON whose foreground object starts with its pid, which magi reads with sed", out, err)
+	}
 
 	if shown, err := rex.Show(one); shown != nil || err != nil {
 		t.Errorf("with no Rex app connected, Show = %q, %v", shown, err)
@@ -170,8 +181,10 @@ func TestContractRexScripts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rule, err := rex.ResumesClaude(); err != nil || !rule {
-		t.Errorf("Rex's claude resume rule in force = %v, %v, want its built-in rule", rule, err)
+	for _, agent := range []string{"claude", "codex"} {
+		if rule, err := rex.Resumes(agent); err != nil || !rule {
+			t.Errorf("Rex's %s resume rule in force = %v, %v, want its built-in rule", agent, rule, err)
+		}
 	}
 	for label, endpoint := range map[string]string{"self": "unix://" + os.Getenv("REX_RUNTIME_DIR") + "/server.sock", "gone": "unix://" + shortDir(t) + "/server.sock"} {
 		if out, err := exec.Command("rex", "--autostart=false", "hosts", "add", label, endpoint).CombinedOutput(); err != nil {
@@ -223,6 +236,35 @@ func TestContractRexScripts(t *testing.T) {
 	}
 	if err := rex.Stop(three); err != nil {
 		t.Errorf("stopping a tab whose session is gone gave %v", err)
+	}
+
+	group := filepath.Join(dir, "group")
+	grouped, err := rex.Start("magi-contract-group", "grouped", dir, []string{"sh", "-c", `sleep 60 & echo "$$ $!" > "$0.new"; mv "$0.new" "$0"; wait; :`, group}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !waitForFile(t, group, 10*time.Second) {
+		t.Fatal("the shell in the grouped tab never started")
+	}
+	data, err := os.ReadFile(group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shell, child int
+	fmt.Sscan(string(data), &shell, &child)
+	pgid, err := exec.Command("ps", "-o", "pgid=", "-p", strconv.Itoa(shell)).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("rex", "--autostart=false", "--timeout=5s", "block", "call", "-b", grouped.Block, "process").Output()
+	if front := regexp.MustCompile(`"foreground":\{"pid":([0-9]+)`).FindSubmatch(out); err != nil || front == nil || string(front[1]) != strings.TrimSpace(string(pgid)) || string(front[1]) == strconv.Itoa(child) {
+		t.Errorf("rex block call process on a shell running sleep gave %s, %v, want the foreground pid to be the shell's process group %s, which magi compares with Codex's", out, err, strings.TrimSpace(string(pgid)))
+	}
+	if out, err := exec.Command("rex", "--autostart=false", "--timeout=5s", "block", "send-key", "-b", grouped.Block, "ctrl+c").CombinedOutput(); err != nil {
+		t.Errorf("rex block send-key ctrl+c gave %s, %v", out, err)
+	}
+	if !eventually(5*time.Second, func() bool { return syscall.Kill(shell, 0) != nil }) {
+		t.Error("the shell in the pane outlived the Ctrl-C rex sent to it")
 	}
 
 	down := shortDir(t)
@@ -328,14 +370,14 @@ func TestContractRexReportsPortsAndForwardsTheAgentAsMagiReadsThem(t *testing.T)
 	if runtime.GOOS == "linux" {
 		awaitEvent(t, session, fmt.Sprintf("ports_changed with port %d for the new pane", port), func(e rexEvent) bool {
 			event := e.Payload.Event
-			return event.Type == "block_event" && event.Payload.Name == "ports_changed" && event.Payload.BlockID == pane && event.Payload.Ports.Complete() && event.Payload.Ports.Listening()[port] == "localhost"
+			return event.Type == "block_event" && event.Payload.Name == "ports_changed" && event.Payload.BlockID == pane && event.Payload.Ports.Complete() && event.Payload.Ports.Listening(claude.H.IsAgent)[port] == "localhost"
 		})
-		if ports, err := rex.Ports("self", tab.Session, pane); err != nil || !ports.Complete() || ports.Listening()[port] != "localhost" {
+		if ports, err := rex.Ports("self", tab.Session, pane); err != nil || !ports.Complete() || ports.Listening(claude.H.IsAgent)[port] != "localhost" {
 			t.Errorf("the pane's ports = %+v, %v, want port %d on localhost, complete", ports, err, port)
 		}
 	} else {
 		ports, err := rex.Ports("self", tab.Session, pane)
-		for deadline := time.Now().Add(5 * time.Second); err == nil && ports.Status == "ok" && len(ports.Listening()) == 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		for deadline := time.Now().Add(5 * time.Second); err == nil && ports.Status == "ok" && len(ports.Listening(claude.H.IsAgent)) == 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 			ports, err = rex.Ports("self", tab.Session, pane)
 		}
 		if err != nil || ports.Status != "unsupported" || ports.Complete() {

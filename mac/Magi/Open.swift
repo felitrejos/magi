@@ -3,6 +3,7 @@ import os
 
 enum BundleID {
     static let claude = "com.anthropic.claudefordesktop"
+    static let chatGPT = "com.openai.codex"
     static let rex = "com.superlogical.rex"
     static let ghostty = "com.mitchellh.ghostty"
     static let terminal = "com.apple.Terminal"
@@ -42,7 +43,7 @@ enum Host: Equatable {
 }
 
 indirect enum Route: Equatable {
-    case link(URL)
+    case link(URL, app: String)
     case remoteControl(URL)
     case rex(label: String?, block: String, otherwise: Route?)
     case app(String, tty: String?)
@@ -51,7 +52,7 @@ indirect enum Route: Equatable {
 extension Route {
     @MainActor var host: Host {
         switch self {
-        case .link: .app(BundleID.claude)
+        case let .link(_, app): .app(app)
         case .remoteControl: Apps.url(BundleID.claude) == nil ? .browser : .app(BundleID.claude)
         case .rex: .app(BundleID.rex)
         case let .app(bundle, _): .app(bundle)
@@ -61,31 +62,43 @@ extension Route {
 
 extension Row {
     @MainActor var route: Route? {
-        route(rexInstalled: Apps.url(BundleID.rex) != nil)
+        route { Apps.url($0) != nil }
     }
 
-    func route(rexInstalled: Bool) -> Route? {
-        if remote == nil, let hostSession = session.hostSession, let url = Script.continuing(hostSession) {
-            return .link(url)
+    func route(isInstalled: (String) -> Bool) -> Route? {
+        if remote == nil, let hostSession = session.hostSession, let agent = session.agent, let url = Script.continuing(hostSession, in: agent) {
+            return .link(url, app: agent.app)
         }
-        let otherwise = outsideRex
-        if rexInstalled, let rex = session.rex, rex.block.hasPrefix("block:") {
+        let otherwise = outsideRex(isInstalled: isInstalled)
+        if let rex = session.rex, rex.block.hasPrefix("block:"), isInstalled(BundleID.rex) {
             return .rex(label: remote == nil ? nil : machine, block: rex.block, otherwise: otherwise)
         }
         return otherwise
     }
 
-    private var outsideRex: Route? {
+    private func outsideRex(isInstalled: (String) -> Bool) -> Route? {
         if remote == nil, let app = session.app, app != BundleID.claude {
             return .app(app, tty: session.tty)
         }
-        return session.remoteControl.map(Route.remoteControl)
+        if let link = session.remoteControl {
+            return .remoteControl(link)
+        }
+        if remote == nil, session.agent == .codex, isInstalled(BundleID.chatGPT), let url = Script.continuing(session.id, in: .codex) {
+            return .link(url, app: BundleID.chatGPT)
+        }
+        return nil
     }
 }
 
 enum Script {
-    static func continuing(_ session: String) -> URL? {
+    static func continuing(_ session: String, in agent: Agent) -> URL? {
         var components = URLComponents()
+        if agent == .codex {
+            components.scheme = "codex"
+            components.host = "threads"
+            components.path = "/" + session
+            return components.url
+        }
         components.scheme = "claude"
         components.host = "code"
         components.path = "/continue"
@@ -184,7 +197,7 @@ enum Opener {
 
     private static func steps(_ route: Route, until deadline: ContinuousClock.Instant) async throws {
         switch route {
-        case let .link(url):
+        case let .link(url, _):
             try await NSWorkspace.shared.open(url, configuration: .init())
         case let .remoteControl(url):
             guard let url = route.host == .app(BundleID.claude) ? Script.inClaude(url) : url else { throw Failure.notFound("a claude link for \(url)") }

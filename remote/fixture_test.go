@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -66,6 +68,10 @@ type fixture struct {
 	remote string
 	answer string
 	asked  []string
+	parent int
+	agent  harness.Harness
+	meta   map[string]any
+	armed  []string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -82,6 +88,9 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	programDirs := sh.ProgramDirs
+	sh.ProgramDirs = []string{"~/.local/bin", bin}
+	t.Cleanup(func() { sh.ProgramDirs = programDirs })
 	t.Setenv("MAGI_TEST_REX", filepath.Join(home, "rex"))
 	t.Setenv("REX_BLOCK", "")
 	t.Setenv("REX_SERVER", "")
@@ -91,9 +100,11 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("MAGI_FAKE_CLAUDE_VERSION", builtin.Max)
+	t.Setenv("MAGI_FAKE_CLAUDE_VERSION", builtin["claude"].Max)
+	t.Setenv("MAGI_FAKE_CODEX_VERSION", builtin["codex"].Max)
 	f.write(filepath.Join(home, ".magi"), "tested.json", string(builtinTested))
 	f.tool("claude", fakeClaude)
+	f.installFakeCodex()
 	f.tool("docker", "#!/bin/sh\nexit 1\n")
 	f.tool("podman", "#!/bin/sh\nexit 1\n")
 	self, err := os.Executable()
@@ -103,15 +114,12 @@ func newFixture(t *testing.T) *fixture {
 	if err := os.Symlink(self, filepath.Join(bin, "rex")); err != nil {
 		t.Fatal(err)
 	}
-	f.write(filepath.Join(home, ".magi", "bin"), "magi", "#!/bin/sh\nMAGI_TEST_RUN=\"$*\" exec "+sh.Quote(self)+"\n")
-	if err := os.Chmod(filepath.Join(home, ".magi", "bin", "magi"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	f.installMagi(home)
 	if err := os.MkdirAll(f.rexState("hosts"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(f.endRex)
-	t.Cleanup(f.awaitRetirers)
+	t.Cleanup(f.awaitDetached)
 	f.rexHost("server", "https://server.tail1.ts.net", "ssh://fakehost")
 	f.tool("launchctl", launchctlFake)
 	f.tool("systemctl", "#!/bin/sh\necho \"$*\" >> \"$HOME/service-calls\"\n")
@@ -119,6 +127,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("CODEX_HOME", "")
 	t.Setenv("GIT_AUTHOR_NAME", "t")
 	t.Setenv("GIT_AUTHOR_EMAIL", "t@t")
 	t.Setenv("GIT_COMMITTER_NAME", "t")
@@ -313,13 +322,119 @@ func (f *fixture) register(home string, pid int, fields string) {
 	f.write(filepath.Join(home, ".claude", "sessions"), fmt.Sprint(pid, ".json"), fmt.Sprintf(`{"pid":%d,%s}`, pid, fields))
 }
 
-func (f *fixture) transcript(home, dir, id string) string {
+func (f *fixture) codexThread(home, id, cwd string, held bool) string {
 	f.t.Helper()
-	path, err := claudeTranscript(home, dir, id)
+	dir := filepath.Join(home, ".codex", "sessions", "2026", "12", "06")
+	f.write(dir, "rollout-2026-12-06T23-41-43-"+id+".jsonl",
+		`{"timestamp":"2026-12-06T22:41:43.511Z","type":"session_meta","payload":{"id":"`+id+`","cwd":"`+cwd+`","originator":"codex-tui","source":"vscode","thread_source":"user"}}`+"\n"+
+			`{"timestamp":"2026-12-06T22:41:44.119Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}`+"\n")
+	if held {
+		f.codexDaemon(home, id)
+	}
+	return filepath.Join(dir, "rollout-2026-12-06T23-41-43-"+id+".jsonl")
+}
+
+func (f *fixture) codexSubagent(home, id, cwd string) string {
+	f.t.Helper()
+	rollout := f.codexThread(home, id, cwd, false)
+	f.write(filepath.Dir(rollout), filepath.Base(rollout), strings.Replace(f.read(filepath.Dir(rollout), filepath.Base(rollout)), `"thread_source":"user"`, `"thread_source":"subagent"`, 1))
+	return rollout
+}
+
+func (f *fixture) codexDaemon(home, id string) {
+	f.t.Helper()
+	daemon := exec.Command(f.fakeCodex(), "app-server", "--managed-daemon", id)
+	daemon.Env = append(os.Environ(), "HOME="+home)
+	startProcess(f.t, daemon)
+	if !waitForFile(f.t, filepath.Join(home, ".codex", "fake-daemons", id), 10*time.Second) {
+		f.t.Fatalf("Codex's daemon didn't take thread %s", id)
+	}
+}
+
+// codexInItsOwnProcess starts a fake codex --no-daemon that holds thread
+// id, in Rex block block, as the leader of the pane's foreground process
+// group, or underShell in the group of the shell that started it.
+func (f *fixture) codexInItsOwnProcess(home, id, block string, underShell bool, args ...string) sessionProc {
+	f.t.Helper()
+	tui := exec.Command(f.fakeCodex(), append([]string{"--no-daemon"}, args...)...)
+	tui.Env = append(os.Environ(), "HOME="+home, "MAGI_FAKE_CODEX_THREAD="+id, "REX_BLOCK="+block)
+	if underShell {
+		tui.Args = []string{"sh", "-c", `"$0" --no-daemon; :`, f.fakeCodex()}
+		tui.Path = "/bin/sh"
+	}
+	terminal, keyboard, err := os.Pipe()
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return path
+	f.t.Cleanup(func() { keyboard.Close() })
+	tui.Stdin = terminal
+	proc := startProcess(f.t, tui)
+	terminal.Close()
+	if !waitForFile(f.t, filepath.Join(home, ".codex", "fake-tuis", id), 10*time.Second) {
+		f.t.Fatalf("codex --no-daemon didn't take thread %s", id)
+	}
+	return proc
+}
+
+const (
+	codexTurnComplete = `{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}` + "\n"
+	codexTurnAborted  = `{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t1","reason":"interrupted"}}` + "\n"
+	codexNextTurn     = `{"timestamp":"2026-12-06T22:42:30.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}` + "\n"
+)
+
+func (f *fixture) codexQuits(home, id string) {
+	f.t.Helper()
+	daemons := filepath.Join(home, ".codex", "fake-daemons")
+	pid, err := strconv.Atoi(f.read(daemons, id))
+	if err != nil {
+		f.t.Fatalf("no daemon holds thread %s: %v", id, err)
+	}
+	syscall.Kill(pid, syscall.SIGTERM)
+	if !eventually(10*time.Second, func() bool { return f.read(daemons, id) == "<missing>" }) {
+		f.t.Fatalf("Codex's daemon didn't let go of thread %s", id)
+	}
+}
+
+func (f *fixture) codexTurnEnded(rollout string) {
+	f.codexAppends(rollout, codexTurnComplete)
+}
+
+func (f *fixture) codexAppends(rollout, lines string) {
+	f.t.Helper()
+	dir := filepath.Dir(rollout)
+	f.write(dir, ".next", f.read(dir, filepath.Base(rollout))+lines)
+	if err := os.Rename(filepath.Join(dir, ".next"), rollout); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) fakeCodex() string {
+	return filepath.Join(f.home, "fakes", "codex")
+}
+
+func (f *fixture) installFakeCodex() {
+	f.t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(f.fakeCodex()), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.Symlink(self, f.fakeCodex()); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.Symlink(f.fakeCodex(), filepath.Join(f.home, "bin", "codex")); err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Setenv("MAGI_TEST_FAKE_CODEX", f.fakeCodex())
+}
+
+var notInSlug = regexp.MustCompile(`[^A-Za-z0-9]`)
+
+func (f *fixture) transcript(home, dir, id string) string {
+	f.t.Helper()
+	return filepath.Join(home, ".claude", "projects", notInSlug.ReplaceAllString(dir, "-"), id+".jsonl")
 }
 
 func (f *fixture) quitSession(home, dir, id string) string {
@@ -363,9 +478,24 @@ printf '%s\n' '{"type":"user","message":{"content":"[magi] This session was just
 exec sleep 60
 `
 
+func (f *fixture) installMagi(home string) {
+	f.t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.write(filepath.Join(home, ".magi", "bin"), "magi", "#!/bin/sh\nMAGI_TEST_RUN=\"$*\" exec "+sh.Quote(self)+"\n")
+	if err := os.Chmod(filepath.Join(home, ".magi", "bin", "magi"), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 func (f *fixture) tool(name, body string) string {
 	f.t.Helper()
 	path := filepath.Join(f.home, "bin", name)
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		f.t.Fatal(err)
+	}
 	f.write(filepath.Dir(path), name, body)
 	if err := os.Chmod(path, 0o755); err != nil {
 		f.t.Fatal(err)
@@ -465,31 +595,47 @@ func (f *fixture) endRex() {
 	}
 }
 
-func (f *fixture) awaitRetirers() {
-	moves := filepath.Join(f.home, ".magi", "moves") + "/"
-	retirers := func() []int {
-		var pids []int
-		if cmdlines, _ := filepath.Glob("/proc/[0-9]*/cmdline"); len(cmdlines) > 0 {
-			for _, path := range cmdlines {
-				if args, err := os.ReadFile(path); err == nil && bytes.Contains(args, []byte(moves)) {
-					pid, _ := strconv.Atoi(filepath.Base(filepath.Dir(path)))
-					pids = append(pids, pid)
-				}
+func processesMatching(match func(args string) bool) []int {
+	var pids []int
+	if cmdlines, _ := filepath.Glob("/proc/[0-9]*/cmdline"); len(cmdlines) > 0 {
+		for _, path := range cmdlines {
+			if args, err := os.ReadFile(path); err == nil && match(strings.ReplaceAll(string(args), "\x00", " ")) {
+				pid, _ := strconv.Atoi(filepath.Base(filepath.Dir(path)))
+				pids = append(pids, pid)
 			}
-			return pids
-		}
-		out, _ := exec.Command("pgrep", "-f", regexp.QuoteMeta(moves)).Output()
-		for _, field := range strings.Fields(string(out)) {
-			pid, _ := strconv.Atoi(field)
-			pids = append(pids, pid)
 		}
 		return pids
 	}
-	if eventually(10*time.Second, func() bool { return len(retirers()) == 0 }) {
+	out, _ := exec.Command("ps", "-axo", "pid=,args=").Output()
+	for line := range strings.Lines(string(out)) {
+		pid, args, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if match(strings.TrimSpace(args)) {
+			n, _ := strconv.Atoi(pid)
+			pids = append(pids, n)
+		}
+	}
+	return pids
+}
+
+func handoffWaiters(id string) []int {
+	self, _ := os.Executable()
+	return processesMatching(func(args string) bool { return strings.HasPrefix(args, self+" handoff "+id) })
+}
+
+func (f *fixture) awaitDetached() {
+	moves := filepath.Join(f.home, ".magi", "moves") + "/"
+	detached := func() []int {
+		pids := processesMatching(func(args string) bool { return strings.Contains(args, moves) })
+		for _, id := range f.armed {
+			pids = append(pids, handoffWaiters(id)...)
+		}
+		return pids
+	}
+	if eventually(10*time.Second, func() bool { return len(detached()) == 0 }) {
 		return
 	}
-	for _, pid := range retirers() {
-		f.t.Errorf("magi's retirer %d outlived the test", pid)
+	for _, pid := range detached() {
+		f.t.Errorf("magi's retirer or handoff waiter %d outlived the test", pid)
 		syscall.Kill(-pid, syscall.SIGKILL)
 	}
 }
@@ -519,7 +665,11 @@ func (f *fixture) call(tool string, args map[string]any) (string, bool) {
 	f.t.Helper()
 	serverSide, clientSide := mcp.NewInMemoryTransports()
 	ctx := context.Background()
-	if _, err := newMCPServer().Connect(ctx, serverSide, nil); err != nil {
+	agent := f.agent
+	if agent == nil {
+		agent = claude.H
+	}
+	if _, err := newMCPServer(agent, f.parent).Connect(ctx, serverSide, nil); err != nil {
 		f.t.Fatal(err)
 	}
 	ask := func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
@@ -531,7 +681,7 @@ func (f *fixture) call(tool string, args map[string]any) (string, bool) {
 		f.t.Fatal(err)
 	}
 	defer session.Close()
-	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Meta: f.meta, Name: tool, Arguments: args})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -542,6 +692,7 @@ func (f *fixture) serverHome() string {
 	f.t.Helper()
 	server := filepath.Join(f.home, "server")
 	f.t.Setenv("MAGI_TEST_REMOTE_HOME", server)
+	f.installMagi(server)
 	f.remote = filepath.Join(server, "developer", "acme", "api")
 	return server
 }
@@ -558,12 +709,12 @@ func (f *fixture) handoffToServer(id string) Move {
 		Kind:     "push",
 		HostName: "server",
 		Host:     serverHost(f.tool("claude", fakeClaudeThatStarts)),
-		Session:  remoteSession{ID: id, Transcript: f.quitSession(f.home, f.local, id), Cwd: f.local},
+		Session:  harness.Found{Harness: claude.H.Name(), ID: id, History: f.quitSession(f.home, f.local, id), Cwd: f.local},
 	}
 }
 
 func takeBack(id string, host Host) Move {
-	return Move{Kind: "pull", HostName: "server", Host: host, Session: remoteSession{ID: id}, Out: io.Discard}
+	return Move{Kind: "pull", HostName: "server", Host: host, Session: harness.Found{ID: id}, Out: io.Discard}
 }
 
 func (f *fixture) moved(m Move) Result {
@@ -592,6 +743,18 @@ func runMove(m Move) (Result, error) {
 	return m.Run(context.Background())
 }
 
+func (f *fixture) handoff(to, note, digest string) (string, error) {
+	f.t.Helper()
+	if id, ok := f.meta["threadId"].(string); ok {
+		f.armed = append(f.armed, id)
+	}
+	text, failed := f.call("handoff", map[string]any{"to": to, "note": note, "digest": digest})
+	if failed {
+		return text, errors.New(text)
+	}
+	return text, nil
+}
+
 func digestIn(t *testing.T, text string) string {
 	t.Helper()
 	found := regexp.MustCompile(`digest ([0-9a-f]{64})`).FindStringSubmatch(text)
@@ -605,7 +768,14 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "rex" {
 		os.Exit(runFakeRex(os.Args[1:]))
 	}
-	retireDelay = 0
+	if filepath.Base(os.Args[0]) == "codex" {
+		os.Exit(runFakeCodex(os.Args[1:]))
+	}
+	if len(os.Args) > 1 && (os.Args[1] == "retire" || os.Args[1] == "handoff") {
+		main()
+		os.Exit(0)
+	}
+	retireDelay, turnEndPoll = 0, 50*time.Millisecond
 	forwardSubscribing, forwardRecheck = 200*time.Millisecond, 300*time.Millisecond
 	if os.Getenv("MAGI_TEST_EVENTS_ONLY") != "" {
 		forwardSubscribing, forwardRecheck = time.Hour, time.Hour
@@ -622,12 +792,12 @@ func TestMain(m *testing.M) {
 		os.Args = append([]string{"magi"}, strings.Fields(args)...)
 		switch os.Args[1] {
 		case "pull":
-			pullHere(Move{HostName: os.Args[2], Session: remoteSession{ID: os.Args[3]}, Digest: os.Args[4], Out: os.Stdout})
+			pullHere(Move{HostName: os.Args[2], Session: harness.Found{ID: os.Args[3]}, Digest: os.Args[4], Out: os.Stdout})
 		case "relay":
 			local, _ := sh.NewLocal(context.Background())
-			moveBetween(local.Name(), os.Args[3], os.Args[4], Move{Session: remoteSession{ID: os.Args[2]}, Digest: os.Args[5], Out: os.Stdout})
+			moveBetween(local.Name(), os.Args[3], os.Args[4], Move{Session: harness.Found{ID: os.Args[2]}, Digest: os.Args[5], Out: os.Stdout})
 		case "move":
-			pushHere(Move{HostName: os.Args[3], Session: remoteSession{ID: os.Args[2]}, Out: os.Stdout})
+			pushHere(Move{HostName: os.Args[3], Session: harness.Found{ID: os.Args[2]}, Out: os.Stdout})
 		default:
 			main()
 		}

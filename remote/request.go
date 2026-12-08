@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -325,7 +326,7 @@ func (q *requests) handle(req request) {
 	case errors.Is(err, errCancelled):
 		e.State = "cancelled"
 	case busy:
-		e.State, e.Error = "failed", "the session started a turn just as it was about to move, so it stays where it is"
+		e.State, e.Error = "failed", startedTurnInGap
 	default:
 		e.State, e.Error = "failed", reason(err)
 	}
@@ -334,7 +335,7 @@ func (q *requests) handle(req request) {
 }
 
 func (q *requests) run(req request, e *moveEntry) error {
-	m := Move{Session: remoteSession{ID: req.Session}, Digest: req.Digest}
+	m := Move{Session: harness.Found{ID: req.Session}, Digest: req.Digest}
 	if req.Kind == "preview" {
 		if _, err := q.check(req); err != nil {
 			return err
@@ -391,18 +392,18 @@ func (q *requests) takeTurn(req request, e *moveEntry) error {
 	}
 }
 
-func notATerminalSession(label string) error {
-	return fmt.Errorf("%s isn't a terminal claude session, and magi only moves those", label)
+func refused(label, reason string) error {
+	return fmt.Errorf("%s can't move: %s", label, reason)
 }
 
-func (q *requests) check(req request) (liveSession, error) {
+func (q *requests) check(req request) (harness.Session, error) {
 	s, err := liveIn(req.From, req.Session)
 	if err != nil {
 		return s, err
 	}
-	switch {
-	case s.Entrypoint != "cli":
-		return s, notATerminalSession(sessionLabel(req.From, s))
+	switch reason := s.Refusal; {
+	case reason != "":
+		return s, refused(sessionLabel(req.From, s), reason)
 	case s.Status == "waiting":
 		return s, fmt.Errorf("%s is waiting on you", sessionLabel(req.From, s))
 	}
@@ -423,7 +424,7 @@ func (q *requests) ready(req request, e *moveEntry) error {
 	return err
 }
 
-func (q *requests) waitForTurn(req request, s liveSession) error {
+func (q *requests) waitForTurn(req request, s harness.Session) error {
 	deadline := time.Now().Add(turnWait)
 	for {
 		time.Sleep(requestEvery)

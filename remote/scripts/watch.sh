@@ -4,12 +4,13 @@ PATH=$HOME/.local/bin:$PATH
 wanted=$HOME/.magi/wanted
 if [ -n "$name" ]; then
   mkdir -p "$HOME/.magi/watchers" "$wanted"
+  find "$HOME/.magi/watchers" -type f -mtime +6 -exec rm -f {} \;
   printf '%s\n' "$copies" > "$HOME/.magi/.watcher-$name" && mv -f "$HOME/.magi/.watcher-$name" "$HOME/.magi/watchers/$name"
   ps -A -o pid= -o ppid= -o args= | loop="set -- \\047$name\\047 " awk '
     index($0, ENVIRON["loop"]) && index($0, ".magi/watchers") { parent[$1] = $2 }
     END { for (p in parent) { top = p; while (parent[top] in parent) top = parent[top]; if (parent[top] == 1) print p } }' | while read -r pid; do kill "$pid"; done
 fi
-tick=0 registry=- placed='' was='' listed='' living='' os=$(uname -s) nl='
+tick=0 registry=- placed='' was='' listed='' living='' codex='' os=$(uname -s) nl='
 '
 battery() {
   if [ "$os" = Darwin ]; then
@@ -51,7 +52,16 @@ places() {
     IFS= read -r entry < "$HOME/.claude/sessions/$pid.json"
     case $entry in *"\"sessionId\":\"$id\""*) printf 'place %s rex %s\n' "$pid" "$block" ;; esac
   done
-  printf '%s\n' "$seen" | awk -v pids="$1" -v os="$os" "$quote"'
+  printf '%s\n' "${codex_known-}" | while read -r _ holder pid block _; do
+    if [ "$holder" = tui ]; then printf 'place %s rex %s\n' "$pid" "$block"; fi
+  done
+  printf '%s\n' "${codex_known-}" | while read -r id _; do
+    if [ ! -f "$HOME/.magi/tabs/$id" ] || [ ! -f "$HOME/.magi/tabs/$id.block" ]; then continue; fi
+    { read -r tab_session && read -r tab_window; } < "$HOME/.magi/tabs/$id"
+    read -r block_session block_window block < "$HOME/.magi/tabs/$id.block"
+    if [ "$block_session $block_window" = "$tab_session $tab_window" ] && [ -n "$block" ]; then printf 'place %s rex %s\n' "$id" "$block"; fi
+  done
+  printf '%s\n' "$seen" | awk -v pids="$1 $2" -v os="$os" "$quote"'
     function place(pid, key, value) {
       if (value != "") print "place", pid, key, value
     }
@@ -227,10 +237,12 @@ while :; do
     for f in "$wanted"/*.json; do
       [ -f "$f" ] || continue
       grep -qF "\"to\":\"$name\"" "$f" || continue
-      pid=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$f")
-      if [ -n "$(alive "$pid")" ]; then
-        id=${f##*/}
-        printf '%s\n' "${id%.json}"
+      id=${f##*/}
+      id=${id%.json}
+      agent=$(sed -n 's/.*"harness":"\([a-z]*\)".*/\1/p' "$f")
+      held=$("${agent:-claude}_holders" "$id" "$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$f")")
+      if [ -n "$held" ]; then
+        printf '%s\n' "$id"
       else
         rm -f "$f"
       fi
@@ -253,11 +265,13 @@ while :; do
 "
     pids="$pids $pid"
   done
+  codex_watch "$tick"
+  live="$live$codex"
   if [ "$live" != "$registry" ] || [ $((tick % 15)) -eq 0 ]; then
     printf '%s' "$live" | while IFS= read -r entry; do
-      if archived "${entry#claude }"; then printf 'archived %s\n' "${entry#claude }"; fi
+      case $entry in claude\ *) if archived "${entry#claude }"; then printf 'archived %s\n' "${entry#claude }"; fi ;; esac
     done
-    found=$(places "$pids")
+    found=$(places "$pids" "${codex_own-}")
     if [ "$live$found" != "$registry$placed" ]; then
       registry=$live placed=$found
       case $live in *'"status":"waiting"'*) live="${live}waiting $("$cli" agents --json | tr -d '\n')
@@ -269,7 +283,7 @@ while :; do
     fi
   fi
   if [ $((tick % 15)) -eq 0 ]; then
-    measured=$({ load; df -Pk "$HOME"; if [ -n "$was" ]; then printf '%s\n' "$was"; fi; usage; battery; } | awk -v roots="$pids" -v os="$os" "$escape$quote"'
+    measured=$({ load; df -Pk "$HOME"; if [ -n "$was" ]; then printf '%s\n' "$was"; fi; usage; battery; } | awk -v roots="$pids${codex_own-}" -v os="$os" "$escape$quote"'
       function pick(v, list, k, p, best) {
         for (k = 0; k < 8; k++) {
           best = ""

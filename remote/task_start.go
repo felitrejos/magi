@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -27,6 +29,12 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 	if err != nil {
 		return nil, err
 	}
+	var client harness.Harness
+	if spec.Kind == kindSession {
+		if client, err = harnessNamed(spec.Harness); err != nil {
+			return nil, err
+		}
+	}
 	local, err := sh.NewLocal(ctx)
 	if err != nil {
 		return nil, err
@@ -41,9 +49,9 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 	}
 	group := groupOf(ws.MainRoot, host.LocalRoots, local.Home())
 	id := store.NewTaskID()
-	label, err := delegatorLabel(spec.Caller, ws.Name)
-	if err != nil {
-		return nil, err
+	var label string
+	if spec.Sender != nil {
+		label = local.Name() + " ← " + cmp.Or(strings.TrimSpace(spec.Sender.Name), ws.Name)
 	}
 	t := &Task{
 		ID:       id,
@@ -56,10 +64,11 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		Command:  spec.Command,
 		Starting: true,
 		Prompt:   spec.Prompt,
-		Dir:      remote.Home() + "/.magi/tasks/" + id,
+		Dir:      taskDir(remote, id),
 		Label:    cmp.Or(label, fmt.Sprintf("%s · %s %s", ws.Name, spec.Kind, id)),
 		Turn:     1,
 		Keep:     spec.Keep,
+		Harness:  spec.Harness,
 	}
 	t.Checkout = t.Dir + "/checkout/" + ws.Name
 	t.RunDir = filepath.Join(t.Checkout, ws.Subdir)
@@ -98,7 +107,7 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		return nil, removeCopy(err)
 	}
 
-	agent, note, err := wantAgent(local, remote, host, spec.Host, t.Dir)
+	agent, note, err := wantAgent(local, remote, host, spec.Host, t.Dir, spec.From)
 	if err != nil {
 		return nil, removeCopy(err)
 	}
@@ -126,14 +135,12 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		if _, err := sh.RunInput(remote, `cat > "$1"`, []byte(spec.Prompt), t.Dir+"/prompt"); err != nil {
 			return nil, removeCopy(err)
 		}
-		t.Session, t.Claude = store.NewSessionID(), spec.Claude
-		command = t.delegateCommand(remote.Claude(), setup, false)
-	case kindSession:
-		claude := []string{remote.Claude(), "--remote-control", ws.Name + " task " + id}
-		if spec.Prompt != "" {
-			claude = append(claude, "--", spec.Prompt)
+		t.Args = spec.Args
+		if command, err = t.delegateCommand(remote, setup); err != nil {
+			return nil, removeCopy(err)
 		}
-		command = append([]string{"sh", "-c", taskScript, "magi", "session", t.Dir}, claude...)
+	case kindSession:
+		command = append([]string{"sh", "-c", taskScript, "magi", "session", t.Dir}, client.Start(remote, ws.Name+" task "+id, spec.Prompt)...)
 	}
 
 	launcher := sh.Rex{Machine: remote}
@@ -155,8 +162,8 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 	}
 	t.Tab, t.Where, t.Starting = tab, launcher.Where(group), false
 	if spec.Kind == kindSession {
-		if trusted, err := isTrusted(remote, t.RunDir); err == nil && !trusted {
-			res.Notes = append(res.Notes, fmt.Sprintf("Claude there first asks whether to trust the copy's folder; the user answers Yes in that tab. To skip that for later sessions, the user can run claude once in %s/.magi/tasks on %s and trust it", remote.Home(), spec.Host))
+		if note, err := client.TrustNote(remote, t.RunDir); err == nil && note != "" {
+			res.Notes = append(res.Notes, note)
 		}
 		var showErr error
 		if res.ShownOn, showErr = launcher.Show(tab); showErr != nil {
@@ -204,7 +211,7 @@ func checkRoom(remote *sh.Remote, host Host, t *Task, action string) error {
 	if reason := b.noRoom(time.Now(), nil, false); reason != "" {
 		return &noRoomError{Host: t.Host, Reason: reason}
 	}
-	_, err := sh.Run(remote, taskScript, action, t.Dir, t.Kind, strconv.Itoa(b.MaxAgents), fmt.Sprintf("%.0f", b.MinFree), remote.Claude())
+	_, err := sh.Run(remote, taskScript, action, t.Dir, t.Kind, strconv.Itoa(b.MaxAgents), fmt.Sprintf("%.0f", b.MinFree), remote.Program(claude.H.Name()))
 	var ce *sh.Error
 	if sh.ExitCode(err) == sh.ExitNoRoom && errors.As(err, &ce) {
 		return &noRoomError{Host: t.Host, Reason: ce.Stderr}
@@ -250,4 +257,8 @@ func copyProject(local *sh.Local, remote *sh.Remote, ws Workspace, host Host, cl
 	}
 	_, err := sh.RunInput(remote, `cd -- "$1" && f=$(git rev-parse --path-format=absolute --git-path info/exclude) && mkdir -p -- "$(dirname -- "$f")" && cat >> "$f"`, []byte(strings.Join(lines, "\n")+"\n"), checkout)
 	return err
+}
+
+func taskDir(m sh.Machine, id string) string {
+	return m.Home() + "/.magi/tasks/" + id
 }

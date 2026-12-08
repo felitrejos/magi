@@ -13,15 +13,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
+	"github.com/felitrejos/magi/remote/internal/semver"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-var minGit = [3]int{2, 31, 0}
+var minGit = semver.Version{2, 31, 0}
 
 var projectFolders = []string{"~/Developer", "~/developer", "~/Projects", "~/projects", "~/code", "~/src", "~/dev"}
-
-const findClaudeScript = `for c in "$HOME/.local/bin/claude" "$(command -v claude 2>/dev/null)" /opt/homebrew/bin/claude /usr/local/bin/claude; do if [ -x "$c" ]; then printf '%s' "$c" | sed "s|^$HOME/|~/|"; break; fi; done`
 
 type setupInput struct {
 	Host            string   `json:"host,omitempty" jsonschema:"the name the user calls that machine by, for example homelab; it's how they'll say \"hand this off to my homelab\", and its label in the user's Rex hosts. Leave out to set up only this machine, such as installing the menu bar app on this Mac"`
@@ -31,7 +33,7 @@ type setupInput struct {
 	ForwardSSHAgent *bool    `json:"forward_ssh_agent,omitempty" jsonschema:"true to forward this machine's SSH agent to the tasks and moved sessions magi starts on that machine, so git and ssh there can use this machine's keys; anyone using that account there can use the agent meanwhile. Only when the user asked for it. Leave out to keep what the config has"`
 }
 
-func setupMachine(in setupInput) (string, error) {
+func setupMachine(in setupInput, from harness.Harness) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	local, err := sh.NewLocal(ctx)
@@ -83,12 +85,17 @@ func setupMachine(in setupInput) (string, error) {
 			return fmt.Sprintf("%s runs in WSL (kernel %s), which magi doesn't support. Set magi up between macOS and Linux machines instead.\n", m.name, kernel), nil
 		}
 	}
-	found, err := sh.Run(remote, findClaudeScript)
-	if err != nil {
+	if h.Claude, err = findProgram(remote, claude.H.Name(), h.Claude); err != nil {
 		return "", err
 	}
-	if h.Claude = cmp.Or(string(found), h.Claude); h.Claude == "" {
-		return fmt.Sprintf("Claude Code isn't installed on %s. Only the user can install it and log in there. Then call setup_machine again.\n", in.Host), nil
+	if h.Codex, err = findProgram(remote, codex.H.Name(), h.Codex); err != nil {
+		return "", err
+	}
+	if h.Claude == "" && h.Codex == "" {
+		return fmt.Sprintf("Neither Claude Code nor Codex is installed on %s. Only the user can install one there and log in. Then call setup_machine again.\n", in.Host), nil
+	}
+	if remote, err = newRemote(ctx, h); err != nil {
+		return sshFailed(h.SSH, err), nil
 	}
 	if len(in.Roots) > 0 {
 		h.Roots = in.Roots
@@ -135,12 +142,14 @@ func setupMachine(in setupInput) (string, error) {
 	fmt.Fprintf(&b, "Saved %s to %s.\n", in.Host, path)
 	if h.ForwardAgent {
 		fmt.Fprintf(&b, "Tasks and moved sessions on %s get this machine's SSH agent.\n%s", in.Host, agentKeys(local, in.Host))
+		if note := keptAgentNote(from, in.Host); note != "" {
+			fmt.Fprintf(&b, "Not for work %s sends, though: %s.\n", from.Product(), note)
+		}
 	}
-	plugin, note, pluginErr := installPlugin(remote, sh.ExpandHome(h.Claude, remote.Home()))
-	fmt.Fprint(&b, note)
-	setUp := setUpClaude(&b, remote, in.Host)
+	setUp := installClients(&b, remote, in.Host)
+	setUp = setUpRex(&b, remote, in.Host) && setUp
 	setUp = setUpHere(&b, local) && setUp
-	err = doctor(local, in.Host, h, plugin, pluginErr, &b)
+	unmoved, err := doctor(local, in.Host, h, &b)
 	if err == nil && !setUp {
 		err = errors.New("a setup step failed")
 	}
@@ -148,7 +157,13 @@ func setupMachine(in setupInput) (string, error) {
 		fmt.Fprintf(&b, "\n%v. Fix what failed above, then call setup_machine again.\n", err)
 		return b.String(), nil
 	}
-	fmt.Fprintf(&b, "\nNo check failed, so magi is ready to move sessions between this machine and %s.\n", in.Host)
+	if slices.ContainsFunc(agentsOn(local), func(a harness.Harness) bool {
+		return remote.Program(a.Name()) != "" && !unmoved[a.Name()]
+	}) {
+		fmt.Fprintf(&b, "\nNo check failed, so magi is ready to move sessions between this machine and %s.\n", in.Host)
+	} else {
+		fmt.Fprintf(&b, "\nNo check failed, so magi is ready to send work to %s.\n", in.Host)
+	}
 	return b.String(), nil
 }
 
@@ -171,17 +186,82 @@ func installRex(local, remote sh.Machine, label, dest string, known bool, out io
 	return nil
 }
 
-func setUpClaude(b *strings.Builder, m sh.Machine, where string) bool {
-	if err := (sh.Rex{Machine: m}).SetUpClaude(); err != nil {
-		failLine(b, "Rex's skill and hook for Claude Code weren't set up on "+where, err.Error())
-		return false
+func findProgram(m sh.Machine, name, known string) (string, error) {
+	found, err := sh.Run(m, `c=$(`+sh.FindProgram()+`)
+if [ -z "$c" ] && [ -n "$2" ]; then
+  p=$2
+  case $p in "~/"*) p=$HOME/${p#"~/"} ;; esac
+  if [ -x "$p" ]; then c=$2; fi
+fi
+printf '%s' "$c"`, name, known)
+	return string(found), err
+}
+
+func installHere(agent string, out io.Writer) error {
+	c, err := harnessNamed(agent)
+	if err != nil {
+		return err
 	}
-	fmt.Fprintf(b, "Set up Rex's skill and hook for Claude Code on %s, so its Claude sessions resume after Rex restarts.\n", where)
-	return true
+	if !c.InstallsHere() {
+		return fmt.Errorf("magi install doesn't set up %s, which gets magi from the plugin the user installs in it", c.Product())
+	}
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		return err
+	}
+	if local.Program(c.Name()) == "" {
+		return fmt.Errorf("%s isn't installed on this machine", c.Product())
+	}
+	note, err := c.Install(local, version)
+	if err != nil {
+		return err
+	}
+	if note == "" {
+		note = fmt.Sprintf("magi is already set up in %s on this machine.\n", c.Product())
+	}
+	fmt.Fprint(out, note)
+	return nil
+}
+
+func installClients(b *strings.Builder, m sh.Machine, where string) bool {
+	ok := true
+	for _, c := range clientsToSetUp(m) {
+		note, err := c.Install(m, version)
+		if err != nil {
+			failLine(b, "magi wasn't set up in "+c.Product()+" on "+where, err.Error())
+			ok = false
+			continue
+		}
+		fmt.Fprint(b, note)
+	}
+	return ok
+}
+
+func setUpRex(b *strings.Builder, m sh.Machine, where string) bool {
+	var set []string
+	ok := true
+	for _, h := range agentsOn(m) {
+		if err := (sh.Rex{Machine: m}).SetUpSkill(h.Name()); err != nil {
+			failLine(b, "Rex's skill and hook for "+h.Product()+" weren't set up on "+where, err.Error())
+			ok = false
+			continue
+		}
+		set = append(set, h.Product())
+	}
+	if len(set) > 0 {
+		fmt.Fprintf(b, "Set up Rex's skill and hook for %s on %s, so their sessions resume after Rex restarts.\n", strings.Join(set, " and "), where)
+	}
+	for _, h := range agentsOn(m) {
+		if h.AsksToTrustHooks() && slices.Contains(set, h.Product()) {
+			fmt.Fprintf(b, "%s on %s asks to trust Rex's hook before it first runs it, and again if Rex changes it; magi never trusts it for you.\n", h.Product(), where)
+		}
+	}
+	return ok
 }
 
 func setUpHere(b *strings.Builder, local *sh.Local) bool {
-	ok := setUpClaude(b, local, "this machine")
+	ok := installClients(b, local, "this machine")
+	ok = setUpRex(b, local, "this machine") && ok
 	if err := installWatch(b); err != nil {
 		failLine(b, "magi watch couldn't start here", err.Error())
 		ok = false
@@ -205,70 +285,6 @@ func existing(m sh.Machine, candidates []string) []string {
 	return found
 }
 
-type magiPlugin struct {
-	ID          string `json:"id"`
-	Version     string `json:"version"`
-	Enabled     bool   `json:"enabled"`
-	InstallPath string `json:"installPath"`
-}
-
-func findPlugin(m sh.Machine, claude string) (magiPlugin, error) {
-	var plugins []magiPlugin
-	if err := runJSON(m, &plugins, `"$1" plugin list --json`, claude); err != nil {
-		return magiPlugin{}, err
-	}
-	for _, p := range plugins {
-		if strings.HasPrefix(p.ID, "magi@") {
-			return p, nil
-		}
-	}
-	return magiPlugin{}, nil
-}
-
-func runJSON(m sh.Machine, into any, script string, args ...string) error {
-	out, err := sh.Run(m, script, args...)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(out, into)
-}
-
-func installPlugin(m sh.Machine, claude string) (magiPlugin, string, error) {
-	p, err := findPlugin(m, claude)
-	if err != nil {
-		return p, "", err
-	}
-	script, did := `"$1" plugin update "$2"`, "Updated"
-	switch {
-	case p.ID == "":
-		var markets []struct{ Name string }
-		if err := runJSON(m, &markets, `"$1" plugin marketplace list --json`, claude); err != nil {
-			return p, "", err
-		}
-		script, did = `"$1" plugin install magi@magi`, "Installed"
-		if !slices.ContainsFunc(markets, func(market struct{ Name string }) bool { return market.Name == "magi" }) {
-			script = `"$1" plugin marketplace add felitrejos/magi && ` + script
-		}
-	case !p.Enabled:
-		script, did = `"$1" plugin enable "$2"`, "Turned on"
-	case olderThanThis(p.Version):
-		script = `"$1" plugin marketplace update "${2#*@}" && ` + script
-	default:
-		return p, "", nil
-	}
-	if _, err := sh.Run(m, script, claude, p.ID); err != nil {
-		return p, "", err
-	}
-	p, err = findPlugin(m, claude)
-	return p, fmt.Sprintf("%s the magi plugin on %s.\n", did, m.Name()), err
-}
-
-func olderThanThis(installed string) bool {
-	there, ok := parseVersion(installed)
-	here, ours := parseVersion(version)
-	return ok && ours && compareVersions(there, here) < 0
-}
-
 func sshFailed(dest string, err error) string {
 	msg := err.Error()
 	switch {
@@ -281,8 +297,9 @@ func sshFailed(dest string, err error) string {
 }
 
 type checks struct {
-	out    io.Writer
-	failed int
+	out     io.Writer
+	failed  int
+	unmoved map[string]bool
 }
 
 func (c *checks) pass(what string) {
@@ -319,13 +336,17 @@ func (c *checks) check(err error, what, fix string) bool {
 	return true
 }
 
-func (c *checks) tested(r testedRange, where, text string) {
-	version := versionPattern.FindString(text)
-	if err := r.refuse(where, version); err != nil {
+func (c *checks) tested(r testedRange, h harness.Harness, where, version string) {
+	err := r.refuse(h.Product(), where, version)
+	switch {
+	case err == nil:
+		c.pass(h.Product() + " " + version + " on " + where + " is a version magi was tested with")
+	case h.UntestedFailsSetup():
 		c.fail(err.Error(), "magi refuses to move sessions with it until then")
-		return
+	default:
+		c.warn(h.Product()+" "+version+" on "+where+" isn't a version magi was tested with", "magi still shows its sessions and delegates to it, but doesn't move them until then")
+		c.unmoved[h.Name()] = true
 	}
-	c.pass("Claude Code " + version + " on " + where + " is a version magi was tested with")
 }
 
 func (c *checks) gitVersion(where, text string, err error) {
@@ -334,11 +355,11 @@ func (c *checks) gitVersion(where, text string, err error) {
 		return
 	}
 	words := append(strings.Fields(text), "", "", "")
-	v, ok := parseVersion(words[2])
+	v, ok := semver.Parse(words[2])
 	switch {
 	case !ok:
 		c.warn("git's version on "+where+" is unreadable: "+strings.TrimSpace(text), "magi needs git 2.31 or newer.")
-	case compareVersions(v, minGit) < 0:
+	case semver.Compare(v, minGit) < 0:
 		c.fail("git on "+where+" is "+words[2], "magi needs git 2.31 or newer; update it there")
 	default:
 		c.pass("git " + words[2] + " on " + where)
@@ -395,7 +416,7 @@ func (l *loginTab) open() string {
 		if err := store.ReadJSON(path, &rec); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		opened, err := rex.Keep(&rec, "magi", "claude login", l.m.Home(), []string{l.m.Claude(), "auth", "login", "--claudeai"}, true, func() error {
+		opened, err := rex.Keep(&rec, "magi", "claude login", l.m.Home(), []string{l.m.Program(claude.H.Name()), "auth", "login", "--claudeai"}, true, func() error {
 			return store.WriteJSON(path, rec)
 		})
 		if err != nil {
@@ -445,30 +466,28 @@ func (l *loginTab) hold(fn func(path string, rex sh.Rex) error) error {
 	})
 }
 
-const pluginVersionScript = `version=$(sed -n 's/.*"MAGI_VERSION"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HOME/.claude/settings.json" 2>/dev/null | head -n 1)
-if [ -n "$version" ]; then MAGI_VERSION=$version; export MAGI_VERSION; fi
-exec "$1/bin/magi" version`
-
-func (c *checks) plugin(m sh.Machine, where string, p magiPlugin, err error) {
-	switch {
-	case err != nil:
-		c.fail("installing or updating the magi plugin on "+where+" failed", err.Error())
-	case p.ID == "":
-		c.fail("the magi plugin isn't installed on "+where, "call setup_machine again to install it")
-	default:
-		v, err := c.run(m, pluginVersionScript, p.InstallPath)
-		c.check(err, "the magi plugin on "+where+" runs "+strings.TrimSpace(string(v)), "it couldn't fetch magi's binary there")
+func (c *checks) clients(m sh.Machine, where string) {
+	for _, h := range clientsToSetUp(m) {
+		ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+		runs, err := h.Check(m.With(ctx))
+		cancel()
+		if err != nil {
+			c.fail("magi isn't set up in "+h.Product()+" on "+where, err.Error())
+			continue
+		}
+		c.pass(h.Product() + " on " + where + " runs " + runs)
 	}
 }
 
-func doctor(local sh.Machine, name string, h Host, plugin magiPlugin, pluginErr error, out io.Writer) error {
-	c := &checks{out: out}
+func doctor(local sh.Machine, name string, h Host, out io.Writer) (unmoved map[string]bool, err error) {
+	c := &checks{out: out, unmoved: map[string]bool{}}
 	fmt.Fprintf(out, "\nThis machine (%s)\n", local.Name())
 	versions, err := loadTested()
-	if !c.check(err, "read which Claude Code versions magi was tested with", "check ~/.magi/tested.json") {
-		return errors.New("fix the tested versions first")
+	if !c.check(err, "read which agent versions magi was tested with", "check ~/.magi/tested.json") {
+		return nil, errors.New("fix the tested versions first")
 	}
 	doctorMachine(c, versions, local, "this machine", h.LocalRoots, nil)
+	c.clients(local, "this machine")
 	c.rex(local, "this machine", "only the user can do this: install or update the Rex app here, or rerun the Rex installer, and start it")
 	if watchRunning() {
 		c.pass("magi watch runs here, so sessions on other machines can be handed back")
@@ -483,13 +502,13 @@ func doctor(local sh.Machine, name string, h Host, plugin magiPlugin, pluginErr 
 	}
 	if remote, err := newRemote(context.Background(), h); c.check(err, "ssh "+h.SSH+" works without a password prompt", "only the user can do this: set up key-based SSH to "+h.SSH) {
 		doctorMachine(c, versions, remote, name, h.Roots, &loginTab{m: remote, name: name})
-		c.plugin(remote, name, plugin, pluginErr)
+		c.clients(remote, name)
 		c.rex(remote, name, "call setup_machine again, which installs or updates Rex there with rex server install ssh://"+h.SSH)
 	}
 	if c.failed > 0 {
-		return fmt.Errorf("%d check(s) failed", c.failed)
+		return c.unmoved, fmt.Errorf("%d check(s) failed", c.failed)
 	}
-	return nil
+	return c.unmoved, nil
 }
 
 func rexStatus(m sh.Machine) (sh.RexStatus, error) {
@@ -515,31 +534,78 @@ const resumeRevision = 31
 
 func (c *checks) resume(m sh.Machine, where string, api int) {
 	if api < resumeRevision {
-		c.warn("magi can't check that Rex on "+where+" resumes Claude sessions after it restarts", fmt.Sprintf("that needs Rex API revision %d or newer there", resumeRevision))
+		c.warn("magi can't check that Rex on "+where+" resumes sessions after it restarts", fmt.Sprintf("that needs Rex API revision %d or newer there", resumeRevision))
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
-	defer cancel()
-	rule, err := sh.Rex{Machine: m.With(ctx)}.ResumesClaude()
-	switch {
-	case err != nil:
-		c.warn("couldn't read Rex's resume rules on "+where, err.Error())
-	case !rule:
-		c.warn("Rex on "+where+" has no resume rule for Claude Code in force", "so a Claude session there doesn't come back after Rex restarts; rex config check there lists the rules not in force last, each with the line of init.lua that left it out")
-	default:
-		c.pass("Rex's resume rule for Claude Code is in force on " + where)
+	for _, h := range agentsOn(m) {
+		ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+		rule, err := sh.Rex{Machine: m.With(ctx)}.Resumes(h.Name())
+		cancel()
+		switch {
+		case err != nil:
+			c.warn("couldn't read Rex's resume rules on "+where, err.Error())
+			return
+		case !rule:
+			c.warn("Rex on "+where+" has no resume rule for "+h.Product()+" in force", "so a "+h.Product()+" session there doesn't come back after Rex restarts; rex config check there lists the rules not in force last, each with the line of init.lua that left it out")
+		default:
+			c.pass("Rex's resume rule for " + h.Product() + " is in force on " + where)
+		}
 	}
 }
 
-func doctorMachine(c *checks, versions testedRange, m sh.Machine, name string, roots []string, login *loginTab) {
+func (c *checks) servers(r testedRange, h harness.Harness, m sh.Machine, where string) {
+	servers, err := h.ServerVersions(m)
+	if err != nil {
+		c.warn("reading the version of "+h.Product()+"'s background server on "+where+" failed", fmt.Sprintf("magi doesn't move its sessions until it can (%v)", err))
+		c.unmoved[h.Name()] = true
+	}
+	for _, server := range servers {
+		if r.refuse(h.Product(), where, server) != nil {
+			c.warn(h.Product()+"'s background server "+server+" on "+where+" isn't a version magi was tested with", "magi doesn't move its sessions until it runs one that is")
+			c.unmoved[h.Name()] = true
+		}
+	}
+}
+
+func (c *checks) agent(r testedRange, m sh.Machine, where string, h harness.Harness, login *loginTab) {
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	defer cancel()
+	program := m.Program(h.Name())
+	v, err := harness.Version(h, m.With(ctx))
+	switch {
+	case h.UntestedFailsSetup() && !c.check(err, h.Name()+" at "+program+" on "+where, "call setup_machine again so it finds "+h.Name()+" there"):
+		return
+	case err != nil:
+		c.warn(h.Name()+" at "+program+" on "+where+" didn't say its version", fmt.Sprintf("magi still shows its sessions and delegates to it, but doesn't move them (%v)", err))
+		c.unmoved[h.Name()] = true
+	default:
+		c.tested(r, h, where, v)
+	}
+	if !c.unmoved[h.Name()] {
+		c.servers(r, h, m.With(ctx), where)
+	}
+	switch h {
+	case claude.H:
+		status, err := c.run(m, `"$1" auth status`, program)
+		c.login(where, string(status), err, login)
+	case codex.H:
+		if _, err := c.run(m, `"$1" login status`, program); err != nil {
+			c.warn("Codex on "+where+" isn't logged in ("+err.Error()+")", "a task delegated to Codex there fails until the user runs codex login there")
+		}
+	}
+}
+
+func doctorMachine(c *checks, versions testedVersions, m sh.Machine, name string, roots []string, login *loginTab) {
 	gitOut, gitErr := c.run(m, "git --version")
 	c.gitVersion(name, string(gitOut), gitErr)
 	_, err := c.run(m, "command -v tar >/dev/null")
 	c.check(err, "tar on "+name, "install tar there")
-	if v, err := c.run(m, `"$1" --version`, m.Claude()); c.check(err, "claude at "+m.Claude()+" on "+name, "call setup_machine again so it finds claude there") {
-		c.tested(versions, name, string(v))
-		status, err := c.run(m, `"$1" auth status`, m.Claude())
-		c.login(name, string(status), err, login)
+	agents := agentsOn(m)
+	if len(agents) == 0 {
+		c.fail("neither Claude Code nor Codex is installed on "+name, "only the user can install one there and log in; then call setup_machine again")
+	}
+	for _, h := range agents {
+		c.agent(versions[h.Name()], m, name, h, login)
 	}
 	for _, root := range roots {
 		_, err := c.run(m, `[ -d "$1" ]`, sh.ExpandHome(root, m.Home()))

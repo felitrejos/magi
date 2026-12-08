@@ -6,6 +6,7 @@ struct Machine: Decodable {
     let answering: Bool
     let heard: Date?
     let ssh: String?
+    let agents: [String]?
     let cores: Int
     let load: Double
     let memory: Space
@@ -63,24 +64,39 @@ struct Battery: Decodable {
 }
 
 struct Session: Decodable {
+    let harness: String?
+    let product: String?
     let id: String
     let title: String
     let folder: String
     let state: String
     let waitingOn: String?
     let since: Date?
+    let measured: Bool?
     let cpu: Int
     let memoryMB: Int
     let cpuHistory: [CPUReading]?
     let remoteControl: URL?
     let hostSession: String?
-    let entrypoint: String?
+    let refusal: String?
     let rex: RexBlock?
     let app: String?
     let tty: String?
 
     var folderName: String {
         URL(filePath: folder).lastPathComponent
+    }
+
+    var agent: Agent? {
+        Agent(rawValue: harness ?? "claude")
+    }
+
+    var agentName: String? {
+        product ?? agent?.name
+    }
+
+    var showsUsage: Bool {
+        measured != false
     }
 }
 
@@ -195,4 +211,28 @@ extension JSONEncoder {
         encoder.dateEncodingStrategy = .iso8601
         return encoder
     }()
+}
+
+enum Agent: String {
+    case claude, codex
+
+    var name: String {
+        switch self {
+        case .claude: "Claude Code"
+        case .codex: "Codex"
+        }
+    }
+
+    var app: String {
+        switch self {
+        case .claude: BundleID.claude
+        case .codex: BundleID.chatGPT
+        }
+    }
+}
+
+extension Collection<Machine> {
+    var runSeveralAgents: Bool {
+        Set(flatMap { ($0.agents ?? []) + $0.sessions.map { $0.harness ?? "claude" } }).count > 1
+    }
 }

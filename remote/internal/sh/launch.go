@@ -22,14 +22,14 @@ type Tab struct {
 }
 
 func WithLocalBin(command ...string) []string {
-	return append([]string{"sh", "-c", `PATH="$HOME/.local/bin:$PATH" exec "$@"`, "magi"}, command...)
+	return append([]string{"sh", "-c", `PATH=` + ProgramPath + ` exec "$@"`, "magi"}, command...)
 }
 
 type Rex struct {
 	Machine Machine
 }
 
-const rexScript = `PATH="$HOME/.local/bin:$PATH" exec rex "$@"`
+var rexScript = `PATH=` + ProgramPath + ` exec rex "$@"`
 
 func on(host string, args ...string) []string {
 	return append([]string{"--autostart=false", "-S", host}, args...)
@@ -183,7 +183,9 @@ type resumeRule struct {
 	Name string `json:"name"`
 }
 
-func (x Rex) ResumesClaude() (bool, error) {
+// Resumes reports whether Rex has a resume rule in force for agent, such as
+// "claude" or "codex", so the agent's sessions come back after Rex restarts.
+func (x Rex) Resumes(agent string) (bool, error) {
 	out, err := x.run("--autostart=false", "config", "check", "--json")
 	var r struct {
 		Rules []resumeRule `json:"resume_rules"`
@@ -191,7 +193,7 @@ func (x Rex) ResumesClaude() (bool, error) {
 	if jsonErr := json.Unmarshal(out, &r); jsonErr != nil {
 		return false, cmp.Or(err, jsonErr)
 	}
-	return slices.ContainsFunc(r.Rules, func(rule resumeRule) bool { return rule.Name == "claude" }), nil
+	return slices.ContainsFunc(r.Rules, func(rule resumeRule) bool { return rule.Name == agent }), nil
 }
 
 type Ports struct {
@@ -214,14 +216,16 @@ func (p Ports) Complete() bool {
 	return p.Status == "ok" && !p.Truncated
 }
 
-func (p Ports) Listening() map[int]string {
-	claude := map[int]bool{}
+// Listening maps each TCP port in p to the address it listens on, leaving
+// out the ports of processes agent says are a coding agent itself.
+func (p Ports) Listening(agent func(argv0, script string) bool) map[int]string {
+	agents := map[int]bool{}
 	for _, process := range p.Processes {
-		claude[process.PID] = filepath.Base(process.Argv0) == "claude" || strings.Contains(process.Script, "/@anthropic-ai/claude-code/")
+		agents[process.PID] = agent(process.Argv0, process.Script)
 	}
 	listening := map[int]string{}
 	for _, port := range p.Ports {
-		if port.Protocol != "tcp" || claude[port.PID] {
+		if port.Protocol != "tcp" || agents[port.PID] {
 			continue
 		}
 		switch address := port.Address; {
@@ -347,7 +351,9 @@ func (x Rex) Install(dest, label string) error {
 	return err
 }
 
-func (x Rex) SetUpClaude() error {
-	_, err := x.run("skill", "setup", "--agent", "claude")
+// SetUpSkill installs Rex's skill and hook for agent, such as "claude" or
+// "codex".
+func (x Rex) SetUpSkill(agent string) error {
+	_, err := x.run("skill", "setup", "--agent", agent)
 	return err
 }

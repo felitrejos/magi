@@ -172,7 +172,7 @@ func inspect(m sh.Machine, cwd string, secretPatterns, exclude []string, outermo
 
 func gitlinks(m sh.Machine, repo string) ([]string, error) {
 	out, err := sh.Run(m, gitlinksScript, repo)
-	return splitNull(out), err
+	return sh.SplitNull(out), err
 }
 
 func findSecrets(m sh.Machine, root string, patterns, exclude, submodules []string) ([]string, error) {
@@ -203,7 +203,7 @@ func findSecrets(m sh.Machine, root string, patterns, exclude, submodules []stri
 		return nil, err
 	}
 	var secrets []string
-	for _, p := range splitNull(out) {
+	for _, p := range sh.SplitNull(out) {
 		secrets = append(secrets, strings.TrimPrefix(p, "./"))
 	}
 	slices.Sort(secrets)
@@ -243,7 +243,7 @@ func ensureSubmodule(m sh.Machine, repo string, sub Workspace) error {
 	if err != nil || len(out) == 0 {
 		return err
 	}
-	for _, entry := range splitNull(out) {
+	for _, entry := range sh.SplitNull(out) {
 		if _, path, _ := strings.Cut(entry, "\n"); path == sub.Subpath {
 			_, err := sh.Run(m, `cd -- "$1" && git submodule init --quiet -- "$2"`, repo, sub.Subpath)
 			return err
@@ -260,7 +260,7 @@ func seedLFS(from, to sh.Machine, ws Workspace, repo string) error {
 	if err != nil {
 		return err
 	}
-	answer := splitNull(out)
+	answer := sh.SplitNull(out)
 	if len(answer) < 2 {
 		return nil
 	}

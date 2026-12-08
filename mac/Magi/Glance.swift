@@ -42,7 +42,8 @@ struct Glance: Equatable {
 
 extension Glance {
     @MainActor init(store: Store) {
-        self.init(waiting: Dictionary(uniqueKeysWithValues: store.rows.filter { $0.session.state == "waiting" }.map { ($0.id, Waiting(row: $0)) }), answering: store.answering, hasMachines: !store.machines.isEmpty, moves: store.announcements)
+        let several = store.showsAgents
+        self.init(waiting: Dictionary(uniqueKeysWithValues: store.rows.filter { $0.session.state == "waiting" }.map { ($0.id, Waiting(row: $0, among: several)) }), answering: store.answering, hasMachines: !store.machines.isEmpty, moves: store.announcements)
     }
 }
 
@@ -50,6 +51,7 @@ struct Waiting: Equatable {
     let title: String
     let machine: String
     let folder: String
+    let agent: String?
     let on: String?
     let host: Host?
 
@@ -60,7 +62,7 @@ struct Waiting: Equatable {
     @MainActor func content() throws -> UNNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = title
-        content.subtitle = "\(machine) \u{00B7} \(folder)"
+        content.subtitle = [machine, folder, agent].compactMap(\.self).joined(separator: " \u{00B7} ")
         content.body = on ?? "Waiting on you."
         if let host {
             content.attachments = [try UNNotificationAttachment(identifier: host.name, url: host.iconFile())]
@@ -70,7 +72,9 @@ struct Waiting: Equatable {
 }
 
 extension Waiting {
-    @MainActor init(row: Row) {
-        self.init(title: row.session.title, machine: row.machine, folder: row.session.folderName, on: row.session.waitingOn, host: row.route?.host)
+    @MainActor init(row: Row, among several: Bool) {
+        let route = row.route
+        let inItsApp = row.session.agent.map { route?.host == .app($0.app) } ?? false
+        self.init(title: row.session.title, machine: row.machine, folder: row.session.folderName, agent: several && !inItsApp ? row.session.agentName : nil, on: row.session.waitingOn, host: route?.host)
     }
 }

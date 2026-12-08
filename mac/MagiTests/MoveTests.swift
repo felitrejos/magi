@@ -7,7 +7,7 @@ struct MoveTests {
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let blog = "d3bd1577-d46f-4993-9dc0-58bb9f12635e"
     let notes = "4a7c9e1b-3d5f-4a2c-8e6b-0d2f4a6c8e1b"
-    let list = Copy(git: true, branch: "drafts", changed: 3, files: nil, untracked: ["notes/idea.md"], leftOut: ["build/out.o"], size: 48211, secrets: [".env"], lfs: 2)
+    let list = Copy(git: true, branch: "drafts", changed: 3, files: nil, untracked: ["notes/idea.md"], leftOut: ["build/out.o"], size: 48211, secrets: [".env"], lfs: 2, memory: nil)
     let digest = "3f9a0c6e1d2b4a58e7c1f0d93b6a2e4c5d8f7a1b0c9e2d3f4a5b6c7d8e9f0a1b"
 
     var requests: URL {
@@ -19,16 +19,18 @@ struct MoveTests {
         #expect(moves.map(\.stage) == [.checking, .cancelled, .confirm(list, digest: digest, changed: false), .waiting, .queued, .moving("sync"), .interrupted("magi's watcher restarted during the move; magi settles it on its own"), .moved, .failed("the request is too old")])
         #expect(moves.map(\.finished) == [false, true, true, false, false, false, false, true, true])
         let changed = try JSONDecoder.magi.decode(MoveEntry.self, from: Data(#"{"request":"r","session":"s","from":"a","to":"b","state":"confirm","list":{"git":false,"files":4,"size":10},"digest":"\#(digest)","error":"what goes changed since the user's yes"}"#.utf8))
-        #expect(changed.stage == .confirm(Copy(git: false, branch: nil, changed: nil, files: 4, untracked: nil, leftOut: nil, size: 10, secrets: nil, lfs: nil), digest: digest, changed: true))
+        #expect(changed.stage == .confirm(Copy(git: false, branch: nil, changed: nil, files: 4, untracked: nil, leftOut: nil, size: 10, secrets: nil, lfs: nil, memory: nil), digest: digest, changed: true))
         #expect(throws: DecodingError.self) { try JSONDecoder.magi.decode(MoveEntry.self, from: Data(#"{"request":"r","session":"s","from":"a","to":"b","state":"teleported"}"#.utf8)) }
     }
 
-    @Test func listsWhatGoesAcrossAsTheWatcherDescribesIt() {
+    @Test func listsWhatGoesAcrossAsTheWatcherDescribesIt() throws {
         #expect(list.lines == ["Branch drafts, its commits and 3 changed files", "Files Git doesn't track yet: notes/idea.md", "Changed and new files, up to 48 kB", "Left out by magi's exclude setting: build/out.o", "Secret files that go across: .env", "2 files through Git LFS", "The conversation and its project memory"])
-        let detached = Copy(git: true, branch: nil, changed: 1, files: nil, untracked: ["a", "b", "c", "d", "e", "f", "g"], leftOut: nil, size: 0, secrets: nil, lfs: nil)
+        let detached = Copy(git: true, branch: nil, changed: 1, files: nil, untracked: ["a", "b", "c", "d", "e", "f", "g"], leftOut: nil, size: 0, secrets: nil, lfs: nil, memory: nil)
         #expect(detached.lines == ["The current commit (no branch), its commits and 1 changed file", "Files Git doesn't track yet: a, b, c, d, e, and 2 more", "The conversation and its project memory"])
-        let folder = Copy(git: false, branch: nil, changed: nil, files: 1, untracked: nil, leftOut: nil, size: 10, secrets: ["key.pem"], lfs: nil)
+        let folder = Copy(git: false, branch: nil, changed: nil, files: 1, untracked: nil, leftOut: nil, size: 10, secrets: ["key.pem"], lfs: nil, memory: nil)
         #expect(folder.lines == ["The folder, 1 file (10 bytes)", "Secret files that go across: key.pem", "The conversation and its project memory"])
+        let thread = try JSONDecoder.magi.decode(Copy.self, from: Data(#"{"git":false,"files":1,"size":10,"memory":false}"#.utf8))
+        #expect(thread.lines == ["The folder, 1 file (10 bytes)", "The conversation"])
     }
 
     @Test func namesEachStepOfAMoveInWords() {
@@ -37,31 +39,36 @@ struct MoveTests {
     }
 
     @Test func refusesEveryMoveTheWatcherWouldRefuse() {
-        func row(_ machine: String = "laptop", state: String = "idle", entrypoint: String? = "cli") -> Row {
-            Row(machine: machine, remote: nil, session: session("s", state: state, entrypoint: entrypoint))
+        func row(_ machine: String = "laptop", state: String = "idle", refusal: String? = nil, harness: String = "claude", product: String = "Claude Code") -> Row {
+            Row(machine: machine, remote: nil, session: session("s", state: state, harness: harness, product: product, refusal: refusal))
         }
         let all: Set = ["laptop", "homelab", "box"]
-        #expect(row().refusal(to: "homelab", here: "laptop", answering: all) == nil)
-        #expect(row("homelab").refusal(to: "laptop", here: "laptop", answering: all) == nil)
-        #expect(row().refusal(to: "laptop", here: "laptop", answering: all) == .alreadyHere)
-        #expect(row("homelab").refusal(to: "box", here: "laptop", answering: all) == nil)
-        #expect(row("homelab").refusal(to: "box", here: "laptop", answering: ["homelab", "box"]) == .notAnswering("laptop"))
-        #expect(row().refusal(to: "homelab", here: "laptop", answering: ["laptop"]) == .notAnswering("homelab"))
-        #expect(row().refusal(to: "homelab", here: "laptop", answering: ["homelab"]) == .notAnswering("laptop"))
-        #expect(row(state: "waiting").refusal(to: "homelab", here: "laptop", answering: all) == .waiting)
-        #expect(row(entrypoint: "claude-desktop").refusal(to: "homelab", here: "laptop", answering: all) == .notCLI)
-        #expect(row(entrypoint: "sdk-cli").refusal(to: "homelab", here: "laptop", answering: all) == .notCLI)
-        #expect(row(entrypoint: nil).refusal(to: "homelab", here: "laptop", answering: all) == .notCLI)
-        #expect(row(state: "waiting", entrypoint: nil).refusal(to: "laptop", here: "laptop", answering: all) == .alreadyHere)
+        #expect(row().refusal(to: "homelab", here: "laptop", answering: all, agents: [:]) == nil)
+        #expect(row("homelab").refusal(to: "laptop", here: "laptop", answering: all, agents: [:]) == nil)
+        #expect(row().refusal(to: "laptop", here: "laptop", answering: all, agents: [:]) == .alreadyHere)
+        #expect(row("homelab").refusal(to: "box", here: "laptop", answering: all, agents: [:]) == nil)
+        #expect(row("homelab").refusal(to: "box", here: "laptop", answering: ["homelab", "box"], agents: [:]) == .notAnswering("laptop"))
+        #expect(row().refusal(to: "homelab", here: "laptop", answering: ["laptop"], agents: [:]) == .notAnswering("homelab"))
+        #expect(row().refusal(to: "homelab", here: "laptop", answering: ["homelab"], agents: [:]) == .notAnswering("laptop"))
+        #expect(row(state: "waiting").refusal(to: "homelab", here: "laptop", answering: all, agents: [:]) == .waiting)
+        #expect(row(refusal: "it runs in the app").refusal(to: "homelab", here: "laptop", answering: all, agents: [:]) == .cannot("it runs in the app"))
+        #expect(row(state: "waiting", refusal: "it runs in the app").refusal(to: "laptop", here: "laptop", answering: all, agents: [:]) == .alreadyHere)
+        let codex = row(harness: "codex", product: "Codex")
+        #expect(codex.refusal(to: "homelab", here: "laptop", answering: all, agents: ["homelab": ["claude"]]) == .cannot("homelab doesn't have Codex"))
+        #expect(codex.refusal(to: "homelab", here: "laptop", answering: all, agents: ["laptop": ["claude"], "homelab": ["codex"]]) == .cannot("laptop doesn't have Codex"))
+        #expect(row().refusal(to: "homelab", here: "laptop", answering: all, agents: ["homelab": ["codex"]]) == .cannot("homelab doesn't have Claude Code"))
+        #expect(codex.refusal(to: "homelab", here: "laptop", answering: all, agents: ["laptop": ["codex"], "homelab": ["claude", "codex"]]) == nil)
+        #expect(codex.refusal(to: "homelab", here: "laptop", answering: all, agents: [:]) == nil)
     }
 
     @Test func offersEveryOtherMachineWithTheReasonItRefuses() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
         let store = try await twoMachines()
         try publish(live(ssh: "box", answering: false, sessions: []), as: "box", in: home)
-        await until { store.machines.count == 3 }
+        try publish(live(ssh: "studio", agents: ["codex"], sessions: []), as: "studio", in: home)
+        await until { store.machines.count == 4 }
         let targets = try store.targets(row(store))
-        #expect(Dictionary(uniqueKeysWithValues: targets.map { ($0.name, $0.refusal) }) == ["homelab": nil, "box": .notAnswering("box")])
+        #expect(Dictionary(uniqueKeysWithValues: targets.map { ($0.name, $0.refusal) }) == ["homelab": nil, "box": .notAnswering("box"), "studio": .cannot("studio doesn't have Claude Code")])
     }
 
     @Test func writesAPreviewRequestTheWatcherAccepts() async throws {
@@ -319,15 +326,17 @@ struct MoveTests {
     }
 
     private var blogSession: [String: Any] {
-        ["id": blog, "title": "Blog drafts", "folder": "/Users/sam/code/blog", "state": "busy", "entrypoint": "cli", "cpu": 5, "memoryMB": 533]
+        ["harness": "claude", "product": "Claude Code", "id": blog, "title": "Blog drafts", "folder": "/Users/sam/code/blog", "state": "busy", "entrypoint": "cli", "cpu": 5, "memoryMB": 533]
     }
 
     private var notesSession: [String: Any] {
         ["id": notes, "title": "Notes", "folder": "/Users/sam/notes", "state": "idle", "entrypoint": "cli", "cpu": 0, "memoryMB": 120]
     }
 
-    private func live(ssh: String = "", answering: Bool = true, sessions: [[String: Any]]) throws -> Data {
-        try JSONSerialization.data(withJSONObject: ["answering": answering, "heard": Date.now.formatted(.iso8601), "ssh": ssh, "cores": 8, "load": 1, "memory": ["usedMB": 1, "totalMB": 2], "disk": ["usedMB": 1, "totalMB": 2], "sessions": sessions])
+    private func live(ssh: String = "", answering: Bool = true, agents: [String]? = nil, sessions: [[String: Any]]) throws -> Data {
+        var machine: [String: Any] = ["answering": answering, "heard": Date.now.formatted(.iso8601), "ssh": ssh, "cores": 8, "load": 1, "memory": ["usedMB": 1, "totalMB": 2], "disk": ["usedMB": 1, "totalMB": 2], "sessions": sessions]
+        machine["agents"] = agents
+        return try JSONSerialization.data(withJSONObject: machine)
     }
 
     private func twoMachines(sessions: [[String: Any]]? = nil, homelab: [[String: Any]] = [], patience: Duration = .seconds(130)) async throws -> Store {

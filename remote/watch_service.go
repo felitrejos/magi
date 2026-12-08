@@ -136,6 +136,20 @@ func uninstall() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		return "", err
+	}
+	var notes []string
+	for _, c := range agentsOn(local) {
+		note, err := c.Uninstall(local)
+		if err != nil {
+			note = fmt.Sprintf("Removing magi from %s failed, so the user removes it there: %s.", c.Product(), strings.TrimSuffix(flatten(err.Error()), "."))
+		}
+		if note = strings.TrimSpace(note); note != "" {
+			notes = append(notes, note)
+		}
+	}
 	if runtime.GOOS == "darwin" {
 		exec.Command("launchctl", "bootout", launchdDomain()+"/"+watchService).Run()
 	} else {
@@ -153,10 +167,6 @@ func uninstall() (string, error) {
 			return "", err
 		}
 	}
-	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		return "", err
-	}
 	if err := stopAgents(local); err != nil {
 		return "", err
 	}
@@ -166,5 +176,9 @@ func uninstall() (string, error) {
 	if err := os.RemoveAll(bin); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("Stopped magi watch, removed its service %s and magi's downloaded binaries in %s. magi's config and its records in ~/.magi are kept. To finish, the user uninstalls the magi plugin in Claude Code with /plugin; until then the plugin downloads magi again the next time it runs.\n", path, bin), nil
+	text := fmt.Sprintf("Stopped magi watch, removed its service %s and magi's downloaded binaries in %s. magi's config and its records in ~/.magi are kept.", path, bin)
+	for _, note := range notes {
+		text += " " + note
+	}
+	return text + "\n", nil
 }

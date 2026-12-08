@@ -611,34 +611,35 @@ struct SparkDescriptor: AXChartDescriptorRepresentable {
 }
 
 struct Usage: View {
-    let session: Session
+    private static let spark: CGFloat = 44
+    private static let figures: CGFloat = 56
+    private static let gap: CGFloat = 8
+    static let width = spark + gap + figures
+
+    let cpu: Int
+    let memoryMB: Int
+    let history: [CPUReading]?
     let now: Date
 
     private var points: [Point] {
-        (session.cpuHistory ?? []).map { Point(at: Date(timeIntervalSince1970: $0.at), value: Double($0.cpu)) }
+        (history ?? []).map { Point(at: Date(timeIntervalSince1970: $0.at), value: Double($0.cpu)) }
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Self.gap) {
             Spark(points: points, domain: 0...max(100, points.map(\.value).max() ?? 0), color: Color(nsColor: .secondaryLabelColor), now: now)
-                .frame(width: 44, height: 16)
+                .frame(width: Self.spark, height: 16)
             VStack(alignment: .trailing, spacing: 0) {
-                Text("\(session.cpu)%")
+                Text("\(cpu)%")
                     .contentTransition(.opacity)
-                    .animation(.easeOut(duration: 0.2), value: session.cpu)
-                Text(session.memory)
+                    .animation(.easeOut(duration: 0.2), value: cpu)
+                Text(amount(megabytes: memoryMB))
                     .foregroundStyle(.secondary)
             }
             .font(.subheadline)
             .monospacedDigit()
-            .frame(width: 56, alignment: .trailing)
+            .frame(width: Self.figures, alignment: .trailing)
         }
-    }
-}
-
-extension Session {
-    var memory: String {
-        amount(megabytes: memoryMB)
     }
 }
 

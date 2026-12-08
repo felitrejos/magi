@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -127,6 +129,37 @@ func TestEveryHandoffStepFitsInsideTheHooksTimeLimit(t *testing.T) {
 	}
 }
 
+func TestRetiringKeepsTheMoveRecordedWhenTheHistoryIsGone(t *testing.T) {
+	for name, retireGone := range map[string]func(f *fixture, id, history, journal string) error{
+		"by the retirer": func(f *fixture, id, history, journal string) error {
+			return retireCommand([]string{strconv.Itoa(sleeping(t)), "0s", "laptop", id, history, "", journal, "claude"})
+		},
+		"at once": func(f *fixture, id, history, journal string) error {
+			_, err := retire(claude.H, f.machine(), "laptop", harness.Found{ID: id, History: history}, 0)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			id := "0f0f0f0f-1111-2222-3333-999999999995"
+			f.write(filepath.Join(f.home, ".magi", "tabs"), id, "session:01\nwindow:01\nfalse\n")
+			journal, err := movePath(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.write(filepath.Dir(journal), filepath.Base(journal), "{}")
+			if err := retireGone(f, id, filepath.Join(f.home, "gone.jsonl"), journal); err == nil {
+				t.Fatal("retiring a session whose history is gone succeeded")
+			}
+			for _, kept := range []string{journal, filepath.Join(f.home, ".magi", "tabs", id)} {
+				if _, err := os.Stat(kept); err != nil {
+					t.Errorf("%s went: %v", kept, err)
+				}
+			}
+		})
+	}
+}
+
 func TestRetireFindsRexInLocalBin(t *testing.T) {
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-999999999994"
@@ -138,7 +171,7 @@ func TestRetireFindsRexInLocalBin(t *testing.T) {
 	}
 	transcript := filepath.Join(f.home, "s.jsonl")
 	f.write(f.home, "s.jsonl", "{}")
-	if _, err := retire(f.machine(), "laptop", id, transcript, 0); err != nil {
+	if _, err := retire(claude.H, f.machine(), "laptop", harness.Found{ID: id, History: transcript}, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.read(f.home, "rex-called"); !strings.Contains(got, `do - --args {"op":"discard","session":"session:01","window":"window:01","created":false}`) {
@@ -167,7 +200,7 @@ func TestRetireClosesTheRecordedTabWhenItsSessionBlockClosesFirst(t *testing.T) 
 	pid := block.PID
 	transcript := filepath.Join(f.home, "s.jsonl")
 	f.write(f.home, "s.jsonl", "{}")
-	if _, err := retire(f.machine(), "laptop", id, transcript, pid); err != nil {
+	if _, err := retire(claude.H, f.machine(), "laptop", harness.Found{ID: id, History: transcript}, pid); err != nil {
 		t.Fatal(err)
 	}
 	if !waitForFile(t, transcript+".handed-off-to-laptop", 10*time.Second) {
@@ -188,7 +221,7 @@ func TestAfterAHandoffTheRexBlockTheSessionRanInCloses(t *testing.T) {
 	transcript := filepath.Join(f.home, "session.jsonl")
 	f.write(f.home, "session.jsonl", "{}\n")
 	t.Setenv("REX_BLOCK", block)
-	if _, err := retire(f.machine(), "server", "0f0f0f0f-1111-2222-3333-555555555556", transcript, original); err != nil {
+	if _, err := retire(claude.H, f.machine(), "server", harness.Found{ID: "0f0f0f0f-1111-2222-3333-555555555556", History: transcript}, original); err != nil {
 		t.Fatal(err)
 	}
 	if !waitForFile(t, transcript+".handed-off-to-server", 10*time.Second) {

@@ -240,7 +240,7 @@ func (w *follower) look() error {
 }
 
 func (w *follower) saw(block string, ports sh.Ports) {
-	listening := ports.Listening()
+	listening := ports.Listening(isAgent)
 	if !ports.Complete() {
 		maps.Insert(listening, maps.All(w.detected[block]))
 	}

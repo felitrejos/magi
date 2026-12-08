@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -447,7 +448,7 @@ func TestARestartedWatcherKeepsWhatTheLiveFileSaysUntilItHearsStats(t *testing.T
 	}
 	f.write(f.home, "ssh-down", "")
 	restarted.follow("")
-	kept.SSH, kept.Answering, kept.Sessions = "me@server", false, []liveEntry{}
+	kept.SSH, kept.Answering, kept.Sessions, kept.Agents = "me@server", false, []liveEntry{}, []string{"claude"}
 	if live := readLive(t, "server"); !reflect.DeepEqual(live, kept) || fmt.Sprint(restarted.cpu) != fmt.Sprint(w.cpu) {
 		t.Errorf("a restarted watcher that never connected wrote %+v with CPU %+v, want %+v with %+v", live, restarted.cpu, kept, w.cpu)
 	}
@@ -470,6 +471,66 @@ func TestASessionInTwoProcessesIsOneEntryWithTheLatestState(t *testing.T) {
 	live := readLive(t, "server")
 	if len(live.Sessions) != 1 || live.Sessions[0].State != "busy" || live.Sessions[0].MemoryMB != 200 || fmt.Sprint(live.Sessions[0].CPUHistory) != fmt.Sprint([]cpuReading{{At: start.Unix() + 30, CPU: 10}}) {
 		t.Errorf("live sessions = %+v, want one busy entry with only its own process's CPU", live.Sessions)
+	}
+}
+
+func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
+	f := newFixture(t)
+	claudeID := "0f0f0f0f-1111-2222-3333-555555555562"
+	pid := f.sleeper()
+	f.claudeSession(f.home, pid, claudeID, "/srv/api", `"status":"idle","kind":"interactive","entrypoint":"cli"`)
+	codexID := "01a24d85-2721-7c92-886e-359cffbaaa49"
+	f.codexThread(f.home, codexID, "/srv/shop", true)
+	w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
+	sessionsOnce(t, f.machine(), w)
+	w.hear(fmt.Sprintf("stats 10 1 100 200 300 400 0 0 1794928938 %d:1:50 proc=7:3:2:0:make", pid), time.Now().Add(30*time.Second))
+	live := readLive(t, "box")
+	got := map[string]liveEntry{}
+	for _, s := range live.Sessions {
+		got[s.ID] = s
+	}
+	if s := got[claudeID]; s.Harness != "claude" || s.Product != "Claude Code" || s.Folder != "/srv/api" || s.State != "idle" || s.Refusal != "" || !s.Measured {
+		t.Errorf("the Claude session reads as %+v", s)
+	}
+	if s := got[codexID]; s.Harness != "codex" || s.Product != "Codex" || s.Folder != "/srv/shop" || s.State != "busy" || s.Refusal != "" || s.Measured {
+		t.Errorf("the Codex session reads as %+v", s)
+	}
+	if len(got) != 2 {
+		t.Errorf("the live file lists %d sessions, want 2", len(got))
+	}
+	if live.Top == nil || len(live.Top.CPU) != 1 || live.Top.CPU[0].Session != "" {
+		t.Errorf("a process outside every session reads as %+v", live.Top)
+	}
+	path, err := livePath("box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw struct{ Sessions []map[string]json.RawMessage }
+	if err := store.ReadJSON(path, &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range raw.Sessions {
+		for _, key := range []string{"id", "title", "folder", "state", "cpu", "memoryMB"} {
+			if _, ok := s[key]; !ok {
+				t.Errorf("session %s has no %q, which app 2.0.0 needs to read the file", s["id"], key)
+			}
+		}
+	}
+}
+
+func TestAWatcherOnAMachineWithOnlyCodexListsItsThreadsAndLogsNoError(t *testing.T) {
+	f := newFixture(t)
+	if err := os.Remove(filepath.Join(f.home, "bin", "claude")); err != nil {
+		t.Fatal(err)
+	}
+	codexID := "01a24d85-2721-7c92-886e-359cffbaaa49"
+	f.codexThread(f.home, codexID, "/srv/shop", true)
+	var logged strings.Builder
+	w := newWatcher("box", "", nil, log.New(&logged, "", 0), "")
+	sessionsOnce(t, f.machine(), w)
+	live := readLive(t, "box")
+	if len(live.Sessions) != 1 || live.Sessions[0].ID != codexID || logged.Len() > 0 {
+		t.Errorf("the live file lists %+v, and the watcher logged:\n%s", live.Sessions, logged.String())
 	}
 }
 
@@ -518,10 +579,16 @@ func TestWatchMarksAMachineThatStopsAnswering(t *testing.T) {
 	}
 }
 
-func TestStoppingTheWatcherMarksEveryMachineAsNotAnswering(t *testing.T) {
+func TestTheWatcherForgetsRenamedMachinesAndMarksEveryMachineAsNotAnsweringWhenItStops(t *testing.T) {
 	f := newFixture(t)
-	f.serverHome()
+	server := f.serverHome()
 	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
+	old, _ := livePath("old-name")
+	f.write(filepath.Dir(old), filepath.Base(old), `{"answering":true}`)
+	watchers := filepath.Join(server, ".magi", "watchers")
+	f.write(watchers, "old-mac", `{}`)
+	week := time.Now().Add(-8 * 24 * time.Hour)
+	os.Chtimes(filepath.Join(watchers, "old-mac"), week, week)
 	cmd := exec.Command(os.Args[0])
 	cmd.Env = append(os.Environ(), "MAGI_TEST_RUN=watch")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -532,6 +599,12 @@ func TestStoppingTheWatcherMarksEveryMachineAsNotAnswering(t *testing.T) {
 	names := []string{f.machine().Name(), "server"}
 	if !eventually(15*time.Second, func() bool { return readLive(t, names[0]).Answering && readLive(t, names[1]).Answering }) {
 		t.Fatal("the machines were never marked as answering")
+	}
+	if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the live file of a machine no longer configured is still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(watchers, "old-mac")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a watcher record unrefreshed for a week is still there: %v", err)
 	}
 	loops := descendants(cmd.Process.Pid)
 	t.Cleanup(func() {
@@ -563,11 +636,21 @@ func TestTheLiveFileSaysHowToOpenASession(t *testing.T) {
 	if s := live.Sessions[0]; s.RemoteControl != "https://claude.ai/code/session_42" || s.Rex == nil || *s.Rex != (rex{Block: "block:01a2"}) || live.SSH != "me@server" {
 		t.Errorf("the session opens through %q and Rex %+v, the machine over ssh %q", s.RemoteControl, s.Rex, live.SSH)
 	}
+	if !slices.Equal(live.Agents, []string{"claude"}) {
+		t.Errorf("the machine runs agents %q, want the one its config names", live.Agents)
+	}
 }
 
 func sessionsOnce(t *testing.T, m sh.Machine, w *watcher) []string {
 	t.Helper()
-	cmd := m.Command(watchScript, "", "claude")
+	heard := watchUntil(t, m, w, "sessions")
+	w.hear("stats 10 1 100 200 300 400 0 0 1794928938", time.Now())
+	return heard
+}
+
+func watchUntil(t *testing.T, m sh.Machine, w *watcher, last string) []string {
+	t.Helper()
+	cmd := m.Command(watchScript, "", m.Program(claude.H.Name()))
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -580,12 +663,11 @@ func sessionsOnce(t *testing.T, m sh.Machine, w *watcher) []string {
 	for lines := bufio.NewScanner(stdout); lines.Scan(); {
 		heard = append(heard, lines.Text())
 		w.hear(lines.Text(), time.Now())
-		if lines.Text() == "sessions" {
-			w.hear("stats 10 1 100 200 300 400 0 0 1794928938", time.Now())
+		if strings.HasPrefix(lines.Text(), last) {
 			return heard
 		}
 	}
-	t.Fatal("the watcher never reported its sessions")
+	t.Fatalf("the watcher never said %q", last)
 	return nil
 }
 
@@ -602,6 +684,9 @@ func TestAMacSessionSaysWhichAppAndTerminalItRunsIn(t *testing.T) {
 	f := newFixture(t)
 	others := "900 901 910 911 912 955"
 	desktop, ghostty, alone := f.sleeper(others), f.sleeper(others), f.sleeper(others)
+	codexID := "01a24d85-2721-7c92-886e-359cffbaaa7f"
+	f.codexTurnEnded(f.codexThread(f.home, codexID, "/srv/shop", false))
+	codexTUI := f.codexInItsOwnProcess(f.home, codexID, "", false)
 	for pid, fields := range map[int]string{
 		desktop: `"entrypoint":"claude-desktop","hostSessionId":"local_7cbf"`,
 		ghostty: `"entrypoint":"cli","hostSessionId":"local_none"`,
@@ -609,14 +694,14 @@ func TestAMacSessionSaysWhichAppAndTerminalItRunsIn(t *testing.T) {
 	} {
 		f.register(f.home, pid, fmt.Sprintf(`"sessionId":"0f0f0f0f-1111-2222-3333-%012d","cwd":"/srv","status":"idle",%s`, pid, fields))
 	}
-	f.write(f.home, "ps-table", fmt.Sprintf("%d 900 ??\n900 901 ??\n901 1 ??\n%d 910 ttys004\n910 911 ttys004\n911 912 ttys004\n912 1 ??\n%d 955 ttys010\n955 1 ??\n", desktop, ghostty, alone))
-	f.write(f.home, "ps-comm", "900 /Applications/Claude.app/Contents/Helpers/disclaimer\n901 /Applications/Claude.app/Contents/MacOS/Claude\n910 -zsh\n911 login\n912 /Users/sam/Sam's Apps/Ghostty.app/Contents/MacOS/ghostty\n955 -zsh\n")
+	f.write(f.home, "ps-table", fmt.Sprintf("%d 900 ??\n900 901 ??\n901 1 ??\n%d 910 ttys004\n910 911 ttys004\n911 912 ttys004\n912 1 ??\n%d 955 ttys010\n955 1 ??\n%d 956 ttys011\n956 1 ??\n", desktop, ghostty, alone, codexTUI.pid))
+	f.write(f.home, "ps-comm", "900 /Applications/Claude.app/Contents/Helpers/disclaimer\n901 /Applications/Claude.app/Contents/MacOS/Claude\n910 -zsh\n911 login\n912 /Users/sam/Sam's Apps/Ghostty.app/Contents/MacOS/ghostty\n955 -zsh\n956 -zsh\n")
 	f.tool("uname", "#!/bin/sh\necho Darwin\n")
 	f.tool("ps", `#!/bin/sh
 case "$*" in
 "-A -o pid= -o ppid= -o tty=") cat "$HOME/ps-table" ;;
 "-o pid= -o comm= -p "*) awk -v want=",$6," 'index(want, "," $1 ",")' "$HOME/ps-comm" ;;
-"-o pid= -o stat= -p "*) PATH=${PATH#*:} exec ps "$@" ;;
+*) PATH=${PATH#*:} exec ps "$@" ;;
 esac
 `)
 	f.tool("plutil", `#!/bin/sh
@@ -629,14 +714,20 @@ esac
 	sessionsOnce(t, f.machine(), w)
 	got := map[int]string{}
 	for _, s := range readLive(t, "mac").Sessions {
+		if s.ID == codexID {
+			if s.TTY != "/dev/ttys011" || s.Rex != nil {
+				t.Errorf("the Codex thread outside Rex runs in terminal %q, Rex %v, want its process's terminal", s.TTY, s.Rex)
+			}
+			continue
+		}
 		var pid int
 		fmt.Sscanf(s.ID[len(s.ID)-12:], "%d", &pid)
-		got[pid] = fmt.Sprintf("%s|%s|%s|%s|%v", s.Entrypoint, s.HostSession, s.TTY, s.App, s.Rex)
+		got[pid] = fmt.Sprintf("%s|%s|%s|%s|%v|%s", s.Entrypoint, s.HostSession, s.TTY, s.App, s.Rex, s.Refusal)
 	}
 	want := map[int]string{
-		desktop: "claude-desktop|local_7cbf||com.anthropic.claudefordesktop|<nil>",
-		ghostty: "cli||/dev/ttys004|com.mitchellh.ghostty|<nil>",
-		alone:   "cli||/dev/ttys010||<nil>",
+		desktop: "claude-desktop|local_7cbf||com.anthropic.claudefordesktop|<nil>|it isn't a terminal claude session",
+		ghostty: "cli||/dev/ttys004|com.mitchellh.ghostty|<nil>|",
+		alone:   "cli||/dev/ttys010||<nil>|",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("sessions run in %v, want %v", got, want)
@@ -671,6 +762,68 @@ func TestASessionInRexSaysTheBlockItsHookRecorded(t *testing.T) {
 				t.Errorf("the watcher asked rex %q", calls)
 			}
 		})
+	}
+}
+
+func TestAMovedCodexThreadSaysTheRexBlockOfTheTabMagiOpenedForIt(t *testing.T) {
+	f := newFixture(t)
+	m := f.machine()
+	moved, older := "01a24d85-2721-7c92-886e-359cffbaaa52", "01a24d85-2721-7c92-886e-359cffbaaa53"
+	for _, id := range []string{moved, older} {
+		f.codexThread(f.home, id, "/srv/shop", true)
+	}
+	if err := recordTab(m, moved, sh.Tab{Session: "session:01", Window: "window:01", Block: "block:01c3"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordTab(m, older, sh.Tab{Session: "session:01", Window: "window:02", Block: "block:01c4"}); err != nil {
+		t.Fatal(err)
+	}
+	f.write(filepath.Join(f.home, ".magi", "tabs"), older, "session:01\nwindow:05\nfalse\n")
+	sessionsOnce(t, m, newWatcher("box", "", nil, log.New(io.Discard, "", 0), ""))
+	got := map[string]rex{}
+	for _, s := range readLive(t, "box").Sessions {
+		if s.Rex != nil {
+			got[s.ID] = *s.Rex
+		}
+	}
+	if want := map[string]rex{moved: {Block: "block:01c3"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("threads run in Rex %v, want %v", got, want)
+	}
+	if calls := f.read(f.rexState(), "calls"); calls != "<missing>" {
+		t.Errorf("the watcher asked rex %q", calls)
+	}
+}
+
+func TestACodexThreadInItsOwnProcessSaysTheRexBlockThatProcessRunsIn(t *testing.T) {
+	f := newFixture(t)
+	own, subagent, daemon, outside, named := "01a24d85-2721-7c92-886e-359cffbaaa6f", "01a24d85-2721-7c92-886e-359cffbaaa71", "01a24d85-2721-7c92-886e-359cffbaaa72", "01a24d85-2721-7c92-886e-359cffbaaa73", "01a24d85-2721-7c92-886e-359cffbaaa82"
+	f.codexTurnEnded(f.codexThread(f.home, own, "/srv/shop", false))
+	f.codexSubagent(f.home, subagent, "/srv/shop")
+	f.write(filepath.Join(f.home, ".codex"), "also-holds", subagent)
+	f.codexInItsOwnProcess(f.home, own, "block:01d5", false)
+	os.Remove(filepath.Join(f.home, ".codex", "also-holds"))
+	f.codexTurnEnded(f.codexThread(f.home, outside, "/srv/shop", false))
+	f.codexInItsOwnProcess(f.home, outside, "", false)
+	f.codexTurnEnded(f.codexThread(f.home, named, "/srv/shop", false))
+	f.codexInItsOwnProcess(f.home, named, "block:logs", false)
+	f.codexTurnEnded(f.codexThread(f.home, daemon, "/srv/shop", true))
+	watchUntil(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), ""), "stats ")
+	got := map[string]string{}
+	for _, s := range readLive(t, "box").Sessions {
+		got[s.ID] = fmt.Sprintf("%v|%s|%v|%v", s.Rex, s.Refusal, s.Measured, s.MemoryMB > 0)
+	}
+	want := map[string]string{
+		own:      "&{block:01d5}||true|true",
+		subagent: "<nil>|Codex started it itself|false|false",
+		outside:  "<nil>|it runs in a Codex process of its own outside a Rex pane, so magi can't quit it; quit it there first|true|true",
+		daemon:   "<nil>||false|false",
+		named:    "<nil>|it runs in a Codex process of its own outside a Rex pane, so magi can't quit it; quit it there first|true|true",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("threads' Rex block, refusal, measured and memory read %v, want %v", got, want)
+	}
+	if calls := f.read(f.rexState(), "calls"); calls != "<missing>" {
+		t.Errorf("the watcher asked rex %q", calls)
 	}
 }
 
@@ -1143,11 +1296,11 @@ func TestTheScanReportsOnlyIdleSessionsWhoseRemoteControlTheAppEnded(t *testing.
 	reported := map[string]bool{}
 	for _, line := range sessionsOnce(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")) {
 		if entry, ok := strings.CutPrefix(line, "archived "); ok {
-			var s liveSession
-			if err := json.Unmarshal([]byte(entry), &s); err != nil {
+			s, err := claude.H.Decode([]byte(entry))
+			if err != nil {
 				t.Fatalf("unreadable report %q: %v", line, err)
 			}
-			reported[s.SessionID] = true
+			reported[s.ID] = true
 		}
 	}
 	for i, s := range sessions {
@@ -1247,5 +1400,44 @@ func TestAZombieSessionIsNotListed(t *testing.T) {
 	sessionsOnce(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), ""))
 	if s := readLive(t, "box").Sessions; len(s) != 0 {
 		t.Errorf("live sessions = %+v, want none for a process that exited unreaped", s)
+	}
+}
+
+func TestTheWatcherKeepsACodexHandBackRequestOnlyWhileTheThreadIsHeld(t *testing.T) {
+	f := newFixture(t)
+	held, quit := "01a24d85-2721-7c92-886e-359cffbaaa55", "01a24d85-2721-7c92-886e-359cffbaaa56"
+	f.codexThread(f.home, held, f.local, true)
+	f.codexThread(f.home, quit, f.local, false)
+	for _, id := range []string{held, quit} {
+		if err := writeWanted(id, wanted{To: "laptop", Harness: "codex"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := f.machine().Command(watchScript, "laptop", "claude", "{}")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
+	var heard []string
+	for s := bufio.NewScanner(stdout); s.Scan() && !strings.HasPrefix(s.Text(), "sessions"); {
+		heard = append(heard, s.Text())
+	}
+	if !slices.Contains(heard, held) || slices.Contains(heard, quit) {
+		t.Errorf("the watcher asked to take back %q, want only the held thread %s", heard, held)
+	}
+	if path, _ := store.SessionPath("wanted", quit, ".json"); f.read(filepath.Dir(path), filepath.Base(path)) != "<missing>" {
+		t.Error("the request of a thread nothing holds was kept")
+	}
+}
+
+func TestTheWatcherKnowsWhatHoldsEachAgentsSessions(t *testing.T) {
+	for _, h := range harnesses {
+		if !strings.Contains(watchScript, "\n"+h.Name()+"_holders() {") {
+			t.Errorf("the watcher can't tell whether a %s session asking to be taken back still runs: no %s_holders", h.Product(), h.Name())
+		}
 	}
 }

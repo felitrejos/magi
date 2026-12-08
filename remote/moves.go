@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -25,6 +28,7 @@ const (
 
 type moveJournal struct {
 	Session        string    `json:"-"`
+	Harness        string    `json:"harness,omitempty"`
 	Kind           string    `json:"kind"`
 	From           string    `json:"from"`
 	To             string    `json:"to"`
@@ -38,6 +42,7 @@ type moveJournal struct {
 	Where          Placement `json:"where"`
 	Tab            *sh.Tab   `json:"tab,omitempty"`
 	Retirer        int       `json:"retirer,omitempty"`
+	KeptAgent      string    `json:"kept_agent,omitempty"`
 }
 
 func movePath(id string) (string, error) {
@@ -80,20 +85,8 @@ func (j *moveJournal) reached(steps ...string) bool {
 	return slices.Contains(steps, j.Step)
 }
 
-func turnsIn(m sh.Machine, transcript string) (int, error) {
-	out, err := sh.Run(m, sessionScript, "turns", transcript)
-	if err != nil {
-		return 0, err
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil {
-		return 0, fmt.Errorf("unexpected turn count %q from %s", out, m.Name())
-	}
-	return n, nil
-}
-
-func retireCopy(from, to sh.Machine, toName, id, transcript string, ws Workspace, exclude []string) []error {
-	return []error{settle(from, ws, exclude), retireTranscript(from, transcript, toName), markMoved(from, id, toName), clearMoved(to, id)}
+func retireCopy(mover harness.Harness, from, to sh.Machine, toName string, f harness.Found, ws Workspace, exclude []string) []error {
+	return []error{settle(from, ws, exclude), mover.Retire(from, f, toName), markMoved(from, f.ID, toName), clearMoved(to, f.ID)}
 }
 
 type sessionCopy struct {
@@ -102,7 +95,7 @@ type sessionCopy struct {
 	name       string
 	dir        string
 	transcript string
-	procs      []string
+	procs      []harness.Session
 	used       bool
 	unreached  error
 }
@@ -125,39 +118,43 @@ func (c *sessionCopy) running() bool {
 	return len(c.procs) > 0
 }
 
-func (c *sessionCopy) look(j *moveJournal) error {
-	sessions, err := liveSessions(c.m)
+func (r *recovery) look(c *sessionCopy) error {
+	sessions, err := r.mover.Live(c.m)
 	if err != nil {
 		return err
 	}
 	for _, s := range sessions {
-		if s.SessionID == j.Session {
-			c.procs = append(c.procs, strconv.Itoa(s.PID), s.since())
+		if s.ID == r.j.Session {
+			c.procs = append(c.procs, s)
 		}
 	}
-	turns, err := turnsIn(c.m, c.transcript)
-	c.used = turns > j.Turns
+	turns, err := r.mover.Turns(c.m, c.transcript)
+	c.used = turns > r.j.Turns
 	return err
 }
 
-func (c *sessionCopy) stop() error {
+func (r *recovery) stop(c *sessionCopy) error {
 	if !c.running() {
 		return nil
 	}
-	_, err := sh.Run(c.m, sessionScript, append([]string{"end"}, c.procs...)...)
-	return err
+	return r.mover.Stop(c.m, c.procs)
+}
+
+func (r *recovery) found(c *sessionCopy) harness.Found {
+	return harness.Found{Harness: r.mover.Name(), ID: r.j.Session, History: c.transcript, Cwd: c.dir}
 }
 
 type recovery struct {
 	j        *moveJournal
+	mover    harness.Harness
 	local    sh.Machine
 	exclude  []string
 	agent    bool
 	from, to *sessionCopy
 }
 
-func (j *moveJournal) recovery(local, from, to sh.Machine, exclude []string, agent bool) *recovery {
-	return &recovery{j: j, local: local, exclude: exclude, agent: agent,
+func (j *moveJournal) recovery(mover harness.Harness, local, from, to sh.Machine, exclude []string, agent bool) *recovery {
+	return &recovery{j: j, mover: mover, local: local, exclude: exclude, agent: agent,
 		from: &sessionCopy{m: from, here: j.Kind == "push", name: j.From, transcript: j.FromTranscript, dir: filepath.Join(j.Workspace.Root, j.Workspace.Subdir)},
 		to:   &sessionCopy{m: to, here: j.Kind == "pull", name: j.To, transcript: j.ToTranscript, dir: filepath.Join(j.Where.Root, j.Workspace.Subdir)},
 	}
@@ -238,6 +235,10 @@ func recoverMove(id string) recovered {
 	if err != nil {
 		return recovered{report: fmt.Sprintf("The record of an interrupted move of session %s can't be read (%v); remove %s.", store.ShortID(id), err, path)}
 	}
+	mover, err := harnessNamed(cmp.Or(j.Harness, claude.H.Name()))
+	if err != nil {
+		return recovered{report: fmt.Sprintf("The interrupted move of session %s is of a %s session, which this version of magi doesn't move; a version that does settles it.", store.ShortID(id), j.Harness)}
+	}
 	local, err := sh.NewLocal(context.Background())
 	if err != nil {
 		return recovered{report: fmt.Sprintf("Checking the interrupted move of session %s failed: %v. magi tries again on its own.", store.ShortID(id), err)}
@@ -258,7 +259,7 @@ func recoverMove(id string) recovered {
 	ctx, cancel := context.WithTimeout(context.Background(), recoverBudget)
 	defer cancel()
 	target := cfg.host(j.To)
-	r := j.recovery(local, nil, nil, target.Exclude, target.ForwardAgent)
+	r := j.recovery(mover, local, nil, nil, target.Exclude, target.ForwardAgent && j.KeptAgent == "")
 	for _, c := range []*sessionCopy{r.from, r.to} {
 		if c.here {
 			c.m, c.name = local, local.Name()
@@ -268,7 +269,7 @@ func recoverMove(id string) recovered {
 			c.m, c.unreached = newRemote(ctx, host)
 		}
 		if c.unreached == nil {
-			c.unreached = c.look(j)
+			c.unreached = r.look(c)
 		}
 		switch err := c.unreached; {
 		case err == nil, !c.here && errors.Is(err, errNoHost):
@@ -293,7 +294,7 @@ func recoverMove(id string) recovered {
 	case live.unreached != nil:
 		return recovered{report: fmt.Sprintf("%s, and magi can't reach %s (%v). The session is still on %s, and magi finishes the move on its own once it answers; if it's gone for good, remove %s.", what, live.name, live.unreached, live.name, path)}
 	case other.unreached != nil:
-		if err := clearMoved(live.m, id); err != nil {
+		if err := errors.Join(r.mover.Unretire(live.m, r.found(live), other.name), clearMoved(live.m, id)); err != nil {
 			return failed(err)
 		}
 		return recovered{live: live.name, here: live.here, report: fmt.Sprintf("%s, and magi can't reach %s (%v). The copy %s is the live one; continue it %s: %s. magi cleans up there on its own once %s answers; if it's gone for good, remove %s.", what, other.name, other.unreached, live.place(), live.place(), r.next(live), other.name, path)}
@@ -315,8 +316,8 @@ func recoverMove(id string) recovered {
 	if err != nil {
 		return recovered{report: fmt.Sprintf("%s. The copy %s is the live one, but cleaning up %s failed: %v. magi tries again on its own.", what, live.place(), other.place(), err)}
 	}
-	if other.used {
-		done += fmt.Sprintf(". The turns taken %s are kept in %s.handed-off-to-%s", other.place(), other.transcript, live.name)
+	if kept := r.mover.RetiredAs(r.found(other), live.name); other.used && kept != "" {
+		done += fmt.Sprintf(". The turns taken %s are kept in %s", other.place(), kept)
 	}
 	report := fmt.Sprintf("%s. The copy %s is the live one, so magi %s. Continue it %s: %s.", what, live.place(), done, live.place(), r.next(live))
 	if err := appendLog(logEntry{Time: time.Now(), Kind: "settled", Session: id, Note: report}); err != nil {
@@ -327,10 +328,10 @@ func recoverMove(id string) recovered {
 
 func (r *recovery) finish() (string, error) {
 	j, from, to := r.j, r.from, r.to
-	if err := from.stop(); err != nil {
+	if err := r.stop(from); err != nil {
 		return "", err
 	}
-	errs := retireCopy(from.m, to.m, to.name, j.Session, from.transcript, j.Workspace, r.exclude)
+	errs := retireCopy(r.mover, from.m, to.m, to.name, r.found(from), j.Workspace, r.exclude)
 	note := ""
 	if !from.here {
 		errs = append(errs, closeRecordedTab(from.m, j.Session), closeSessionForwards(r.local, j.Session))
@@ -392,11 +393,11 @@ func (r *recovery) undo() (string, error) {
 	if err := j.at(j.Step); err != nil {
 		return "", err
 	}
-	if err := to.stop(); err != nil {
+	if err := r.stop(to); err != nil {
 		return "", err
 	}
 	if to.procs == nil && !to.here {
-		if err := stopSession(to.m, j.Session); err != nil {
+		if err := r.mover.StopAll(to.m, j.Session); err != nil {
 			return "", err
 		}
 	}
@@ -405,7 +406,11 @@ func (r *recovery) undo() (string, error) {
 			return "", err
 		}
 	}
-	errs := []error{retireTranscript(to.m, to.transcript, from.name)}
+	retired := r.mover.Retire(to.m, r.found(to), from.name)
+	errs := []error{retired}
+	if retired == nil {
+		errs = append(errs, r.mover.Unretire(from.m, r.found(from), to.name))
+	}
 	if !to.here && (from.here || j.reached("finish", "retire")) {
 		errs = append(errs, closeSessionForwards(r.local, j.Session))
 	}
@@ -439,7 +444,11 @@ func (r *recovery) next(c *sessionCopy) string {
 	case c.here || c != r.to || r.j.Tab == nil:
 		return "it's still open, in " + c.dir
 	}
-	return "it's open " + sh.Rex{Machine: c.m}.Where(r.j.Where.Group) + ", and in the Claude apps through Remote Control"
+	open := "it's open " + sh.Rex{Machine: c.m}.Where(r.j.Where.Group)
+	if slices.ContainsFunc(c.procs, func(s harness.Session) bool { return s.Link != "" }) {
+		open += ", and in the Claude apps through Remote Control"
+	}
+	return open
 }
 
 func recoverBefore(id, from string) error {
@@ -487,4 +496,26 @@ func reportMoves(w io.Writer) error {
 	}
 	fmt.Fprintln(w)
 	return nil
+}
+
+func clock(m sh.Machine) (time.Time, error) {
+	out, err := sh.Run(m, "date +%s")
+	if err != nil {
+		return time.Time{}, err
+	}
+	seconds, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("unexpected time %q from %s", out, m.Name())
+	}
+	return time.Unix(seconds, 0), nil
+}
+
+func markMoved(m sh.Machine, sessionID, host string) error {
+	_, err := sh.Run(m, `mkdir -p "$HOME/.magi/moved" && printf '%s\n' "$2" > "$HOME/.magi/moved/$1"`, sessionID, host)
+	return err
+}
+
+func clearMoved(m sh.Machine, sessionID string) error {
+	_, err := sh.Run(m, `rm -f "$HOME/.magi/moved/$1"`, sessionID)
+	return err
 }

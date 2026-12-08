@@ -1,7 +1,8 @@
 # Security
 
 magi is one program, `magi`, that runs on your own machines. The Claude
-Code plugin runs it, and you ask Claude for what you need. It reaches your
+Code plugin runs it, Codex runs it as one of its MCP servers, and you ask
+your agent for what you need. It reaches your
 other machines through your own `ssh` and through `rex`, the command of
 Rex, which must be installed on every machine. Its other connections are
 HTTPS downloads from GitHub: the release binary, the tested versions list
@@ -16,8 +17,15 @@ listen on `127.0.0.1`.
   service once you set a machine up.
 - **The other machine** runs short shell scripts magi sends over SSH, and
   the session or task in a Rex tab. Setup installs the plugin there.
-- **Claude** runs three magi commands itself, `magi arm`, `magi wait` and
+- **Claude** runs two magi commands itself, `magi wait` and
   `magi tasks wait`. Everything else is a tool call.
+- **Codex** runs `~/.magi/bin/magi mcp --harness codex` as an MCP server
+  and only makes tool calls. Its sandboxed shell can't write magi's
+  state or reach other machines, so it doesn't run magi. magi adds no
+  hooks to Codex. When a Codex session hands itself off, magi's MCP
+  server starts `magi handoff` in the background, which waits for that
+  turn to end and then moves the session, as the Stop hook does for
+  Claude Code.
 
 ## The launcher's download
 
@@ -35,6 +43,14 @@ shell script every hook and tool goes through.
 - `MAGI_VERSION` and `MAGI_RELEASE_URL` in the environment change which
   version runs and where it and the menu bar app download from, `file://`
   included.
+- Codex has no plugin, so for Codex the same launcher runs from setup or
+  from `magi install codex`. They keep a magi in `~/.magi/bin` that is
+  the same version or newer, and otherwise download and check the
+  release as above, then point `~/.magi/bin/magi` at it. The launcher
+  itself points `~/.magi/bin/magi` at each version it downloads, so on a
+  machine with both agents, Codex runs the version Claude Code's plugin
+  last downloaded, older or not. Setup never passes `MAGI_RELEASE_URL`
+  to another machine.
 
 Release builds come from GitHub Actions, with actions pinned to commit
 hashes, when a `v*` tag is pushed. A release publishes only after the
@@ -56,15 +72,23 @@ test suite passes on macOS, Ubuntu and Alpine.
 - On the other machine it adds the marketplace `felitrejos/magi`, installs
   or updates the plugin with the `claude plugin` commands, and runs the
   launcher once.
-- On both machines it runs `rex skill setup --agent claude`, which
-  changes Claude Code's skills and hooks there, so a Claude session in
-  Rex comes back after Rex restarts.
+- Where Codex is installed, on the other machine and here, it installs
+  magi's binary as described above, adds magi to Codex's MCP servers, as
+  "magi inside Codex" below describes, and writes magi's handoff skill
+  to `~/.agents/skills/magi-handoff/SKILL.md`. That file is instructions
+  Codex reads, and runs nothing.
+- On both machines it runs `rex skill setup --agent claude` and
+  `rex skill setup --agent codex` for each agent there, which changes
+  that agent's skills and hooks, so its sessions in Rex come back after
+  Rex restarts. Codex asks before it first runs Rex's hook, and again if
+  Rex changes it; magi never trusts it for you.
 - It installs nothing else and uses no `sudo`.
 - Here it installs the watcher service described below and, on a Mac,
   the menu bar app.
 - It reads the tool versions and the claude.ai login on both machines,
-  and asks Rex which programs it would start again after a restart,
-  with `rex config check`.
+  and the Codex login with `codex login status` where Codex is
+  installed, and asks Rex which programs it would start again after a
+  restart, with `rex config check`.
 - It runs the magi plugin there to read its version, with the
   `MAGI_VERSION` that Claude Code's user settings there set, if any.
   Only that value is read from the settings file, on that machine.
@@ -73,9 +97,12 @@ test suite passes on macOS, Ubuntu and Alpine.
   that tab in `~/.magi/logins/` here until the login passes. It never
   reads the tab, so it never sees or stores your login.
 
-`uninstall` removes the watcher service here and `~/.magi/bin`, and
-stops every forwarded port. It keeps your config, the rest of `~/.magi`
-and the menu bar app.
+`uninstall` removes the watcher service here and `~/.magi/bin`, removes
+magi from Codex's MCP servers here with `codex mcp remove magi` and its
+handoff skill from `~/.agents/skills`, and stops every forwarded port.
+When Codex can't remove its entry, such as when its config doesn't
+parse, uninstall does the rest and says so. It keeps your config, the
+rest of `~/.magi` and the menu bar app.
 
 ## SSH
 
@@ -107,10 +134,61 @@ to 10 seconds for the forward to connect before it starts. If Rex
 restarts here, the forward stops until the next task or move into
 that project's Rex session there starts it again; magi doesn't
 restart it on its own. `uninstall` stops every agent forward.
+magi under Codex never forwards the agent, for work it sends or
+sessions it moves, even with `forward_ssh_agent` on, since it may hold
+an agent that isn't the session's, as "magi inside Codex" below
+explains.
 A shell profile there that sets `SSH_AUTH_SOCK` itself bypasses the
 forward. Rex holds one agent forward per Rex session there, and the
 newest wins, so two machines forwarding their agents into the same
 project group replace each other's.
+
+## magi inside Codex
+
+- **Codex's config.** Setup writes one entry, `[mcp_servers.magi]` in
+  Codex's user `config.toml`: the command `~/.magi/bin/magi` as a full
+  path, its arguments, a 900-second tool timeout and the names of the
+  variables Codex passes to it. It holds no variable's value. magi
+  writes it through a `codex app-server --listen stdio://` it starts
+  itself with `-c analytics.enabled=false`, never through Codex's
+  shared daemon, so Codex checks the entry before it saves it. It
+  writes only when the entry differs from what magi wants, never turns
+  it on or off, and fails if a managed layer of Codex's config
+  overrides it. An `[mcp_servers.magi]` in a project's own
+  `.codex/config.toml` isn't reported, and makes setup there rewrite the
+  user's entry each time. Codex has no lock across its processes for that
+  file, so a change Codex makes at the same instant can be lost.
+- **That app server.** It runs for about a second. It says it is
+  `magi`, which only that process sees, and Codex's own startup there
+  can reach OpenAI's servers the way any Codex start does.
+- **Whose environment.** Codex starts magi with only its basic
+  variables plus the ones the entry lists: `SSH_AUTH_SOCK`,
+  `XDG_RUNTIME_DIR`, `MAGI_DELEGATE`, `CODEX_HOME`, `XDG_CONFIG_HOME`,
+  `REX_RUNTIME_DIR`, `XDG_STATE_HOME` and `XDG_DATA_HOME`. It takes them
+  from the process that hosts the thread: for a thread in Codex's
+  terminal UI that is Codex's shared daemon, which got them from the
+  terminal that started it, maybe days ago; for `codex --no-daemon` it
+  is that Codex in its own terminal; for a delegated task it is
+  `codex exec`. magi's own `ssh` uses that agent, which may not be the
+  one your current terminal has, and magi never forwards it.
+- **Which session called.** magi takes the calling thread from the
+  `threadId` Codex puts in each tool call, and uses it only to name the
+  tab of work that thread sends and to know which session is the
+  caller's own.
+- **Approvals.** magi runs outside Codex's sandbox, with your rights,
+  your network and your SSH. Codex runs `machines`, `sessions`, `diff`
+  and `task_status` without asking, since magi marks them read-only, and
+  by default asks before every other magi tool. With approval set to
+  never, Codex refuses those other tools inside a sandbox, and runs
+  every magi tool without asking when it has full access to your disk.
+  A delegated Codex gets only the four
+  read-only tools, and they still reach your other machines over SSH
+  although its own commands have no network.
+- **Trusting a task's copy.** A session `session_elsewhere` starts in
+  Codex asks you to trust its copy of the project, and Codex saves your
+  answer in its config, keyed by the copy's folder. magi removes the
+  entries for that copy's folders, under their path as given and with
+  symlinks resolved, when it collects the task, and no others.
 
 ## What a move copies
 
@@ -140,6 +218,41 @@ writes the Claude session's id and `$REX_BLOCK` to
 `~/.magi/rex/<Claude's pid>`, without contacting Rex. Outside Rex it
 only removes that file.
 
+A Codex thread moves as its rollout, the file Codex keeps the thread in,
+and its name. Codex keeps no project memory. Where the thread leaves,
+magi archives it with `codex archive`, through your running Codex there
+when one runs, and ends every `codex resume` of that thread there. A
+thread that runs in a Codex process of its own, such as a `codex
+--no-daemon`, in a Rex pane is quit once its turn is over, or mid-turn
+when recovery ends a copy that has to stop. magi reads that process's
+`REX_BLOCK`. It checks with `/proc` or `lsof` that no program Codex
+started, such as an editor, reads from that terminal, and that the
+pane's foreground process group, from `rex block call process`, is
+Codex's, read from `/proc` on Linux or `ps` on macOS. Only then does it
+press Ctrl-C there with `rex block send-key`. It checks again before
+each press and presses at most five times in one Codex process: if that
+Codex doesn't quit, magi doesn't press there again. It counts the
+presses in `~/.magi/codex-quit/<pid>`, next to that process's start
+time, and removes the file the next time it quits a Codex there after
+that process is gone. Once a turn is over, it stops if a new turn
+starts, though a turn that starts just before a press is interrupted by
+it; mid-turn, its first press interrupts the turn. It sends nothing
+else. When another program is in front, the Codex has no Rex pane or its
+pane is gone, it didn't quit, or it also has another of your threads
+open, magi asks you to quit it yourself. It doesn't press while one of
+that Codex's subagents is in a turn. A side conversation Codex keeps
+only in memory is out of its sight: if one is on screen mid-turn, the
+first press interrupts it. Where it arrives, magi writes the rollout
+over Codex's copy only when that copy is the start of the one that
+moves, byte for byte. If Codex had archived its copy there, magi
+unarchives it with `codex unarchive` in a server of its own, so Codex
+windows there aren't told. It names the thread through a short-lived
+`codex app-server` of its own. If you trust the project's folder in
+Codex where the thread leaves, magi writes a `trust_level = "trusted"`
+entry for its copy in Codex's `config.toml` where it arrives. A moved
+Codex thread never gets this machine's SSH agent, since Codex runs it in
+a background server shared with other threads.
+
 ## When Claude asks you first
 
 Before a move copies anything, magi lists what goes. That is the branch
@@ -148,8 +261,9 @@ and its changed files, untracked and secret files by name, the size, what
 The menu bar app's card leaves out that last one. `.magi.toml` runs
 nothing until you approve it, on any move.
 When the list holds a secret file, an untracked file, or 50 MB or more,
-`magi arm` arms nothing and `move_session` moves nothing. They return
-the list and its fingerprint, and Claude calls again with your yes.
+the `handoff` tool arms nothing and `move_session` moves nothing. They
+return the list and its fingerprint, and the agent calls again with
+your yes.
 
 - The fingerprint is a SHA-256 over the target machine, the session id,
   the branch, the sorted secret file names, the sorted untracked file
@@ -157,16 +271,15 @@ the list and its fingerprint, and Claude calls again with your yes.
   names of changed files, the files `exclude` leaves out, the Git LFS
   count, the file count, the exact size, or whether `.magi.toml` would
   run.
-- The yes carries the fingerprint: the `digest` input of `move_session`,
-  or `magi arm <host> <session> --digest <digest>` from the handoff
-  skill.
+- The yes carries the fingerprint: the `digest` input of `move_session`
+  or of the `handoff` tool, which the handoff skill calls.
 - magi works out the list again and moves only when the fingerprint
   matches. Otherwise nothing moves, and it returns the new list and its
   fingerprint.
 
-The rule lives in magi, so Claude can't skip the first answer. The yes
-itself still passes through Claude, and magi can't check that you gave
-it, as with every tool Claude calls for you. What magi checks is that
+The rule lives in magi, so the agent can't skip the first answer. The yes
+itself still passes through the agent, and magi can't check that you gave
+it, as with every tool the agent calls for you. What magi checks is that
 the yes is for the list it returned, as far as the fingerprint covers
 it. In the menu bar app the yes is your click, and magi can't check
 that one either:
@@ -184,8 +297,10 @@ that one either:
   copy the session was leaving, unless the move had reached its last step.
 - Recovery stops the other copy's Claude process, closes the Rex window
   the move opened, and renames that copy's transcript so its turns are
-  kept. It ends the Rex session too when magi created it and that window
-  is its last. It never deletes a folder or a transcript.
+  kept. For a Codex thread it archives the other copy, and unarchives
+  the live one if the move had archived it. It ends the Rex session too
+  when magi created it and that window is its last. It never deletes a
+  folder or a transcript.
 - If both copies took new prompts and both or neither is running, magi
   stops nothing and leaves the choice to you.
 - If the other machine doesn't answer, magi changes nothing there and
@@ -207,9 +322,9 @@ unit on Linux. It runs as you, never as root, and starts at login.
   that is one of your Rex hosts, and runs a small loop there. The loop refreshes
   `~/.magi/watchers/<laptop name>`, which holds the laptop's `secrets` and
   `exclude` lists, and reports hand-back requests.
-- A request is the file `~/.magi/wanted/<session-id>.json` that `magi arm`
-  writes on the far machine. It can only make the laptop pull a session
-  from the machine the request is on.
+- A request is the file `~/.magi/wanted/<session-id>.json` that the
+  `handoff` tool writes on the far machine. It can only make the laptop
+  pull a session from the machine the request is on.
 - Every 2 seconds the loop reads Claude Code's own record of each live
   session in `~/.claude/sessions`, on the laptop too. When that changes,
   and every 30 seconds, it works out where each session runs: it lists
@@ -230,6 +345,32 @@ unit on Linux. It runs as you, never as root, and starts at login.
   session in your own Rex pane is stopped, and the pane returns to its
   shell. A session you typed into afterwards stays, and a busy one is
   ended once it is idle. The transcript's text stays on that machine.
+- If you use Codex CLI, every 30 seconds the loop lists the lock files
+  in `thread-writer-locks` under `$CODEX_HOME` (`~/.codex` by default)
+  and which of them a process holds, from `stat` and `/proc/locks` on
+  Linux and `lsof` on those files on macOS. It reads each holder's
+  command line to tell Codex's shared background server, an editor,
+  `codex exec` and a terminal UI of its own apart, and for a
+  holder inside an app bundle, it runs `plutil` on that app's
+  `Info.plist` to read its bundle id. It finds each held
+  thread's rollout under `$CODEX_HOME/sessions` with `find`. Every 2
+  seconds it runs `ls -ln` on those rollouts and on
+  `session_index.jsonl`. When a rollout grew it reads what was added,
+  or the first time its last 256 KiB (the whole file when that holds no
+  turn or no folder), for the lines that start or end a turn and give
+  its folder. From those it keeps the folder, whether a turn is
+  running, when that last changed, when the latest turn started and
+  whether it was aborted, and it reads the thread's name from
+  `session_index.jsonl`. For a thread magi moved there, it reads the
+  Rex block from `~/.magi/tabs/<thread id>.block`, which magi wrote
+  when it opened the tab. For a thread that runs in a terminal UI of its
+  own, such as `codex --no-daemon`, it reads that process's
+  `REX_BLOCK` from the environment the process started with, from
+  `/proc/<pid>/environ` on Linux and `ps -E` on macOS, and keeps nothing
+  else from it. It locates that process as it does a Claude session's,
+  and counts its CPU and memory. While a thread waits to be taken back by
+  another machine, it checks every 2 seconds whether a process still
+  holds that thread. The rollout's text stays on that machine.
 - About every 30 seconds it reads load, memory, memory pressure, swap,
   the boot time, the disk your home folder is on, the battery's charge
   and whether the machine runs on it, and every process's number,
@@ -268,13 +409,17 @@ unit on Linux. It runs as you, never as root, and starts at login.
   to stop older copies of itself that lost their connection.
 - The watcher writes what it hears to `~/.magi/live/<machine>.json` on the
   laptop, readable only by you. That is whether the machine answers, its
-  SSH destination (`ssh`, taken from the Rex host's endpoint), load,
+  SSH destination (`ssh`, taken from the Rex host's endpoint), the
+  agents magi knows it has (`agents`), load,
   memory, memory pressure, swap, disk, boot time,
   battery, the last hour of CPU,
   temperature, thermal level and network traffic, and each session's id,
-  title, folder, state, how Claude Code says it was started
-  (`entrypoint`, `cli` for the `claude` command), what it waits on,
-  CPU and its last hour, memory,
+  agent (`harness` and `product`), title, folder, state, how Claude Code
+  says it was started
+  (`entrypoint`, `cli` for the `claude` command), why magi won't move
+  it (`refusal`), what it waits on,
+  CPU and its last hour, memory, whether magi could measure those
+  (`measured`),
   Remote Control link, Claude desktop session id (`hostSession`), Rex
   session and block ids (`rex`), and on macOS the bundle id of the app
   it runs in (`app`) and its terminal device (`tty`). For the monitor's
@@ -450,13 +595,13 @@ code as `move_session`. If the app quits mid-move, the move goes on.
   can take the turn before an older one that waits.
 - To cancel, the app deletes its request file, in `requests/` or
   `requests/taken/`. The watcher checks that the file is still there
-  before it stops the session, and every second while it waits for a
-  busy session's turn to end. The app offers Cancel while the watcher
-  checks, on the list, while the move waits for the turn and while it
-  is queued. It doesn't once the card says the session is moving.
-- One wait ignores a cancel. If the session on the other machine starts
-  a turn just before a move to this Mac stops it, the stop waits for
-  that turn to end, up to another 30 minutes.
+  before it stops the session, every second while it waits for a busy
+  session's turn to end, and every 2 seconds while a move to this Mac
+  waits for a turn the session on the other machine started just
+  before the stop, up to another 30 minutes. The app offers Cancel
+  while the watcher checks, on the list, while the move waits for the
+  turn and while it is queued. It doesn't once the card says the
+  session is moving.
 
 The watcher trusts any process running as you, as it trusts the other
 files in `~/.magi`.
@@ -495,18 +640,45 @@ rename, readable only by you.
 - A delegated Claude runs headless in `acceptEdits` mode by default, or
   `dontAsk` or `auto` when Claude asks for one, never with permission
   checks bypassed.
+- A delegated Codex runs headless (`codex exec`) in Codex's
+  `workspace-write` sandbox, with network access and approvals off. It
+  runs commands without asking. They can read any file your account
+  there can read, such as `~/.ssh`, but write only in its copy and the
+  temporary folders, and can't reach the network or local sockets, such
+  as Docker's. Whatever would need approval fails. magi never asks Codex
+  to bypass the sandbox, but Codex's own settings on that machine still
+  apply. For example:
+  - MCP servers, hooks, plugins and a `notify` program set up there run
+    outside the sandbox.
+  - A command that rules in `~/.codex/rules` allow runs outside the
+    sandbox.
+  - Writable folders added there stay writable, and an
+    `allow_unix_sockets` setting opens those sockets to commands.
+  - magi's instructions take the place of any `developer_instructions`
+    set there.
+
+  Codex itself talks to OpenAI with your login there. Its thread is
+  deleted from that machine with `codex delete` when its copy is
+  removed, and only if it ran in that copy.
 - A delegated Claude gets only the magi tools `machines`, `sessions`,
   `diff` and `task_status`. It can't send work on, move a session, set up
-  a machine or approve a project.
+  a machine or approve a project. magi gives a delegated Codex none of
+  its tools.
 - A collected delegate's changes are written into your working tree and
   kept as the branch `magi/task-<id>`. If they clash with edits made
   since, nothing is applied and they stay on the branch.
 
 ## Tested versions and the nightly
 
-- Before a move, magi runs `claude --version` on both machines and refuses
-  a version that is older than it supports, known to fail, or newer than
-  the newest its tests passed with.
+- Before a move, magi runs `claude --version` or `codex --version`, for
+  the session's agent, on both machines and refuses a version that is
+  older than it supports, known to fail, or newer than the newest its
+  tests passed with. Where Codex's background server runs, magi also
+  checks its version and the version it would restart into, with
+  `codex app-server daemon version`, which starts no server. A stopped
+  server isn't checked, and the move may start it.
+  `setup_machine` also runs `codex --version` where Codex is installed,
+  and only warns about a version outside its range.
 - The list is `remote/tested.json` on `main`. magi downloads it over HTTPS
   when its copy in `~/.magi` is more than an hour old.
 - Someone who could change the list could block your moves or let an
@@ -569,13 +741,14 @@ State is in `~/.magi`.
 | `moves/` | One journal per move in progress or cut off |
 | `requests/` | Move requests from the menu bar app, and in `taken/` the ones the watcher took |
 | `moves.json` | The state of the menu bar app's moves, written by `magi watch` |
-| `forwards/`, `forwards.lock`, `tabs/`, `setup/` | Forwarded sessions with the Rex ids of their window, in `.ports` files the ports forwarded or busy, the lock for opening and closing them, and a moved session's Rex session and window ids and setup state |
+| `forwards/`, `forwards.lock`, `tabs/`, `setup/` | Forwarded sessions with the Rex ids of their window, in `.ports` files the ports forwarded or busy, the lock for opening and closing them, and a moved session's Rex session, window and block ids and setup state |
 | `agents/`, `agents.lock` | One record per SSH agent forward, with its tab and the tasks and sessions using it, and the lock for opening and closing them |
 | `logins/`, `logins.lock` | The Claude login tab setup opened for a machine, until the login passes, and the lock for opening and closing it |
 | `tasks/` | Task records and logs here, working tree copies on the other machine |
 | `allowed`, `folders` | Approved `.magi.toml` hashes, and folders copied here that aren't git repositories |
 | `ssh/`, `tested.json` | SSH control sockets, and the downloaded tested versions list |
 | `rex/`, `starts/` | Each Claude session's id and Rex block, by Claude's pid, written by the session start hook, and one lock per machine for opening Rex tabs |
+| `codex-quit/` | The Ctrl-C presses magi sent to a `codex --no-daemon`, by its pid, next to that process's start time |
 
 Outside those, magi writes the project and session files it moves, the
 trust entry in `~/.claude.json`, the watcher's service file and log, and

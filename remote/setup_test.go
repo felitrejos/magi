@@ -4,12 +4,15 @@ import (
 	"context"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 )
 
 const fakeClaudeToSetUp = "#!/bin/sh\n" + fakeAgents + `case "$1 $2" in
@@ -61,19 +64,21 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, failed := f.call("setup_machine", setup)
+	tested := os.Getenv("MAGI_FAKE_CODEX_VERSION")
 	for _, want := range []string{
 		"Installed Rex on server in ~/.local/bin", "Installed the magi plugin on fakehost",
-		"Set up Rex's skill and hook for Claude Code on server", "Set up Rex's skill and hook for Claude Code on this machine",
-		"✓ the magi plugin on server runs magi 9.9.9", "✓ logged in to claude.ai on server",
-		"✓ Rex 0.1.0-preview.25 on this machine answers, with API revision 24", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24", "No check failed, so magi is ready to move sessions between this machine and server.",
-		"! magi can't check that Rex on server resumes Claude sessions after it restarts\n      that needs Rex API revision 31 or newer there",
+		"Set up Rex's skill and hook for Claude Code and Codex on server", "Set up Rex's skill and hook for Claude Code and Codex on this machine",
+		"✓ Claude Code on server runs magi 9.9.9 through its plugin", "✓ logged in to claude.ai on server",
+		"✓ Rex 0.1.0-preview.25 on this machine answers, with API revision 24",
+		"✓ Codex " + tested + " on this machine is a version magi was tested with", "✓ Codex " + tested + " on server is a version magi was tested with", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24", "No check failed, so magi is ready to move sessions between this machine and server.",
+		"! magi can't check that Rex on server resumes sessions after it restarts\n      that needs Rex API revision 31 or newer there",
 	} {
 		if failed || !strings.Contains(text, want) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
 	}
-	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "server install ssh://fakehost --label server --yes\n") || f.read(server, "rex-skill") == "<missing>" || f.read(f.home, "rex-skill") == "<missing>" {
-		t.Errorf("Rex wasn't installed on the server with its skill on both machines:\n%s", calls)
+	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "server install ssh://fakehost --label server --yes\n") || f.read(server, "rex-skill") != "claude\ncodex\n" || f.read(f.home, "rex-skill") != "claude\ncodex\n" {
+		t.Errorf("Rex wasn't installed on the server with its skill for both agents on both machines:\n%s", calls)
 	}
 	if calls := f.read(server, "claude-calls"); !strings.Contains(calls, "plugin marketplace add felitrejos/magi") || !strings.Contains(calls, "plugin install magi@magi") {
 		t.Errorf("claude ran on the server with %q", calls)
@@ -86,7 +91,7 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	version = "1.1.0"
 	t.Cleanup(func() { version = newer })
 	f.write(filepath.Join(server, ".claude"), "settings.json", `{"env": {"MAGI_VERSION": "dev"}}`)
-	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "magi watch already runs here") || !strings.Contains(text, "Updated the magi plugin on fakehost") || !strings.Contains(text, "the magi plugin on server runs magi dev") {
+	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "magi watch already runs here") || !strings.Contains(text, "Updated the magi plugin on fakehost") || !strings.Contains(text, "Claude Code on server runs magi dev through its plugin") {
 		t.Errorf("checking again with a newer plugin here:\n%s", text)
 	}
 	if calls := f.read(server, "claude-calls"); !strings.Contains(calls, "plugin marketplace update magi") || !strings.Contains(calls, "plugin update magi@magi") {
@@ -149,26 +154,30 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	}
 	f.tool("launchctl", "#!/bin/sh\necho no >&2\nexit 1\n")
 	f.tool("systemctl", "#!/bin/sh\necho no >&2\nexit 1\n")
-	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "✗ magi watch couldn't start here") || !strings.Contains(text, "✓ Rex 0.1.0-preview.25 on server answers, with API revision 31\n  ✓ Rex's resume rule for Claude Code is in force on server") || !strings.Contains(text, "✓ Rex's resume rule for Claude Code is in force on this machine") || strings.Contains(text, "No check failed") || !strings.Contains(text, "Fix what failed above, then call setup_machine again.") {
+	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "✗ magi watch couldn't start here") || !strings.Contains(text, "✓ Rex 0.1.0-preview.25 on server answers, with API revision 31\n  ✓ Rex's resume rule for Claude Code is in force on server\n  ✓ Rex's resume rule for Codex is in force on server") || !strings.Contains(text, "✓ Rex's resume rule for Claude Code is in force on this machine") || strings.Contains(text, "No check failed") || !strings.Contains(text, "Fix what failed above, then call setup_machine again.") {
 		t.Errorf("with the watcher failing to start:\n%s", text)
 	}
-	f.write(server, "rex-claude-rule-off", "")
-	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "! Rex on server has no resume rule for Claude Code in force\n") {
-		t.Errorf("with Rex on the server not resuming Claude, setup didn't warn about it:\n%s", text)
-	}
-	if err := os.Remove(filepath.Join(server, "rex-claude-rule-off")); err != nil {
-		t.Fatal(err)
+	for _, product := range []string{"Claude Code", "Codex"} {
+		off := "rex-" + map[string]string{"Claude Code": "claude", "Codex": "codex"}[product] + "-rule-off"
+		f.write(server, off, "")
+		if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "! Rex on server has no resume rule for "+product+" in force\n") {
+			t.Errorf("with Rex on the server not resuming %s, setup didn't warn about it:\n%s", product, text)
+		}
+		if err := os.Remove(filepath.Join(server, off)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if saved := f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"); strings.Contains(saved, "secrets") || strings.Contains(saved, "exclude") {
 		t.Errorf("setup froze the default secrets and exclude into the config:\n%s", saved)
 	}
 	h, err := loadHost("server")
-	if err != nil || h.SSH != "fakehost" || strings.Join(h.Roots, ",") != "~/code" || strings.Join(h.LocalRoots, ",") != "~/laptop" {
+	if err != nil || h.SSH != "fakehost" || strings.Join(h.Roots, ",") != "~/code" || strings.Join(h.LocalRoots, ",") != "~/laptop" || path.Base(h.Codex) != "codex" {
 		t.Errorf("host = %+v, %v", h, err)
 	}
 	f.write(f.rexState(), "down", "")
+	f.tool("codex", "#!/bin/sh\nif [ \"$1\" = login ]; then exit 1; fi\necho \"codex-cli $MAGI_FAKE_CODEX_VERSION\"\n")
 	var checked strings.Builder
-	if err := doctor(f.machine(), "server", h, magiPlugin{}, nil, &checked); err == nil || !strings.Contains(checked.String(), "✗ Rex isn't answering on server") {
+	if _, err := doctor(f.machine(), "server", h, &checked); err == nil || !strings.Contains(checked.String(), "✗ Rex isn't answering on server") || !strings.Contains(checked.String(), "! Codex on server isn't logged in") {
 		t.Errorf("with Rex down on the server, %v:\n%s", err, checked.String())
 	}
 }
@@ -196,8 +205,9 @@ func TestUninstallStopsTheWatcherAndRemovesTheBinariesOnly(t *testing.T) {
 	f.write(f.home, "service-calls", "")
 	f.write(filepath.Join(f.home, ".magi", "bin"), "magi-1.0.0", "binary")
 	f.write(filepath.Join(f.home, ".magi"), "handoffs.jsonl", "{}\n")
-	if text, failed := f.call("uninstall", nil); failed || !strings.Contains(text, "/plugin") {
-		t.Fatalf("uninstall:\n%s", text)
+	f.tool("codex", "#!/bin/sh\necho 'config.toml: parse error' >&2\nexit 1\n")
+	if text, failed := f.call("uninstall", nil); failed || !strings.Contains(text, "are kept. To finish, the user uninstalls the magi plugin in Claude Code with /plugin") || !strings.Contains(text, "Removing magi from Codex failed, so the user removes it there: ") || strings.Count(text, "\n") != 1 {
+		t.Fatalf("uninstall, where Codex can't read its config:\n%s", text)
 	}
 	service, err := watchServicePath()
 	if err != nil {
@@ -323,5 +333,116 @@ func endLogin(t *testing.T, f *fixture, server string) {
 	defer os.Remove(filepath.Join(server, "login-ended"))
 	if !eventually(5*time.Second, func() bool { return f.read(f.rexState("blocks", block), "exited") != "<missing>" }) {
 		t.Fatalf("the login tab didn't end:\n%s", f.read(f.rexState("blocks", block), "log"))
+	}
+}
+
+func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
+	f := newFixture(t)
+	server := f.serverHome()
+	if err := os.Remove(filepath.Join(f.home, "bin", "claude")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(server, "code"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if text, failed := f.call("setup_machine", nil); failed || !strings.Contains(text, "Set up Rex's skill and hook for Codex on this machine") || !strings.Contains(text, "Registered magi as an MCP server in Codex's config on "+f.machine().Name()) || strings.Contains(text, "Claude Code") {
+		t.Errorf("setting up only this machine, with only Codex:\n%s", text)
+	}
+	text, failed := f.call("setup_machine", map[string]any{"host": "server", "local_roots": []string{"~/laptop"}})
+	for _, want := range []string{
+		"Set up Rex's skill and hook for Codex on server",
+		"Codex on server asks to trust Rex's hook before it first runs it, and again if Rex changes it; magi never trusts it for you.",
+		"No check failed, so magi is ready to move sessions between this machine and server.",
+	} {
+		if failed || !strings.Contains(text, want) {
+			t.Errorf("setup_machine lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "Claude Code") || strings.Contains(text, "plugin") {
+		t.Errorf("setting up a machine with only Codex mentions Claude Code or its plugin:\n%s", text)
+	}
+	if h, err := loadHost("server"); err != nil || h.Claude != "" || path.Base(h.Codex) != "codex" {
+		t.Errorf("host = %+v, %v", h, err)
+	}
+	if f.read(server, "rex-skill") != "codex\n" {
+		t.Errorf("Rex's skill on the server was set up for %q, want Codex", f.read(server, "rex-skill"))
+	}
+	skill, err := os.ReadFile(filepath.Join("..", "plugin", "skills", "handoff", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	skills := func(home string) string { return filepath.Join(home, ".agents", "skills", "magi-handoff") }
+	for _, home := range []string{f.home, server} {
+		if got := f.read(skills(home), "SKILL.md"); got != string(skill) {
+			t.Errorf("the handoff skill for Codex in %s is %q", home, got)
+		}
+		entry := f.read(home, "codex-mcp.json")
+		if !strings.Contains(entry, `"command":"`+home+`/.magi/bin/magi","args":["mcp","--harness","codex"],"env_vars":["SSH_AUTH_SOCK",`) || !strings.Contains(entry, `"tool_timeout_sec":900.0`) {
+			t.Errorf("magi's entry in Codex's config in %s: %s", home, entry)
+		}
+	}
+	for _, want := range []string{"Registered magi as an MCP server in Codex's config on fakehost", "✓ Codex on server runs magi dev through its config", "✓ Codex on this machine runs magi dev through its config"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("setup_machine lacks %q:\n%s", want, text)
+		}
+	}
+	tested := os.Getenv("MAGI_FAKE_CODEX_VERSION")
+	t.Setenv("MAGI_FAKE_CODEX_VERSION", "9.9.9")
+	if text, failed := f.call("setup_machine", map[string]any{"host": "server"}); failed || !strings.Contains(text, "doesn't move them until then") || !strings.Contains(text, "No check failed, so magi is ready to send work to server.") {
+		t.Errorf("setup_machine with a Codex magi wasn't tested with:\n%s", text)
+	}
+	t.Setenv("MAGI_FAKE_CODEX_VERSION", tested)
+	f.write(skills(server), "SKILL.md", "an older skill")
+	host, err := loadHost("server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, err := newRemote(context.Background(), host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := codex.H.Check(remote); err == nil || !strings.Contains(err.Error(), "magi's handoff skill for Codex there isn't this magi's") {
+		t.Errorf("checking a stale handoff skill: %v", err)
+	}
+	f.write(filepath.Join(server, ".codex"), "fake-daemon-version", "9.9.9")
+	if text, failed := f.call("setup_machine", map[string]any{"host": "server"}); failed || !strings.Contains(text, "Codex's background server 9.9.9 on server isn't a version magi was tested with") || !strings.Contains(text, "No check failed, so magi is ready to send work to server.") {
+		t.Errorf("setup_machine where Codex's background server is a version magi wasn't tested with:\n%s", text)
+	}
+	if text, failed := f.call("uninstall", nil); failed || !strings.Contains(text, "Removed magi from Codex's MCP servers.") || strings.Contains(text, "/plugin") {
+		t.Errorf("uninstall:\n%s", text)
+	}
+	if _, err := os.Stat(filepath.Join(f.home, "codex-mcp.json")); !os.IsNotExist(err) {
+		t.Errorf("uninstall left magi in Codex's config here: %v", err)
+	}
+	if _, err := os.Stat(skills(f.home)); !os.IsNotExist(err) {
+		t.Errorf("uninstall left magi's handoff skill for Codex here: %v", err)
+	}
+
+	if err := os.Remove(filepath.Join(f.home, "bin", "codex")); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := f.call("setup_machine", map[string]any{"host": "server"}); !strings.Contains(text, "Neither Claude Code nor Codex is installed on server.") {
+		t.Errorf("setting up a machine whose agent was uninstalled:\n%s", text)
+	}
+}
+
+func TestMagiInstallCodexSetsMagiUpInCodexHere(t *testing.T) {
+	f := newFixture(t)
+	var out strings.Builder
+	if err := installHere("codex", &out); err != nil || !strings.Contains(out.String(), "Registered magi as an MCP server in Codex's config") || !strings.Contains(f.read(f.home, "codex-mcp.json"), `"args":["mcp","--harness","codex"]`) {
+		t.Fatalf("install codex: %v\n%s", err, out.String())
+	}
+	out.Reset()
+	if err := installHere("codex", &out); err != nil || out.String() != "magi is already set up in Codex on this machine.\n" {
+		t.Errorf("install codex again: %v\n%s", err, out.String())
+	}
+	if err := installHere("claude", &out); err == nil || !strings.Contains(err.Error(), "gets magi from the plugin") {
+		t.Errorf("install claude: %v", err)
+	}
+	if err := os.Remove(filepath.Join(f.home, "bin", "codex")); err != nil {
+		t.Fatal(err)
+	}
+	if err := installHere("codex", &out); err == nil || !strings.Contains(err.Error(), "Codex isn't installed on this machine") {
+		t.Errorf("without Codex: %v", err)
 	}
 }

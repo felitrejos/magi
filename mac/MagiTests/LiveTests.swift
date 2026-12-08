@@ -16,9 +16,31 @@ struct LiveTests {
         #expect(laptop.pressure == .warning && laptop.swap?.usedMB == 1536 && laptop.bootedAt?.timeIntervalSince1970 == 1794989525)
         #expect(laptop.battery?.percent == 64 && laptop.battery?.onBattery == true)
         #expect(laptop.history?.last.map { [$0.cpu, $0.thermal, $0.rx, $0.tx] } == [31, 1, 2_400_000, 310_000] && ghostty.cpuHistory?.map(\.cpu) == [4, 6])
-        #expect(waiting.hostSession == "local_7cbf1d10" && waiting.app == "com.anthropic.claudefordesktop" && laptop.sessions.map(\.entrypoint) == ["claude-desktop", "cli"])
+        #expect(waiting.hostSession == "local_7cbf1d10" && waiting.app == "com.anthropic.claudefordesktop" && laptop.sessions.map(\.refusal) == ["it isn't a terminal claude session", nil])
         #expect(ghostty.tty == "/dev/ttys007" && ghostty.app == "com.mitchellh.ghostty")
         #expect(box.sessions[0].rex == RexBlock(block: "block:01a2") && box.sessions[0].remoteControl?.absoluteString == "https://claude.ai/code/session_01AbCdEfGhIjKlMnOpQrStUv")
+        #expect(box.sessions[1].rex == RexBlock(block: "block:01c3") && laptop.agents == ["claude", "codex"])
+        #expect(box.sessions.map(\.agentName) == ["Claude Code", "Codex"] && box.sessions.map(\.showsUsage) == [true, false] && box.sessions[0].cpu == 1)
+        #expect(box.sessions.map(\.agent) == [.claude, .codex])
+    }
+
+    @Test func showsWhichAgentRunsASessionOnlyOnceMachinesRunMoreThanOne() throws {
+        let box = try JSONDecoder.magi.decode(Machine.self, from: fixture("live/box.json"))
+        let homelab = try fixture("live/homelab.json")
+        let claudeOnly = try JSONDecoder.magi.decode(Machine.self, from: homelab)
+        let codexThere = try JSONDecoder.magi.decode(Machine.self, from: Data(String(decoding: homelab, as: UTF8.self).replacing(#""harness":"claude""#, with: #""harness":"codex""#).utf8))
+        #expect(![claudeOnly].runSeveralAgents && [claudeOnly, box].runSeveralAgents && [codexThere].runSeveralAgents)
+    }
+
+    @Test func tintsADeviceIconOnlyWhenAnotherMachineSharesIt() throws {
+        let machines = try ["laptop", "box", "homelab"].reduce(into: [String: Machine]()) { $0[$1] = try JSONDecoder.magi.decode(Machine.self, from: fixture("live/\($1).json")) }
+        #expect(machines.devices == ["laptop": Device(symbol: "macbook", shade: nil), "box": Device(symbol: "server.rack", shade: 0), "homelab": Device(symbol: "server.rack", shade: 1)])
+        #expect(machines.filter { $0.key != "box" }.devices["homelab"] == Device(symbol: "server.rack", shade: nil))
+    }
+
+    @Test func readsASessionFromAnOlderWatcher() throws {
+        let older = try JSONDecoder.magi.decode(Session.self, from: Data(#"{"id":"a","title":"api","folder":"/srv/api","state":"idle","cpu":3,"memoryMB":120}"#.utf8))
+        #expect(older.agentName == "Claude Code" && older.showsUsage)
     }
 
     @Test func stopsAnsweringWhenQuietForFortySecondsOrSaysSo() throws {
@@ -33,7 +55,7 @@ struct LiveTests {
     @Test func measuresEachModuleWithDataAndColorsItByItsThresholds() {
         func machine(_ readings: [(cpu: Int?, temp: Double?, thermal: Int?)] = [], critical: Double? = nil, disk: Int = 100, pressure: Pressure? = nil) -> Machine {
             let history = readings.enumerated().map { Reading(at: Double($0.offset * 30), cpu: $0.element.cpu, temp: $0.element.temp, thermal: $0.element.thermal, rx: nil, tx: nil) }
-            return Machine(answering: true, heard: nil, ssh: nil, cores: 10, load: 1, memory: Space(usedMB: 1, totalMB: 2), disk: Space(usedMB: disk, totalMB: 1000), sessions: [], pressure: pressure, swap: nil, bootedAt: nil, battery: nil, critical: critical, history: history, top: nil, memoryParts: nil, volumes: nil, interfaces: nil, sensors: nil)
+            return Machine(answering: true, heard: nil, ssh: nil, agents: nil, cores: 10, load: 1, memory: Space(usedMB: 1, totalMB: 2), disk: Space(usedMB: disk, totalMB: 1000), sessions: [], pressure: pressure, swap: nil, bootedAt: nil, battery: nil, critical: critical, history: history, top: nil, memoryParts: nil, volumes: nil, interfaces: nil, sensors: nil)
         }
         func health(_ machine: Machine, _ module: Module) -> Health? {
             machine.measures([module]).first?.health
@@ -105,6 +127,6 @@ struct LiveTests {
     }
 }
 
-func session(_ id: String = "a", state: String = "idle", since: TimeInterval = 0, hostSession: String? = nil, entrypoint: String? = "cli", rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
-    Session(id: id, title: id, folder: "/", state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, entrypoint: entrypoint, rex: rex, app: app, tty: tty)
+func session(_ id: String = "a", folder: String = "/", state: String = "idle", harness: String = "claude", product: String = "Claude Code", since: TimeInterval = 0, hostSession: String? = nil, refusal: String? = nil, rex: RexBlock? = nil, app: String? = nil, tty: String? = nil, remoteControl: URL? = nil) -> Session {
+    Session(harness: harness, product: product, id: id, title: id, folder: folder, state: state, waitingOn: nil, since: Date(timeIntervalSince1970: since), measured: true, cpu: 0, memoryMB: 0, cpuHistory: nil, remoteControl: remoteControl, hostSession: hostSession, refusal: refusal, rex: rex, app: app, tty: tty)
 }

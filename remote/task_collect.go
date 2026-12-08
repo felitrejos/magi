@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/sh"
+	"github.com/felitrejos/magi/remote/internal/store"
 )
 
 const (
@@ -140,7 +140,6 @@ func collectTask(id string, cancelIt bool) (*taskReport, error) {
 	if cancelled {
 		o.State, o.Exit = "cancelled", "cancelled"
 	}
-	o.Kept = t.Kind == kindDelegate && st.State == "done" && !cancelled
 	if t.Kind == kindSession {
 		o.Tail = ""
 	} else if st.State != "gone" {
@@ -148,15 +147,18 @@ func collectTask(id string, cancelIt bool) (*taskReport, error) {
 			return nil, fmt.Errorf("copying task %s's log back from %s failed, so its copy there was kept; try again: %w", t.ID, t.Host, err)
 		}
 	}
+	var notes []error
 	if t.Kind == kindDelegate && o.Log != "" {
-		o.Message = finalMessage(o.Log)
+		if err := t.readResult(o); err != nil {
+			notes = append(notes, fmt.Errorf("reading its final message failed: %w", err))
+		}
 	}
+	o.Kept = t.Kind == kindDelegate && st.State == "done" && !cancelled && t.Session != ""
 	if t.Kind != kindRun && st.State != "gone" && !cancelled {
 		if err := bringChanges(local, r, host, t, o); err != nil {
 			return nil, fmt.Errorf("%w; task %s's copy on %s was kept, so try again", err, t.ID, t.Host)
 		}
 	}
-	var notes []error
 	if err := (sh.Rex{Machine: r}).Discard(t.Tab); err != nil {
 		notes = append(notes, fmt.Errorf("closing its tab on %s failed: %w", t.Host, err))
 	}
@@ -208,30 +210,21 @@ func fetchLog(r *sh.Remote, t *Task) (string, error) {
 	return path, nil
 }
 
-func finalMessage(logPath string) string {
-	data, err := os.ReadFile(logPath)
+func (t *Task) readResult(o *Outcome) error {
+	d, err := t.delegator()
 	if err != nil {
-		return ""
+		return err
 	}
-	lines := strings.Split(string(data), "\n")
-	for _, line := range slices.Backward(lines) {
-		var m struct {
-			Type    string  `json:"type"`
-			Subtype string  `json:"subtype"`
-			Result  string  `json:"result"`
-			IsError bool    `json:"is_error"`
-			Turns   int     `json:"num_turns"`
-			Cost    float64 `json:"total_cost_usd"`
-		}
-		if json.Unmarshal([]byte(line), &m) != nil || m.Type != "result" {
-			continue
-		}
-		if m.IsError || m.Subtype != "success" {
-			return fmt.Sprintf("Claude stopped with %s after %d turns ($%.2f). %s", m.Subtype, m.Turns, m.Cost, m.Result)
-		}
-		return fmt.Sprintf("%s\n\n(%d turns, $%.2f)", m.Result, m.Turns, m.Cost)
+	data, err := os.ReadFile(o.Log)
+	if err != nil {
+		return err
 	}
-	return ""
+	session, message := d.TaskResult(data)
+	if store.SessionIDPattern.MatchString(session) {
+		t.Session = session
+	}
+	o.Message = message
+	return nil
 }
 
 func bringChanges(local *sh.Local, r *sh.Remote, host Host, t *Task, o *Outcome) error {
@@ -302,17 +295,30 @@ func applyChanges(local *sh.Local, t *Task, o *Outcome) {
 }
 
 func (t *Task) removeCopy(r *sh.Remote) error {
-	slug := ""
-	if t.Kind == kindDelegate {
-		var err error
-		if slug, err = projectSlug(t.RunDir); err != nil {
-			return err
+	var cleanErr error
+	ours := t.Dir == taskDir(r, t.ID)
+	if t.Kind == kindDelegate && ours && strings.HasPrefix(t.RunDir, t.Dir+"/") {
+		if d, err := t.delegator(); err == nil {
+			if err := d.CleanTask(r, t.RunDir, t.Session); err != nil {
+				cleanErr = fmt.Errorf("removing its session history on %s failed: %w", t.Host, err)
+			}
 		}
 	}
-	if _, err := sh.Run(r, taskScript, "remove", t.Dir, slug); err != nil {
-		return fmt.Errorf("removing its copy at %s on %s failed: %w", t.Dir, t.Host, err)
+	if t.Kind == kindSession && ours && strings.HasPrefix(t.RunDir, t.Dir+"/") {
+		if c, err := harnessNamed(t.agent()); err == nil {
+			dirs := []string{t.RunDir}
+			if t.Git && t.Checkout != t.RunDir {
+				dirs = append(dirs, t.Checkout)
+			}
+			if err := c.ForgetCopy(r, dirs...); err != nil {
+				cleanErr = fmt.Errorf("removing %s's trust in its copy on %s failed: %w", c.Product(), t.Host, err)
+			}
+		}
 	}
-	return nil
+	if _, err := sh.Run(r, taskScript, "remove", t.Dir); err != nil {
+		return errors.Join(cleanErr, fmt.Errorf("removing its copy at %s on %s failed: %w", t.Dir, t.Host, err))
+	}
+	return cleanErr
 }
 
 func closeIdleCopy(id string) error {

@@ -51,7 +51,23 @@ func fence(text string) string {
 	return ticks + "\n" + text + "\n" + ticks + "\n"
 }
 
-func describeStarted(s *started, why string) string {
+type waits struct{ shell bool }
+
+func (w waits) task(id string) string {
+	if w.shell {
+		return fmt.Sprintf("run `magi tasks wait %s` as a background shell command, which exits when the task finishes", id)
+	}
+	return fmt.Sprintf("check on task %s with task_status now and then while you carry on with other work", id)
+}
+
+func (w waits) session(id string) string {
+	if w.shell {
+		return fmt.Sprintf("run `magi wait %s` as a background shell command, which exits once the session is idle or waiting on the user", id)
+	}
+	return fmt.Sprintf("check session %s with sessions now and then while you carry on with other work", id)
+}
+
+func describeStarted(s *started, why string, w waits) string {
 	t := s.Task
 	var b strings.Builder
 	fmt.Fprintf(&b, "Started task %s (%s) on %s: %s.\n", t.ID, t.Kind, t.Host, why)
@@ -66,7 +82,7 @@ func describeStarted(s *started, why string) string {
 	case kindSession:
 		b.WriteString("When the user quits that session, task_result brings its changes back as a branch.\n")
 	default:
-		fmt.Fprintf(&b, "It doesn't block this session. To be told when it's done, run `magi tasks wait %s` as a background shell command: it exits when the task finishes. Then collect it with task_result.\n", t.ID)
+		fmt.Fprintf(&b, "It doesn't block this session. Now %s; then collect it with task_result.\n", w.task(t.ID))
 	}
 	return b.String()
 }
@@ -101,7 +117,11 @@ func describeReport(r *taskReport) string {
 	}
 	fmt.Fprintf(&b, "%s\n%s.\n", head, outcomeState(o))
 	if t.Kind == kindDelegate && o.Message != "" {
-		fmt.Fprintf(&b, "Claude's final message:\n%s\n", strings.TrimSpace(o.Message))
+		agent := "The agent"
+		if d, err := t.delegator(); err == nil {
+			agent = d.Product()
+		}
+		fmt.Fprintf(&b, "%s's final message:\n%s\n", agent, strings.TrimSpace(o.Message))
 	}
 	if t.Kind == kindRun || t.Kind == kindDelegate && o.Message == "" {
 		fmt.Fprintf(&b, "Last output:\n%s", fence(tail(o.Tail)))
@@ -137,6 +157,9 @@ func describeReport(r *taskReport) string {
 	}
 	if o.Closed {
 		fmt.Fprintf(&b, "Its copy on %s has been removed, so it takes no more follow-ups.\n", t.Host)
+	}
+	if t.neverStarted() {
+		b.WriteString("It never started a session, because its setup failed or the agent stopped first, so its copy was removed and it takes no follow-ups; start a new delegate for what's left.\n")
 	}
 	if o.Kept {
 		fmt.Fprintf(&b, "Its copy stays on %s so you can send a follow-up with task_reply, which keeps its context. When you're done with it, cancel_task removes the copy; otherwise it's removed once it has been idle for a day.\n", t.Host)
@@ -206,7 +229,13 @@ func describeMachines(view fleetView, needs needsInput) string {
 				fmt.Fprintf(&b, "; has %s", strings.Join(m.Fleet.Tools, ", "))
 			}
 		}
-		b.WriteString("\n")
+		var agents []string
+		for _, h := range harnesses {
+			if m.Host.programs()[h.Name()] != "" {
+				agents = append(agents, h.Product())
+			}
+		}
+		fmt.Fprintf(&b, "; agents: %s\n", strings.Join(agents, ", "))
 		for _, t := range m.Tasks {
 			fmt.Fprintf(&b, "    task %s (%s, started %s): %s\n", t.ID, t.Kind, ago(t.Created), t.summary())
 		}

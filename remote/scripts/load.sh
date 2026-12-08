@@ -39,6 +39,10 @@ working() {
     fi
     n=$((n + 1))
   done
+  if [ -z "$1" ]; then
+    echo "$n"
+    return
+  fi
   listed=$("$1" agents --json) || return
   printf '%s\n' "$listed" | awk -v n="$n" '$1 == "\"cwd\":" { tasked = index($0, "/.magi/tasks/") } $1 == "\"status\":" && $2 ~ /^"busy"/ && !tasked { n++ } END { print n + 0 }'
 }
