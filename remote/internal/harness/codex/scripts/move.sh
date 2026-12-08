@@ -63,17 +63,17 @@ codex_stop() {
     done
   fi
   codex_file=$(codex_located "$codex_file")
-  if [ -n "$(tail -c +"$((codex_size + 1))" "$codex_file" | codex_events task_started)" ]; then
-    case $codex_file in */archived_sessions/*)
+  case $codex_file in */archived_sessions/*)
+    if [ -n "$(tail -c +"$((codex_size + 1))" "$codex_file" | codex_events task_started)" ]; then
       if ! codex_why=$("$1" unarchive "$2" 2>&1 > /dev/null); then
         echo stopped
         printf '%s\n' "$codex_why" >&2
         exit 14
       fi
-      ;;
-    esac
-    exit 12
-  fi
+      exit 12
+    fi
+    ;;
+  esac
   codex_end_tuis "$2"
   echo stopped
   if [ -n "${codex_failed-}" ]; then

@@ -578,6 +578,10 @@ func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
 			there := archivedRollout(strings.Replace(rollout, f.home, filepath.Join(f.home, "server"), 1))
 			f.write(filepath.Dir(there), filepath.Base(there)+".zst", "")
 		}, want: "the copy of the session on fakehost is one Codex compressed, which magi can't add to"},
+		{name: "a turn starts as archiving fails", setup: func(f *fixture, rollout string) {
+			hook("archive-fails")(f, rollout)
+			f.write(filepath.Join(f.home, ".codex"), "turn-on-archive", "")
+		}, want: "though Codex closed it there first. The session was stopped for the move, so magi reopened it here in a Rex tab", calls: "archive " + id + "\nresume " + id, reopened: true},
 		{name: "archiving fails", setup: hook("archive-fails"), want: "though Codex closed it there first. The session was stopped for the move, so magi reopened it here in a Rex tab", calls: "archive " + id + "\nresume " + id, reopened: true},
 		{name: "reading the thread on the server fails", setup: func(f *fixture, rollout string) {
 			idle(f, rollout)
@@ -641,6 +645,9 @@ func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
 			}
 			if reopened := strings.Contains(f.rexWindows(), "codex"); reopened != c.reopened {
 				t.Errorf("reopened here: %v; Rex windows %q", reopened, f.rexWindows())
+			}
+			if entries, err := readLog(); err != nil || len(entries) > 0 {
+				t.Errorf("the move that didn't happen was logged as a handoff: %+v, %v", entries, err)
 			}
 		})
 	}

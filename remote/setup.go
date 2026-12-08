@@ -554,6 +554,20 @@ func (c *checks) resume(m sh.Machine, where string, api int) {
 	}
 }
 
+func (c *checks) servers(r testedRange, h harness.Mover, m sh.Machine, where string) {
+	servers, err := h.ServerVersions(m)
+	if err != nil {
+		c.warn("reading the version of "+h.Product()+"'s background server on "+where+" failed", fmt.Sprintf("magi doesn't move its sessions until it can (%v)", err))
+		c.unmoved[h.Name()] = true
+	}
+	for _, server := range servers {
+		if r.refuse(h.Product(), where, server) != nil {
+			c.warn(h.Product()+"'s background server "+server+" on "+where+" isn't a version magi was tested with", "magi doesn't move its sessions until it runs one that is")
+			c.unmoved[h.Name()] = true
+		}
+	}
+}
+
 func (c *checks) agent(r testedRange, m sh.Machine, where string, h harness.Harness, login *loginTab) {
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
@@ -567,6 +581,9 @@ func (c *checks) agent(r testedRange, m sh.Machine, where string, h harness.Harn
 		c.unmoved[h.Name()] = true
 	default:
 		c.tested(r, h, where, v)
+	}
+	if mover, ok := h.(harness.Mover); ok && !c.unmoved[h.Name()] {
+		c.servers(r, mover, m.With(ctx), where)
 	}
 	switch h {
 	case claude.H:

@@ -376,9 +376,15 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
 	}
+	tested := os.Getenv("MAGI_FAKE_CODEX_VERSION")
 	t.Setenv("MAGI_FAKE_CODEX_VERSION", "9.9.9")
 	if text, failed := f.call("setup_machine", map[string]any{"host": "server"}); failed || !strings.Contains(text, "doesn't move them until then") || !strings.Contains(text, "No check failed, so magi is ready to send work to server.") {
 		t.Errorf("setup_machine with a Codex magi wasn't tested with:\n%s", text)
+	}
+	t.Setenv("MAGI_FAKE_CODEX_VERSION", tested)
+	f.write(filepath.Join(server, ".codex"), "fake-daemon-version", "9.9.9")
+	if text, failed := f.call("setup_machine", map[string]any{"host": "server"}); failed || !strings.Contains(text, "Codex's background server 9.9.9 on server isn't a version magi was tested with") || !strings.Contains(text, "No check failed, so magi is ready to send work to server.") {
+		t.Errorf("setup_machine where Codex's background server is a version magi wasn't tested with:\n%s", text)
 	}
 	if text, failed := f.call("uninstall", nil); failed || !strings.Contains(text, "Removed magi from Codex's MCP servers.") || strings.Contains(text, "/plugin") {
 		t.Errorf("uninstall:\n%s", text)
