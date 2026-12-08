@@ -4,7 +4,7 @@ import SwiftUI
 struct PanelView: View {
     static let radius: CGFloat = 16
     static let width: CGFloat = 360
-    static let margin: CGFloat = 24
+    static let margin: CGFloat = 48
 
     let store: Store
     let height: CGFloat
