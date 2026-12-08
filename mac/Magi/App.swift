@@ -162,12 +162,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard host == nil, let window = item.button?.window, let screen = window.screen else { return }
         Apps.forgetStale()
         let height = min(560, screen.visibleFrame.height * 0.7)
-        let host = NSHostingView(rootView: PanelView(store: store, height: height, moveKey: moveKey) { [weak self] in self?.close() }.padding([.horizontal, .bottom], PanelView.margin))
+        let host = NSHostingView(rootView: PanelView(store: store, height: height, moveKey: moveKey) { [weak self] in self?.close() }.padding([.horizontal, .bottom], PanelView.margin).padding(.top, PanelView.outline))
         host.sizingOptions = []
         panel.contentView = host
         self.host = host
         let x = min(window.frame.minX, screen.visibleFrame.maxX - PanelView.width) - PanelView.margin
-        panel.setFrame(NSRect(x: x, y: window.frame.minY - height - PanelView.margin, width: PanelView.width + 2 * PanelView.margin, height: height + PanelView.margin), display: true)
+        panel.setFrame(NSRect(x: x, y: window.frame.minY - height - PanelView.margin, width: PanelView.width + 2 * PanelView.margin, height: height + PanelView.margin + PanelView.outline), display: true)
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         NSAnimationContext.animate(.easeOut(duration: 0.18)) {

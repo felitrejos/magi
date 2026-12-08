@@ -5,6 +5,7 @@ struct PanelView: View {
     static let radius: CGFloat = 16
     static let width: CGFloat = 360
     static let margin: CGFloat = 48
+    static let outline: CGFloat = 1
 
     let store: Store
     let height: CGFloat
@@ -986,8 +987,8 @@ struct TopFade: View {
                 Color.black
             }
             .padding([.horizontal, .bottom], -PanelView.margin)
-            RoundedRectangle(cornerRadius: PanelView.radius + 1)
-                .padding(-1)
+            RoundedRectangle(cornerRadius: PanelView.radius + PanelView.outline)
+                .padding(-PanelView.outline)
         }
     }
 }
