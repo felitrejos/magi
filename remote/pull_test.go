@@ -400,6 +400,10 @@ func TestTakingBackACodexThreadDependsOnTheRequestOnlyUntilTheStop(t *testing.T)
 			if calls := f.codexCalls(server); (calls != "") != c.calls || strings.Contains(calls, "unarchive") {
 				t.Errorf("magi's calls to Codex on the server:\n%s", calls)
 			}
+			here := strings.Replace(rollout, server, f.home, 1)
+			if got := f.read(filepath.Dir(here), filepath.Base(here)); c.calls && !strings.Contains(got, "dev server on :3000") {
+				t.Errorf("the thread came back without the note its last turn left:\n%s", got)
+			}
 		})
 	}
 }
@@ -414,7 +418,7 @@ func askedToTakeACodexThreadBack(t *testing.T) (f *fixture, id, server, rollout 
 	f.write(filepath.Join(server, ".magi", "watchers"), here, `{"secrets":[".env"]}`)
 	id = "01a24d85-2721-7c92-886e-359cffbaaa5b"
 	rollout = f.codexThread(server, id, f.remote, true)
-	if out := f.codexHandsOff(id, here, ""); !strings.HasPrefix(out, "Asked "+here) {
+	if out := f.codexHandsOff(id, here, "dev server on :3000"); !strings.HasPrefix(out, "Asked "+here) {
 		t.Fatalf("handoff back:\n%s", out)
 	}
 	return f, id, server, rollout
