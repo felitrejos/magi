@@ -132,10 +132,7 @@ codex_thread() {
     interrupted) codex_state='"status":"idle","interrupted":true' ;;
     *) codex_state="\"status\":\"$codex_status\"" ;;
   esac
-  codex_json="{\"id\":\"$1\",\"cwd\":$codex_cwd,$codex_state,\"at\":$codex_at,\"turnAt\":$codex_turn_at,\"name\":$codex_name,$codex_about}"
-}
-codex_held_by() {
-  if [ "$1" != daemon ]; then codex_json="${codex_json%\}},\"holder\":\"$1\"}"; fi
+  codex_json="{\"id\":\"$1\",\"cwd\":$codex_cwd,$codex_state,\"at\":$codex_at,\"turnAt\":$codex_turn_at,\"name\":$codex_name,\"holder\":\"${codex_holder-}\",$codex_about}"
 }
 codex_find() {
   codex_locks=$(codex_held)
@@ -189,7 +186,6 @@ $codex_old
 EOT
     if [ -n "$codex_renamed" ]; then codex_name=; fi
     codex_thread "$codex_id" "$codex_file" "$codex_size"
-    codex_held_by "$codex_holder"
     codex_cache="$codex_cache$codex_id$codex_tab$codex_from$codex_tab$codex_cwd$codex_tab$codex_status$codex_tab$codex_at$codex_tab$codex_turn_at$codex_tab$codex_about$codex_tab$codex_name
 "
     codex="${codex}codex $codex_json
@@ -211,14 +207,11 @@ codex_live() {
 codex_one() {
   codex_file=$(codex_rollout "$1")
   if [ -z "$codex_file" ]; then return; fi
-  codex_from=0
-  codex_thread "$1" "$codex_file" ""
+  codex_from=0 codex_holder=
   codex_pids=$(codex_holders "$1")
-  if [ -n "$codex_pids" ]; then
-    # shellcheck disable=SC2086
-    codex_holder_of $codex_pids
-    codex_held_by "$codex_holder"
-  fi
+  # shellcheck disable=SC2086
+  if [ -n "$codex_pids" ]; then codex_holder_of $codex_pids; fi
+  codex_thread "$1" "$codex_file" ""
   printf '%s\n%s\n' "$codex_file" "$codex_json"
   if [ -n "$codex_pids" ]; then echo held; fi
 }

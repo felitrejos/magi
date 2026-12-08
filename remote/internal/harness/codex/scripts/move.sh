@@ -32,12 +32,12 @@ codex_last_turn() {
 codex_stop() {
   codex_pids=$(codex_holders "$2")
   if [ -z "$codex_pids" ]; then return; fi
-  for codex_pid in $codex_pids; do
-    if ! codex_daemon "$codex_pid"; then
-      echo "$codex_pid"
-      exit 11
-    fi
-  done
+  # shellcheck disable=SC2086
+  codex_holder_of $codex_pids
+  if [ "${codex_holder-}" != daemon ]; then
+    echo "${codex_pids%%[!0-9]*}"
+    exit 11
+  fi
   codex_file=$(codex_located "$(codex_rollout "$2")")
   codex_measure "$codex_file" || exit
   codex_last_turn "$codex_file" "$codex_size"

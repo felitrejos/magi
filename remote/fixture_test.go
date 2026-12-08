@@ -71,6 +71,7 @@ type fixture struct {
 	parent int
 	agent  harness.Client
 	meta   map[string]any
+	armed  []string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -118,7 +119,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(f.endRex)
-	t.Cleanup(f.awaitRetirers)
+	t.Cleanup(f.awaitDetached)
 	f.rexHost("server", "https://server.tail1.ts.net", "ssh://fakehost")
 	f.tool("launchctl", launchctlFake)
 	f.tool("systemctl", "#!/bin/sh\necho \"$*\" >> \"$HOME/service-calls\"\n")
@@ -589,10 +590,14 @@ func handoffWaiters(id string) []int {
 	return processesMatching(func(args string) bool { return strings.HasPrefix(args, self+" handoff "+id) })
 }
 
-func (f *fixture) awaitRetirers() {
+func (f *fixture) awaitDetached() {
 	moves := filepath.Join(f.home, ".magi", "moves") + "/"
 	detached := func() []int {
-		return append(processesMatching(func(args string) bool { return strings.Contains(args, moves) }), handoffWaiters("")...)
+		pids := processesMatching(func(args string) bool { return strings.Contains(args, moves) })
+		for _, id := range f.armed {
+			pids = append(pids, handoffWaiters(id)...)
+		}
+		return pids
 	}
 	if eventually(10*time.Second, func() bool { return len(detached()) == 0 }) {
 		return
@@ -708,6 +713,9 @@ func runMove(m Move) (Result, error) {
 
 func (f *fixture) handoff(to, note, digest string) (string, error) {
 	f.t.Helper()
+	if id, ok := f.meta["threadId"].(string); ok {
+		f.armed = append(f.armed, id)
+	}
 	text, failed := f.call("handoff", map[string]any{"to": to, "note": note, "digest": digest})
 	if failed {
 		return text, errors.New(text)

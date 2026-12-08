@@ -150,12 +150,13 @@ network, and before the lists. It hasn't been measured since.
   it's quit there.
 - A Codex thread hands itself off when the turn that armed the handoff
   ends. magi adds no hooks to Codex, so it waits for that turn itself,
-  checking every 2 seconds. If you interrupt that turn, or start another
-  before it moves, the handoff is dropped, and so is a request to be
-  taken back. A dropped handoff, one that fails after the turn, and a
-  hand-back the other machine refused show in `status` here or in the
-  other machine's watcher log, rather than in the thread, and the thread
-  keeps running where it was.
+  checking every 2 seconds. If you interrupt that turn, start another
+  before it moves, or quit the thread while the turn runs, the handoff
+  is dropped, and so is a request to be taken back. A handoff whose turn
+  runs past 30 minutes is dropped too. A dropped handoff, one that fails
+  after the turn, and a hand-back the other machine refused show in
+  `status` here or in the other machine's watcher log, rather than in
+  the thread, and the thread keeps running where it was.
 - A moved Codex thread has no Remote Control link. Its goals, pins,
   queued messages and drafts stay behind, and so do its subagents'
   threads, archived.

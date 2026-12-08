@@ -1373,3 +1373,11 @@ func TestTheWatcherKeepsACodexHandBackRequestOnlyWhileTheThreadIsHeld(t *testing
 		t.Error("the request of a thread nothing holds was kept")
 	}
 }
+
+func TestTheWatcherKnowsWhatHoldsEachAgentsSessions(t *testing.T) {
+	for _, h := range harnesses {
+		if !strings.Contains(watchScript, "\n"+h.Name()+"_holders() {") {
+			t.Errorf("the watcher can't tell whether a %s session asking to be taken back still runs: no %s_holders", h.Product(), h.Name())
+		}
+	}
+}

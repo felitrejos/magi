@@ -27,7 +27,9 @@ var (
 	// thread, for [Harness.Decode] to read. It finds running threads every
 	// 15 ticks and reads only what changed in between. It also defines
 	// codex_holders, which prints the processes that hold the thread it is
-	// given. The functions need [sh.ProcScript].
+	// given, and codex_daemon, which succeeds when the process it is given
+	// is Codex's shared background server. The functions need
+	// [sh.ProcScript].
 	//
 	//go:embed scripts/threads.sh
 	ThreadFunctions string

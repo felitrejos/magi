@@ -216,7 +216,7 @@ func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	}()
 	var out strings.Builder
 	started := time.Now()
-	if _, err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: fake.pid}}, 0, &out); err != nil {
+	if _, err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: fake.pid}}, 0, nil, &out); err != nil {
 		t.Fatal(err)
 	}
 	if time.Since(started) < 500*time.Millisecond || !strings.Contains(out.String(), "Waiting") {
@@ -229,7 +229,7 @@ func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	}
 
 	other := sleeping(t)
-	if _, err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: other}}, 0, &out); err != nil {
+	if _, err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: other}}, 0, nil, &out); err != nil {
 		t.Fatal(err)
 	}
 	if !alive(other) {

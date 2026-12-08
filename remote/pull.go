@@ -17,12 +17,14 @@ var (
 	turnEndPoll = 2 * time.Second
 )
 
-func stopAtTurnEnd(mover harness.Mover, r sh.Machine, s harness.Found, since int64, out io.Writer) (stopped bool, err error) {
-	if s.Live == nil {
-		return false, nil
-	}
+func stopAtTurnEnd(mover harness.Mover, r sh.Machine, s harness.Found, since int64, stillWanted func() error, out io.Writer) (stopped bool, err error) {
 	told := false
 	for {
+		if stillWanted != nil {
+			if err := stillWanted(); err != nil {
+				return false, err
+			}
+		}
 		if since != 0 {
 			f, err := findSession(r, s.ID)
 			if err != nil {
@@ -31,9 +33,10 @@ func stopAtTurnEnd(mover harness.Mover, r sh.Machine, s harness.Found, since int
 			if _, err := turnEnded(f, since); err != nil {
 				return false, err
 			}
-			if s.Live = f.Live; s.Live == nil {
-				return false, nil
-			}
+			s.Live = f.Live
+		}
+		if s.Live == nil {
+			return false, nil
 		}
 		stopped, err := mover.StopIfIdle(r, *s.Live)
 		if !errors.Is(err, harness.ErrBusy) {

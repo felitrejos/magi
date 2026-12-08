@@ -22,17 +22,17 @@ import (
 )
 
 var (
-	// TranscriptFunctions defines newest_transcript, which prints the
-	// newest transcript of the session id it is given, and claude_holders,
-	// which prints the process of a session given its id and that pid if
-	// the process still runs. The functions need [sh.ProcScript].
+	// SessionFunctions defines newest_transcript, which prints the newest
+	// transcript of the session id it is given, and claude_holders, which
+	// is given a session id and its process id, and prints that process id
+	// while the process runs. The functions need [sh.ProcScript].
 	//
 	//go:embed scripts/transcripts.sh
-	TranscriptFunctions string
+	SessionFunctions string
 	//go:embed scripts/session.sh
 	session string
 
-	script = sh.ProcScript + TranscriptFunctions + session
+	script = sh.ProcScript + SessionFunctions + session
 )
 
 func program(m sh.Machine) string { return m.Program(H.Name()) }

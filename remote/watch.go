@@ -926,7 +926,16 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 		logger.Printf("%s: taking session %s back failed: %s", name, store.ShortID(id), flatten(err.Error()))
 		return
 	}
-	res, err := pullHere(Move{HostName: name, Session: harness.Found{ID: id}, Since: w.Since, Progress: progress})
+	if w.To == "" {
+		return
+	}
+	stillWanted := func() error {
+		if now, err := readWanted(remote, id); err != nil || now.To != "" && now.Since == w.Since {
+			return err
+		}
+		return fmt.Errorf("the request to take session %s back was withdrawn on %s", store.ShortID(id), name)
+	}
+	res, err := pullHere(Move{HostName: name, Session: harness.Found{ID: id}, Since: w.Since, Progress: progress, StillWanted: stillWanted})
 	if _, asks := errors.AsType[needsYes](err); err == nil || asks || droppedTurn(err) {
 		if err := settleRequest(remote, id, w.Since, asks); err != nil {
 			logger.Printf("%s: settling the request for session %s failed: %v", name, store.ShortID(id), err)

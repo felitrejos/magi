@@ -457,7 +457,7 @@ func (r *moveRun) confirm() error {
 func (r *moveRun) stopThere() (bool, error) {
 	wait, cancel := context.WithTimeout(r.parent, turnWait)
 	defer cancel()
-	return stopAtTurnEnd(r.mover, r.from.With(wait), r.Session, r.Since, r.Out)
+	return stopAtTurnEnd(r.mover, r.from.With(wait), r.Session, r.Since, r.StillWanted, r.Out)
 }
 
 func (r *moveRun) stopHere() (bool, error) {
@@ -467,6 +467,11 @@ func (r *moveRun) stopHere() (bool, error) {
 	s, err := findLocalSession(local, r.Session.ID)
 	if err != nil {
 		return false, err
+	}
+	if r.Since != 0 {
+		if _, err := turnEnded(s, r.Since); err != nil {
+			return false, err
+		}
 	}
 	if r.Session.Live = s.Live; s.Live == nil {
 		return false, nil
@@ -484,6 +489,11 @@ func (r *moveRun) recheck() error {
 		return err
 	}
 	r.j.Workspace = r.ws
+	if r.StillWanted != nil {
+		if err := r.StillWanted(); err != nil {
+			return err
+		}
+	}
 	if r.destination.here() {
 		w, err := readWanted(r.from, r.Session.ID)
 		if err != nil {

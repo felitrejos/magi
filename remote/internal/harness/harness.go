@@ -225,9 +225,12 @@ type Client interface {
 	ShellRunsMagi() bool
 	// StopHook says the agent runs magi's Stop hook when a turn ends, and
 	// the hook moves a session the handoff tool armed. When it's false,
-	// magi waits for the end of the turn itself, using [Session.TurnAt]
-	// to tell that turn apart, and drops the move, or the request to be
-	// taken back, when the turn is interrupted or another one starts.
+	// magi waits for the end of the turn itself, and drops the move, or
+	// the request to be taken back, when the turn is interrupted or
+	// another one starts. An agent without the hook must then fill in
+	// [Session.TurnAt] and [Session.Interrupted] from what it records,
+	// and set [Found.Recorded] in Find even while nothing holds the
+	// session.
 	StopHook() bool
 	// InstallsHere says setup sets magi up in the agent on the machine
 	// magi runs on as well as on other machines. It is false when the user

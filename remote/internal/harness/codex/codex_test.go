@@ -300,7 +300,7 @@ func TestAThreadHeldOutsideCodexsDaemonSaysWhereItIsOpen(t *testing.T) {
 		if err := os.Symlink(self, program); err != nil {
 			t.Fatal(err)
 		}
-		holdFrom(t, program, dir, app, "app-server")
+		holdFrom(t, program, dir, app, "app-server", "--listen", "unix://")
 		want[app] = [2]string{"the ChatGPT app has it open; quit the app to move it", app}
 	}
 	live, err := H.Live(local(t))

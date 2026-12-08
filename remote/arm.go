@@ -33,6 +33,9 @@ func arm(agent harness.Client, self harness.Session, hostName, note, digest stri
 	if self.Refusal != "" {
 		return refused("this session", self.Refusal)
 	}
+	if !agent.StopHook() && self.TurnAt == 0 {
+		return errors.New("magi can't see this session's turn yet, so nothing was armed; try again in a moment")
+	}
 	to := hostName
 	host, err := loadHost(hostName)
 	back := err != nil
@@ -63,13 +66,16 @@ func arm(agent harness.Client, self harness.Session, hostName, note, digest stri
 			w.Since = self.TurnAt
 		}
 		err = writeWanted(self.ID, w)
-		fmt.Fprintf(out, "Asked %s to take this session back: it moves there as soon as this turn ends. End the turn now.\n", to)
 	} else {
 		err = armHere(agent, self, armed{Host: hostName, PID: self.PID, Note: note, Digest: digest})
-		fmt.Fprintf(out, "Armed: this session moves to %s as soon as this turn ends. End the turn now.\n", hostName)
 	}
 	if err := errors.Join(err, forgetOtherWays(self.ID, back)); err != nil {
 		return err
+	}
+	if back {
+		fmt.Fprintf(out, "Asked %s to take this session back: it moves there as soon as this turn ends. End the turn now.\n", to)
+	} else {
+		fmt.Fprintf(out, "Armed: this session moves to %s as soon as this turn ends. End the turn now.\n", hostName)
 	}
 	fmt.Fprintln(out, list)
 	return nil
@@ -121,16 +127,13 @@ var (
 
 func turnEnded(f harness.Found, since int64) (bool, error) {
 	s := f.Recorded
-	if f.Live != nil {
-		s = *f.Live
-	}
 	switch {
 	case s.TurnAt != since:
 		return false, errNewTurn
 	case s.Interrupted || f.Live == nil && s.Status == "busy":
 		return false, errInterrupted
 	}
-	return f.Live == nil || s.Status == "idle", nil
+	return s.Status == "idle", nil
 }
 
 func droppedTurn(err error) bool {
@@ -166,7 +169,7 @@ func handoffCommand(args []string) error {
 		a, err := h.awaitTurnEnd(local, every, deadline)
 		if err == nil {
 			moving, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
-			_, err = moveHere(moving, Move{Kind: "push", HostName: a.Host, Session: harness.Found{ID: h.id}, Note: a.Note, Digest: a.Digest, StillWanted: h.ours})
+			_, err = moveHere(moving, Move{Kind: "push", HostName: a.Host, Session: harness.Found{ID: h.id}, Note: a.Note, Digest: a.Digest, Since: a.Since, StillWanted: h.ours})
 			stop()
 		}
 		if !errors.Is(err, errBeingMoved) {
@@ -218,18 +221,13 @@ func (h armedHandoff) edit(fn func() error) error {
 
 func (h armedHandoff) settle() error {
 	return h.edit(func() error {
-		if err := h.ours(); err != nil {
-			return ignoreNotArmed(err)
+		if err := h.ours(); errors.Is(err, errNotArmed) {
+			return nil
+		} else if err != nil {
+			return err
 		}
 		return ignoreMissing(os.Remove(h.path))
 	})
-}
-
-func ignoreNotArmed(err error) error {
-	if errors.Is(err, errNotArmed) {
-		return nil
-	}
-	return err
 }
 
 func (h armedHandoff) awaitTurnEnd(local *sh.Local, every time.Duration, deadline time.Time) (armed, error) {

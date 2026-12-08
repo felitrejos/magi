@@ -47,6 +47,6 @@ var (
 	unpackScript string
 
 	taskScript     = sh.ProcScript + loadScript + taskBody
-	watchScript    = sh.ProcScript + claude.TranscriptFunctions + codex.ThreadFunctions + loadScript + watchBody
+	watchScript    = sh.ProcScript + claude.SessionFunctions + codex.ThreadFunctions + loadScript + watchBody
 	platformScript = loadScript + platformBody
 )

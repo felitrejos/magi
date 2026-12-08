@@ -327,14 +327,17 @@ unit on Linux. It runs as you, never as root, and starts at login.
 - If you use Codex CLI, every 30 seconds the loop lists the lock files
   in `thread-writer-locks` under `$CODEX_HOME` (`~/.codex` by default)
   and which of them a process holds, from `stat` and `/proc/locks` on
-  Linux and `lsof` on those files on macOS. It finds each held thread's
+  Linux and `lsof` on those files on macOS. It reads each holder's
+  command line to tell Codex's shared background server from a process
+  of its own, and for a holder inside an app bundle, it runs `plutil` on
+  that app's `Info.plist` to read its bundle id. It finds each held thread's
   rollout under `$CODEX_HOME/sessions` with `find`. Every 2 seconds it
   runs `ls -ln` on those rollouts and on `session_index.jsonl`. When a
   rollout grew it reads what was added, or the first time its last
   256 KiB (the whole file when that holds no turn or no folder), for
   the lines that start or end a turn and give its folder. From those it
-  keeps the folder, whether a turn is running and when that changed,
-  and it reads the thread's name from `session_index.jsonl`. For a
+  keeps the folder, whether a turn is running, when it and the latest
+  turn started, and whether that turn was aborted, and it reads the thread's name from `session_index.jsonl`. For a
   thread magi moved there, it reads the Rex block from
   `~/.magi/tabs/<thread id>.block`, which magi wrote when it opened the
   tab. While a thread waits to be taken back by another machine, it
