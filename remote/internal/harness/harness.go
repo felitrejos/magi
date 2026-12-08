@@ -47,6 +47,9 @@ type Session struct {
 	// agent that doesn't say when it waits on the user, such as Codex,
 	// reads as busy until the turn ends.
 	Status string
+	// Interrupted says the user interrupted the session's last turn, for
+	// an agent that records it, such as Codex. Status is then "idle".
+	Interrupted bool
 	// WaitingFor says what a waiting session waits on, such as a
 	// permission prompt, when the agent says so.
 	WaitingFor string

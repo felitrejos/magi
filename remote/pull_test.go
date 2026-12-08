@@ -13,6 +13,7 @@ import (
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -317,5 +318,34 @@ func TestAPulledSessionOpensTrustedLikeTheFolderItLeftAndRunsTheProjectsSetupHer
 	}
 	if !waitForFile(t, filepath.Join(f.local, "setup.txt"), 10*time.Second) {
 		t.Error("the project's setup didn't run here")
+	}
+}
+
+func TestACodexThreadAsksToBeTakenBackInsteadOfAnEarlierHandoff(t *testing.T) {
+	f := newFixture(t)
+	server, here := f.serverHome(), f.machine().Name()
+	f.codexHost()
+	f.clone(f.remote)
+	t.Setenv("HOME", server)
+	f.write(filepath.Join(server, ".magi", "watchers"), here, `{"secrets":[".env"]}`)
+	id := "01a24d85-2721-7c92-886e-359cffbaaa58"
+	f.codexThread(server, id, f.remote, true)
+	f.write(filepath.Join(server, ".magi", "wanted"), id+".refused", `{"to":"`+here+`","pid":0,"harness":"codex"}`)
+	f.write(filepath.Join(server, ".magi", "armed"), id+".json", `{"host":"elsewhere","nonce":"earlier"}`)
+	f.agent = codex.H
+	f.meta = map[string]any{"threadId": id}
+	out, err := f.handoff(here, "", "")
+	if err == nil && strings.HasPrefix(out, "Not armed") {
+		out, err = f.handoff(here, "", digestIn(t, out))
+	}
+	if err != nil || !strings.HasPrefix(out, "Asked "+here) {
+		t.Fatalf("handoff back: %v\n%s", err, out)
+	}
+	wanted := filepath.Join(server, ".magi", "wanted")
+	if got := f.read(wanted, id+".json"); !strings.Contains(got, `"harness":"codex"`) {
+		t.Errorf("the request reads %s", got)
+	}
+	if f.read(wanted, id+".refused") != "<missing>" || f.read(filepath.Join(server, ".magi", "armed"), id+".json") != "<missing>" {
+		t.Error("asking to be taken back left the earlier refusal or the handoff armed elsewhere, so two moves could run")
 	}
 }

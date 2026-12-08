@@ -70,12 +70,14 @@ func moveHere(ctx context.Context, m Move) (Result, error) {
 	return m.Run(ctx)
 }
 
+var errBeingMoved = errors.New("already being moved")
+
 func lockMove(sessionID string) (func(), error) {
 	path, err := store.SessionPath("armed", sessionID, ".lock")
 	if err != nil {
 		return nil, err
 	}
-	return store.Lock(path, fmt.Errorf("session %s is already being moved", store.ShortID(sessionID)))
+	return store.Lock(path, fmt.Errorf("session %s is %w", store.ShortID(sessionID), errBeingMoved))
 }
 
 func findLocalSession(local *sh.Local, id string) (harness.Found, error) {

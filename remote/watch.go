@@ -153,25 +153,42 @@ func reportWanted(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	waiting, _ := filepath.Glob(filepath.Join(dir, "*.json"))
-	refused, _ := filepath.Glob(filepath.Join(dir, "*.refused"))
-	if len(waiting)+len(refused) == 0 {
-		return nil
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		return err
 	}
-	fmt.Fprintln(w, "Waiting to be taken back:")
-	for _, path := range append(waiting, refused...) {
-		var request wanted
-		if err := store.ReadJSON(path, &request); err != nil {
-			return err
+	for _, kind := range []struct{ ext, heading, then string }{
+		{".json", "Waiting to be taken back:", ""},
+		{".refused", "Not taken back, since what goes needs the user's yes:", ". In that session, call the handoff tool again with to %s to see what goes, and ask the user"},
+	} {
+		paths, _ := filepath.Glob(filepath.Join(dir, "*"+kind.ext))
+		var lines []string
+		for _, path := range paths {
+			id := strings.TrimSuffix(filepath.Base(path), kind.ext)
+			if kind.ext == ".refused" {
+				if _, err := findSession(local, id); errors.Is(err, harness.ErrNoSession) {
+					if err := ignoreMissing(os.Remove(path)); err != nil {
+						return err
+					}
+					continue
+				}
+			}
+			var request wanted
+			if err := store.ReadJSON(path, &request); errors.Is(err, os.ErrNotExist) {
+				continue
+			} else if err != nil {
+				return err
+			}
+			line := fmt.Sprintf("  %s  by %s", store.ShortID(id), request.To)
+			if kind.then != "" {
+				line += fmt.Sprintf(kind.then, request.To)
+			}
+			lines = append(lines, line)
 		}
-		id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-		fmt.Fprintf(w, "  %s  by %s", store.ShortID(id), request.To)
-		if filepath.Ext(path) == ".refused" {
-			fmt.Fprintf(w, ": what goes needs the user's yes, so it wasn't taken back. In that session, call the handoff tool again with to %s to see what goes, and ask the user", request.To)
+		if len(lines) > 0 {
+			fmt.Fprintf(w, "%s\n%s\n\n", kind.heading, strings.Join(lines, "\n"))
 		}
-		fmt.Fprintln(w)
 	}
-	fmt.Fprintln(w)
 	return nil
 }
 

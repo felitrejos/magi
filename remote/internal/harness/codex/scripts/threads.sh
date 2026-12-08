@@ -90,7 +90,10 @@ codex_thread() {
     if [ -n "$codex_hit" ]; then
       codex_at=$(printf '%s\n' "$codex_hit" | codex_string timestamp)
       codex_status=idle
-      case $codex_hit in *'"type":"task_started"'*) codex_status=busy ;; esac
+      case $codex_hit in
+        *'"type":"task_started"'*) codex_status=busy ;;
+        *'"type":"turn_aborted"'*) codex_status=interrupted ;;
+      esac
     fi
     if [ "${3:-0}" -gt 0 ] && [ -z "$(dd if="$2" bs=1 skip=$(($3 - 1)) count=1 2>/dev/null)" ]; then codex_from=$3; fi
   fi
@@ -98,7 +101,11 @@ codex_thread() {
     codex_name=$(grep -F "\"id\":\"$1\"" "$codex_index" 2>/dev/null | tail -n 1 | codex_string thread_name)
   fi
   codex_cwd=${codex_cwd:-'""'} codex_at=${codex_at:-'""'} codex_name=${codex_name:-'""'}
-  codex_json="{\"id\":\"$1\",\"cwd\":$codex_cwd,\"status\":\"$codex_status\",\"at\":$codex_at,\"name\":$codex_name,$codex_about}"
+  case $codex_status in
+    interrupted) codex_state='"status":"idle","interrupted":true' ;;
+    *) codex_state="\"status\":\"$codex_status\"" ;;
+  esac
+  codex_json="{\"id\":\"$1\",\"cwd\":$codex_cwd,$codex_state,\"at\":$codex_at,\"name\":$codex_name,$codex_about}"
 }
 codex_find() {
   codex_known=$(codex_held | cut -d ' ' -f 1 | uniq | while read -r codex_id; do

@@ -241,8 +241,8 @@ The menu bar app's card leaves out that last one. `.magi.toml` runs
 nothing until you approve it, on any move.
 When the list holds a secret file, an untracked file, or 50 MB or more,
 the `handoff` tool arms nothing and `move_session` moves nothing. They
-return the list and its fingerprint, and Claude calls again with your
-yes.
+return the list and its fingerprint, and the agent calls again with
+your yes.
 
 - The fingerprint is a SHA-256 over the target machine, the session id,
   the branch, the sorted secret file names, the sorted untracked file
@@ -256,7 +256,7 @@ yes.
   matches. Otherwise nothing moves, and it returns the new list and its
   fingerprint.
 
-The rule lives in magi, so Claude can't skip the first answer. The yes
+The rule lives in magi, so the agent can't skip the first answer. The yes
 itself still passes through Claude, and magi can't check that you gave
 it, as with every tool Claude calls for you. What magi checks is that
 the yes is for the list it returned, as far as the fingerprint covers

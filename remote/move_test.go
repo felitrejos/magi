@@ -776,7 +776,6 @@ func (f *fixture) handoffSettled(id string) []logEntry {
 	if !eventually(20*time.Second, func() bool { _, err := os.Stat(armed); return os.IsNotExist(err) }) {
 		f.t.Fatal("the armed handoff was never settled")
 	}
-	time.Sleep(5 * handoffEvery)
 	entries, err := readLog()
 	if err != nil {
 		f.t.Fatal(err)
@@ -821,23 +820,33 @@ func TestACodexThreadHandsItselfOffOnceTheTurnThatArmedItLastEnds(t *testing.T) 
 	}
 }
 
-func TestACodexHandoffGivesUpWhenAnotherTurnStartsBeforeItGoes(t *testing.T) {
-	f := newFixture(t)
-	f.serverHome()
-	f.codexHost()
-	f.clone(f.remote)
-	id := "01a24d85-2721-7c92-886e-359cffbaaa51"
-	rollout := f.codexThread(f.home, id, f.local, true)
-	f.codexHandsOff(id, "")
-	f.write(filepath.Dir(rollout), filepath.Base(rollout), f.read(filepath.Dir(rollout), filepath.Base(rollout))+
-		`{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}`+"\n"+
-		`{"timestamp":"2026-12-06T22:42:30.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}`+"\n")
-	entries := f.handoffSettled(id)
-	if len(entries) != 1 || entries[0].Kind != "failed" || !strings.Contains(entries[0].Note, "another turn started before the one that armed it ended") {
-		t.Errorf("the handoff was logged as %+v, want one failure naming the new turn", entries)
-	}
-	if calls := f.codexCalls(f.home); calls != "" {
-		t.Errorf("magi acted on the thread:\n%s", calls)
+func TestACodexHandoffIsDroppedWhenItsTurnIsInterruptedOrAnotherStarts(t *testing.T) {
+	for _, c := range []struct {
+		name, then, kind, want string
+	}{
+		{"another turn", `{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}` + "\n" +
+			`{"timestamp":"2026-12-06T22:42:30.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}` + "\n", "failed", "a new turn started before magi could move it"},
+		{"interrupted", `{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t1","reason":"interrupted"}}` + "\n", "cancelled", "the turn that armed it was interrupted"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.serverHome()
+			f.codexHost()
+			f.clone(f.remote)
+			id := "01a24d85-2721-7c92-886e-359cffbaaa51"
+			rollout := f.codexThread(f.home, id, f.local, true)
+			f.codexHandsOff(id, "")
+			f.write(filepath.Dir(rollout), ".next", f.read(filepath.Dir(rollout), filepath.Base(rollout))+c.then)
+			if err := os.Rename(filepath.Join(filepath.Dir(rollout), ".next"), rollout); err != nil {
+				t.Fatal(err)
+			}
+			if entries := f.handoffSettled(id); len(entries) != 1 || entries[0].Kind != c.kind || !strings.Contains(entries[0].Note, c.want) {
+				t.Errorf("the handoff was logged as %+v, want %s: %s", entries, c.kind, c.want)
+			}
+			if calls := f.codexCalls(f.home); calls != "" {
+				t.Errorf("magi acted on the thread:\n%s", calls)
+			}
+		})
 	}
 }
 
@@ -876,7 +885,7 @@ func TestACodexHandoffThatFailsShowsInStatus(t *testing.T) {
 	}
 	f.meta = nil
 	text, failed := f.call("status", nil)
-	if failed || !strings.Contains(text, "magi couldn't hand session ffbaaa53 off to server") || !strings.Contains(text, "magi reopened it here") {
+	if failed || !strings.Contains(text, "magi didn't hand session ffbaaa53 off to server") || !strings.Contains(text, "magi reopened it here") {
 		t.Errorf("status:\n%s", text)
 	}
 }

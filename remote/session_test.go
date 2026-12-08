@@ -108,13 +108,19 @@ func TestStatusListsHandoffsAndParkedCheckouts(t *testing.T) {
 	if err := park(f.machine(), ws.Root, ws); err != nil {
 		t.Fatal(err)
 	}
-	f.write(filepath.Join(f.home, ".magi", "wanted"), "01a24d85-2721-7c92-886e-359cffbaaa54.refused", `{"to":"laptop","pid":0,"harness":"codex"}`)
+	wanted := filepath.Join(f.home, ".magi", "wanted")
+	f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa54", f.local, false)
+	f.write(wanted, "01a24d85-2721-7c92-886e-359cffbaaa54.refused", `{"to":"laptop","pid":0,"harness":"codex"}`)
+	f.write(wanted, "01a24d85-2721-7c92-886e-359cffbaaa57.refused", `{"to":"laptop","pid":0,"harness":"codex"}`)
 	text, failed := f.call("status", nil)
-	if failed || !strings.Contains(text, "33333333") || !strings.Contains(text, ":"+f.local+" → server:/e") || !strings.Contains(text, "call unpark with its folder:\n  "+f.local+"\n") || !strings.Contains(text, "ffbaaa54  by laptop: what goes needs the user's yes") {
+	if failed || !strings.Contains(text, "33333333") || !strings.Contains(text, ":"+f.local+" → server:/e") || !strings.Contains(text, "call unpark with its folder:\n  "+f.local+"\n") || !strings.Contains(text, "Not taken back, since what goes needs the user's yes:\n  ffbaaa54  by laptop. In that session, call the handoff tool again with to laptop") || strings.Contains(text, "ffbaaa57") {
 		t.Fatalf("status:\n%s", text)
 	}
 	if text, failed := f.call("unpark", map[string]any{"dir": f.local}); failed || !strings.Contains(text, "no longer parked") {
 		t.Fatalf("unpark: %s", text)
+	}
+	if f.read(wanted, "01a24d85-2721-7c92-886e-359cffbaaa57.refused") != "<missing>" {
+		t.Error("status kept a refused hand-back of a session that isn't here any more")
 	}
 	if text, _ := f.call("status", nil); strings.Contains(text, "call unpark") {
 		t.Errorf("after unpark:\n%s", text)
@@ -329,6 +335,14 @@ func TestTheHandoffToolNeedsAConfiguredHostAndTheCallingSession(t *testing.T) {
 	f.parent = sleeping(t)
 	if _, err := f.handoff("server", "", ""); err == nil || !strings.Contains(err.Error(), "only a session can hand itself off") {
 		t.Errorf("a call from no session gave %v", err)
+	}
+	unread := "0f0f0f0f-1111-2222-3333-555555555556"
+	f.parent = f.runningSession(f.home, f.local, unread, "busy").pid
+	if _, err := f.handoff("server", "", ""); err == nil || !strings.Contains(err.Error(), "couldn't be read, so nothing was armed") {
+		t.Errorf("a handoff whose copy can't be read gave %v", err)
+	}
+	if path, _ := store.SessionPath("armed", unread, ".json"); f.read(filepath.Dir(path), filepath.Base(path)) != "<missing>" {
+		t.Error("a session whose copy couldn't be read was armed")
 	}
 	proc, _ := f.localSession(id, "busy")
 	f.parent = proc.pid

@@ -81,6 +81,7 @@ type thread struct {
 	ID           string `json:"id"`
 	Cwd          string `json:"cwd"`
 	Status       string `json:"status"`
+	Interrupted  bool   `json:"interrupted"`
 	At           string `json:"at"`
 	Name         string `json:"name"`
 	Originator   string `json:"originator"`
@@ -92,7 +93,7 @@ type thread struct {
 }
 
 func (t thread) session() harness.Session {
-	s := harness.Session{Harness: name, ID: t.ID, Name: t.Name, Cwd: t.Cwd, Status: t.Status, Refusal: t.refusal()}
+	s := harness.Session{Harness: name, ID: t.ID, Name: t.Name, Cwd: t.Cwd, Status: t.Status, Interrupted: t.Interrupted, Refusal: t.refusal()}
 	if at, err := time.Parse(time.RFC3339Nano, t.At); err == nil {
 		s.StatusAt = at.UnixMilli()
 	}
