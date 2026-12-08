@@ -975,3 +975,22 @@ extension [String: Machine] {
         return Device(symbol: machine.deviceSymbol, shade: peers.count > 1 ? peers.firstIndex(of: name) : nil)
     }
 }
+
+struct TopFade: View {
+    var body: some View {
+        HStack(spacing: 0) {
+            side
+            Color.black.frame(width: PanelView.width)
+            side
+        }
+    }
+
+    private var side: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                .frame(height: PanelView.margin)
+            Color.black
+        }
+        .frame(width: PanelView.margin)
+    }
+}
