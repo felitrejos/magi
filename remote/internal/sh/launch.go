@@ -22,14 +22,14 @@ type Tab struct {
 }
 
 func WithLocalBin(command ...string) []string {
-	return append([]string{"sh", "-c", `PATH="$HOME/.local/bin:$PATH" exec "$@"`, "magi"}, command...)
+	return append([]string{"sh", "-c", `PATH=` + ProgramPath + ` exec "$@"`, "magi"}, command...)
 }
 
 type Rex struct {
 	Machine Machine
 }
 
-const rexScript = `PATH="$HOME/.local/bin:$PATH" exec rex "$@"`
+var rexScript = `PATH=` + ProgramPath + ` exec rex "$@"`
 
 func on(host string, args ...string) []string {
 	return append([]string{"--autostart=false", "-S", host}, args...)

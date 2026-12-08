@@ -25,6 +25,13 @@ var ErrNoSession = errors.New("no session")
 // or waiting on the user.
 var ErrBusy = errors.New("busy")
 
+// ErrQuitThere is wrapped by [Mover.StopIfIdle] and [Mover.Stop] when
+// magi would quit the program that runs the session by pressing keys in
+// its terminal but can't, or pressed and it didn't quit. The user has to
+// quit it there: trying again could press keys in their terminal at a
+// moment they don't expect.
+var ErrQuitThere = errors.New("quit it there first")
+
 // ErrResumed is wrapped by [Mover.Retire] when the copy it would set aside
 // was resumed during the move, so the move gives way to that copy.
 var ErrResumed = errors.New("resumed during the move")
@@ -74,10 +81,12 @@ type Session struct {
 	// Refusal says why magi won't move the session, or is empty when it
 	// may.
 	Refusal string
-	// PID is the process that runs the session, and Started that
-	// process's start time, which tells it apart from a later process with
-	// the same id. PID is 0 for a session with no process of its own, such
-	// as a Codex thread its shared daemon runs.
+	// PID is the process that runs the session, when magi would stop the
+	// session by stopping that process. Started is that process's start
+	// time, which tells it apart from a later process with the same id;
+	// it's empty when the harness doesn't read it. PID is 0 otherwise,
+	// such as for a Codex thread its shared daemon runs, one another Codex
+	// program has open, or a Codex subagent.
 	PID     int
 	Started string
 }
@@ -310,9 +319,12 @@ type Mover interface {
 	// alone.
 	StopIfIdle(m sh.Machine, s Session) (stopped bool, err error)
 	// Stop stops each of sessions that still runs as the process it was
-	// listed with, whatever it is doing.
+	// listed with, whatever turn it is in. It stops at the first session
+	// it can't stop and returns why.
 	Stop(m sh.Machine, sessions []Session) error
-	// StopAll stops every process on m that runs session id.
+	// StopAll ends the processes on m that were started to resume session
+	// id, whatever turn it is in, such as a launch that hasn't shown up in
+	// Live yet. It needn't end a process that Stop would quit another way.
 	StopAll(m sh.Machine, id string) error
 	// HistoryPath is where f's history goes on to, when f moves there from
 	// from and runs in toDir. An agent that can't merge two histories

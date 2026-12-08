@@ -3,12 +3,7 @@ command=$1
 shift
 
 resuming() {
-  processes | id=" --resume $1" awk '{
-    program = $2
-    if (program ~ /(^|\/)(sh|bash|dash|zsh|node)$/) program = $3
-    sub(/.*\//, "", program)
-    if (program == "claude" && index($0, ENVIRON["id"])) print $1
-  }'
+  resumers '^claude$' " --resume $1"
 }
 
 ours() {

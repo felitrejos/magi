@@ -20,7 +20,8 @@ var (
 	moveFunctions string
 	//go:embed scripts/resume.sh
 	resumeScript string
-	moves        = sh.ProcScript + ThreadFunctions + moveFunctions + `op=$1
+	moves        = "PATH=" + sh.ProgramPath + "\n" + sh.ProcScript + ThreadFunctions + moveFunctions + "codex_rex_missing=" + strconv.Itoa(sh.RexNotFound) + `
+op=$1
 shift
 case $op in
 stop) codex_stop "$@" ;;
@@ -42,14 +43,44 @@ esac`
 )
 
 const (
-	exitOwnProcess      = 11
+	exitInApp           = 11
 	exitTurnStarted     = 12
 	exitArchiveFailed   = 13
 	exitUnarchiveFailed = 14
 	exitResumed         = 15
 	exitStillHeld       = 16
 	exitCompressed      = 17
+	exitTurnCut         = 18
+	exitOtherProgram    = 19
+	exitOutsideRex      = 20
+	exitDidntQuit       = 21
+	exitNoRex           = 22
+	exitSharesProcess   = 23
+	exitSeveralOpen     = 24
+	exitEditing         = 25
 )
+
+func quitError(m sh.Machine, err error) error {
+	switch sh.ExitCode(err) {
+	case exitInApp:
+		return fmt.Errorf("the ChatGPT app has the thread open on %s; quit the app to move it", m.Name())
+	case exitOtherProgram:
+		return fmt.Errorf("another Codex program has the thread open on %s, such as an editor or codex exec; close it there first", m.Name())
+	case exitOutsideRex:
+		return fmt.Errorf("the thread runs in a Codex process of its own on %s that isn't the program in front of a Rex pane, so magi can't quit it; %w", m.Name(), harness.ErrQuitThere)
+	case exitEditing:
+		return fmt.Errorf("the Codex process that runs the thread on %s has an editor open in its Rex pane, so magi can't quit it; %w", m.Name(), harness.ErrQuitThere)
+	case exitDidntQuit:
+		return fmt.Errorf("the Codex process that runs the thread on %s didn't quit when magi pressed Ctrl-C in its Rex pane, so magi won't press there again; %w", m.Name(), harness.ErrQuitThere)
+	case exitNoRex:
+		return fmt.Errorf("magi couldn't reach the Rex pane of the Codex process that runs the thread on %s: %w", m.Name(), err)
+	case exitSeveralOpen:
+		return fmt.Errorf("more than one process on %s has the thread's lock open, so magi can't tell which Codex runs it; try again in a moment", m.Name())
+	case exitSharesProcess:
+		return fmt.Errorf("the Codex process that runs the thread on %s also has another of your threads open, which quitting it would close; quit it there first, or try again a minute after you switched threads", m.Name())
+	}
+	return err
+}
 
 // ServerVersions are the versions of Codex's daemon on m, which runs
 // threads opened in Codex's terminal UI and updates itself apart from the
@@ -88,21 +119,38 @@ func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
 	return false, err
 }
 
-// StopIfIdle archives s through Codex's daemon unless its last turn is
-// still running, which closes the thread there. It refuses a thread that a
-// process other than the daemon holds, and a thread whose turn began as it
-// was archived, which it unarchives so the user's Codex resumes it; when
-// that unarchive fails, the thread is closed, so it reports stopped with
-// the error. A failed archive still closed the thread, so it too reports
-// stopped with the error. Unless a turn began, it then ends the codex
-// resume processes that showed the thread.
+// StopIfIdle stops s unless its last turn is still running.
+//
+// A thread that a codex --no-daemon runs in a Rex pane is quit the way a
+// person quits Codex: magi presses Ctrl-C in that pane, at most five times
+// in one Codex process over every attempt, and before each press checks
+// that Codex is the program in front of the pane with no editor open.
+// When it can't press there, or five presses didn't quit Codex, the error
+// wraps ErrQuitThere. A turn that began just before Codex quit leaves the
+// thread stopped, with an error saying the turn was interrupted. A turn
+// that began just before a press that didn't quit Codex was interrupted by
+// that press, and Codex keeps the thread. It reports ErrBusy while a
+// subagent of that Codex is in a turn, since Codex would ask whether to
+// stop it instead of quitting. It refuses a thread whose Codex has another
+// of the user's threads open, a thread another Codex program has open
+// (an editor's Codex extension, codex exec or the ChatGPT app), and, on
+// macOS, a thread whose lock file more than one process has open, since
+// lsof can't tell which of them holds the lock.
+//
+// A thread Codex's daemon runs is archived through the daemon, which closes
+// it there. A thread whose turn began as it was archived is unarchived so
+// the user's Codex resumes it; when that unarchive fails, the thread is
+// closed, so it reports stopped with the error. A failed archive still
+// closed the thread, so it too reports stopped with the error. Unless a
+// turn began, it then ends the codex resume processes that showed the
+// thread.
 func (Harness) StopIfIdle(m sh.Machine, s harness.Session) (stopped bool, err error) {
 	out, err := sh.Run(m, moves, "stop", program(m), s.ID)
 	switch sh.ExitCode(err) {
 	case sh.ExitBusy:
 		return false, harness.ErrBusy
-	case exitOwnProcess:
-		return false, fmt.Errorf("the thread runs in a Codex process of its own on %s (pid %s); quit it there first", m.Name(), bytes.TrimSpace(out))
+	case exitTurnCut:
+		return true, fmt.Errorf("a turn started on %s just as magi quit the Codex that ran the thread, so the turn was interrupted; send it again there", m.Name())
 	case exitTurnStarted:
 		return false, fmt.Errorf("a turn started on %s as magi stopped the thread, and was interrupted; send it again there", m.Name())
 	case exitArchiveFailed:
@@ -112,21 +160,31 @@ func (Harness) StopIfIdle(m sh.Machine, s harness.Session) (stopped bool, err er
 	case exitUnarchiveFailed:
 		return true, fmt.Errorf("a turn started on %s as magi stopped the thread, and was interrupted; unarchiving it there failed (%w)", m.Name(), err)
 	}
-	return string(out) == "stopped\n", err
+	return string(out) == "stopped\n", quitError(m, err)
 }
 
-// Stop archives each of sessions that a process on m still holds, whatever
-// it is doing, and ends the codex resume processes that show it.
+// Stop ends each of sessions that the process it was listed with on m
+// still holds, whatever turn it is in: it quits a codex --no-daemon as
+// StopIfIdle does, and otherwise archives the thread. It refuses the
+// threads StopIfIdle refuses for what holds them, and a codex --no-daemon
+// one of whose subagents is in a turn, since Codex would ask whether to
+// stop it instead of quitting. It also ends the codex resume processes
+// that show each thread, and stops at the first thread it refuses.
 func (Harness) Stop(m sh.Machine, sessions []harness.Session) error {
 	args := []string{"end", program(m)}
 	for _, s := range sessions {
-		args = append(args, s.ID)
+		args = append(args, s.ID, strconv.Itoa(s.PID))
 	}
 	_, err := sh.Run(m, moves, args...)
-	return err
+	if sh.ExitCode(err) == sh.ExitBusy {
+		return fmt.Errorf("a subagent of the Codex process that runs the thread on %s is in a turn, which quitting that Codex would stop", m.Name())
+	}
+	return quitError(m, err)
 }
 
-// StopAll sends TERM to every codex process on m that resumes thread id.
+// StopAll sends TERM to every codex resume of thread id on m that doesn't
+// hold a thread itself, so it only shows the thread from Codex's daemon. A
+// codex --no-daemon that runs the thread is left to Stop.
 func (Harness) StopAll(m sh.Machine, id string) error {
 	_, err := sh.Run(m, moves, "stopall", id)
 	return err

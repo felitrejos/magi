@@ -49,6 +49,8 @@ func (c fakeCodex) run(args []string, own bool) error {
 		return c.daemon(args[slices.Index(args, "--managed-daemon")+1:])
 	case slices.Contains(args, "app-server"):
 		return c.serve()
+	case args[0] == "--no-daemon":
+		return c.inItsOwnProcess(os.Getenv("MAGI_FAKE_CODEX_THREAD"))
 	case len(args) > 1 && args[0] == "mcp" && args[1] == "list":
 		data, err := os.ReadFile(filepath.Join(c.home, "codex-mcp.json"))
 		if err != nil {
@@ -122,18 +124,171 @@ func (c fakeCodex) daemonPath(id string) string {
 	return filepath.Join(c.dir, "fake-daemons", id)
 }
 
-func (c fakeCodex) daemon(args []string) error {
-	id := args[0]
+func (c fakeCodex) hold(id string) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(c.lockPath(id)), 0o755); err != nil {
-		return err
+		return nil, err
 	}
 	lock, err := os.OpenFile(c.lockPath(id), os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return fmt.Errorf("thread %s is held: %w", id, err)
+		lock.Close()
+		return nil, fmt.Errorf("thread %s is held: %w", id, err)
 	}
+	return lock, nil
+}
+
+func (c fakeCodex) inItsOwnProcess(id string) error {
+	lock, err := c.hold(id)
+	if err != nil {
+		return err
+	}
+	if peeked, err := os.ReadFile(filepath.Join(c.dir, "peeks-at")); err == nil {
+		open, err := os.Open(c.lockPath(string(peeked)))
+		if err != nil {
+			return err
+		}
+		defer open.Close()
+	}
+	also, _ := os.ReadFile(filepath.Join(c.dir, "also-holds"))
+	for _, other := range strings.Fields(string(also)) {
+		lock, err := c.hold(other)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+	}
+	if err := os.MkdirAll(filepath.Join(c.dir, "fake-tuis"), 0o755); err != nil {
+		return err
+	}
+	rex, block := os.Getenv("MAGI_TEST_REX"), os.Getenv("REX_BLOCK")
+	if block != "" {
+		front := syscall.Getpgrp()
+		if err := os.MkdirAll(filepath.Join(rex, "foreground"), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(rex, "foreground", block), []byte(strconv.Itoa(front)), 0o644); err != nil {
+			return err
+		}
+	}
+	mcp := exec.Command("sleep", "600")
+	if _, err := mcp.StdinPipe(); err != nil {
+		return err
+	}
+	if err := mcp.Start(); err != nil {
+		return err
+	}
+	defer mcp.Process.Kill()
+	if exists(c.dir, "editor") {
+		editor := exec.Command("sleep", "600")
+		editor.Stdin = os.Stdin
+		if err := editor.Start(); err != nil {
+			return err
+		}
+		defer editor.Process.Kill()
+	}
+	if err := os.WriteFile(filepath.Join(c.dir, "fake-tuis", id), nil, 0o644); err != nil {
+		return err
+	}
+	keys := filepath.Join(rex, "keys", block)
+	draft := exists(c.dir, "draft")
+	for pressed, quit := 0, false; !quit; time.Sleep(20 * time.Millisecond) {
+		data, _ := os.ReadFile(keys)
+		for n := strings.Count(string(data), "ctrl+c\n"); pressed < n && !quit; pressed++ {
+			first := pressed == 0
+			if first && exists(c.dir, "turn-on-quit") {
+				if err := c.appendToRollout(id, fakeStarted+fakeAborted); err != nil {
+					return err
+				}
+				quit = true
+				continue
+			}
+			if first && exists(c.dir, "turn-on-press") {
+				if err := c.appendToRollout(id, fakeStarted); err != nil {
+					return err
+				}
+			}
+			rollout, err := os.ReadFile(c.rollout("sessions", id))
+			if err != nil {
+				return err
+			}
+			switch {
+			case exists(c.dir, "ignores-ctrl-c"):
+			case midTurn(rollout):
+				if err := c.appendToRollout(id, fakeAborted); err != nil {
+					return err
+				}
+			case draft:
+				draft = false
+			default:
+				quit = true
+			}
+			if first && exists(c.dir, "turn-after-press") {
+				if err := c.appendToRollout(id, fakeStarted); err != nil {
+					return err
+				}
+			}
+			if other, err := os.ReadFile(filepath.Join(c.dir, "opens-after-press")); first && err == nil {
+				lock, err := c.hold(strings.TrimSpace(string(other)))
+				if err != nil {
+					return err
+				}
+				defer lock.Close()
+			}
+			if first && exists(c.dir, "front-after-press") {
+				if err := os.WriteFile(filepath.Join(rex, "foreground", block), []byte("1"), 0o644); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if !exists(c.dir, "slow-exit") {
+		return lock.Close()
+	}
+	time.Sleep(time.Second)
+	if err := lock.Close(); err != nil {
+		return err
+	}
+	time.Sleep(3 * time.Second)
+	return nil
+}
+
+func (c fakeCodex) untilGone(signals <-chan os.Signal) {
+	for {
+		select {
+		case <-signals:
+			return
+		case <-time.After(200 * time.Millisecond):
+			if _, err := os.Stat(c.dir); err != nil {
+				return
+			}
+		}
+	}
+}
+
+func midTurn(rollout []byte) bool {
+	events := fakeTurnEvent.FindAllSubmatch(rollout, -1)
+	return len(events) > 0 && string(events[len(events)-1][1]) == "task_started"
+}
+
+func (c fakeCodex) appendToRollout(id, lines string) error {
+	f, err := os.OpenFile(c.rollout("sessions", id), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.WriteString(lines)
+	return err
+}
+
+func (c fakeCodex) daemon(args []string) error {
+	id := args[0]
+	lock, err := c.hold(id)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT)
 	if len(args) == 3 {
@@ -147,7 +302,7 @@ func (c fakeCodex) daemon(args []string) error {
 	if err := os.WriteFile(c.daemonPath(id), []byte(strconv.Itoa(os.Getpid())), 0o644); err != nil {
 		return err
 	}
-	<-signals
+	c.untilGone(signals)
 	os.Remove(c.daemonPath(id))
 	return os.Remove(c.lockPath(id))
 }
@@ -212,6 +367,8 @@ func (c fakeCodex) archive(id string, own bool) error {
 	return os.Rename(path, archived)
 }
 
+const fakeStarted = `{"timestamp":"2026-12-07T10:00:00.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t8"}}` + "\n"
+
 const fakeAborted = `{"timestamp":"2026-12-07T10:00:01.000Z","type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}` + "\n"
 
 var fakeTurnEvent = regexp.MustCompile(`"payload":\{"type":"(task_started|task_complete|turn_aborted)"`)
@@ -229,8 +386,8 @@ func (c fakeCodex) unload(id, path string, own bool) error {
 	var appended string
 	if exists(c.dir, "turn-on-archive") {
 		os.Remove(filepath.Join(c.dir, "turn-on-archive"))
-		appended = `{"timestamp":"2026-12-07T10:00:00.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t8"}}` + "\n" + fakeAborted
-	} else if events := fakeTurnEvent.FindAllSubmatch(rollout, -1); len(events) > 0 && string(events[len(events)-1][1]) == "task_started" {
+		appended = fakeStarted + fakeAborted
+	} else if midTurn(rollout) {
 		appended = fakeAborted
 	}
 	if err := os.WriteFile(path, append(rollout, appended...), 0o644); err != nil {
@@ -273,7 +430,7 @@ func (c fakeCodex) resume(args []string) error {
 	}
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT)
-	<-signals
+	c.untilGone(signals)
 	return nil
 }
 

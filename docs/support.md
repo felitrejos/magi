@@ -145,9 +145,36 @@ network, and before the lists. It hasn't been measured since.
   kept in one rollout file. It refuses a fork, a rewind, a compressed
   history, a thread from `codex exec`, an editor or the ChatGPT app,
   and one Codex started itself, such as a subagent. A thread the ChatGPT
-  app has open, or one that runs in a process of its own, such as the
-  `codex --no-daemon` tab `session_elsewhere` opens, moves only once
-  it's quit there.
+  app, an editor or `codex exec` has open moves only once it's closed
+  there.
+- Codex's terminal UI runs threads in a background server it shares
+  between windows, so nothing tells magi which terminal shows a thread,
+  and the menu bar app can't open its window, unless magi opened that
+  tab when it moved the thread. Started with `codex --no-daemon`, or
+  with options that keep Codex out of its background server, such as
+  `--profile`, a thread runs in its terminal's own process, as a Claude
+  Code session does: the app shows its terminal and opens it. Once the
+  turn is over, a move quits that Codex the way you would, by pressing
+  Ctrl-C in its Rex pane until it exits, at most five times in all. The
+  first press clears an unsent draft, which Codex keeps in its message
+  history there, so Up brings it back. Codex doesn't handle signals, so
+  magi doesn't offer to move such a thread when its Codex runs outside
+  Rex, and stops when another program is in front of its pane, such as
+  tmux, when its pane is gone, or when that Codex also has another of
+  your threads open, which quitting it would close; quit it there first.
+  Codex keeps a thread you switched away from open for about a minute. A
+  request to take such a thread back is dropped when another program or
+  an editor is in front, its pane is gone or it doesn't quit, and tried
+  again a minute later otherwise. magi doesn't press while you edit a
+  message in an external editor, and asks you to quit Codex yourself. It
+  waits while one of that Codex's subagents is in a turn. A side
+  conversation that is running on screen has its turn interrupted by the
+  first press, and the next quits Codex; one running out of sight makes
+  Codex ask whether to stop it instead of quitting, and magi's presses
+  open and close that question until it gives up after five; answer it
+  there. A prompt given on the command line without `--` before it,
+  whose first word is a Codex command, such as `codex "review this"`,
+  makes magi take that Codex for `codex review`.
 - A Codex thread hands itself off when the turn that armed the handoff
   ends. magi adds no hooks to Codex, so it waits for that turn itself,
   checking every 2 seconds. If you interrupt that turn, start another
@@ -199,7 +226,8 @@ network, and before the lists. It hasn't been measured since.
   session checks on tasks with `task_status` and on sessions with
   `sessions`.
 - For a thread in Codex's terminal UI, magi runs under Codex's shared
-  daemon and gets the environment of the terminal that started it. An
+  daemon and gets the environment of the terminal that started it
+  (under `codex --no-daemon`, the environment of its own terminal). An
   SSH agent from a terminal that's gone doesn't answer, and magi says so
   when `ssh` fails; `codex app-server daemon stop`, then starting Codex
   from a terminal whose agent works, fixes it. magi under Codex never
@@ -279,9 +307,9 @@ the same, and breaking one needs the major version after it.
   started, such as `cli` for the `claude` command. Its `refusal`
   field, when present, says why magi won't move the session. Its
   `harness` field names the agent, `claude` or `codex`, and `product`
-  is that agent's name to show. `measured` is false for a session with
-  no process of its own, such as a Codex thread, whose `cpu` and
-  `memoryMB` are then 0.
+  is that agent's name to show. `measured` is false for a session magi
+  reads no process for, such as a thread Codex's background server runs
+  or a subagent Codex started, whose `cpu` and `memoryMB` are then 0.
 - The lines of `~/.magi/handoffs.jsonl`, which can gain new fields and
   new kinds, such as `failed` for a handoff that didn't happen.
 

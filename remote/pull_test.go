@@ -372,6 +372,54 @@ func TestTakingBackACodexThreadIsDroppedWhenItsTurnIsInterruptedOrAnotherStarts(
 	}
 }
 
+func TestTakingBackACodexThreadThatRunsInItsOwnProcessQuitsItThereOrTriesAgainOnlyWhenThatCouldHelp(t *testing.T) {
+	for _, c := range []struct {
+		name, front, want string
+		settled, moved    bool
+	}{
+		{name: "in front of its Rex pane", want: "Brought session", settled: true, moved: true},
+		{name: "its Rex pane is gone", front: "-", want: "isn't the program in front of a Rex pane", settled: true},
+		{name: "Rex can't be reached", front: "unreachable", want: "magi couldn't reach the Rex pane"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			server, here := f.serverHome(), f.machine().Name()
+			f.codexHost()
+			f.clone(f.remote)
+			t.Setenv("HOME", server)
+			f.write(filepath.Join(server, ".magi", "watchers"), here, `{"secrets":[".env"]}`)
+			id := "01a24d85-2721-7c92-886e-359cffbaaa6a"
+			rollout := f.codexThread(server, id, f.remote, false)
+			f.codexInItsOwnProcess(server, id, "block:01e1", false)
+			switch c.front {
+			case "-":
+				os.Remove(filepath.Join(f.rexState("foreground"), "block:01e1"))
+			case "unreachable":
+				f.write(f.rexState(), "unreachable", "")
+			}
+			if out := f.codexHandsOff(id, here, ""); !strings.HasPrefix(out, "Asked "+here) {
+				t.Fatalf("handoff back:\n%s", out)
+			}
+			f.codexAppends(rollout, codexTurnComplete)
+			t.Setenv("HOME", f.home)
+			var logged strings.Builder
+			take("server", f.remoteHost(), id, log.New(&logged, "", 0))
+			if got := logged.String(); !strings.Contains(got, c.want) {
+				t.Errorf("taking the thread back logged:\n%s", got)
+			}
+			if settled := f.read(filepath.Join(server, ".magi", "wanted"), id+".json") == "<missing>"; settled != c.settled {
+				t.Errorf("request settled = %v, want %v, so the watcher would try again a minute later only if that could help\n%s", settled, c.settled, logged.String())
+			}
+			if keys, want := f.read(f.rexState("keys"), "block:01e1"), map[bool]string{true: "ctrl+c\n", false: "<missing>"}[c.moved]; keys != want {
+				t.Errorf("keys pressed in the Codex's Rex pane: %q, want %q", keys, want)
+			}
+			if c.moved && !waitForFile(t, filepath.Join(f.home, ".codex", "fake-daemons", id), 10*time.Second) {
+				t.Errorf("the thread wasn't resumed here; Rex windows %q", f.rexWindows())
+			}
+		})
+	}
+}
+
 func TestTakingBackACodexThreadDependsOnTheRequestOnlyUntilTheStop(t *testing.T) {
 	for _, c := range []struct {
 		name, at, want string

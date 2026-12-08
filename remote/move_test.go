@@ -2,11 +2,14 @@ package main
 
 import (
 	"bufio"
+	"cmp"
+	"context"
 	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -71,11 +74,11 @@ func TestMoveRefusesUnknownAndUnmovableSessionsBeforeReachingTheHost(t *testing.
 	f.write(filepath.Dir(rollout), filepath.Base(rollout), strings.Replace(f.read(filepath.Dir(rollout), filepath.Base(rollout)), `"originator":"codex-tui"`, `"originator":"codex_exec"`, 1))
 	own := "01a24d85-2721-7c92-886e-359cffbaaa5d"
 	f.codexThread(f.home, own, f.local, false)
-	f.lockedByTest(f.home, own)
+	f.codexInItsOwnProcess(f.home, own, "", false)
 	f.write(f.home, "ssh-down", "")
 	f.agent, f.meta = codex.H, map[string]any{"threadId": own}
-	if _, err := f.handoff("server", "", ""); err == nil || !strings.Contains(err.Error(), "this session can't move: it runs in a Codex process of its own; quit it there first") {
-		t.Errorf("handing off a thread in a process of its own gave %v", err)
+	if _, err := f.handoff("server", "", ""); err == nil || !strings.Contains(err.Error(), "this session can't move: it runs in a Codex process of its own outside a Rex pane, so magi can't quit it; quit it there first") {
+		t.Errorf("handing off a thread in a process of its own outside Rex gave %v", err)
 	}
 	unseen := "01a24d85-2721-7c92-886e-359cffbaaa5c"
 	rollout = f.codexThread(f.home, unseen, f.local, true)
@@ -86,7 +89,7 @@ func TestMoveRefusesUnknownAndUnmovableSessionsBeforeReachingTheHost(t *testing.
 	}
 	for id, want := range map[string]string{
 		headless:                               "can't move: it isn't a terminal Codex session",
-		own:                                    "can't move: it runs in a Codex process of its own; quit it there first",
+		own:                                    "can't move: it runs in a Codex process of its own outside a Rex pane, so magi can't quit it; quit it there first",
 		fresh:                                  "session 0f0f0f0f hasn't started a conversation yet, so there's nothing to move",
 		"0f0f0f0f-1111-2222-3333-777777777777": "no session 0f0f0f0f-1111-2222-3333-777777777777",
 		"not-an-id":                            "is not a session id",
@@ -575,6 +578,15 @@ func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
 		f.codexTurnEnded(rollout)
 		f.codexDaemon(f.home, id)
 	}
+	noDaemon := func(knobs ...string) func(f *fixture, rollout string) {
+		return func(f *fixture, rollout string) {
+			f.codexTurnEnded(rollout)
+			for _, knob := range knobs {
+				f.write(filepath.Join(f.home, ".codex"), knob, "")
+			}
+			f.codexInItsOwnProcess(f.home, id, "block:01d7", false)
+		}
+	}
 	hook := func(name string) func(f *fixture, rollout string) {
 		return func(f *fixture, rollout string) {
 			idle(f, rollout)
@@ -588,12 +600,52 @@ func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
 		want     string
 		calls    string
 		reopened bool
+		keys     string
 	}{
 		{name: "busy", setup: func(f *fixture, rollout string) { f.codexDaemon(f.home, id) }, want: "is in the middle of a turn"},
 		{name: "a different copy on the server", setup: func(f *fixture, rollout string) {
 			idle(f, rollout)
 			f.codexThread(filepath.Join(f.home, "server"), id, f.remote, false)
 		}, want: "the copy of the session on fakehost has turns this one doesn't"},
+		{name: "a turn starts as magi quits its codex --no-daemon", setup: noDaemon("turn-on-quit"), want: "a turn started on %s just as magi quit the Codex that ran the thread, so the turn was interrupted; send it again there", calls: "resume " + id, reopened: true, keys: "ctrl+c\n"},
+		{name: "a turn starts between the Ctrl-C presses that quit its codex --no-daemon", setup: noDaemon("turn-after-press", "draft"), want: "is in the middle of a turn", keys: "ctrl+c\n"},
+		{name: "a subagent its codex --no-daemon runs is mid-turn", setup: func(f *fixture, rollout string) {
+			f.codexTurnEnded(rollout)
+			f.codexSubagent(f.home, "01a24d85-2721-7c92-886e-359cffbaaa6d", f.local)
+			f.write(filepath.Join(f.home, ".codex"), "also-holds", "01a24d85-2721-7c92-886e-359cffbaaa6d")
+			f.codexInItsOwnProcess(f.home, id, "block:01d7", false)
+		}, want: "is in the middle of a turn"},
+		{name: "its codex --no-daemon also has another of the user's threads open", setup: func(f *fixture, rollout string) {
+			f.codexTurnEnded(rollout)
+			f.codexTurnEnded(f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa6e", f.local, false))
+			f.write(filepath.Join(f.home, ".codex"), "also-holds", "01a24d85-2721-7c92-886e-359cffbaaa6e")
+			f.codexInItsOwnProcess(f.home, id, "block:01d7", false)
+		}, want: "the Codex process that runs the thread on %s also has another of your threads open"},
+		{name: "its codex --no-daemon also has a new thread of the user's open with nothing in it yet", setup: func(f *fixture, rollout string) {
+			f.codexTurnEnded(rollout)
+			f.write(filepath.Join(f.home, ".codex"), "also-holds", "01a24d85-2721-7c92-886e-359cffbaaa74")
+			f.codexInItsOwnProcess(f.home, id, "block:01d7", false)
+		}, want: "the Codex process that runs the thread on %s also has another of your threads open"},
+		{name: "the user opens another of their threads in its codex --no-daemon after magi's first Ctrl-C", setup: func(f *fixture, rollout string) {
+			f.codexTurnEnded(rollout)
+			f.codexTurnEnded(f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa7d", f.local, false))
+			f.write(filepath.Join(f.home, ".codex"), "draft", "")
+			f.write(filepath.Join(f.home, ".codex"), "opens-after-press", "01a24d85-2721-7c92-886e-359cffbaaa7d")
+			f.codexInItsOwnProcess(f.home, id, "block:01d7", false)
+		}, want: "the Codex process that runs the thread on %s also has another of your threads open", keys: "ctrl+c\n"},
+		{name: "magi's Ctrl-C interrupts a turn that just started in its codex --no-daemon", setup: noDaemon("turn-on-press"), want: "a turn started on %s as magi stopped the thread, and was interrupted; send it again there", keys: "ctrl+c\n"},
+		{name: "Rex can't be reached for its codex --no-daemon's pane", setup: func(f *fixture, rollout string) {
+			f.codexTurnEnded(rollout)
+			f.codexInItsOwnProcess(f.home, id, "block:01d7", false)
+			f.write(f.rexState(), "unreachable", "")
+		}, want: "magi couldn't reach the Rex pane of the Codex process that runs the thread on %s"},
+		{name: "another program is in front in its codex --no-daemon's Rex pane", setup: func(f *fixture, rollout string) {
+			f.codexTurnEnded(rollout)
+			f.codexInItsOwnProcess(f.home, id, "block:01d7", false)
+			f.write(f.rexState("foreground"), "block:01d7", "1")
+		}, want: "the thread runs in a Codex process of its own on %s that isn't the program in front of a Rex pane, so magi can't quit it; quit it there first"},
+		{name: "another program comes in front after magi's first Ctrl-C", setup: noDaemon("draft", "front-after-press"), want: "the thread runs in a Codex process of its own on %s that isn't the program in front of a Rex pane, so magi can't quit it; quit it there first", keys: "ctrl+c\n"},
+		{name: "an editor Codex started is open in its codex --no-daemon's Rex pane", setup: noDaemon("editor"), want: "the Codex process that runs the thread on %s has an editor open in its Rex pane, so magi can't quit it; quit it there first"},
 		{name: "a turn starts as it stops", setup: hook("turn-on-archive"), want: "a turn started on %s as magi stopped the thread, and was interrupted; send it again there", calls: "archive " + id + "\nunarchive " + id},
 		{name: "a turn starts as it stops and unarchiving fails", setup: func(f *fixture, rollout string) {
 			hook("turn-on-archive")(f, rollout)
@@ -680,6 +732,9 @@ func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
 			if calls := f.codexCalls(f.home); calls != c.calls {
 				t.Errorf("codex calls here:\n%s\nwant:\n%s", calls, c.calls)
 			}
+			if keys := f.read(f.rexState("keys"), "block:01d7"); keys != cmp.Or(c.keys, "<missing>") {
+				t.Errorf("keys pressed in the Rex pane of the thread's codex --no-daemon: %q", keys)
+			}
 			if reopened := strings.Contains(f.rexWindows(), "codex"); reopened != c.reopened {
 				t.Errorf("reopened here: %v; Rex windows %q", reopened, f.rexWindows())
 			}
@@ -706,20 +761,6 @@ func (f *fixture) codexCalls(home string) string {
 		calls = append(calls, strings.Join(fields[:n], " "))
 	}
 	return strings.Join(calls, "\n")
-}
-
-func (f *fixture) lockedByTest(home, id string) {
-	f.t.Helper()
-	locks := filepath.Join(home, ".codex", "thread-writer-locks")
-	f.write(locks, id+".lock", "")
-	lock, err := os.Open(filepath.Join(locks, id+".lock"))
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	f.t.Cleanup(func() { lock.Close() })
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		f.t.Fatal(err)
-	}
 }
 
 func TestACodexThreadNoProcessHoldsMovesItsWholeLinesWithoutThisMachinesSSHAgent(t *testing.T) {
@@ -753,6 +794,224 @@ func TestACodexThreadNoProcessHoldsMovesItsWholeLinesWithoutThisMachinesSSHAgent
 	}
 	if agents := f.agentForwards(); len(agents) > 0 {
 		t.Errorf("agent forwards = %q", agents)
+	}
+}
+
+func TestACodexNoDaemonInARexPaneIsQuitWithCtrlCAndItsThreadMoves(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		draft      bool
+		underShell bool
+		keys       string
+	}{
+		{name: "alone", keys: "ctrl+c\n"},
+		{name: "with a draft, under the shell that started it", draft: true, underShell: true, keys: "ctrl+c\nctrl+c\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			server := f.serverHome()
+			f.codexHost()
+			f.clone(f.remote)
+			id := "01a24d85-2721-7c92-886e-359cffbaaa6b"
+			here := f.codexThread(f.home, id, f.local, false)
+			f.codexTurnEnded(here)
+			if c.draft {
+				f.write(filepath.Join(f.home, ".codex"), "draft", "")
+			}
+			tui := f.codexInItsOwnProcess(f.home, id, "block:01d6", c.underShell)
+			if _, err := pushHere(agreed(t, pushHere, Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard})); err != nil {
+				t.Fatalf("moving to server: %v", err)
+			}
+			select {
+			case <-tui.exited:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the codex --no-daemon that ran the thread here didn't quit")
+			}
+			if keys := f.read(f.rexState("keys"), "block:01d6"); keys != c.keys {
+				t.Errorf("keys pressed in the codex's Rex pane: %q, want %q", keys, c.keys)
+			}
+			if f.read(filepath.Dir(archivedRollout(here)), filepath.Base(here)) == "<missing>" || f.codexCalls(f.home) != "archive "+id {
+				t.Errorf("the thread here wasn't archived once it moved; codex calls:\n%s", f.read(f.home, "codex-calls"))
+			}
+			if !waitForFile(t, filepath.Join(server, ".codex", "fake-daemons", id), 10*time.Second) {
+				t.Fatalf("the thread wasn't resumed on the server; Rex windows %q", f.rexWindows())
+			}
+		})
+	}
+}
+
+func TestStoppingACodexNoDaemonMidTurnWaitsForItsSubagentsThenInterruptsTheTurnAndQuitsIt(t *testing.T) {
+	f := newFixture(t)
+	f.codexHost()
+	id := "01a24d85-2721-7c92-886e-359cffbaaa6c"
+	here := f.codexThread(f.home, id, f.local, false)
+	subagent := f.codexSubagent(f.home, "01a24d85-2721-7c92-886e-359cffbaaa75", f.local)
+	f.write(filepath.Join(f.home, ".codex"), "also-holds", "01a24d85-2721-7c92-886e-359cffbaaa75")
+	tui := f.codexInItsOwnProcess(f.home, id, "block:01d8", false)
+	if err := codex.H.Stop(f.machine(), []harness.Session{{ID: id, PID: tui.pid + 1}}); err != nil || f.read(f.rexState("keys"), "block:01d8") != "<missing>" {
+		t.Fatalf("stopping the thread as listed with another process: %v; keys %q", err, f.read(f.rexState("keys"), "block:01d8"))
+	}
+	if err := codex.H.Stop(f.machine(), []harness.Session{{ID: id, PID: tui.pid}}); err == nil || !strings.Contains(err.Error(), "a subagent of the Codex process that runs the thread on") || f.read(f.rexState("keys"), "block:01d8") != "<missing>" {
+		t.Fatalf("stopping the thread while its subagent is in a turn: %v; keys %q", err, f.read(f.rexState("keys"), "block:01d8"))
+	}
+	f.codexTurnEnded(subagent)
+	if err := codex.H.Stop(f.machine(), []harness.Session{{ID: id, PID: tui.pid}}); err != nil {
+		t.Fatalf("stopping the thread: %v", err)
+	}
+	select {
+	case <-tui.exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the codex --no-daemon that ran the thread didn't quit")
+	}
+	if keys := f.read(f.rexState("keys"), "block:01d8"); keys != "ctrl+c\nctrl+c\n" {
+		t.Errorf("keys pressed in the codex's Rex pane: %q", keys)
+	}
+	if rollout := f.read(filepath.Dir(here), filepath.Base(here)); !strings.HasSuffix(rollout, fakeAborted) {
+		t.Errorf("the turn wasn't interrupted:\n%s", rollout)
+	}
+}
+
+func TestACodexNoDaemonGetsAtMostFiveCtrlCPressesOverEveryAttempt(t *testing.T) {
+	f := newFixture(t)
+	f.codexHost()
+	id := "01a24d85-2721-7c92-886e-359cffbaaa78"
+	rollout := f.codexThread(f.home, id, f.local, false)
+	f.codexTurnEnded(rollout)
+	f.write(filepath.Join(f.home, ".codex"), "ignores-ctrl-c", "")
+	f.write(filepath.Join(f.home, ".codex"), "turn-after-press", "")
+	tui := f.codexInItsOwnProcess(f.home, id, "block:01db", false)
+	s := harness.Session{ID: id, PID: tui.pid}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	m := f.machine().With(ctx)
+	if _, err := codex.H.StopIfIdle(m, s); !errors.Is(err, harness.ErrBusy) {
+		t.Fatalf("stopping the thread as a turn started after the first press gave %v", err)
+	}
+	f.codexTurnEnded(rollout)
+	_, err := codex.H.StopIfIdle(m, s)
+	if !errors.Is(err, harness.ErrQuitThere) || !strings.Contains(err.Error(), "didn't quit when magi pressed Ctrl-C in its Rex pane") {
+		t.Fatalf("stopping the thread once its turn ended gave %v", err)
+	}
+	if err := codex.H.Stop(m, []harness.Session{s}); !errors.Is(err, harness.ErrQuitThere) {
+		t.Fatalf("stopping the thread again gave %v", err)
+	}
+	if keys := f.read(f.rexState("keys"), "block:01db"); keys != strings.Repeat("ctrl+c\n", 5) {
+		t.Errorf("keys pressed in the Codex's Rex pane over three attempts: %q, want five", keys)
+	}
+}
+
+func TestStoppingACodexNoDaemonWaitsUntilItHasExited(t *testing.T) {
+	f := newFixture(t)
+	f.codexHost()
+	id := "01a24d85-2721-7c92-886e-359cffbaaa81"
+	f.codexTurnEnded(f.codexThread(f.home, id, f.local, false))
+	f.write(filepath.Join(f.home, ".codex"), "slow-exit", "")
+	tui := f.codexInItsOwnProcess(f.home, id, "block:01df", false)
+	if stopped, err := codex.H.StopIfIdle(f.machine(), harness.Session{ID: id, PID: tui.pid}); !stopped || err != nil {
+		t.Fatalf("stopping the thread gave %v, %v", stopped, err)
+	}
+	select {
+	case <-tui.exited:
+	default:
+		t.Error("the thread was reported stopped while its codex --no-daemon was still exiting, so ending its codex resume windows next could cut Codex off before it restored the terminal")
+	}
+	if keys := f.read(f.rexState("keys"), "block:01df"); keys != "ctrl+c\n" {
+		t.Errorf("keys pressed in the Codex's Rex pane while it took a second to let go of the thread: %q, want one", keys)
+	}
+}
+
+func TestACodexNoDaemonIsQuitWithARexThatIsOnlyInLocalBin(t *testing.T) {
+	f := newFixture(t)
+	f.codexHost()
+	id := "01a24d85-2721-7c92-886e-359cffbaaa83"
+	f.codexTurnEnded(f.codexThread(f.home, id, f.local, false))
+	tui := f.codexInItsOwnProcess(f.home, id, "block:01e2", false)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(filepath.Join(f.home, ".local", "bin"), ".keep", "")
+	if err := os.Symlink(self, filepath.Join(f.home, ".local", "bin", "rex")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+	if stopped, err := codex.H.StopIfIdle(f.machine(), harness.Session{ID: id, PID: tui.pid}); !stopped || err != nil {
+		t.Fatalf("stopping the thread with rex only in ~/.local/bin gave %v, %v", stopped, err)
+	}
+	if keys := f.read(f.rexState("keys"), "block:01e2"); keys != "ctrl+c\n" {
+		t.Errorf("keys pressed in the Codex's Rex pane: %q, want one", keys)
+	}
+}
+
+func TestACodexNoDaemonIsPressedAsUsualWhenAnEarlierProcessWithItsNumberGaveUp(t *testing.T) {
+	f := newFixture(t)
+	f.codexHost()
+	id := "01a24d85-2721-7c92-886e-359cffbaaa7e"
+	f.codexTurnEnded(f.codexThread(f.home, id, f.local, false))
+	tui := f.codexInItsOwnProcess(f.home, id, "block:01de", false)
+	f.write(filepath.Join(f.home, ".magi", "codex-quit"), strconv.Itoa(tui.pid), "Mon Jan  1 00:00:00 2024\n"+strings.Repeat("ctrl+c\n", 5))
+	if stopped, err := codex.H.StopIfIdle(f.machine(), harness.Session{ID: id, PID: tui.pid}); !stopped || err != nil {
+		t.Fatalf("stopping the thread gave %v, %v", stopped, err)
+	}
+	if keys := f.read(f.rexState("keys"), "block:01de"); keys != "ctrl+c\n" {
+		t.Errorf("keys pressed in the Codex's Rex pane: %q, want one", keys)
+	}
+}
+
+func TestEndingTheCodexResumesOfAThreadLeavesACodexThatNowRunsAnother(t *testing.T) {
+	f := newFixture(t)
+	f.codexHost()
+	shown, running := "01a24d85-2721-7c92-886e-359cffbaaa79", "01a24d85-2721-7c92-886e-359cffbaaa7a"
+	f.codexThread(f.home, shown, f.local, false)
+	f.codexThread(f.home, running, f.local, false)
+	proc := f.codexInItsOwnProcess(f.home, running, "", false, "resume", shown)
+	if err := codex.H.StopAll(f.machine(), shown); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-proc.exited:
+		t.Error("ending the Codex windows that resumed a thread ended one that runs another thread now")
+	case <-time.After(time.Second):
+	}
+}
+
+func TestACodexMoveQuitsOnlyTheCodexThatHoldsTheThreadWhenAnotherHasItsLockFileOpen(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.codexHost()
+	f.clone(f.remote)
+	id, peeker := "01a24d85-2721-7c92-886e-359cffbaaa7b", "01a24d85-2721-7c92-886e-359cffbaaa7c"
+	f.codexTurnEnded(f.codexThread(f.home, id, f.local, false))
+	f.codexTurnEnded(f.codexThread(f.home, peeker, f.local, false))
+	holder := f.codexInItsOwnProcess(f.home, id, "block:01dc", false)
+	f.write(filepath.Join(f.home, ".codex"), "peeks-at", id)
+	f.codexInItsOwnProcess(f.home, peeker, "block:01dd", false)
+	os.Remove(filepath.Join(f.home, ".codex", "peeks-at"))
+	_, err := pushHere(agreed(t, pushHere, Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard}))
+	if keys := f.read(f.rexState("keys"), "block:01dd"); keys != "<missing>" {
+		t.Errorf("magi pressed %q in the Codex that only had the thread's lock file open", keys)
+	}
+	if runtime.GOOS == "linux" {
+		if err != nil || f.read(f.rexState("keys"), "block:01dc") != "ctrl+c\n" {
+			t.Errorf("with /proc/locks naming the holder, the move gave %v and pressed %q", err, f.read(f.rexState("keys"), "block:01dc"))
+		}
+		return
+	}
+	if err == nil || !strings.Contains(err.Error(), "more than one process on") || f.read(f.rexState("keys"), "block:01dc") != "<missing>" {
+		t.Errorf("with lsof naming every process that has the lock file open, the move gave %v and pressed %q", err, f.read(f.rexState("keys"), "block:01dc"))
+	}
+	err = codex.H.Stop(f.machine(), []harness.Session{{ID: id, PID: holder.pid}})
+	if err == nil || !strings.Contains(err.Error(), "more than one process on") || f.read(f.rexState("keys"), "block:01dc") != "<missing>" {
+		t.Errorf("stopping the thread whatever its turn gave %v and pressed %q", err, f.read(f.rexState("keys"), "block:01dc"))
+	}
+	daemonHeld, otherPeeker := "01a24d85-2721-7c92-886e-359cffbaaa7d", "01a24d85-2721-7c92-886e-359cffbaaa7e"
+	f.codexTurnEnded(f.codexThread(f.home, daemonHeld, f.local, false))
+	f.codexTurnEnded(f.codexThread(f.home, otherPeeker, f.local, false))
+	f.codexDaemon(f.home, daemonHeld)
+	f.write(filepath.Join(f.home, ".codex"), "peeks-at", daemonHeld)
+	f.codexInItsOwnProcess(f.home, otherPeeker, "block:01de", false)
+	if stopped, err := codex.H.StopIfIdle(f.machine(), harness.Session{ID: daemonHeld}); !stopped || err != nil {
+		t.Errorf("a thread Codex's daemon holds, with its lock file open elsewhere too, gave stopped %v, %v", stopped, err)
 	}
 }
 

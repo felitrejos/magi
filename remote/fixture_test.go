@@ -334,6 +334,13 @@ func (f *fixture) codexThread(home, id, cwd string, held bool) string {
 	return filepath.Join(dir, "rollout-2026-12-06T23-41-43-"+id+".jsonl")
 }
 
+func (f *fixture) codexSubagent(home, id, cwd string) string {
+	f.t.Helper()
+	rollout := f.codexThread(home, id, cwd, false)
+	f.write(filepath.Dir(rollout), filepath.Base(rollout), strings.Replace(f.read(filepath.Dir(rollout), filepath.Base(rollout)), `"thread_source":"user"`, `"thread_source":"subagent"`, 1))
+	return rollout
+}
+
 func (f *fixture) codexDaemon(home, id string) {
 	f.t.Helper()
 	daemon := exec.Command(f.fakeCodex(), "app-server", "--managed-daemon", id)
@@ -342,6 +349,31 @@ func (f *fixture) codexDaemon(home, id string) {
 	if !waitForFile(f.t, filepath.Join(home, ".codex", "fake-daemons", id), 10*time.Second) {
 		f.t.Fatalf("Codex's daemon didn't take thread %s", id)
 	}
+}
+
+// codexInItsOwnProcess starts a fake codex --no-daemon that holds thread
+// id, in Rex block block, as the leader of the pane's foreground process
+// group, or underShell in the group of the shell that started it.
+func (f *fixture) codexInItsOwnProcess(home, id, block string, underShell bool, args ...string) sessionProc {
+	f.t.Helper()
+	tui := exec.Command(f.fakeCodex(), append([]string{"--no-daemon"}, args...)...)
+	tui.Env = append(os.Environ(), "HOME="+home, "MAGI_FAKE_CODEX_THREAD="+id, "REX_BLOCK="+block)
+	if underShell {
+		tui.Args = []string{"sh", "-c", `"$0" --no-daemon; :`, f.fakeCodex()}
+		tui.Path = "/bin/sh"
+	}
+	terminal, keyboard, err := os.Pipe()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Cleanup(func() { keyboard.Close() })
+	tui.Stdin = terminal
+	proc := startProcess(f.t, tui)
+	terminal.Close()
+	if !waitForFile(f.t, filepath.Join(home, ".codex", "fake-tuis", id), 10*time.Second) {
+		f.t.Fatalf("codex --no-daemon didn't take thread %s", id)
+	}
+	return proc
 }
 
 const (

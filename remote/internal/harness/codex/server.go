@@ -25,7 +25,8 @@ var _ harness.Client = H
 // envVars are the variables Codex passes on to magi's MCP server. Codex
 // starts MCP servers with only a few basic variables, and these come from
 // the process that hosts the thread: Codex's daemon for a thread in its
-// TUI, codex exec for a delegated task.
+// TUI, the TUI itself under codex --no-daemon, and codex exec for a
+// delegated task.
 var envVars = []string{
 	"SSH_AUTH_SOCK",
 	"XDG_RUNTIME_DIR",

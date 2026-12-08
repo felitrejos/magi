@@ -98,6 +98,26 @@ type Machine interface {
 // order. An empty entry stands for the folders on PATH.
 var ProgramDirs = []string{"~/.local/bin", "", "/opt/homebrew/bin", "/usr/local/bin"}
 
+// ProgramPath is a shell word for a PATH with ProgramDirs in their order as
+// magi starts, for scripts that run a program magi looks for there, such
+// as rex, over SSH, whose PATH may lack them.
+var ProgramPath = programPath()
+
+func programPath() string {
+	dirs := make([]string, len(ProgramDirs))
+	for i, dir := range ProgramDirs {
+		switch rest, home := strings.CutPrefix(dir, "~/"); {
+		case dir == "":
+			dirs[i] = "$PATH"
+		case home:
+			dirs[i] = "$HOME/" + rest
+		default:
+			dirs[i] = dir
+		}
+	}
+	return `"` + strings.Join(dirs, ":") + `"`
+}
+
 // FindProgram returns a script that prints where in ProgramDirs the program
 // named $1 is, starting with ~/ when it's in the home folder, or nothing when
 // it isn't there.

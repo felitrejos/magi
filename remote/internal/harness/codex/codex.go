@@ -28,8 +28,13 @@ var (
 	// 15 ticks and reads only what changed in between. It also defines
 	// codex_holders, which prints the processes that hold the thread it is
 	// given, and codex_daemon, which succeeds when the process it is given
-	// is Codex's shared background server. The functions need
-	// [sh.ProcScript].
+	// is Codex's shared background server. codex_watch also keeps
+	// $codex_known, a line for each running thread with its id, what holds
+	// it (daemon, app, other, tui, or tui-outside-rex for a TUI outside a
+	// Rex pane), that holder's pid or 0, its Rex block or "-", and its
+	// rollout; and $codex_own, the pids of the Codex TUIs that run their
+	// thread themselves, as codex --no-daemon does, each after a space.
+	// The functions need [sh.ProcScript].
 	//
 	//go:embed scripts/threads.sh
 	ThreadFunctions string
@@ -61,8 +66,9 @@ var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
 // seen, and again when the hook changes.
 func (Harness) AsksToTrustHooks() bool { return true }
 
-// SessionEnv is false: Codex runs a TUI's thread, and magi's MCP server
-// for it, in a background server shared with other threads.
+// SessionEnv is false: by default Codex runs a TUI's thread, and magi's
+// MCP server for it, in a background server shared with other threads.
+// Only a codex --no-daemon runs them in its own terminal's environment.
 func (Harness) SessionEnv() bool { return false }
 
 // UntestedFailsSetup is false: setup only warns about a Codex version magi
@@ -75,10 +81,13 @@ func (h Harness) Version(m sh.Machine) (string, error) {
 	return harness.ProgramVersion(h, m, versionPattern)
 }
 
-// IsAgent reports whether the process is Codex: its native program, or
-// the script the npm package runs it with.
+var programPattern = regexp.MustCompile(`^codex(-(x86_64|aarch64)-.*)?$`)
+
+// IsAgent reports whether the process is Codex: its native program, under
+// its own name or its release's, or the script the npm package runs it
+// with.
 func (Harness) IsAgent(argv0, script string) bool {
-	return path.Base(argv0) == name || strings.Contains(script, "/@openai/codex/")
+	return programPattern.MatchString(path.Base(argv0)) || strings.Contains(script, "/@openai/codex/")
 }
 
 type thread struct {
@@ -89,6 +98,7 @@ type thread struct {
 	At           string `json:"at"`
 	TurnAt       string `json:"turnAt"`
 	Holder       string `json:"holder"`
+	PID          int    `json:"pid"`
 	Name         string `json:"name"`
 	Originator   string `json:"originator"`
 	Source       string `json:"source"`
@@ -100,11 +110,18 @@ type thread struct {
 
 func (t thread) session() harness.Session {
 	s := harness.Session{Harness: name, ID: t.ID, Name: t.Name, Cwd: t.Cwd, Status: t.Status, Interrupted: t.Interrupted, Refusal: t.refusal()}
+	if t.fromUser() {
+		s.PID = t.PID
+	}
 	s.StatusAt, s.TurnAt = unixMilli(t.At), unixMilli(t.TurnAt)
 	if t.Holder == "app" {
 		s.HostSession = t.ID
 	}
 	return s
+}
+
+func (t thread) fromUser() bool {
+	return t.ThreadSource == "" || t.ThreadSource == "user"
 }
 
 func unixMilli(timestamp string) int64 {
@@ -119,14 +136,16 @@ func (t thread) refusal() string {
 	switch {
 	case t.Compressed:
 		return "Codex compressed its history"
-	case t.ThreadSource != "" && t.ThreadSource != "user":
+	case !t.fromUser():
 		return "Codex started it itself"
 	case !t.terminal():
 		return "it isn't a terminal Codex session"
 	case t.Holder == "app":
 		return "the ChatGPT app has it open; quit the app to move it"
-	case t.Holder == "process":
-		return "it runs in a Codex process of its own; quit it there first"
+	case t.Holder == "other":
+		return "another Codex program has it open, such as an editor or codex exec; close it there first"
+	case t.Holder == "tui-outside-rex":
+		return "it runs in a Codex process of its own outside a Rex pane, so magi can't quit it; quit it there first"
 	case t.Forked:
 		return "it continues another session's history, as a fork or a rewind does"
 	case t.Files > 1:

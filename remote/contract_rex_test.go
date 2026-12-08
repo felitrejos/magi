@@ -10,10 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -162,6 +164,14 @@ func TestContractRexScripts(t *testing.T) {
 	if _, err := appFocus("block:01a234af-c782-78ca-8537-da173ee60000"); sh.ExitCode(err) != sh.RexNotFound {
 		t.Errorf("the menu bar app's focus script on a block Rex doesn't know gave %v, want exit 3", err)
 	}
+	for _, call := range [][]string{{"call", "-b", "block:01a234af-c782-78ca-8537-da173ee60000", "process"}, {"send-key", "-b", "block:01a234af-c782-78ca-8537-da173ee60000", "ctrl+c"}} {
+		if out, err := exec.Command("rex", append([]string{"--autostart=false", "block"}, call...)...).CombinedOutput(); sh.ExitCode(err) != sh.RexNotFound {
+			t.Errorf("rex block %s on a block Rex doesn't know gave %s, %v, want exit 3, which magi takes for a Codex pane that's gone", call[0], out, err)
+		}
+	}
+	if out, err := exec.Command("rex", "--autostart=false", "block", "call", "-b", one.Block, "process").Output(); err != nil || !regexp.MustCompile(`^\{.*"foreground":\{"pid":[0-9]+[,}]`).Match(out) || strings.Contains(strings.TrimSpace(string(out)), "\n") {
+		t.Errorf("rex block call process gave %s, %v, want one line of JSON whose foreground object starts with its pid, which magi reads with sed", out, err)
+	}
 
 	if shown, err := rex.Show(one); shown != nil || err != nil {
 		t.Errorf("with no Rex app connected, Show = %q, %v", shown, err)
@@ -226,6 +236,35 @@ func TestContractRexScripts(t *testing.T) {
 	}
 	if err := rex.Stop(three); err != nil {
 		t.Errorf("stopping a tab whose session is gone gave %v", err)
+	}
+
+	group := filepath.Join(dir, "group")
+	grouped, err := rex.Start("magi-contract-group", "grouped", dir, []string{"sh", "-c", `sleep 60 & echo "$$ $!" > "$0.new"; mv "$0.new" "$0"; wait; :`, group}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !waitForFile(t, group, 10*time.Second) {
+		t.Fatal("the shell in the grouped tab never started")
+	}
+	data, err := os.ReadFile(group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shell, child int
+	fmt.Sscan(string(data), &shell, &child)
+	pgid, err := exec.Command("ps", "-o", "pgid=", "-p", strconv.Itoa(shell)).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("rex", "--autostart=false", "--timeout=5s", "block", "call", "-b", grouped.Block, "process").Output()
+	if front := regexp.MustCompile(`"foreground":\{"pid":([0-9]+)`).FindSubmatch(out); err != nil || front == nil || string(front[1]) != strings.TrimSpace(string(pgid)) || string(front[1]) == strconv.Itoa(child) {
+		t.Errorf("rex block call process on a shell running sleep gave %s, %v, want the foreground pid to be the shell's process group %s, which magi compares with Codex's", out, err, strings.TrimSpace(string(pgid)))
+	}
+	if out, err := exec.Command("rex", "--autostart=false", "--timeout=5s", "block", "send-key", "-b", grouped.Block, "ctrl+c").CombinedOutput(); err != nil {
+		t.Errorf("rex block send-key ctrl+c gave %s, %v", out, err)
+	}
+	if !eventually(5*time.Second, func() bool { return syscall.Kill(shell, 0) != nil }) {
+		t.Error("the shell in the pane outlived the Ctrl-C rex sent to it")
 	}
 
 	down := shortDir(t)

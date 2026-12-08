@@ -32,8 +32,28 @@ codex_daemon() {
   case $codex_args in *--managed-daemon*) ;; *) return 1 ;; esac
   case $codex_args in *' app-server '*) ;; *) return 1 ;; esac
 }
+codex_programs='^codex(-(x86_64|aarch64)-.*)?$'
+codex_tui() {
+  printf '%s\n' "$1" | awk -v programs="$codex_programs" '{
+    program = $1
+    sub(/.*\//, "", program)
+    if (program !~ programs) exit 1
+    for (i = 2; i <= NF; i++) {
+      if ($i == "--") exit 0
+      if ($i ~ /^-/) {
+        if ($i ~ /^(-[imspCca]|--(image|model|local-provider|profile|sandbox|cd|add-dir|config|enable|disable|remote|remote-auth-token-env|ask-for-approval|env))$/) i++
+        continue
+      }
+      exit ($i ~ /^(tcp-tunnel|exec|e|review|login|git-credential|logout|mcp|plugin|app-server|remote-control|app|completion|update|doctor|sandbox|debug|execpolicy|apply|a|queue|archive|delete|migrate-rollouts|migrate-nfs-db|unarchive|cloud|cloud-tasks|responses-api-proxy|exec-server|features)$/)
+    }
+  }'
+}
+codex_block_of() {
+  codex_block=$(env_of "$1" REX_BLOCK)
+  case ${codex_block#block:} in "$codex_block" | '' | *[!0-9a-f-]*) codex_block= ;; esac
+}
 codex_holder_of() {
-  codex_holder=daemon
+  codex_holder=daemon codex_holder_pid=0 codex_block=
   for codex_pid; do
     if codex_daemon "$codex_pid"; then return; fi
   done
@@ -42,10 +62,19 @@ codex_holder_of() {
     codex_args=$(args_of "$codex_pid")
     case $codex_args in *.app/*)
       codex_bundle=$(plutil -extract CFBundleIdentifier raw "${codex_args%%.app/*}.app/Contents/Info.plist" 2>/dev/null)
-      if [ "$codex_bundle" = com.openai.codex ]; then codex_holder=app; return; fi
+      if [ "$codex_bundle" = com.openai.codex ]; then codex_holder=app codex_holder_pid=0 codex_block=; return; fi
       ;;
     esac
-    codex_holder=process
+    if [ -z "$codex_args" ] || ! codex_tui "$codex_args"; then
+      codex_holder=other codex_holder_pid=0 codex_block=
+      return
+    fi
+    if [ "$codex_holder_pid" = 0 ]; then
+      codex_holder_pid=$codex_pid
+      codex_block_of "$codex_pid"
+      codex_holder=tui
+      if [ -z "$codex_block" ]; then codex_holder=tui-outside-rex; fi
+    fi
   done
 }
 codex_rollout() {
@@ -132,26 +161,28 @@ codex_thread() {
     interrupted) codex_state='"status":"idle","interrupted":true' ;;
     *) codex_state="\"status\":\"$codex_status\"" ;;
   esac
-  codex_json="{\"id\":\"$1\",\"cwd\":$codex_cwd,$codex_state,\"at\":$codex_at,\"turnAt\":$codex_turn_at,\"name\":$codex_name,\"holder\":\"${codex_holder-}\",$codex_about}"
+  codex_json="{\"id\":\"$1\",\"cwd\":$codex_cwd,$codex_state,\"at\":$codex_at,\"turnAt\":$codex_turn_at,\"name\":$codex_name,\"holder\":\"${codex_holder-}\",\"pid\":${codex_holder_pid:-0},$codex_about}"
 }
 codex_find() {
   codex_locks=$(codex_held)
   codex_known=$(printf '%s\n' "$codex_locks" | cut -d ' ' -f 1 | uniq | while read -r codex_id; do
     if [ -z "$codex_id" ]; then continue; fi
-    codex_file=$(printf '%s\n' "${codex_known-}" | while read -r codex_was _ codex_path; do
+    codex_file=$(printf '%s\n' "${codex_known-}" | while read -r codex_was _ _ _ codex_path; do
       if [ "$codex_was" = "$codex_id" ]; then printf '%s' "$codex_path"; fi
     done)
     if [ ! -f "$codex_file" ]; then codex_file=$(codex_rollout "$codex_id"); fi
     # shellcheck disable=SC2046
     codex_holder_of $(printf '%s\n' "$codex_locks" | awk -v id="$codex_id" '$1 == id { print $2 }')
-    if [ -n "$codex_file" ]; then printf '%s %s %s\n' "$codex_id" "$codex_holder" "$codex_file"; fi
+    if [ -n "$codex_file" ]; then printf '%s %s %s %s %s\n' "$codex_id" "$codex_holder" "$codex_holder_pid" "${codex_block:--}" "$codex_file"; fi
   done)
+  # shellcheck disable=SC2034
+  codex_own=$(printf '%s\n' "$codex_known" | awk '$2 ~ /^tui/ && !seen[$3]++ { printf " %s", $3 }')
 }
 codex_changed() {
   codex_now=
   if [ -n "${codex_known-}" ]; then codex_now=$(
     set -- "$codex_index"
-    while read -r _ _ codex_file; do set -- "$@" "$codex_file"; done <<EOT
+    while read -r _ _ _ _ codex_file; do set -- "$@" "$codex_file"; done <<EOT
 $codex_known
 EOT
     printf '%s\n' "$codex_known"
@@ -173,7 +204,7 @@ codex_scan() {
   codex_size_of "$codex_index"
   codex_renamed=
   if [ "$codex_size" != "${codex_indexed-}" ]; then codex_renamed=1 codex_indexed=$codex_size; fi
-  while read -r codex_id codex_holder codex_file; do
+  while read -r codex_id codex_holder codex_holder_pid _ codex_file; do
     codex_size_of "$codex_file"
     if [ -z "$codex_size" ]; then continue; fi
     codex_from=0
@@ -207,7 +238,7 @@ codex_live() {
 codex_one() {
   codex_file=$(codex_rollout "$1")
   if [ -z "$codex_file" ]; then return; fi
-  codex_from=0 codex_holder=
+  codex_from=0 codex_holder='' codex_holder_pid=0
   codex_pids=$(codex_holders "$1")
   # shellcheck disable=SC2086
   if [ -n "$codex_pids" ]; then codex_holder_of $codex_pids; fi

@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -47,6 +46,15 @@ func home(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("CODEX_HOME", dir)
+	t.Setenv("REX_BLOCK", "")
+	t.Setenv("HOME", t.TempDir())
+	bin := filepath.Join(os.Getenv("HOME"), ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "rex"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	return dir
 }
 
@@ -93,16 +101,21 @@ func rollout(t *testing.T, dir, id string, lines ...string) string {
 	return path
 }
 
-func hold(t *testing.T, dir, id string) {
+func self(t *testing.T) string {
 	t.Helper()
-	self, err := os.Executable()
+	program, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	holdFrom(t, self, dir, id, "app-server", "--listen", "unix://", "--managed-daemon")
+	return program
 }
 
-func holdFrom(t *testing.T, program, dir, id string, args ...string) {
+func hold(t *testing.T, dir, id string) {
+	t.Helper()
+	holdFrom(t, self(t), dir, id, "app-server", "--listen", "unix://", "--managed-daemon")
+}
+
+func holdFrom(t *testing.T, program, dir, id string, args ...string) *exec.Cmd {
 	t.Helper()
 	path := filepath.Join(dir, "thread-writer-locks", id+".lock")
 	write(t, path, "")
@@ -119,6 +132,36 @@ func holdFrom(t *testing.T, program, dir, id string, args ...string) {
 	if line, err := bufio.NewReader(out).ReadString('\n'); line != "held\n" {
 		t.Fatalf("%s didn't hold thread %s: %q, %v", program, id, line, err)
 	}
+	return cmd
+}
+
+func holdInApp(t *testing.T, dir, id string) {
+	t.Helper()
+	bundle := filepath.Join(t.TempDir(), "ChatGPT.app")
+	write(t, filepath.Join(bundle, "Contents", "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.openai.codex</string></dict></plist>`)
+	program := filepath.Join(bundle, "Contents", "Resources", "codex-cli", "bin", "codex")
+	if err := os.MkdirAll(filepath.Dir(program), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(self(t), program); err != nil {
+		t.Fatal(err)
+	}
+	holdFrom(t, program, dir, id, "app-server", "--listen", "unix://")
+}
+
+func codexProgram(t *testing.T) string {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), "codex")
+	if err := os.Symlink(self(t), program); err != nil {
+		t.Fatal(err)
+	}
+	return program
+}
+
+func ownProcess(t *testing.T, dir, id string, args ...string) *exec.Cmd {
+	t.Helper()
+	return holdFrom(t, codexProgram(t), dir, id, append([]string{"--no-daemon"}, args...)...)
 }
 
 const (
@@ -272,64 +315,108 @@ func TestFindGivesTheRolloutAndTheRunningThread(t *testing.T) {
 
 func TestAThreadHeldOutsideCodexsDaemonSaysWhereItIsOpen(t *testing.T) {
 	dir := home(t)
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	const (
 		daemon = running
 		own    = "01a24d92-1111-7222-8333-444444444444"
 		app    = "01a24d93-1111-7222-8333-444444444444"
+		editor = "01a24d94-1111-7222-8333-444444444444"
+		resume = "01a24d95-1111-7222-8333-444444444444"
+		asked  = "01a24d96-1111-7222-8333-444444444444"
+		debug  = "01a24d97-1111-7222-8333-444444444444"
+		named  = "01a24d98-1111-7222-8333-444444444444"
 	)
-	want := map[string][2]string{
-		daemon: {"", ""},
-		own:    {"it runs in a Codex process of its own; quit it there first", ""},
-	}
-	for _, id := range []string{daemon, own, app} {
+	for _, id := range []string{daemon, own, app, editor, resume, asked, debug, named} {
 		rollout(t, dir, id, started, context1, complete)
 	}
 	hold(t, dir, daemon)
-	holdFrom(t, self, dir, own, "resume", own)
+	t.Setenv("REX_BLOCK", "block:01d9")
+	tui := ownProcess(t, dir, own)
+	t.Setenv("REX_BLOCK", "")
+	prompted := ownProcess(t, dir, asked, "-m", "exec", "--", "review the auth changes")
+	release := filepath.Join(t.TempDir(), "codex-aarch64-apple-darwin")
+	if err := os.Symlink(self(t), release); err != nil {
+		t.Fatal(err)
+	}
+	fromRelease := holdFrom(t, release, dir, named, "--no-daemon")
+	holdFrom(t, codexProgram(t), dir, editor, "app-server", "--listen", "stdio://")
+	holdFrom(t, codexProgram(t), dir, resume, "-c", "model=o4", "exec", "resume", resume, "go on")
+	holdFrom(t, codexProgram(t), dir, debug, "debug", "app-server")
+	const other = "another Codex program has it open, such as an editor or codex exec; close it there first||0"
+	want := map[string]string{
+		daemon: "||0",
+		own:    "||" + fmt.Sprint(tui.Process.Pid),
+		asked:  "it runs in a Codex process of its own outside a Rex pane, so magi can't quit it; quit it there first||" + fmt.Sprint(prompted.Process.Pid),
+		editor: other,
+		resume: other,
+		debug:  other,
+		named:  "it runs in a Codex process of its own outside a Rex pane, so magi can't quit it; quit it there first||" + fmt.Sprint(fromRelease.Process.Pid),
+	}
 	if runtime.GOOS == "darwin" {
-		bundle := filepath.Join(t.TempDir(), "ChatGPT.app")
-		write(t, filepath.Join(bundle, "Contents", "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.openai.codex</string></dict></plist>`)
-		program := filepath.Join(bundle, "Contents", "Resources", "codex-cli", "bin", "codex")
-		if err := os.MkdirAll(filepath.Dir(program), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(self, program); err != nil {
-			t.Fatal(err)
-		}
-		holdFrom(t, program, dir, app, "app-server", "--listen", "unix://")
-		want[app] = [2]string{"the ChatGPT app has it open; quit the app to move it", app}
+		holdInApp(t, dir, app)
+		want[app] = "the ChatGPT app has it open; quit the app to move it|" + app + "|0"
 	}
 	live, err := H.Live(local(t))
 	if err != nil || len(live) != len(want) {
 		t.Fatalf("Live gave %+v, %v", live, err)
 	}
 	for _, s := range live {
-		if got := [2]string{s.Refusal, s.HostSession}; got != want[s.ID] {
-			t.Errorf("Live: thread %s has refusal and host %q, want %q", s.ID, got, want[s.ID])
+		if got := fmt.Sprintf("%s|%s|%d", s.Refusal, s.HostSession, s.PID); got != want[s.ID] {
+			t.Errorf("Live: thread %s has refusal, host and process %q, want %q", s.ID, got, want[s.ID])
 		}
 		f, err := H.Find(local(t), s.ID)
-		if err != nil || f.Live == nil || f.Live.Refusal != s.Refusal || f.Live.HostSession != s.HostSession {
+		if err != nil || f.Live == nil || f.Live.Refusal != s.Refusal || f.Live.HostSession != s.HostSession || f.Live.PID != s.PID {
 			t.Errorf("Find of thread %s gave %+v, %v, want what Live gave", s.ID, f.Live, err)
 		}
 	}
 }
 
-func TestStopRefusesAThreadAProcessOtherThanTheDaemonHolds(t *testing.T) {
-	dir := home(t)
-	rollout(t, dir, running, started, context1, complete)
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	holdFrom(t, self, dir, running, "resume", running)
-	stopped, err := H.StopIfIdle(local(t), harness.Session{ID: running})
-	if stopped || err == nil || !strings.Contains(err.Error(), "the thread runs in a Codex process of its own on") || !regexp.MustCompile(`\(pid [0-9]+\)`).MatchString(err.Error()) {
-		t.Errorf("StopIfIdle gave %v, %v", stopped, err)
+func TestStopLeavesAThreadItCantQuitWhereItIs(t *testing.T) {
+	for _, c := range []struct {
+		name, want string
+		turn       []string
+		holder     func(t *testing.T, dir string)
+		stop       bool
+	}{
+		{name: "a codex --no-daemon mid-turn", turn: []string{started, context1}, holder: func(t *testing.T, dir string) {
+			t.Setenv("REX_BLOCK", "block:01d9")
+			ownProcess(t, dir, running)
+		}},
+		{name: "a codex --no-daemon outside Rex", want: "the thread runs in a Codex process of its own on ", holder: func(t *testing.T, dir string) { ownProcess(t, dir, running) }, stop: true},
+		{name: "an editor's Codex", want: "another Codex program has the thread open on ", holder: func(t *testing.T, dir string) {
+			holdFrom(t, codexProgram(t), dir, running, "app-server", "--listen", "stdio://")
+		}},
+		{name: "the ChatGPT app", want: "the ChatGPT app has the thread open on ", holder: func(t *testing.T, dir string) {
+			if runtime.GOOS != "darwin" {
+				t.Skip("the ChatGPT app runs only on macOS")
+			}
+			holdInApp(t, dir, running)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := home(t)
+			turn := c.turn
+			if turn == nil {
+				turn = []string{started, context1, complete}
+			}
+			rollout(t, dir, running, turn...)
+			c.holder(t, dir)
+			stopped, err := H.StopIfIdle(local(t), harness.Session{ID: running})
+			if stopped || err == nil || c.want == "" && !errors.Is(err, harness.ErrBusy) || c.want != "" && !strings.Contains(err.Error(), c.want) {
+				t.Errorf("StopIfIdle gave %v, %v, want %q", stopped, err, c.want)
+			}
+			if c.stop {
+				sessions, err := H.Live(local(t))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := H.Stop(local(t), sessions); err == nil || !strings.Contains(err.Error(), c.want) {
+					t.Errorf("Stop gave %v, want %q", err, c.want)
+				}
+			}
+			if held, err := H.RunningThere(local(t), running); !held || err != nil {
+				t.Errorf("the thread's holder was ended: %v, %v", held, err)
+			}
+		})
 	}
 }
 
@@ -388,6 +475,7 @@ func TestIsAgentKnowsCodexByItsProgramOrItsPackage(t *testing.T) {
 		want          bool
 	}{
 		{"/opt/homebrew/bin/codex", "", true},
+		{"/home/me/.local/bin/codex-x86_64-unknown-linux-musl", "", true},
 		{"node", "/usr/lib/node_modules/@openai/codex/bin/codex.js", true},
 		{"node", "/srv/app/server.js", false},
 		{"/usr/bin/codexify", "", false},

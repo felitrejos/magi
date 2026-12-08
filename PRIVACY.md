@@ -25,13 +25,15 @@ stays behind.
 ## What magi reads and keeps
 
 To list machines and sessions, magi reads each configured machine's
-system, load, memory and disk, its process list, and its Claude Code
-sessions with their titles, folders and state. For an idle session
-with no Remote Control link, the watcher reads the last 256 KiB of its
-transcript on that machine, to see whether you archived or deleted it in
-the Claude app. The check runs on that machine, and only its yes or no
-leaves it. The answers go to the Claude session that asked and to files
-in `~/.magi` on your own machine.
+system, load, memory and disk, its process list (and, for a Codex that
+runs a thread in its own terminal, that process's start-up environment,
+of which it keeps only `REX_BLOCK`), and its Claude Code sessions with
+their titles, folders and state. For an idle session with no Remote
+Control link, the watcher reads the last 256 KiB of its transcript on
+that machine, to see whether you archived or deleted it in the Claude
+app. The check runs on that machine, and only its yes or no leaves it.
+The answers go to the Claude session that asked and to files in
+`~/.magi` on your own machine.
 
 magi keeps its settings in `~/.config/magi/config.toml` and its state in
 `~/.magi` on each machine. That includes a log of handoffs with session

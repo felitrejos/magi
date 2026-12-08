@@ -19,7 +19,7 @@ import (
 
 const (
 	prepareBudget = 80 * time.Second
-	stopBudget    = 30 * time.Second
+	stopBudget    = 45 * time.Second
 )
 
 var launchBudget = 45 * time.Second

@@ -167,7 +167,8 @@ project group replace each other's.
   `REX_RUNTIME_DIR`, `XDG_STATE_HOME` and `XDG_DATA_HOME`. It takes them
   from the process that hosts the thread: for a thread in Codex's
   terminal UI that is Codex's shared daemon, which got them from the
-  terminal that started it, maybe days ago; for a delegated task it is
+  terminal that started it, maybe days ago; for `codex --no-daemon` it
+  is that Codex in its own terminal; for a delegated task it is
   `codex exec`. magi's own `ssh` uses that agent, which may not be the
   one your current terminal has, and magi never forwards it.
 - **Which session called.** magi takes the calling thread from the
@@ -217,20 +218,40 @@ writes the Claude session's id and `$REX_BLOCK` to
 `~/.magi/rex/<Claude's pid>`, without contacting Rex. Outside Rex it
 only removes that file.
 
-A Codex thread moves as its rollout, the file Codex keeps the thread
-in, and its name. Codex keeps no project memory. Where the thread
-leaves, magi archives it with `codex archive`, through your running
-Codex there when one runs, and ends every `codex resume` of that
-thread there. Where it arrives, magi writes the rollout over Codex's
-copy only when that copy is the start of the one that moves, byte for
-byte. If Codex had archived its copy there, magi unarchives it with
-`codex unarchive` in a server of its own, so Codex windows there aren't
-told. It names the thread through a short-lived `codex app-server` of
-its own. If you trust the project's folder in Codex where the thread
-leaves, magi writes a `trust_level = "trusted"` entry for its copy in
-Codex's `config.toml` where it arrives. A moved Codex thread never gets
-this machine's SSH agent, since Codex runs it in a background server
-shared with other threads.
+A Codex thread moves as its rollout, the file Codex keeps the thread in,
+and its name. Codex keeps no project memory. Where the thread leaves,
+magi archives it with `codex archive`, through your running Codex there
+when one runs, and ends every `codex resume` of that thread there. A
+thread that runs in a Codex process of its own, such as a `codex
+--no-daemon`, in a Rex pane is quit once its turn is over, or mid-turn
+when recovery ends a copy that has to stop. magi reads that process's
+`REX_BLOCK`. It checks with `/proc` or `lsof` that no program Codex
+started, such as an editor, reads from that terminal, and that the
+pane's foreground process group, from `rex block call process`, is
+Codex's, read from `/proc` on Linux or `ps` on macOS. Only then does it
+press Ctrl-C there with `rex block send-key`. It checks again before
+each press and presses at most five times in one Codex process: if that
+Codex doesn't quit, magi doesn't press there again. It counts the
+presses in `~/.magi/codex-quit/<pid>`, next to that process's start
+time, and removes the file the next time it quits a Codex there after
+that process is gone. Once a turn is over, it stops if a new turn
+starts, though a turn that starts just before a press is interrupted by
+it; mid-turn, its first press interrupts the turn. It sends nothing
+else. When another program is in front, the Codex has no Rex pane or its
+pane is gone, it didn't quit, or it also has another of your threads
+open, magi asks you to quit it yourself. It doesn't press while one of
+that Codex's subagents is in a turn. A side conversation Codex keeps
+only in memory is out of its sight: if one is on screen mid-turn, the
+first press interrupts it. Where it arrives, magi writes the rollout
+over Codex's copy only when that copy is the start of the one that
+moves, byte for byte. If Codex had archived its copy there, magi
+unarchives it with `codex unarchive` in a server of its own, so Codex
+windows there aren't told. It names the thread through a short-lived
+`codex app-server` of its own. If you trust the project's folder in
+Codex where the thread leaves, magi writes a `trust_level = "trusted"`
+entry for its copy in Codex's `config.toml` where it arrives. A moved
+Codex thread never gets this machine's SSH agent, since Codex runs it in
+a background server shared with other threads.
 
 ## When Claude asks you first
 
@@ -328,9 +349,10 @@ unit on Linux. It runs as you, never as root, and starts at login.
   in `thread-writer-locks` under `$CODEX_HOME` (`~/.codex` by default)
   and which of them a process holds, from `stat` and `/proc/locks` on
   Linux and `lsof` on those files on macOS. It reads each holder's
-  command line to tell Codex's shared background server from a process
-  of its own, and for a holder inside an app bundle, it runs `plutil`
-  on that app's `Info.plist` to read its bundle id. It finds each held
+  command line to tell Codex's shared background server, an editor,
+  `codex exec` and a terminal UI of its own apart, and for a
+  holder inside an app bundle, it runs `plutil` on that app's
+  `Info.plist` to read its bundle id. It finds each held
   thread's rollout under `$CODEX_HOME/sessions` with `find`. Every 2
   seconds it runs `ls -ln` on those rollouts and on
   `session_index.jsonl`. When a rollout grew it reads what was added,
@@ -341,7 +363,12 @@ unit on Linux. It runs as you, never as root, and starts at login.
   whether it was aborted, and it reads the thread's name from
   `session_index.jsonl`. For a thread magi moved there, it reads the
   Rex block from `~/.magi/tabs/<thread id>.block`, which magi wrote
-  when it opened the tab. While a thread waits to be taken back by
+  when it opened the tab. For a thread that runs in a terminal UI of its
+  own, such as `codex --no-daemon`, it reads that process's
+  `REX_BLOCK` from the environment the process started with, from
+  `/proc/<pid>/environ` on Linux and `ps -E` on macOS, and keeps nothing
+  else from it. It locates that process as it does a Claude session's,
+  and counts its CPU and memory. While a thread waits to be taken back by
   another machine, it checks every 2 seconds whether a process still
   holds that thread. The rollout's text stays on that machine.
 - About every 30 seconds it reads load, memory, memory pressure, swap,
@@ -721,6 +748,7 @@ State is in `~/.magi`.
 | `allowed`, `folders` | Approved `.magi.toml` hashes, and folders copied here that aren't git repositories |
 | `ssh/`, `tested.json` | SSH control sockets, and the downloaded tested versions list |
 | `rex/`, `starts/` | Each Claude session's id and Rex block, by Claude's pid, written by the session start hook, and one lock per machine for opening Rex tabs |
+| `codex-quit/` | The Ctrl-C presses magi sent to a `codex --no-daemon`, by its pid, next to that process's start time |
 
 Outside those, magi writes the project and session files it moves, the
 trust entry in `~/.claude.json`, the watcher's service file and log, and

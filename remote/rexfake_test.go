@@ -161,6 +161,17 @@ func rexCommand(dir string, c rexCall) error {
 			return nil
 		})
 	case "block call":
+		if len(c.words) == 3 && c.words[2] == "process" {
+			if exists(dir, "unreachable") {
+				return rexExit{4, "rex server is unreachable"}
+			}
+			pid, err := os.ReadFile(filepath.Join(dir, "foreground", c.block))
+			if err != nil {
+				return rexExit{3, fmt.Sprintf("block target %q not found", c.block)}
+			}
+			_, err = fmt.Printf(`{"foreground":{"pid":%s,"name":"codex"}}`+"\n", pid)
+			return err
+		}
 		if len(c.words) < 3 || c.words[2] != "ports" {
 			return fmt.Errorf("unknown block method %q", c.words[2:])
 		}
@@ -178,6 +189,18 @@ func rexCommand(dir string, c rexCall) error {
 		})
 	case "events":
 		return eventsFake(dir, c.session)
+	case "block send-key":
+		keys := filepath.Join(dir, "keys", c.block)
+		if err := os.MkdirAll(filepath.Dir(keys), 0o755); err != nil {
+			return err
+		}
+		f, err := os.OpenFile(keys, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		_, err = fmt.Fprintln(f, strings.Join(c.words[2:], " "))
+		return err
 	case "block close":
 		return withFakeRex(func(r *fakeRex) error {
 			b, err := r.block("", c.words[2])

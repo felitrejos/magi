@@ -251,6 +251,6 @@ func retireCopyHere(mover harness.Mover, local sh.Machine, host string, f harnes
 	if _, err := os.Stat(mover.RetiredAs(f, host)); err != nil {
 		return fmt.Errorf("the session's history here wasn't set aside: %w", err)
 	}
-	_, err := sh.Run(local, retireScript, f.ID, rexBlock, journal, sh.DiscardScript)
+	_, err := sh.Run(local, "PATH="+sh.ProgramPath+"\n"+retireScript, f.ID, rexBlock, journal, sh.DiscardScript)
 	return err
 }
