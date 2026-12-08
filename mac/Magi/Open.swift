@@ -62,25 +62,31 @@ extension Route {
 
 extension Row {
     @MainActor var route: Route? {
-        route(rexInstalled: Apps.url(BundleID.rex) != nil)
+        route { Apps.url($0) != nil }
     }
 
-    func route(rexInstalled: Bool) -> Route? {
+    func route(isInstalled: (String) -> Bool) -> Route? {
         if remote == nil, let hostSession = session.hostSession, let agent = session.agent, let url = Script.continuing(hostSession, in: agent) {
             return .link(url, app: agent.app)
         }
-        let otherwise = outsideRex
-        if rexInstalled, let rex = session.rex, rex.block.hasPrefix("block:") {
+        let otherwise = outsideRex(isInstalled: isInstalled)
+        if let rex = session.rex, rex.block.hasPrefix("block:"), isInstalled(BundleID.rex) {
             return .rex(label: remote == nil ? nil : machine, block: rex.block, otherwise: otherwise)
         }
         return otherwise
     }
 
-    private var outsideRex: Route? {
+    private func outsideRex(isInstalled: (String) -> Bool) -> Route? {
         if remote == nil, let app = session.app, app != BundleID.claude {
             return .app(app, tty: session.tty)
         }
-        return session.remoteControl.map(Route.remoteControl)
+        if let link = session.remoteControl {
+            return .remoteControl(link)
+        }
+        if remote == nil, session.agent == .codex, isInstalled(BundleID.chatGPT), let url = Script.continuing(session.id, in: .codex) {
+            return .link(url, app: BundleID.chatGPT)
+        }
+        return nil
     }
 }
 

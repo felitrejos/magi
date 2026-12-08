@@ -149,11 +149,13 @@ network, and before the lists. It hasn't been measured since.
   there.
 - Codex's terminal UI runs threads in a background server it shares
   between windows, so nothing tells magi which terminal shows a thread,
-  and the menu bar app can't open its window, unless magi opened that
-  tab when it moved the thread. Started with `codex --no-daemon`, or
+  unless magi opened that tab when it moved the thread. A click on such
+  a thread on this Mac opens it in the ChatGPT app, when that app is
+  installed. The app shows its history but can't continue it while
+  Codex runs it elsewhere. Started with `codex --no-daemon`, or
   with options that keep Codex out of its background server, such as
   `--profile`, a thread runs in its terminal's own process, as a Claude
-  Code session does: the app shows its terminal and opens it. Once the
+  Code session does: the menu bar app shows its terminal and opens it. Once the
   turn is over, a move quits that Codex the way you would, by pressing
   Ctrl-C in its Rex pane until it exits, at most five times in all. The
   first press clears an unsent draft, which Codex keeps in its message
