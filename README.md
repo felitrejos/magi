@@ -70,45 +70,26 @@ never starts a session, and never types into one.
 
 ## Install
 
-### Claude Code
-
-Run these in Claude Code on your laptop.
+Add magi's plugin to each agent you use on your laptop. In Claude Code:
 
 ```text
 /plugin marketplace add felitrejos/magi
 /plugin install magi@magi
 ```
 
-Then say **"set up magi with my homelab"**. Claude says what it will
-install and waits for your yes. On a Mac, setup also installs the menu
-bar app.
-
-### Codex
-
-Codex support comes with the first magi release after 2.0.0. Run these
-on your laptop.
+For Codex, in a terminal (this needs a magi release newer than 2.0.0):
 
 ```sh
 codex plugin marketplace add felitrejos/magi
 codex plugin add magi@magi
 ```
 
-If you use both agents on your laptop, install the plugin in each.
-Then start a new Codex session and say **"set up magi with my
-homelab"**. Codex says what it will install and waits for your yes. On
-a Mac, setup also installs the menu bar app.
+Then say **"set up magi with my homelab"**. Your agent says what it
+will install and waits for your yes.
 
-### Each machine
-
-Each machine needs `curl`, git 2.31 or newer, `tar`, Rex and Claude Code
-signed in with a claude.ai account, or Codex, or both. A session moves
-only between machines that have its agent. Rex needs API revision 24 or newer
-(preview.25 or newer) on every machine, your laptop included. Setup
-installs it on a Linux machine after your yes. On a Mac you install it
-yourself.
-
-Each machine is a Rex host with an `ssh://` endpoint, and your laptop
-needs SSH to it without a password prompt.
+Each machine needs Rex, Claude Code or Codex, git 2.31 or newer, `curl`
+and `tar`, and your laptop needs SSH to it without a password prompt.
+Setup installs Rex on Linux; on a Mac you install it yourself.
 
 ## More
 
