@@ -27,7 +27,7 @@ same() {
 
 args_of() {
   if [ -r "/proc/$1/cmdline" ]; then
-    tr '\0' ' ' < "/proc/$1/cmdline"
+    tr '\0\n' '  ' < "/proc/$1/cmdline"
   else
     ps -o args= -p "$1"
   fi

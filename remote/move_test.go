@@ -413,33 +413,39 @@ func (f *fixture) moveSession(id, to string) (string, bool) {
 	return f.call("move_session", map[string]any{"session": id, "to": to, "digest": digestIn(f.t, text)})
 }
 
-func processList(t *testing.T) string {
+func processArgs(t *testing.T) map[int][]string {
 	t.Helper()
+	procs := map[int][]string{}
 	dirs, _ := filepath.Glob("/proc/[0-9]*")
-	if len(dirs) == 0 {
-		out, err := exec.Command("ps", "-axo", "pid=,args=").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(out)
-	}
-	var list strings.Builder
 	for _, dir := range dirs {
+		pid, _ := strconv.Atoi(filepath.Base(dir))
 		args, err := os.ReadFile(filepath.Join(dir, "cmdline"))
 		if err == nil && len(args) > 0 {
-			list.WriteString(filepath.Base(dir) + " " + strings.ReplaceAll(strings.TrimRight(string(args), "\x00"), "\x00", " ") + "\n")
+			procs[pid] = strings.Split(strings.TrimRight(string(args), "\x00"), "\x00")
 		}
 	}
-	return list.String()
+	if len(dirs) > 0 {
+		return procs
+	}
+	out, err := exec.Command("ps", "-axo", "pid=,args=").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(out)) {
+		fields := strings.Fields(line)
+		if pid, err := strconv.Atoi(fields[0]); err == nil && pid > 0 {
+			procs[pid] = fields[1:]
+		}
+	}
+	return procs
 }
 
 func codexTUIs(t *testing.T, id string) []int {
 	t.Helper()
 	var pids []int
-	for line := range strings.Lines(processList(t)) {
-		fields := strings.Fields(line)
-		if len(fields) > 2 && filepath.Base(fields[1]) == "codex" && strings.Contains(line, " resume "+id+" ") {
-			pid, _ := strconv.Atoi(fields[0])
+	for pid, args := range processArgs(t) {
+		resume := slices.Index(args, "resume")
+		if len(args) > 0 && filepath.Base(args[0]) == "codex" && resume > 0 && resume+1 < len(args) && args[resume+1] == id {
 			pids = append(pids, pid)
 		}
 	}
