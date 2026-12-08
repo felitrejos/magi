@@ -482,7 +482,7 @@ struct SessionRow: View {
 
     var body: some View {
         RowLabel(row: row, device: device, showsAgent: showsAgent, usage: usage, now: now)
-            .choice(row.route, highlighted: highlighted, height: row.waiting && row.session.waitingOn != nil ? 62 : 44, label: accessibility, open: open)
+            .choice(row.route, highlighted: highlighted, height: 44, label: accessibility, open: open)
             .accessibilityActions {
                 if movable {
                     ForEach(targets().filter { $0.refusal == nil }) { target in
@@ -511,7 +511,7 @@ struct SessionRow: View {
 
     private var accessibility: String {
         let state = switch row.session.state {
-        case "waiting": "waiting on you" + (row.session.waitingOn.map { ": \($0)" } ?? "")
+        case "waiting": "waiting on you"
         case "busy": "working"
         default: row.session.state
         }
@@ -571,13 +571,6 @@ struct RowLabel: View {
                     .font(.body.weight(row.waiting ? .semibold : .regular))
                     .truncationMode(.tail)
                 place
-                if row.waiting, let question = row.session.waitingOn {
-                    Text(question)
-                        .font(.callout)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
-                        .padding(.top, 2)
-                }
             }
             .lineLimit(1)
             .truncationMode(.middle)
