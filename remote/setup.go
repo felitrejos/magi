@@ -197,35 +197,9 @@ printf '%s' "$c"`, name, known)
 	return string(found), err
 }
 
-func installHere(agent string, out io.Writer) error {
-	c, err := harnessNamed(agent)
-	if err != nil {
-		return err
-	}
-	if !c.InstallsHere() {
-		return fmt.Errorf("magi install doesn't set up %s, which gets magi from the plugin the user installs in it", c.Product())
-	}
-	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		return err
-	}
-	if local.Program(c.Name()) == "" {
-		return fmt.Errorf("%s isn't installed on this machine", c.Product())
-	}
-	note, err := c.Install(local, version)
-	if err != nil {
-		return err
-	}
-	if note == "" {
-		note = fmt.Sprintf("magi is already set up in %s on this machine.\n", c.Product())
-	}
-	fmt.Fprint(out, note)
-	return nil
-}
-
 func installClients(b *strings.Builder, m sh.Machine, where string) bool {
 	ok := true
-	for _, c := range clientsToSetUp(m) {
+	for _, c := range agentsOn(m) {
 		note, err := c.Install(m, version)
 		if err != nil {
 			failLine(b, "magi wasn't set up in "+c.Product()+" on "+where, err.Error())
@@ -260,8 +234,7 @@ func setUpRex(b *strings.Builder, m sh.Machine, where string) bool {
 }
 
 func setUpHere(b *strings.Builder, local *sh.Local) bool {
-	ok := installClients(b, local, "this machine")
-	ok = setUpRex(b, local, "this machine") && ok
+	ok := setUpRex(b, local, "this machine")
 	if err := installWatch(b); err != nil {
 		failLine(b, "magi watch couldn't start here", err.Error())
 		ok = false
@@ -467,7 +440,7 @@ func (l *loginTab) hold(fn func(path string, rex sh.Rex) error) error {
 }
 
 func (c *checks) clients(m sh.Machine, where string) {
-	for _, h := range clientsToSetUp(m) {
+	for _, h := range agentsOn(m) {
 		ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 		runs, err := h.Check(m.With(ctx))
 		cancel()
@@ -487,7 +460,6 @@ func doctor(local sh.Machine, name string, h Host, out io.Writer) (unmoved map[s
 		return nil, errors.New("fix the tested versions first")
 	}
 	doctorMachine(c, versions, local, "this machine", h.LocalRoots, nil)
-	c.clients(local, "this machine")
 	c.rex(local, "this machine", "only the user can do this: install or update the Rex app here, or rerun the Rex installer, and start it")
 	if watchRunning() {
 		c.pass("magi watch runs here, so sessions on other machines can be handed back")

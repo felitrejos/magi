@@ -51,15 +51,8 @@ func (c fakeCodex) run(args []string, own bool) error {
 		return c.serve()
 	case args[0] == "--no-daemon":
 		return c.inItsOwnProcess(os.Getenv("MAGI_FAKE_CODEX_THREAD"))
-	case len(args) > 1 && args[0] == "mcp" && args[1] == "list":
-		data, err := os.ReadFile(filepath.Join(c.home, "codex-mcp.json"))
-		if err != nil {
-			data = []byte("[]\n")
-		}
-		_, err = os.Stdout.Write(data)
-		return err
-	case len(args) > 1 && args[0] == "mcp" && args[1] == "remove":
-		return os.Remove(filepath.Join(c.home, "codex-mcp.json"))
+	case args[0] == "plugin":
+		return c.plugin(args[1:])
 	case args[0] == "archive":
 		c.logCall(args, own)
 		return c.archive(args[1], own)
@@ -559,18 +552,6 @@ func (c fakeCodex) write(params json.RawMessage, line []byte) error {
 		return err
 	}
 	for _, e := range batch.Edits {
-		if e.KeyPath == "mcp_servers.magi" {
-			var entry struct {
-				Timeout int `json:"tool_timeout_sec"`
-			}
-			if err := json.Unmarshal(e.Value, &entry); err != nil {
-				return err
-			}
-			if err := os.WriteFile(filepath.Join(c.home, "codex-mcp.json"), fmt.Appendf(nil, `[{"name":"magi","enabled":true,"transport":%s,"tool_timeout_sec":%d.0}]`+"\n", e.Value, entry.Timeout), 0o644); err != nil {
-				return err
-			}
-			continue
-		}
 		key := projectKeyPath.FindStringSubmatch(e.KeyPath)
 		if key == nil {
 			return fmt.Errorf("the fake codex doesn't write %s", e.KeyPath)
@@ -591,4 +572,70 @@ func (c fakeCodex) write(params json.RawMessage, line []byte) error {
 		return err
 	}
 	return os.WriteFile(c.trustPath(), data, 0o644)
+}
+
+// plugin keeps magi's plugin as one installed version in
+// $CODEX_HOME/plugins/cache, with a launcher that reports MAGI_VERSION or
+// 9.9.9, and records the commands that change it in ~/codex-calls. A file
+// named off in the version's folder turns it off; add turns it on again,
+// as Codex's does, and a marketplace upgrade keeps it.
+func (c fakeCodex) plugin(args []string) error {
+	cache := filepath.Join(c.dir, "plugins", "cache", "magi", "magi")
+	installed, _ := filepath.Glob(filepath.Join(cache, "*"))
+	marketplace := filepath.Join(c.dir, "fake-marketplace")
+	command := strings.Join(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--json" }), " ")
+	switch command {
+	case "list":
+		var listed []string
+		for _, dir := range installed {
+			_, off := os.Stat(filepath.Join(dir, "off"))
+			listed = append(listed, fmt.Sprintf(`{"pluginId":"magi@magi","version":%q,"enabled":%t}`, filepath.Base(dir), off != nil))
+		}
+		fmt.Printf(`{"installed":[%s],"available":[]}`+"\n", strings.Join(listed, ","))
+		return nil
+	case "marketplace list":
+		if _, err := os.Stat(marketplace); err == nil {
+			fmt.Println(`{"marketplaces":[{"name":"magi"}]}`)
+		} else {
+			fmt.Println(`{"marketplaces":[]}`)
+		}
+		return nil
+	}
+	f, err := os.OpenFile(filepath.Join(c.home, "codex-calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(f, "plugin "+command)
+	f.Close()
+	switch command {
+	case "marketplace add felitrejos/magi":
+		if err := os.MkdirAll(c.dir, 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(marketplace, nil, 0o644)
+	case "marketplace upgrade magi":
+		upgraded := filepath.Join(cache, cmp.Or(os.Getenv("MAGI_FAKE_CODEX_PLUGIN"), "1.0.0"))
+		for _, dir := range installed {
+			if err := os.Rename(dir, upgraded); err != nil {
+				return err
+			}
+		}
+		return nil
+	case "marketplace remove magi":
+		return os.Remove(marketplace)
+	case "add magi@magi":
+		for _, dir := range installed {
+			if err := os.RemoveAll(dir); err != nil {
+				return err
+			}
+		}
+		bin := filepath.Join(cache, cmp.Or(os.Getenv("MAGI_FAKE_CODEX_PLUGIN"), "1.0.0"), "bin")
+		if err := os.MkdirAll(bin, 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(bin, "magi"), []byte("#!/bin/sh\necho magi ${MAGI_VERSION:-9.9.9}\n"), 0o755)
+	case "remove magi@magi":
+		return os.RemoveAll(cache)
+	}
+	return fmt.Errorf("the fake codex doesn't run plugin %s", command)
 }

@@ -53,10 +53,6 @@ func (Harness) ShellRunsMagi() bool { return true }
 // StopHook is true: magi's plugin gives Claude Code a Stop hook.
 func (Harness) StopHook() bool { return true }
 
-// InstallsHere is false: magi runs here through the plugin the user
-// installed in Claude Code with /plugin.
-func (Harness) InstallsHere() bool { return false }
-
 // StartNote is Remote Control's, which Start turns on.
 func (Harness) StartNote() string {
 	return "with Remote Control so it's also in every Claude app on their account"

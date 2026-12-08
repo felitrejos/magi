@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,9 @@ import (
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
+// codexHome is a Codex home whose magi marketplace is this checkout, and
+// magi, which the plugin's launcher runs as its own version instead of
+// downloading that release.
 func codexHome(t *testing.T, magi string) (string, *sh.Local) {
 	t.Helper()
 	if _, err := exec.LookPath("codex"); err != nil {
@@ -33,11 +37,16 @@ func codexHome(t *testing.T, magi string) (string, *sh.Local) {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "magi-9.9.9"), []byte(magi), 0o755); err != nil {
+	repo, err := filepath.Abs("..")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("magi-9.9.9", filepath.Join(bin, "magi")); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "magi-"+pluginVersion(t)), []byte(magi), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	t.Setenv("MAGI_VERSION", "")
+	if out, err := exec.Command("codex", "plugin", "marketplace", "add", repo).CombinedOutput(); err != nil {
+		t.Fatalf("adding this checkout as Codex's magi marketplace: %v\n%s", err, out)
 	}
 	local, err := sh.NewLocal(context.Background())
 	if err != nil {
@@ -46,31 +55,34 @@ func codexHome(t *testing.T, magi string) (string, *sh.Local) {
 	return home, local
 }
 
-func TestContractCodexRegistersMagiInItsConfig(t *testing.T) {
+func pluginVersion(t *testing.T) string {
+	t.Helper()
+	var plugin struct{ Version string }
+	data, err := os.ReadFile(filepath.Join("..", "plugin", ".claude-plugin", "plugin.json"))
+	if err == nil {
+		err = json.Unmarshal(data, &plugin)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plugin.Version
+}
+
+func TestContractCodexInstallsMagisPlugin(t *testing.T) {
 	home, local := codexHome(t, fakeMagiBuild)
 	config := func() string {
 		data, _ := os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
 		return string(data)
 	}
 
-	if note, err := codex.H.Install(local, "dev"); err != nil || !strings.Contains(note, "Registered magi") {
+	if note, err := codex.H.Install(local, "dev"); err != nil || !strings.Contains(note, "Installed the magi plugin in Codex") {
 		t.Fatalf("Install = %q, %v", note, err)
 	}
 	if note, err := codex.H.Install(local, "dev"); err != nil || note != "" {
-		t.Errorf("Install again = %q, %v; config:\n%s", note, err, config())
+		t.Errorf("Install again = %q, %v", note, err)
 	}
-	if runs, err := codex.H.Check(local); err != nil || runs != "magi 9.9.9 through its config" {
-		t.Errorf("Check = %q, %v; config:\n%s", runs, err, config())
-	}
-	turnedOff := strings.Replace(config(), "tool_timeout_sec = 900", "tool_timeout_sec = 300\nenabled = false", 1)
-	if err := os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte(turnedOff), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if note, err := codex.H.Install(local, "dev"); err != nil || !strings.Contains(note, "Registered magi") {
-		t.Errorf("Install over a changed entry the user turned off = %q, %v; config:\n%s", note, err, config())
-	}
-	if runs, err := codex.H.Check(local); err != nil || !strings.Contains(runs, "which is turned off there") {
-		t.Errorf("Check after rewriting a turned-off entry = %q, %v; config:\n%s", runs, err, config())
+	if runs, err := codex.H.Check(local); err != nil || runs != "magi "+pluginVersion(t)+" through its plugin" {
+		t.Errorf("Check = %q, %v", runs, err)
 	}
 	copyDir := filepath.Join(home, ".magi", "tasks", "t1", "checkout", `R&D "a" b`)
 	if err := os.MkdirAll(copyDir, 0o755); err != nil {
@@ -89,16 +101,13 @@ func TestContractCodexRegistersMagiInItsConfig(t *testing.T) {
 			t.Errorf("ForgetCopy = %v; config:\n%s", err, config())
 		}
 	}
-	if _, err := codex.H.Check(local); err != nil {
-		t.Errorf("forgetting a copy changed magi's entry: %v; config:\n%s", err, config())
-	}
 	for range 2 {
 		if _, err := codex.H.Uninstall(local); err != nil {
 			t.Errorf("Uninstall = %v", err)
 		}
 	}
-	if _, err := codex.H.Check(local); err == nil || !strings.Contains(err.Error(), "isn't among Codex's MCP servers") {
-		t.Errorf("Check after Uninstall = %v; config:\n%s", err, config())
+	if _, err := codex.H.Check(local); err == nil || !strings.Contains(err.Error(), "isn't installed in Codex") {
+		t.Errorf("Check after Uninstall = %v", err)
 	}
 }
 

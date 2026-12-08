@@ -15,12 +15,15 @@ machines are your Rex hosts, and the copies travel over your own SSH.
 | WSL or native Windows | any, or the reverse | Not supported. `setup_machine` refuses WSL | Not tested |
 
 Release builds exist for macOS and Linux on arm64 and amd64. The
-[README](../README.md#install) lists what each machine needs. magi accepts
+[README](../README.md#install) lists what each machine needs. Rex needs
+API revision 24 or newer (preview.25 or newer) on every machine, your
+laptop included, and Claude Code needs its claude.ai login. A session
+moves only between machines that have its agent. magi accepts
 the Claude Code versions in `remote/tested.json`, from the oldest
 supported to the newest the nightly passed with, and the same for Codex.
 The nightly has no Codex login, so it raises the Codex range on the
-contract tests that need no model. They cover Codex's config, how it
-starts magi, and how magi finds, archives, unarchives and names a
+contract tests that need no model. They cover magi's Codex plugin, how
+Codex starts magi, and how magi finds, archives, unarchives and names a
 thread and carries its project's trust, not a delegate or a thread in
 Codex's terminal UI.
 `TestCodexDelegateNamesItsThreadAndContinuesIt`
@@ -51,10 +54,12 @@ Control link.
   transcript magi moved, and runs its hooks as magi expects. On Ubuntu
   it also installs the newest Rex preview and runs magi's Rex scripts
   against a throwaway Rex server, and installs the newest Codex. Codex's
-  contract tests check, with no model call and no login, that setup's
-  entry in Codex's config is what Codex reads, and that Codex starts
-  magi in the thread's folder with the variables that entry lists, for
-  a `codex exec` thread. With a `codex exec` thread whose turn can't
+  contract tests check, with no model call and no login, that Codex
+  installs magi's plugin from this checkout with its handoff skill and
+  none of the Claude Code plugin's hooks, that the plugin's launcher
+  runs its own version from Codex's copy, and that Codex starts magi in
+  the thread's folder with the variables the plugin lists, for a
+  `codex exec` thread. With a `codex exec` thread whose turn can't
   reach a model, they also check that magi finds the thread and sees
   Codex hold it, that Codex refuses to archive it until it lets go, and
   that magi then archives, unarchives and names it, and finds the
@@ -222,8 +227,10 @@ network, and before the lists. It hasn't been measured since.
   Codex was installed needs `setup_machine` again. A delegated Codex
   there has magi's read-only tools only once `setup_machine` has run
   with this release.
-- On a machine with only Codex, magi's binary in `~/.magi/bin` changes
-  only when `setup_machine` or `magi install codex` runs.
+- Codex upgrades magi's plugin from its marketplace on its own when it
+  starts, and `setup_machine` upgrades it on the machine it sets up.
+  On a machine with only Codex, magi's binary in `~/.magi/bin` changes
+  only when that plugin does.
 - Codex's shell can't run `magi wait` or `magi tasks wait`, so a Codex
   session checks on tasks with `task_status` and on sessions with
   `sessions`.
@@ -293,8 +300,8 @@ the same, and breaking one needs the major version after it.
   and a `.magi.toml` runs nothing until you approve it.
 - The tools' names and existing inputs. A delegated Claude or Codex
   keeps getting only `machines`, `sessions`, `diff` and `task_status`.
-- `magi install codex`, and the `magi mcp --harness codex` entry it
-  writes in Codex's config. The `ssh` input
+- The magi plugin for Codex, and the `magi mcp --harness codex` server
+  it declares. The `ssh` input
   of `setup_machine` is only used for a machine that isn't one of your
   Rex hosts yet.
 - The config keys `local_roots`, `exclude`, `claude`, `codex`,

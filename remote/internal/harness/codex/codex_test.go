@@ -591,55 +591,6 @@ func TestForgettingACopyRemovesCodexsTrustInItsFoldersUnderEitherSpelling(t *tes
 	}
 }
 
-func TestInstallRewritesMagisEntryOnlyWhenItDiffers(t *testing.T) {
-	fakeCodex(t, `case "$1 $2" in
-  "mcp list") cat "$HOME/mcp.json"; exit ;;
-esac
-read -r _
-printf '{"id":1,"result":{}}\n'
-read -r w
-printf '%s\n' "$w" >> "$HOME/writes"
-printf '{"id":2,"result":{"status":"ok"}}\n'
-`)
-	m := local(t)
-	write(t, filepath.Join(m.Home(), ".magi", "bin", "magi"), "#!/bin/sh\necho magi dev\n")
-	if err := os.Chmod(filepath.Join(m.Home(), ".magi", "bin", "magi"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	entry := func(enabled bool, timeout int) string {
-		e := wanted(m)
-		data, err := json.Marshal(map[string]any{"name": "magi", "enabled": enabled, "transport": map[string]any{"type": "stdio", "command": e.Command, "args": e.Args, "env_vars": e.EnvVars}, "tool_timeout_sec": timeout})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
-	}
-	other := `{"name":"other","enabled":true,"transport":{"type":"stdio","command":"other","args":[],"env_vars":["HOME",{"name":"TOKEN","source":"remote"}]},"tool_timeout_sec":60.0}`
-	for _, c := range []struct {
-		name, servers string
-		writes        bool
-		check         string
-	}{
-		{"none", `[]`, true, "isn't among Codex's MCP servers"},
-		{"the same", "[" + entry(true, toolTimeout) + "]", false, "magi dev through its config"},
-		{"the same next to a server whose variables come from elsewhere", "[" + other + "," + entry(true, toolTimeout) + "]", false, "magi dev through its config"},
-		{"another timeout", "[" + entry(true, 300) + "]", true, "isn't the one magi writes"},
-		{"the same, turned off", "[" + entry(false, toolTimeout) + "]", false, "magi dev through its config, which is turned off there"},
-	} {
-		write(t, filepath.Join(m.Home(), "mcp.json"), c.servers)
-		os.Remove(filepath.Join(m.Home(), "writes"))
-		runs, err := H.Check(m)
-		if got := runs + fmt.Sprint(err); !strings.Contains(got, c.check) {
-			t.Errorf("%s: Check = %q, %v; want %q", c.name, runs, err, c.check)
-		}
-		note, err := H.Install(m, "dev")
-		_, statErr := os.Stat(filepath.Join(m.Home(), "writes"))
-		if err != nil || (statErr == nil) != c.writes || strings.Contains(note, "Registered") != c.writes {
-			t.Errorf("%s: Install = %q, %v; wrote %v, want %v", c.name, note, err, statErr == nil, c.writes)
-		}
-	}
-}
-
 func TestARetiredRolloutIsTheArchivedFileOfTheSameName(t *testing.T) {
 	const name = "rollout-2026-12-06T23-41-43-" + running + ".jsonl"
 	if got := H.RetiredAs(harness.Found{History: "/h/.codex/sessions/2026/12/06/" + name}, "server"); got != "/h/.codex/archived_sessions/"+name {
@@ -674,12 +625,41 @@ func TestAResumedThreadsDaemonGetsTheMachinesOwnSSHAgentInsteadOfARexForward(t *
 	}
 }
 
-func TestCodexsCopyOfTheHandoffSkillIsThePlugins(t *testing.T) {
-	plugin, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "plugin", "skills", "handoff", "SKILL.md"))
-	if err != nil {
-		t.Fatal(err)
+func TestTheCodexPluginRunsTheMagiReleaseItShipsWith(t *testing.T) {
+	read := func(manifest string) (m struct {
+		Version    string
+		Hooks      map[string]any
+		McpServers map[string]struct {
+			Command        string
+			Args           []string
+			EnvVars        []string `json:"env_vars"`
+			ToolTimeoutSec int      `json:"tool_timeout_sec"`
+		}
+	}) {
+		data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "plugin", manifest, "plugin.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
 	}
-	if string(plugin) != handoffSkill {
-		t.Error("internal/harness/codex/handoff.md differs from plugin/skills/handoff/SKILL.md; copy the plugin's over it")
+	claude, codex := read(".claude-plugin"), read(".codex-plugin")
+	if codex.Version != claude.Version {
+		t.Errorf("the Codex plugin is version %s and the Claude Code plugin %s; release them together", codex.Version, claude.Version)
+	}
+	server := codex.McpServers["magi"]
+	if server.Command != "sh" || len(server.Args) != 2 || server.Args[0] != "-c" || !strings.Contains(server.Args[1], "/plugins/cache/magi/magi/"+codex.Version+"/bin/magi\" mcp --harness codex") {
+		t.Errorf("the Codex plugin's server runs %s %q, not its own launcher at version %s", server.Command, server.Args, codex.Version)
+	}
+	if server.ToolTimeoutSec != 900 {
+		t.Errorf("the Codex plugin gives magi's tools %d s; setup_machine can take 10 minutes, and Codex's default is 300", server.ToolTimeoutSec)
+	}
+	if !slices.Contains(server.EnvVars, harness.DelegateVar) || !slices.Contains(server.EnvVars, "SSH_AUTH_SOCK") {
+		t.Errorf("the Codex plugin passes magi only %q; a delegated Codex's magi needs %s, and magi's ssh needs SSH_AUTH_SOCK", server.EnvVars, harness.DelegateVar)
+	}
+	if codex.Hooks == nil || len(codex.Hooks) > 0 {
+		t.Errorf("the Codex plugin's hooks = %v; they must be {} so Codex skips the Claude Code plugin's hooks/hooks.json", codex.Hooks)
 	}
 }

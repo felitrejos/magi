@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -20,7 +19,7 @@ type plugin struct {
 
 func findPlugin(m sh.Machine) (plugin, error) {
 	var plugins []plugin
-	if err := runJSON(m, &plugins, `"$1" plugin list --json`, program(m)); err != nil {
+	if err := sh.RunJSON(m, &plugins, `"$1" plugin list --json`, program(m)); err != nil {
 		return plugin{}, err
 	}
 	for _, p := range plugins {
@@ -29,14 +28,6 @@ func findPlugin(m sh.Machine) (plugin, error) {
 		}
 	}
 	return plugin{}, nil
-}
-
-func runJSON(m sh.Machine, into any, script string, args ...string) error {
-	out, err := sh.Run(m, script, args...)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(out, into)
 }
 
 // Install installs magi's plugin in Claude Code on m, turns it on, or
@@ -51,7 +42,7 @@ func (Harness) Install(m sh.Machine, version string) (string, error) {
 	switch {
 	case p.ID == "":
 		var markets []struct{ Name string }
-		if err := runJSON(m, &markets, `"$1" plugin marketplace list --json`, program(m)); err != nil {
+		if err := sh.RunJSON(m, &markets, `"$1" plugin marketplace list --json`, program(m)); err != nil {
 			return "", err
 		}
 		script, did = `"$1" plugin install magi@magi`, "Installed"

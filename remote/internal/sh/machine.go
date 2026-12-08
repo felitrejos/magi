@@ -3,6 +3,7 @@ package sh
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -148,6 +149,18 @@ func ExpandHome(path, home string) string {
 
 func Run(m Machine, script string, args ...string) ([]byte, error) {
 	return RunInput(m, script, nil, args...)
+}
+
+// RunJSON runs script on m like [Run] and decodes what it prints into v.
+func RunJSON(m Machine, v any, script string, args ...string) error {
+	out, err := Run(m, script, args...)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(out, v); err != nil {
+		return fmt.Errorf("unexpected output %q on %s: %w", out, m.Name(), err)
+	}
+	return nil
 }
 
 func RunInput(m Machine, script string, input []byte, args ...string) ([]byte, error) {
