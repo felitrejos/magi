@@ -486,3 +486,13 @@ func TestAResumedThreadsDaemonGetsTheMachinesOwnSSHAgentInsteadOfARexForward(t *
 		})
 	}
 }
+
+func TestCodexsCopyOfTheHandoffSkillIsThePlugins(t *testing.T) {
+	plugin, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "plugin", "skills", "handoff", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(plugin) != handoffSkill {
+		t.Error("internal/harness/codex/handoff.md differs from plugin/skills/handoff/SKILL.md; copy the plugin's over it")
+	}
+}

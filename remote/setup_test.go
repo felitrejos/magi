@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 )
 
 const fakeClaudeToSetUp = "#!/bin/sh\n" + fakeAgents + `case "$1 $2" in
@@ -365,7 +367,15 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 	if f.read(server, "rex-skill") != "codex\n" {
 		t.Errorf("Rex's skill on the server was set up for %q, want Codex", f.read(server, "rex-skill"))
 	}
+	skill, err := os.ReadFile(filepath.Join("..", "plugin", "skills", "handoff", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	skills := func(home string) string { return filepath.Join(home, ".agents", "skills", "magi-handoff") }
 	for _, home := range []string{f.home, server} {
+		if got := f.read(skills(home), "SKILL.md"); got != string(skill) {
+			t.Errorf("the handoff skill for Codex in %s is %q", home, got)
+		}
 		entry := f.read(home, "codex-mcp.json")
 		if !strings.Contains(entry, `"command":"`+home+`/.magi/bin/magi","args":["mcp","--harness","codex"],"env_vars":["SSH_AUTH_SOCK",`) || !strings.Contains(entry, `"tool_timeout_sec":900.0`) {
 			t.Errorf("magi's entry in Codex's config in %s: %s", home, entry)
@@ -382,6 +392,18 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 		t.Errorf("setup_machine with a Codex magi wasn't tested with:\n%s", text)
 	}
 	t.Setenv("MAGI_FAKE_CODEX_VERSION", tested)
+	f.write(skills(server), "SKILL.md", "an older skill")
+	host, err := loadHost("server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, err := newRemote(context.Background(), host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := codex.H.Check(remote); err == nil || !strings.Contains(err.Error(), "magi's handoff skill for Codex there isn't this magi's") {
+		t.Errorf("checking a stale handoff skill: %v", err)
+	}
 	f.write(filepath.Join(server, ".codex"), "fake-daemon-version", "9.9.9")
 	if text, failed := f.call("setup_machine", map[string]any{"host": "server"}); failed || !strings.Contains(text, "Codex's background server 9.9.9 on server isn't a version magi was tested with") || !strings.Contains(text, "No check failed, so magi is ready to send work to server.") {
 		t.Errorf("setup_machine where Codex's background server is a version magi wasn't tested with:\n%s", text)
@@ -391,6 +413,9 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(f.home, "codex-mcp.json")); !os.IsNotExist(err) {
 		t.Errorf("uninstall left magi in Codex's config here: %v", err)
+	}
+	if _, err := os.Stat(skills(f.home)); !os.IsNotExist(err) {
+		t.Errorf("uninstall left magi's handoff skill for Codex here: %v", err)
 	}
 
 	if err := os.Remove(filepath.Join(f.home, "bin", "codex")); err != nil {

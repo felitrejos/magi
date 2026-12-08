@@ -3,7 +3,9 @@ package codex
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +42,31 @@ var envVars = []string{
 const toolTimeout = 900
 
 const serverKey = "mcp_servers.magi"
+
+// handoffSkill is magi's handoff skill, the one in the Claude Code plugin.
+// Codex reads a user's skills from ~/.agents/skills, by the name in each
+// SKILL.md, and ignores the frontmatter keys it doesn't know.
+//
+//go:embed handoff.md
+var handoffSkill string
+
+const skillDir = `"$HOME/.agents/skills/magi-handoff"`
+
+func skillCurrent(m sh.Machine) (bool, error) {
+	out, err := sh.Run(m, `if printf '%s' "$1" | cmp -s - `+skillDir+`/SKILL.md; then echo current; fi`, handoffSkill)
+	return strings.TrimSpace(string(out)) == "current", err
+}
+
+func installSkill(m sh.Machine) (string, error) {
+	current, err := skillCurrent(m)
+	if err != nil || current {
+		return "", err
+	}
+	if _, err := sh.Run(m, `dir=`+skillDir+` && mkdir -p "$dir" && printf '%s' "$1" > "$dir/.SKILL.md.$$" && mv -f "$dir/.SKILL.md.$$" "$dir/SKILL.md"`, handoffSkill); err != nil {
+		return "", fmt.Errorf("writing magi's handoff skill for Codex on %s failed: %w", m.Name(), err)
+	}
+	return fmt.Sprintf("Installed magi's handoff skill for Codex on %s in ~/.agents/skills/magi-handoff.\n", m.Name()), nil
+}
 
 type server struct {
 	Enabled   bool `json:"enabled"`
@@ -100,14 +127,20 @@ func registered(m sh.Machine) (server, bool, error) {
 	return server{}, false, nil
 }
 
-// Install installs magi's binary at version on m, then registers it in
-// Codex's user config as the MCP server magi, unless that entry is there
-// already. It never changes whether the entry is turned on.
+// Install installs magi's binary at version on m, registers it in Codex's
+// user config as the MCP server magi, unless that entry is there already,
+// and writes magi's handoff skill to ~/.agents/skills/magi-handoff. It
+// never changes whether the entry is turned on.
 func (Harness) Install(m sh.Machine, version string) (string, error) {
 	installed, err := sh.InstallMagi(m, version)
 	if err != nil {
 		return "", err
 	}
+	skill, err := installSkill(m)
+	if err != nil {
+		return "", err
+	}
+	installed += skill
 	want := wanted(m)
 	s, found, err := registered(m)
 	if err != nil {
@@ -123,7 +156,8 @@ func (Harness) Install(m sh.Machine, version string) (string, error) {
 }
 
 // Check says which magi Codex runs on m through its config, and whether
-// the user turned it off there.
+// the user turned it off there. It fails when magi's handoff skill there
+// isn't this magi's.
 func (Harness) Check(m sh.Machine) (string, error) {
 	s, found, err := registered(m)
 	switch {
@@ -133,6 +167,9 @@ func (Harness) Check(m sh.Machine) (string, error) {
 		return "", errors.New("magi isn't among Codex's MCP servers there; call setup_machine again")
 	case !s.is(wanted(m)):
 		return "", errors.New("magi's entry in Codex's config there isn't the one magi writes; call setup_machine again")
+	}
+	if current, err := skillCurrent(m); err != nil || !current {
+		return "", cmp.Or(err, errors.New("magi's handoff skill for Codex there isn't this magi's; call setup_machine again"))
 	}
 	version := sh.MagiVersion(m)
 	if version == "" {
@@ -145,8 +182,12 @@ func (Harness) Check(m sh.Machine) (string, error) {
 	return runs, nil
 }
 
-// Uninstall removes magi from Codex's MCP servers on m.
+// Uninstall removes magi's handoff skill and magi's entry among Codex's
+// MCP servers on m.
 func (Harness) Uninstall(m sh.Machine) (string, error) {
+	if _, err := sh.Run(m, `rm -rf `+skillDir); err != nil {
+		return "", err
+	}
 	if _, found, err := registered(m); err != nil || !found {
 		return "", err
 	}
