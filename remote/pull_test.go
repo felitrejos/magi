@@ -227,7 +227,7 @@ func TestATakeIsRefusedWhenWhatGoesChangedSinceTheYesInTheSession(t *testing.T) 
 	}
 	t.Setenv("HOME", filepath.Join(f.home, "server"))
 	var out strings.Builder
-	if err := promptHook(strings.NewReader(`{"session_id":"`+id+`"}`), &out); err != nil || !strings.Contains(out.String(), `"additionalContext"`) || !strings.Contains(out.String(), "what goes changed since the user's yes") || !strings.Contains(out.String(), "notes.txt") || !strings.Contains(out.String(), "call the handoff tool again with to Felipes-MacBook-Pro and digest ") || strings.Contains(out.String(), `"decision"`) {
+	if err := promptHook(strings.NewReader(`{"session_id":"`+id+`"}`), &out); err != nil || !strings.Contains(out.String(), `"additionalContext"`) || !strings.Contains(out.String(), "what goes changed since the user's yes") || !strings.Contains(out.String(), "notes.txt") || !strings.Contains(out.String(), "call the handoff tool again with to "+f.machine().Name()+" and digest ") || strings.Contains(out.String(), `"decision"`) {
 		t.Errorf("the next prompt: %v\n%s", err, out.String())
 	}
 	if f.read(wanted, id+".refused") != "<missing>" {
@@ -274,7 +274,7 @@ func TestTheTurnEndAsksAgainWhenWhatGoesBackChangedSinceTheYes(t *testing.T) {
 	f.armedBack(id)
 	f.write(f.remote, "notes.txt", "written in the turn")
 	var out strings.Builder
-	if err := stopHook(strings.NewReader(`{"session_id":"`+id+`"}`), &out); err != nil || !strings.Contains(out.String(), `"decision":"block"`) || !strings.Contains(out.String(), "what goes changed since the user's yes") || !strings.Contains(out.String(), "notes.txt") || !strings.Contains(out.String(), "call the handoff tool again with to Felipes-MacBook-Pro and digest ") {
+	if err := stopHook(strings.NewReader(`{"session_id":"`+id+`"}`), &out); err != nil || !strings.Contains(out.String(), `"decision":"block"`) || !strings.Contains(out.String(), "what goes changed since the user's yes") || !strings.Contains(out.String(), "notes.txt") || !strings.Contains(out.String(), "call the handoff tool again with to "+f.machine().Name()+" and digest ") {
 		t.Errorf("stop hook: %v\n%s", err, out.String())
 	}
 	if f.read(filepath.Join(f.home, "server", ".magi", "wanted"), id+".json") != "<missing>" {
@@ -372,18 +372,35 @@ func TestTakingBackACodexThreadIsDroppedWhenItsTurnIsInterruptedOrAnotherStarts(
 	}
 }
 
-func TestTakingBackACodexThreadStopsWhenTheRequestIsWithdrawn(t *testing.T) {
-	f, id, server, _ := askedToTakeACodexThreadBack(t)
-	t.Setenv("HOME", f.home)
-	wanted := filepath.Join(server, ".magi", "wanted")
-	var logged strings.Builder
-	withdraw := &onSaying{said: "back: stop", then: func() { os.Remove(filepath.Join(wanted, id+".json")) }}
-	take("server", f.remoteHost(), id, log.New(io.MultiWriter(&logged, withdraw), "", 0))
-	if got := logged.String(); !strings.Contains(got, "the request to take session ffbaaa5b back was withdrawn on server") {
-		t.Errorf("taking back a withdrawn request logged:\n%s", got)
-	}
-	if calls := f.codexCalls(server); calls != "" {
-		t.Errorf("magi acted on the thread on the server:\n%s", calls)
+func TestTakingBackACodexThreadDependsOnTheRequestOnlyUntilTheStop(t *testing.T) {
+	for _, c := range []struct {
+		name, at, want string
+		calls          bool
+	}{
+		{name: "withdrawn while the turn runs", at: "back: stop", want: "the request to take session ffbaaa5b back was withdrawn on server"},
+		{name: "removed by the watcher once the thread stopped", at: "back: recheck", want: "Brought session ffbaaa5b back from server", calls: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f, id, server, rollout := askedToTakeACodexThreadBack(t)
+			t.Setenv("HOME", f.home)
+			if c.calls {
+				f.codexAppends(rollout, codexTurnComplete)
+			}
+			var logged strings.Builder
+			remove := &onSaying{said: c.at, then: func() {
+				os.Remove(filepath.Join(server, ".magi", "wanted", id+".json"))
+				if !c.calls {
+					f.codexAppends(rollout, codexTurnComplete)
+				}
+			}}
+			take("server", f.remoteHost(), id, log.New(io.MultiWriter(&logged, remove), "", 0))
+			if got := logged.String(); !strings.Contains(got, c.want) {
+				t.Errorf("taking the thread back logged:\n%s", got)
+			}
+			if calls := f.codexCalls(server); (calls != "") != c.calls || strings.Contains(calls, "unarchive") {
+				t.Errorf("magi's calls to Codex on the server:\n%s", calls)
+			}
+		})
 	}
 }
 

@@ -213,7 +213,7 @@ network, and before the lists. It hasn't been measured since.
   minutes for its turn to end.
 - If the session on the other machine starts a turn just before a move
   to this Mac stops it, the stop waits for that turn to end, up to
-  another 30 minutes, and ignores a cancel.
+  another 30 minutes.
 - A queued move can be overtaken by a newer one.
 - Moving from the app has run between a Mac and a Linux server, in both
   directions. A drag between two other machines has run only in the CI

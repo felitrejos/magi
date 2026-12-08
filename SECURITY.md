@@ -329,20 +329,21 @@ unit on Linux. It runs as you, never as root, and starts at login.
   and which of them a process holds, from `stat` and `/proc/locks` on
   Linux and `lsof` on those files on macOS. It reads each holder's
   command line to tell Codex's shared background server from a process
-  of its own, and for a holder inside an app bundle, it runs `plutil` on
-  that app's `Info.plist` to read its bundle id. It finds each held thread's
-  rollout under `$CODEX_HOME/sessions` with `find`. Every 2 seconds it
-  runs `ls -ln` on those rollouts and on `session_index.jsonl`. When a
-  rollout grew it reads what was added, or the first time its last
-  256 KiB (the whole file when that holds no turn or no folder), for
-  the lines that start or end a turn and give its folder. From those it
-  keeps the folder, whether a turn is running, when it and the latest
-  turn started, and whether that turn was aborted, and it reads the thread's name from `session_index.jsonl`. For a
-  thread magi moved there, it reads the Rex block from
-  `~/.magi/tabs/<thread id>.block`, which magi wrote when it opened the
-  tab. While a thread waits to be taken back by another machine, it
-  checks every 2 seconds whether a process still holds that thread.
-  The rollout's text stays on that machine.
+  of its own, and for a holder inside an app bundle, it runs `plutil`
+  on that app's `Info.plist` to read its bundle id. It finds each held
+  thread's rollout under `$CODEX_HOME/sessions` with `find`. Every 2
+  seconds it runs `ls -ln` on those rollouts and on
+  `session_index.jsonl`. When a rollout grew it reads what was added,
+  or the first time its last 256 KiB (the whole file when that holds no
+  turn or no folder), for the lines that start or end a turn and give
+  its folder. From those it keeps the folder, whether a turn is
+  running, when that last changed, when the latest turn started and
+  whether it was aborted, and it reads the thread's name from
+  `session_index.jsonl`. For a thread magi moved there, it reads the
+  Rex block from `~/.magi/tabs/<thread id>.block`, which magi wrote
+  when it opened the tab. While a thread waits to be taken back by
+  another machine, it checks every 2 seconds whether a process still
+  holds that thread. The rollout's text stays on that machine.
 - About every 30 seconds it reads load, memory, memory pressure, swap,
   the boot time, the disk your home folder is on, the battery's charge
   and whether the machine runs on it, and every process's number,
@@ -567,13 +568,13 @@ code as `move_session`. If the app quits mid-move, the move goes on.
   can take the turn before an older one that waits.
 - To cancel, the app deletes its request file, in `requests/` or
   `requests/taken/`. The watcher checks that the file is still there
-  before it stops the session, and every second while it waits for a
-  busy session's turn to end. The app offers Cancel while the watcher
-  checks, on the list, while the move waits for the turn and while it
-  is queued. It doesn't once the card says the session is moving.
-- One wait ignores a cancel. If the session on the other machine starts
-  a turn just before a move to this Mac stops it, the stop waits for
-  that turn to end, up to another 30 minutes.
+  before it stops the session, every second while it waits for a busy
+  session's turn to end, and every 2 seconds while a move to this Mac
+  waits for a turn the session on the other machine started just
+  before the stop, up to another 30 minutes. The app offers Cancel
+  while the watcher checks, on the list, while the move waits for the
+  turn and while it is queued. It doesn't once the card says the
+  session is moving.
 
 The watcher trusts any process running as you, as it trusts the other
 files in `~/.magi`.

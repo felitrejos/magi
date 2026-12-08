@@ -60,24 +60,22 @@ func arm(agent harness.Client, self harness.Session, hostName, note, digest stri
 		fmt.Fprintf(out, "Not armed: %v. %s\n%s\n", yes, armAgain(hostName, yes), list)
 		return nil
 	}
+	var done string
 	if back {
 		w := wanted{To: to, PID: self.PID, Harness: self.Harness, Note: note, Digest: digest}
 		if !agent.StopHook() {
 			w.Since = self.TurnAt
 		}
 		err = writeWanted(self.ID, w)
+		done = fmt.Sprintf("Asked %s to take this session back: it moves there as soon as this turn ends. End the turn now.", to)
 	} else {
 		err = armHere(agent, self, armed{Host: hostName, PID: self.PID, Note: note, Digest: digest})
+		done = fmt.Sprintf("Armed: this session moves to %s as soon as this turn ends. End the turn now.", hostName)
 	}
 	if err := errors.Join(err, forgetOtherWays(self.ID, back)); err != nil {
 		return err
 	}
-	if back {
-		fmt.Fprintf(out, "Asked %s to take this session back: it moves there as soon as this turn ends. End the turn now.\n", to)
-	} else {
-		fmt.Fprintf(out, "Armed: this session moves to %s as soon as this turn ends. End the turn now.\n", hostName)
-	}
-	fmt.Fprintln(out, list)
+	fmt.Fprintf(out, "%s\n%s\n", done, list)
 	return nil
 }
 

@@ -879,6 +879,24 @@ func TestACodexHandoffIsDroppedWhenItsTurnIsInterruptedOrAnotherStarts(t *testin
 	}
 }
 
+func TestACodexHandoffWhoseTurnWasOvertakenRightBeforeTheStopStaysHere(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.codexHost()
+	f.clone(f.remote)
+	id := "01a24d85-2721-7c92-886e-359cffbaaa5e"
+	rollout := f.codexThread(f.home, id, f.local, true)
+	f.codexAppends(rollout, codexTurnComplete+codexNextTurn+`{"timestamp":"2026-12-06T22:42:40.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t2"}}`+"\n")
+	armedTurn := time.Date(2026, 12, 6, 22, 41, 44, 119e6, time.UTC).UnixMilli()
+	_, err := pushHere(agreed(t, pushHere, Move{HostName: "server", Session: harness.Found{ID: id}, Since: armedTurn, Out: io.Discard}))
+	if !errors.Is(err, errNewTurn) {
+		t.Errorf("err = %v, want %v", err, errNewTurn)
+	}
+	if calls := f.codexCalls(f.home); calls != "" {
+		t.Errorf("magi acted on the thread:\n%s", calls)
+	}
+}
+
 func TestACodexHandoffEndsQuietlyWhenTheThreadLeftThisMachineMeanwhile(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()

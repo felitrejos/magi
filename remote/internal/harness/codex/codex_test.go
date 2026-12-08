@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -315,6 +316,20 @@ func TestAThreadHeldOutsideCodexsDaemonSaysWhereItIsOpen(t *testing.T) {
 		if err != nil || f.Live == nil || f.Live.Refusal != s.Refusal || f.Live.HostSession != s.HostSession {
 			t.Errorf("Find of thread %s gave %+v, %v, want what Live gave", s.ID, f.Live, err)
 		}
+	}
+}
+
+func TestStopRefusesAThreadAProcessOtherThanTheDaemonHolds(t *testing.T) {
+	dir := home(t)
+	rollout(t, dir, running, started, context1, complete)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	holdFrom(t, self, dir, running, "resume", running)
+	stopped, err := H.StopIfIdle(local(t), harness.Session{ID: running})
+	if stopped || err == nil || !strings.Contains(err.Error(), "the thread runs in a Codex process of its own on") || !regexp.MustCompile(`\(pid [0-9]+\)`).MatchString(err.Error()) {
+		t.Errorf("StopIfIdle gave %v, %v", stopped, err)
 	}
 }
 

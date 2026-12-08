@@ -489,17 +489,14 @@ func (r *moveRun) recheck() error {
 		return err
 	}
 	r.j.Workspace = r.ws
-	if r.StillWanted != nil {
-		if err := r.StillWanted(); err != nil {
-			return err
-		}
-	}
 	if r.destination.here() {
 		w, err := readWanted(r.from, r.Session.ID)
 		if err != nil {
 			return err
 		}
-		r.Note = w.Note
+		if w.To != "" {
+			r.Note = w.Note
+		}
 	}
 	if r.ws.Git != nil || r.where.NewFolder != "" {
 		return nil
