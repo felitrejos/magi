@@ -611,7 +611,10 @@ struct SparkDescriptor: AXChartDescriptorRepresentable {
 }
 
 struct Usage: View {
-    static let width: CGFloat = 108
+    private static let spark: CGFloat = 44
+    private static let figures: CGFloat = 56
+    private static let gap: CGFloat = 8
+    static let width = spark + gap + figures
 
     let cpu: Int
     let memoryMB: Int
@@ -623,9 +626,9 @@ struct Usage: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Self.gap) {
             Spark(points: points, domain: 0...max(100, points.map(\.value).max() ?? 0), color: Color(nsColor: .secondaryLabelColor), now: now)
-                .frame(width: 44, height: 16)
+                .frame(width: Self.spark, height: 16)
             VStack(alignment: .trailing, spacing: 0) {
                 Text("\(cpu)%")
                     .contentTransition(.opacity)
@@ -635,9 +638,8 @@ struct Usage: View {
             }
             .font(.subheadline)
             .monospacedDigit()
-            .frame(width: 56, alignment: .trailing)
+            .frame(width: Self.figures, alignment: .trailing)
         }
-        .frame(width: Self.width, alignment: .trailing)
     }
 }
 

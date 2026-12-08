@@ -106,7 +106,7 @@ struct PanelView: View {
                                 VStack(spacing: 0) {
                                     header(now: context.date)
                                     if store.machines.isEmpty {
-                                        Text("Ask Claude Code or Codex to \(said("set up magi with my homelab")). Your machines and sessions show here.")
+                                        Text("Ask Claude Code or Codex:\n\(said("set up magi with my homelab"))\nYour machines and sessions will show up here.")
                                             .font(.callout)
                                             .foregroundStyle(.secondary)
                                             .padding([.horizontal, .bottom], 16)
@@ -531,6 +531,8 @@ struct RowLabel: View {
     let usage: Bool
     let now: Date
 
+    private static let widest = [59 * 60, 23 * 3600, 99 * 86_400].map { span(TimeInterval($0)) }
+
     private func place(_ route: Route?) -> Text {
         let words = [row.session.folderName, showsMachine ? row.machine : nil].compactMap(\.self).joined(separator: " \u{00B7} ")
         guard row.namesAgent(among: showsAgent, route: route), let agent = row.session.agent else { return Text(words) }
@@ -568,7 +570,7 @@ struct RowLabel: View {
                     Usage(cpu: row.session.cpu, memoryMB: row.session.memoryMB, history: row.session.cpuHistory, now: now)
                 } else {
                     ZStack(alignment: .trailing) {
-                        ForEach([59 * 60, 23 * 3600, 99 * 86_400], id: \.self) { Text(span(TimeInterval($0))).hidden() }
+                        ForEach(Self.widest, id: \.self) { Text($0).hidden() }
                         Text(elapsed ?? "now")
                             .contentTransition(.opacity)
                             .animation(.easeOut(duration: 0.2), value: elapsed)
