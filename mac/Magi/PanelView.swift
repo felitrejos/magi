@@ -546,11 +546,9 @@ struct RowLabel: View {
                             .imageScale(.small)
                             .foregroundStyle(device.tint)
                             .frame(width: 15)
-                            .help(row.machine)
                     }
                     if let agent {
                         Image(agent.mark)
-                            .help(agent.name)
                     }
                 }
                 Text("\u{00B7}")
