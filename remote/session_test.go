@@ -108,8 +108,9 @@ func TestStatusListsHandoffsAndParkedCheckouts(t *testing.T) {
 	if err := park(f.machine(), ws.Root, ws); err != nil {
 		t.Fatal(err)
 	}
+	f.write(filepath.Join(f.home, ".magi", "wanted"), "01a24d85-2721-7c92-886e-359cffbaaa54.refused", `{"to":"laptop","pid":0,"harness":"codex"}`)
 	text, failed := f.call("status", nil)
-	if failed || !strings.Contains(text, "33333333") || !strings.Contains(text, ":"+f.local+" → server:/e") || !strings.Contains(text, "call unpark with its folder:\n  "+f.local+"\n") {
+	if failed || !strings.Contains(text, "33333333") || !strings.Contains(text, ":"+f.local+" → server:/e") || !strings.Contains(text, "call unpark with its folder:\n  "+f.local+"\n") || !strings.Contains(text, "ffbaaa54  by laptop: what goes needs the user's yes") {
 		t.Fatalf("status:\n%s", text)
 	}
 	if text, failed := f.call("unpark", map[string]any{"dir": f.local}); failed || !strings.Contains(text, "no longer parked") {

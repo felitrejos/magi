@@ -50,9 +50,8 @@ func (Harness) ForgetCopy(sh.Machine, ...string) error { return nil }
 // ShellRunsMagi is true: Claude Code's shell runs magi.
 func (Harness) ShellRunsMagi() bool { return true }
 
-// HandoffSkill is true: magi's plugin gives Claude Code the handoff
-// skill.
-func (Harness) HandoffSkill() bool { return true }
+// StopHook is true: magi's plugin gives Claude Code a Stop hook.
+func (Harness) StopHook() bool { return true }
 
 // InstallsHere is false: magi runs here through the plugin the user
 // installed in Claude Code with /plugin.

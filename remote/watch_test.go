@@ -1342,3 +1342,34 @@ func TestAZombieSessionIsNotListed(t *testing.T) {
 		t.Errorf("live sessions = %+v, want none for a process that exited unreaped", s)
 	}
 }
+
+func TestTheWatcherKeepsACodexHandBackRequestOnlyWhileTheThreadIsHeld(t *testing.T) {
+	f := newFixture(t)
+	held, quit := "01a24d85-2721-7c92-886e-359cffbaaa55", "01a24d85-2721-7c92-886e-359cffbaaa56"
+	f.codexThread(f.home, held, f.local, true)
+	f.codexThread(f.home, quit, f.local, false)
+	for _, id := range []string{held, quit} {
+		if err := writeWanted(id, wanted{To: "laptop", Harness: "codex"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := f.machine().Command(watchScript, "laptop", "claude", "{}")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
+	var heard []string
+	for s := bufio.NewScanner(stdout); s.Scan() && !strings.HasPrefix(s.Text(), "sessions"); {
+		heard = append(heard, s.Text())
+	}
+	if !slices.Contains(heard, held) || slices.Contains(heard, quit) {
+		t.Errorf("the watcher asked to take back %q, want only the held thread %s", heard, held)
+	}
+	if path, _ := store.SessionPath("wanted", quit, ".json"); f.read(filepath.Dir(path), filepath.Base(path)) != "<missing>" {
+		t.Error("the request of a thread nothing holds was kept")
+	}
+}

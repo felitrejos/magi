@@ -741,7 +741,7 @@ func TestACodexThreadNoProcessHoldsMovesItsWholeLinesWithoutThisMachinesSSHAgent
 	}
 }
 
-func TestACodexThreadCantMoveItself(t *testing.T) {
+func TestACodexThreadIsToldToUseTheHandoffSkillToMoveItself(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()
 	f.codexHost()
@@ -749,7 +749,134 @@ func TestACodexThreadCantMoveItself(t *testing.T) {
 	f.idleCodexThread(f.home, id, f.local)
 	f.agent = codex.H
 	f.meta = map[string]any{"threadId": id}
-	if text, failed := f.call("move_session", map[string]any{"session": id, "to": "server"}); !failed || !strings.Contains(text, "is this session, which can't move itself yet; the user can move it from another session or the app") {
+	if text, failed := f.call("move_session", map[string]any{"session": id, "to": "server"}); !failed || !strings.Contains(text, "is this session; to move it, use the handoff skill") {
 		t.Errorf("move_session from the thread itself:\n%s", text)
+	}
+}
+
+func (f *fixture) codexHandsOff(id, note string) {
+	f.t.Helper()
+	f.agent = codex.H
+	f.meta = map[string]any{"threadId": id}
+	text, err := f.handoff("server", note, "")
+	if err == nil && strings.HasPrefix(text, "Not armed") {
+		text, err = f.handoff("server", note, digestIn(f.t, text))
+	}
+	if err != nil || !strings.HasPrefix(text, "Armed: this session moves to server as soon as this turn ends") {
+		f.t.Fatalf("handoff: %v\n%s", err, text)
+	}
+}
+
+func (f *fixture) handoffSettled(id string) []logEntry {
+	f.t.Helper()
+	armed, err := store.SessionPath("armed", id, ".json")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if !eventually(20*time.Second, func() bool { _, err := os.Stat(armed); return os.IsNotExist(err) }) {
+		f.t.Fatal("the armed handoff was never settled")
+	}
+	time.Sleep(5 * handoffEvery)
+	entries, err := readLog()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var mine []logEntry
+	for _, e := range entries {
+		if e.Session == id {
+			mine = append(mine, e)
+		}
+	}
+	return mine
+}
+
+func TestACodexThreadHandsItselfOffOnceTheTurnThatArmedItLastEnds(t *testing.T) {
+	f := newFixture(t)
+	server := f.serverHome()
+	f.codexHost()
+	f.clone(f.remote)
+	id := "01a24d85-2721-7c92-886e-359cffbaaa50"
+	rollout := f.codexThread(f.home, id, f.local, true)
+	f.codexHandsOff(id, "first try")
+	f.codexHandsOff(id, "the dev server was running")
+	time.Sleep(10 * handoffEvery)
+	if calls := f.codexCalls(f.home); calls != "" {
+		t.Fatalf("magi acted on the thread before its turn ended:\n%s", calls)
+	}
+	f.codexTurnEnded(rollout)
+	there := strings.Replace(rollout, f.home, server, 1)
+	if !eventually(20*time.Second, func() bool {
+		return strings.Contains(f.read(filepath.Dir(there), filepath.Base(there)), "the dev server was running")
+	}) {
+		t.Fatalf("the thread didn't continue on the server with the note; log %s", f.read(filepath.Join(f.home, ".magi"), "handoffs.jsonl"))
+	}
+	if got := f.read(filepath.Dir(there), filepath.Base(there)); strings.Contains(got, "first try") {
+		t.Errorf("the replaced handoff's note reached the server too:\n%s", got)
+	}
+	if entries := f.handoffSettled(id); len(entries) != 1 || entries[0].Kind != "push" || entries[0].To != "server" {
+		t.Errorf("the handoff was logged as %+v, want one push to server", entries)
+	}
+	if f.codexCalls(f.home) != "archive "+id {
+		t.Errorf("codex calls here:\n%s", f.read(f.home, "codex-calls"))
+	}
+}
+
+func TestACodexHandoffGivesUpWhenAnotherTurnStartsBeforeItGoes(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.codexHost()
+	f.clone(f.remote)
+	id := "01a24d85-2721-7c92-886e-359cffbaaa51"
+	rollout := f.codexThread(f.home, id, f.local, true)
+	f.codexHandsOff(id, "")
+	f.write(filepath.Dir(rollout), filepath.Base(rollout), f.read(filepath.Dir(rollout), filepath.Base(rollout))+
+		`{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}`+"\n"+
+		`{"timestamp":"2026-12-06T22:42:30.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}`+"\n")
+	entries := f.handoffSettled(id)
+	if len(entries) != 1 || entries[0].Kind != "failed" || !strings.Contains(entries[0].Note, "another turn started before the one that armed it ended") {
+		t.Errorf("the handoff was logged as %+v, want one failure naming the new turn", entries)
+	}
+	if calls := f.codexCalls(f.home); calls != "" {
+		t.Errorf("magi acted on the thread:\n%s", calls)
+	}
+}
+
+func TestACodexHandoffEndsQuietlyWhenTheThreadLeftThisMachineMeanwhile(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.codexHost()
+	f.clone(f.remote)
+	id := "01a24d85-2721-7c92-886e-359cffbaaa52"
+	rollout := f.codexThread(f.home, id, f.local, true)
+	f.codexHandsOff(id, "")
+	archived := archivedRollout(rollout)
+	if err := os.MkdirAll(filepath.Dir(archived), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(rollout, archived); err != nil {
+		t.Fatal(err)
+	}
+	if entries := f.handoffSettled(id); len(entries) > 0 {
+		t.Errorf("a thread that left on its own was logged as %+v", entries)
+	}
+}
+
+func TestACodexHandoffThatFailsShowsInStatus(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.codexHost()
+	f.clone(f.remote)
+	id := "01a24d85-2721-7c92-886e-359cffbaaa53"
+	rollout := f.codexThread(f.home, id, f.local, true)
+	f.write(filepath.Join(f.home, ".codex"), "archive-fails", "")
+	f.codexHandsOff(id, "")
+	f.codexTurnEnded(rollout)
+	if entries := f.handoffSettled(id); len(entries) != 1 || entries[0].Kind != "failed" {
+		t.Fatalf("the failed handoff was logged as %+v", entries)
+	}
+	f.meta = nil
+	text, failed := f.call("status", nil)
+	if failed || !strings.Contains(text, "magi couldn't hand session ffbaaa53 off to server") || !strings.Contains(text, "magi reopened it here") {
+		t.Errorf("status:\n%s", text)
 	}
 }

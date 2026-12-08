@@ -557,12 +557,12 @@ func TestTheToolServerOffersItsTools(t *testing.T) {
 	if text := session.InitializeResult().Instructions; !strings.Contains(text, "run it here instead, or don't run it") || !strings.Contains(text, "run `magi tasks wait <task id>` as a background shell command") || !strings.Contains(text, "the handoff skill") {
 		t.Errorf("instructions = %q", text)
 	}
-	all := "allow_project cancel_task delegate diff machines move_session run_elsewhere session_elsewhere sessions setup_machine status task_reply task_result task_status uninstall unpark"
-	if got := names(session); got != strings.Replace(all, "diff ", "diff handoff ", 1) {
+	all := "allow_project cancel_task delegate diff handoff machines move_session run_elsewhere session_elsewhere sessions setup_machine status task_reply task_result task_status uninstall unpark"
+	if got := names(session); got != all {
 		t.Errorf("tools = %s", got)
 	}
 	underCodex := connect(codex.H)
-	if text := underCodex.InitializeResult().Instructions; !strings.Contains(text, "check on task <task id> with task_status now and then") || strings.Contains(text, "magi tasks wait") || strings.Contains(text, "magi wait") || strings.Contains(text, "handoff skill") {
+	if text := underCodex.InitializeResult().Instructions; !strings.Contains(text, "check on task <task id> with task_status now and then") || strings.Contains(text, "magi tasks wait") || strings.Contains(text, "magi wait") || !strings.Contains(text, "the handoff skill") {
 		t.Errorf("instructions for Codex = %q", text)
 	}
 	if got := names(underCodex); got != all {
@@ -573,7 +573,7 @@ func TestTheToolServerOffersItsTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tool := range tools.Tools {
-		if strings.Contains(tool.Description, "magi wait") || strings.Contains(tool.Description, "magi tasks wait") || strings.Contains(tool.Description, "handoff skill") || strings.Contains(tool.Description, "Remote Control so") {
+		if strings.Contains(tool.Description, "magi wait") || strings.Contains(tool.Description, "magi tasks wait") || strings.Contains(tool.Description, "Remote Control so") {
 			t.Errorf("%s tells Codex what it can't do: %s", tool.Name, tool.Description)
 		}
 	}

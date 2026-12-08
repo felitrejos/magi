@@ -212,9 +212,10 @@ type Client interface {
 	// shell tool, so magi tells them to wait on a task or a session with
 	// magi wait as a background command rather than checking back later.
 	ShellRunsMagi() bool
-	// HandoffSkill says the agent has magi's handoff skill, which moves
-	// the calling session itself.
-	HandoffSkill() bool
+	// StopHook says the agent runs magi's Stop hook when a turn ends, and
+	// the hook moves a session the handoff tool armed. When it's false,
+	// magi waits for the end of the turn itself.
+	StopHook() bool
 	// InstallsHere says setup sets magi up in the agent on the machine
 	// magi runs on as well as on other machines. It is false when the user
 	// sets magi up there through the agent itself.

@@ -17,6 +17,8 @@ func main() {
 	switch {
 	case len(args) == 9 && args[0] == "retire":
 		err = retireCommand(args[1:])
+	case len(args) == 4 && args[0] == "handoff":
+		err = handoffCommand(args[1:])
 	case len(args) == 1 && args[0] == "watch":
 		err = watch()
 	case len(args) == 2 && args[0] == "hook" && args[1] == "stop":

@@ -692,11 +692,11 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "codex" {
 		os.Exit(runFakeCodex(os.Args[1:]))
 	}
-	if len(os.Args) > 1 && os.Args[1] == "retire" {
+	if len(os.Args) > 1 && (os.Args[1] == "retire" || os.Args[1] == "handoff") {
 		main()
 		os.Exit(0)
 	}
-	retireDelay = 0
+	retireDelay, handoffEvery = 0, 50*time.Millisecond
 	forwardSubscribing, forwardRecheck = 200*time.Millisecond, 300*time.Millisecond
 	if os.Getenv("MAGI_TEST_EVENTS_ONLY") != "" {
 		forwardSubscribing, forwardRecheck = time.Hour, time.Hour

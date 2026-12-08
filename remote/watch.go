@@ -38,10 +38,11 @@ const (
 )
 
 type wanted struct {
-	To     string `json:"to"`
-	PID    int    `json:"pid"`
-	Note   string `json:"note"`
-	Digest string `json:"digest,omitempty"`
+	To      string `json:"to"`
+	PID     int    `json:"pid"`
+	Harness string `json:"harness,omitempty"`
+	Note    string `json:"note"`
+	Digest  string `json:"digest,omitempty"`
 }
 
 func readWanted(m sh.Machine, sessionID string) (wanted, error) {
@@ -152,17 +153,23 @@ func reportWanted(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	paths, err := filepath.Glob(filepath.Join(dir, "*.json"))
-	if err != nil || len(paths) == 0 {
-		return err
+	waiting, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	refused, _ := filepath.Glob(filepath.Join(dir, "*.refused"))
+	if len(waiting)+len(refused) == 0 {
+		return nil
 	}
 	fmt.Fprintln(w, "Waiting to be taken back:")
-	for _, path := range paths {
+	for _, path := range append(waiting, refused...) {
 		var request wanted
 		if err := store.ReadJSON(path, &request); err != nil {
 			return err
 		}
-		fmt.Fprintf(w, "  %s  by %s\n", store.ShortID(strings.TrimSuffix(filepath.Base(path), ".json")), request.To)
+		id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+		fmt.Fprintf(w, "  %s  by %s", store.ShortID(id), request.To)
+		if filepath.Ext(path) == ".refused" {
+			fmt.Fprintf(w, ": what goes needs the user's yes, so it wasn't taken back. In that session, call the handoff tool again with to %s to see what goes, and ask the user", request.To)
+		}
+		fmt.Fprintln(w)
 	}
 	fmt.Fprintln(w)
 	return nil

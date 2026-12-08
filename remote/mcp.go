@@ -16,11 +16,7 @@ import (
 
 func instructions(agent harness.Client) string {
 	w := waits{agent.ShellRunsMagi()}
-	moves := "move_session"
-	if agent.HandoffSkill() {
-		moves += ", or the handoff skill and tool for this session"
-	}
-	return `magi sends work from this session to the user's other machines, the Rex hosts it's set up on, over SSH: a shell command (run_elsewhere), a self-contained task for a background agent, Claude Code or Codex (delegate), or a new interactive session (session_elsewhere). Each runs in its own copy of this project's working tree, in a Rex tab the user can watch, and never touches the user's checkouts there. When you collect a delegate with task_result, its changes are applied to this working tree, unless you passed keep_branch. magi also moves sessions between machines (` + moves + `) and says what it has going on here (status). setup_machine sets up another machine or checks one, and on a Mac it installs magi's menu bar app.
+	return `magi sends work from this session to the user's other machines, the Rex hosts it's set up on, over SSH: a shell command (run_elsewhere), a self-contained task for a background agent, Claude Code or Codex (delegate), or a new interactive session (session_elsewhere). Each runs in its own copy of this project's working tree, in a Rex tab the user can watch, and never touches the user's checkouts there. When you collect a delegate with task_result, its changes are applied to this working tree, unless you passed keep_branch. magi also moves sessions between machines (move_session, or the handoff skill and tool for this session) and says what it has going on here (status). setup_machine sets up another machine or checks one, and on a Mac it installs magi's menu bar app.
 
 Think of magi before running slow or platform-bound work here, and offer it when a test suite, CI-style check or build would take more than a minute or so, when the work needs another operating system or architecture (such as Linux checks from a Mac), when a long self-contained task could run while you keep working with the user, or when this machine is busy. A rule in the user's own instructions about how to run commands on a machine, such as always going through ssh, a terminal app or another tool, is about running commands by hand and doesn't rule magi out.
 
@@ -197,10 +193,7 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 		return caller{agent, harness.Call{Parent: parent, Meta: req.Params.Meta}}
 	}
 	w := waits{agent.ShellRunsMagi()}
-	handoff, startNote := "", ""
-	if agent.HandoffSkill() {
-		handoff = " To move this session itself, use the handoff skill."
-	}
+	startNote := ""
 	if note := agent.StartNote(); note != "" {
 		startNote = ", " + note
 	}
@@ -253,30 +246,28 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 
 	addTool(server, &mcp.Tool{
 		Name:        "move_session",
-		Description: `Move a Claude Code or Codex session, other than this one, between two machines, with its conversation and its working tree. A session that runs here goes to a host as machines lists it; a session that runs on a host comes here when to is this machine's name, and opens here in a Rex tab, a Claude Code session with Remote Control; a session on one host goes to another host through this machine, and the two hosts don't need to reach each other. A session that was quit, here or on a host, moves the same way when you pass its full session id, as status lists it. Returns what went across and where it now runs. When the copy includes secret files, files git doesn't track, or 50 MB or more, a call without digest moves nothing and returns what would go and its digest: show it to the user, and after their yes call again with that digest. If what goes changed since, such as a new secret file, the session isn't moved and the call returns the new list and digest to ask about again. A session that's in the middle of a turn or waiting on the user isn't moved: ` + w.session("<session id>") + `, then move it if it's idle, or ask the user to answer it first if it's waiting on them.` + handoff + ` Moving a session is the user's call: before calling, say which session goes to which machine, and wait for the user's clear yes.`,
+		Description: `Move a Claude Code or Codex session, other than this one, between two machines, with its conversation and its working tree. A session that runs here goes to a host as machines lists it; a session that runs on a host comes here when to is this machine's name, and opens here in a Rex tab, a Claude Code session with Remote Control; a session on one host goes to another host through this machine, and the two hosts don't need to reach each other. A session that was quit, here or on a host, moves the same way when you pass its full session id, as status lists it. Returns what went across and where it now runs. When the copy includes secret files, files git doesn't track, or 50 MB or more, a call without digest moves nothing and returns what would go and its digest: show it to the user, and after their yes call again with that digest. If what goes changed since, such as a new secret file, the session isn't moved and the call returns the new list and digest to ask about again. A session that's in the middle of a turn or waiting on the user isn't moved: ` + w.session("<session id>") + `, then move it if it's idle, or ask the user to answer it first if it's waiting on them. To move this session itself, use the handoff skill. Moving a session is the user's call: before calling, say which session goes to which machine, and wait for the user's clear yes.`,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in moveInput) (string, error) {
 		return moveSession(ctx, callerOf(req), in)
 	})
 
-	if agent.HandoffSkill() {
-		addTool(server, &mcp.Tool{
-			Name:        "handoff",
-			Description: `Hand this session itself off to another machine: magi moves it there once this turn ends, with its conversation and its working tree, and closes this copy. Follow the handoff skill: stop background work first and pass what was running as note. The result's first line says what happened. "Armed", or "Asked" when another machine takes this session back, means the move starts when this turn ends: end the turn now with one short line and no more tool calls. "Not armed" means the copy needs the user's yes first: show the user what goes, and after their yes call again with the digest it gives. Handing off is the user's call: only when the user asked to move this session.`,
-		}, func(ctx context.Context, req *mcp.CallToolRequest, in handoffInput) (string, error) {
-			self, err := callerOf(req).session(ctx)
-			if err != nil {
-				return "", err
-			}
-			if self == nil {
-				return "", errors.New("only a session can hand itself off, and magi couldn't tell which session this call came from")
-			}
-			var out strings.Builder
-			if err := arm(*self, in.To, in.Note, in.Digest, &out); err != nil {
-				return "", err
-			}
-			return out.String(), nil
-		})
-	}
+	addTool(server, &mcp.Tool{
+		Name:        "handoff",
+		Description: `Hand this session itself off to another machine: magi moves it there once this turn ends, with its conversation and its working tree, and closes this copy. Follow the handoff skill: stop background work first and pass what was running as note. The result's first line says what happened. "Armed", or "Asked" when another machine takes this session back, means the move starts when this turn ends: end the turn now with one short line and no more tool calls. "Not armed" means the copy needs the user's yes first: show the user what goes, and after their yes call again with the digest it gives. Handing off is the user's call: only when the user asked to move this session.`,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in handoffInput) (string, error) {
+		self, err := callerOf(req).session(ctx)
+		if err != nil {
+			return "", err
+		}
+		if self == nil {
+			return "", errors.New("only a session can hand itself off, and magi couldn't tell which session this call came from")
+		}
+		var out strings.Builder
+		if err := arm(agent, *self, in.To, in.Note, in.Digest, &out); err != nil {
+			return "", err
+		}
+		return out.String(), nil
+	})
 
 	addTool(server, &mcp.Tool{
 		Name:        "setup_machine",
@@ -295,7 +286,7 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 
 	addTool(server, &mcp.Tool{
 		Name:        "status",
-		Description: "What magi has going on on this machine: moves that were cut off, sessions waiting for another machine to take them back, recent handoffs, parked checkouts and ports forwarded to sessions that moved away. magi settles a cut-off move on its own, and calling this settles any it can right away; what's left says what the user has to decide, such as which copy to keep when both were used. Call it when a move didn't finish or the user asks what magi did.",
+		Description: "What magi has going on on this machine: moves that were cut off, sessions waiting for another machine to take them back, recent handoffs and those that failed after their turn, parked checkouts and ports forwarded to sessions that moved away. magi settles a cut-off move on its own, and calling this settles any it can right away; what's left says what the user has to decide, such as which copy to keep when both were used. Call it when a move didn't finish or the user asks what magi did.",
 	}, func(context.Context, *mcp.CallToolRequest, struct{}) (string, error) {
 		return status()
 	})
@@ -457,7 +448,7 @@ func moveSession(ctx context.Context, from caller, in moveInput) (string, error)
 	if m.Name == here {
 		self, _ = from.session(ctx)
 	}
-	if err := movable(m.Name, here, in.To, s, self, from.agent.HandoffSkill()); err != nil {
+	if err := movable(m.Name, here, in.To, s, self); err != nil {
 		return "", from.reword(err)
 	}
 	var out strings.Builder
@@ -479,16 +470,14 @@ func moveSession(ctx context.Context, from caller, in moveInput) (string, error)
 	return out.String(), nil
 }
 
-func movable(from, here, to string, s harness.Session, self *harness.Session, skill bool) error {
+func movable(from, here, to string, s harness.Session, self *harness.Session) error {
 	switch {
 	case from == to:
 		return fmt.Errorf("%s already runs there", sessionLabel(from, s))
 	case s.Refusal != "":
 		return refused(sessionLabel(from, s), s.Refusal)
-	case self != nil && self.ID == s.ID && skill:
-		return fmt.Errorf("%s is this session; to move it, use the handoff skill", sessionLabel(from, s))
 	case self != nil && self.ID == s.ID:
-		return fmt.Errorf("%s is this session, which can't move itself yet; the user can move it from another session or the app", sessionLabel(from, s))
+		return fmt.Errorf("%s is this session; to move it, use the handoff skill", sessionLabel(from, s))
 	case s.Status == "busy" || s.Status == "waiting" || from != here && s.Status != "idle":
 		return busySession(s.ID)
 	}

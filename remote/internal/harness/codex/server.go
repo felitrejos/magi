@@ -230,8 +230,9 @@ func forget(dir string) configEdit {
 // or reach other machines.
 func (Harness) ShellRunsMagi() bool { return false }
 
-// HandoffSkill is false: magi gives Codex no handoff skill.
-func (Harness) HandoffSkill() bool { return false }
+// StopHook is false: magi installs no hooks in Codex, since Codex runs a
+// hook only after the user trusts it.
+func (Harness) StopHook() bool { return false }
 
 // InstallsHere is true: magi registers itself in Codex's config on every
 // machine, this one included.

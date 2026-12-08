@@ -233,10 +233,15 @@ while :; do
     for f in "$wanted"/*.json; do
       [ -f "$f" ] || continue
       grep -qF "\"to\":\"$name\"" "$f" || continue
-      pid=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$f")
-      if [ -n "$(alive "$pid")" ]; then
-        id=${f##*/}
-        printf '%s\n' "${id%.json}"
+      id=${f##*/}
+      id=${id%.json}
+      if grep -qF '"harness":"codex"' "$f"; then
+        held=$(codex_held | awk -v id="$id" '$1 == id { print $2; exit }')
+      else
+        held=$(alive "$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$f")")
+      fi
+      if [ -n "$held" ]; then
+        printf '%s\n' "$id"
       else
         rm -f "$f"
       fi
