@@ -18,7 +18,7 @@ func instructions(agent harness.Client) string {
 	w := waits{agent.ShellRunsMagi()}
 	moves := "move_session"
 	if agent.HandoffSkill() {
-		moves += ", or the handoff skill for this session"
+		moves += ", or the handoff skill and tool for this session"
 	}
 	return `magi sends work from this session to the user's other machines, the Rex hosts it's set up on, over SSH: a shell command (run_elsewhere), a self-contained task for a background agent, Claude Code or Codex (delegate), or a new interactive session (session_elsewhere). Each runs in its own copy of this project's working tree, in a Rex tab the user can watch, and never touches the user's checkouts there. When you collect a delegate with task_result, its changes are applied to this working tree, unless you passed keep_branch. magi also moves sessions between machines (` + moves + `) and says what it has going on here (status). setup_machine sets up another machine or checks one, and on a Mac it installs magi's menu bar app.
 
@@ -79,6 +79,12 @@ type moveInput struct {
 	Session string `json:"session" jsonschema:"the session to move: the start of its id, or at least four letters of its title or folder"`
 	To      string `json:"to" jsonschema:"where the user agreed it goes: a host as machines lists it, or this machine's name as sessions lists it first, to bring a session here"`
 	Digest  string `json:"digest,omitempty" jsonschema:"only after the user said yes to the list of what goes that a call without it returned: the digest that call gave"`
+}
+
+type handoffInput struct {
+	To     string `json:"to" jsonschema:"the machine the user named: a host as machines lists it, or, to hand this session back, a machine that takes sessions back from this one"`
+	Note   string `json:"note,omitempty" jsonschema:"one or two sentences on what was running and what is left, for the session on the other machine"`
+	Digest string `json:"digest,omitempty" jsonschema:"only after the user said yes to the list of what goes that a call without it returned: the digest that call gave"`
 }
 
 type allowInput struct {
@@ -252,6 +258,26 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 		return moveSession(ctx, callerOf(req), in)
 	})
 
+	if agent.HandoffSkill() {
+		addTool(server, &mcp.Tool{
+			Name:        "handoff",
+			Description: `Hand this session itself off to another machine: magi moves it there once this turn ends, with its conversation and its working tree, and closes this copy. Follow the handoff skill: stop background work first and pass what was running as note. The result's first line says what happened. "Armed", or "Asked" when another machine takes this session back, means the move starts when this turn ends: end the turn now with one short line and no more tool calls. "Not armed" means the copy needs the user's yes first: show the user what goes, and after their yes call again with the digest it gives. Handing off is the user's call: only when the user asked to move this session.`,
+		}, func(ctx context.Context, req *mcp.CallToolRequest, in handoffInput) (string, error) {
+			self, err := callerOf(req).session(ctx)
+			if err != nil {
+				return "", err
+			}
+			if self == nil {
+				return "", errors.New("only a session can hand itself off, and magi couldn't tell which session this call came from")
+			}
+			var out strings.Builder
+			if err := arm(*self, in.To, in.Note, in.Digest, &out); err != nil {
+				return "", err
+			}
+			return out.String(), nil
+		})
+	}
+
 	addTool(server, &mcp.Tool{
 		Name:        "setup_machine",
 		Description: "Set up magi with another machine, or check one that's set up already, for \"set up magi with my homelab\" or \"check my homelab\". The machine is one of the user's Rex hosts, reached at its ssh:// endpoint, or for a machine that isn't one yet, at ssh (default: host). It checks key-based SSH to it and finds Claude Code and Codex there; it needs at least one. On a machine that isn't a Rex host yet, or whose Rex is missing or older than magi needs, it installs Rex there with rex server install (Linux only, in ~/.local/bin without sudo, starting at boot and kept running when the user logs out) and adds it to the user's Rex hosts under host. It saves the machine in magi's config and sets magi up in each agent there: the magi plugin for Claude Code, installed if it's missing, and for Codex magi's binary in ~/.magi/bin and an entry for magi in Codex's config, also on this machine. It sets up Rex's skill and hook for each agent on both machines with rex skill setup so their sessions resume after Rex restarts, starts magi watch here in the background so sessions can be handed back to this machine, and checks both machines, including that Rex's resume rule for each agent is in force. Returns each check, and what only the user can do. When Claude Code isn't logged in there, it opens a Rex tab there running claude auth login for the user to finish, then the user asks to set it up again. On a Mac it also installs magi's menu bar app in /Applications at this magi's version and opens it, or leaves it as it is when that version is already there; magi watch then keeps the app at magi's version. For \"install the magi menu bar app\", leave host out to set up only this Mac: magi in Codex, Rex's skill and hook for each agent, the watcher and the app. Installing things is the user's call: before calling, say that it installs Rex on that machine when it isn't a Rex host or its Rex is missing or too old, sets up Rex's skill and hook for each agent on both machines, sets magi up in the agents on that machine (the magi plugin in Claude Code, magi's binary and its entry in Codex's config) and in Codex here, a background watcher here and, on a Mac, the menu bar app, and wait for the user's clear yes.",
@@ -390,7 +416,7 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 		return uninstall()
 	})
 	if delegated() {
-		server.RemoveTools("setup_machine", "move_session", "allow_project", "status", "unpark", "run_elsewhere", "delegate", "session_elsewhere", "task_reply", "task_result", "cancel_task", "uninstall")
+		server.RemoveTools("setup_machine", "move_session", "handoff", "allow_project", "status", "unpark", "run_elsewhere", "delegate", "session_elsewhere", "task_reply", "task_result", "cancel_task", "uninstall")
 	}
 	return server
 }

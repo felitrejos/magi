@@ -558,7 +558,7 @@ func TestTheToolServerOffersItsTools(t *testing.T) {
 		t.Errorf("instructions = %q", text)
 	}
 	all := "allow_project cancel_task delegate diff machines move_session run_elsewhere session_elsewhere sessions setup_machine status task_reply task_result task_status uninstall unpark"
-	if got := names(session); got != all {
+	if got := names(session); got != strings.Replace(all, "diff ", "diff handoff ", 1) {
 		t.Errorf("tools = %s", got)
 	}
 	underCodex := connect(codex.H)

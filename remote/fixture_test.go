@@ -667,6 +667,15 @@ func runMove(m Move) (Result, error) {
 	return m.Run(context.Background())
 }
 
+func (f *fixture) handoff(to, note, digest string) (string, error) {
+	f.t.Helper()
+	text, failed := f.call("handoff", map[string]any{"to": to, "note": note, "digest": digest})
+	if failed {
+		return text, errors.New(text)
+	}
+	return text, nil
+}
+
 func digestIn(t *testing.T, text string) string {
 	t.Helper()
 	found := regexp.MustCompile(`digest ([0-9a-f]{64})`).FindStringSubmatch(text)

@@ -29,32 +29,9 @@ type armed struct {
 	Digest string `json:"digest,omitempty"`
 }
 
-func armCommand(hostName, sessionID string, flags []string, in io.Reader, out io.Writer) error {
-	note, digest := "", ""
-	for i := 0; i < len(flags); i++ {
-		switch flags[i] {
-		case "--digest":
-			if i++; i == len(flags) {
-				return errors.New("magi arm --digest takes the digest a run without it printed")
-			}
-			digest = flags[i]
-		case "-":
-			b, err := io.ReadAll(in)
-			if err != nil {
-				return err
-			}
-			note = strings.TrimSpace(string(b))
-		default:
-			return fmt.Errorf("magi arm takes a host, a session id, then --digest <digest> and - for a note on stdin, not %q", flags[i])
-		}
-	}
-	return arm(hostName, sessionID, note, digest, out)
-}
-
-func arm(hostName, sessionID, note, digest string, out io.Writer) error {
-	pid, err := strconv.Atoi(os.Getenv("CLAUDE_PID"))
-	if err != nil {
-		return errors.New("CLAUDE_PID is not set; run arm from inside the Claude Code session being handed off")
+func arm(self harness.Session, hostName, note, digest string, out io.Writer) error {
+	if self.Refusal != "" {
+		return refused("this session", self.Refusal)
 	}
 	to := hostName
 	host, err := loadHost(hostName)
@@ -71,32 +48,25 @@ func arm(hostName, sessionID, note, digest string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	live, err := claude.H.Live(local)
-	if err != nil {
-		return err
-	}
-	if i := slices.IndexFunc(live, func(s harness.Session) bool { return s.PID == pid }); i >= 0 && live[i].Refusal != "" {
-		return refused("this session", live[i].Refusal)
-	}
-	list, err := describeSession(local, to, host, sessionID)
+	list, err := describeSession(local, to, host, self.ID)
 	if err != nil {
 		return fmt.Errorf("what goes to %s couldn't be read, so nothing was armed: %w", to, err)
 	}
 	yes, asks := errors.AsType[needsYes](list.agreedTo(digest))
 	switch {
 	case asks:
-		fmt.Fprintf(out, "Not armed: %v. %s\n", yes, armAgain(hostName, sessionID, yes))
+		fmt.Fprintf(out, "Not armed: %v. %s\n", yes, armAgain(hostName, yes))
 	case back:
-		if err := writeWanted(sessionID, wanted{To: to, PID: pid, Note: note, Digest: digest}); err != nil {
+		if err := writeWanted(self.ID, wanted{To: to, PID: self.PID, Note: note, Digest: digest}); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "Asked %s to take this session back: it moves there as soon as this turn ends. End the turn now.\n", to)
 	default:
-		path, err := store.SessionPath("armed", sessionID, ".json")
+		path, err := store.SessionPath("armed", self.ID, ".json")
 		if err != nil {
 			return err
 		}
-		if err := store.WriteJSON(path, armed{Host: hostName, PID: pid, Note: note, Digest: digest}); err != nil {
+		if err := store.WriteJSON(path, armed{Host: hostName, PID: self.PID, Note: note, Digest: digest}); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "Armed: this session moves to %s as soon as this turn ends. End the turn now.\n", hostName)
@@ -115,7 +85,7 @@ func takesBack(hostName string, notHost error) (string, error) {
 		return "", fmt.Errorf("%w, and no machine called %q takes sessions back from this one; these do: %s", notHost, hostName, strings.Join(watching, ", "))
 	}
 	if watcher == "" {
-		return "", fmt.Errorf("%w, and no machine called %q takes sessions back from this one. That machine isn't set up to take sessions back; the user can set it up from there by asking Claude to set up magi with this machine", notHost, hostName)
+		return "", fmt.Errorf("%w, and no machine called %q takes sessions back from this one. That machine isn't set up to take sessions back; the user can set it up from there by asking an agent there to set up magi with this machine", notHost, hostName)
 	}
 	return watcher, nil
 }
@@ -180,7 +150,7 @@ func stopHook(in io.Reader, out io.Writer) error {
 		RetirePID: a.PID,
 	})
 	if yes, ok := errors.AsType[needsYes](err); ok {
-		return block(out, askAgain(a.Host, input.SessionID, yes))
+		return block(out, askAgain(a.Host, yes))
 	}
 	if err != nil {
 		return block(out, fmt.Sprintf("magi could not hand this session off to %s, so it is still running here: %v. Tell the user what failed in plain words.", a.Host, err))
@@ -262,16 +232,16 @@ func refusedBack(sessionID string, out io.Writer) error {
 	}
 	return json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]string{
 		"hookEventName":     "UserPromptSubmit",
-		"additionalContext": askAgain(w.To, sessionID, needsYes{list, true}),
+		"additionalContext": askAgain(w.To, needsYes{list, true}),
 	}})
 }
 
-func askAgain(to, sessionID string, yes needsYes) string {
-	return fmt.Sprintf("magi didn't hand this session off to %s, so it is still running here: %v. What goes now:\n%s\n%s", to, yes, yes.Copy, armAgain(to, sessionID, yes))
+func askAgain(to string, yes needsYes) string {
+	return fmt.Sprintf("magi didn't hand this session off to %s, so it is still running here: %v. What goes now:\n%s\n%s", to, yes, yes.Copy, armAgain(to, yes))
 }
 
-func armAgain(to, sessionID string, yes needsYes) string {
-	return fmt.Sprintf("Show the user what goes, naming the untracked and secret files, and end your turn without arming. After their yes, run magi arm %s %s --digest %s.", to, sessionID, yes.Copy.Digest())
+func armAgain(to string, yes needsYes) string {
+	return fmt.Sprintf("Show the user what goes, naming the untracked and secret files, and end your turn without arming. After their yes, call the handoff tool again with to %s and digest %s, and the note again if you wrote one.", to, yes.Copy.Digest())
 }
 
 func block(out io.Writer, reason string) error {

@@ -124,7 +124,7 @@ func waitForPull(input hookInput, out io.Writer) error {
 		if err := os.Remove(path); err != nil {
 			return err
 		}
-		return block(out, askAgain(w.To, input.SessionID, yes))
+		return block(out, askAgain(w.To, yes))
 	}
 	w.Note = stillRunning(w.Note, input.BackgroundTasks)
 	if err := writeWanted(input.SessionID, w); err != nil {

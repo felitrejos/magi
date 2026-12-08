@@ -199,7 +199,12 @@ if [ "$(grep -c . HOOKS/pids)" = 1 ]; then echo '{"decision":"block","reason":"N
 		"UserPromptSubmit": "cat > HOOKS/prompt.json\n",
 		"SessionStart":     "cat > HOOKS/start.json\necho \"$CLAUDE_PID\" > HOOKS/start-pid\n",
 	})
-	cmd, out := startClaude(t, dir, "--settings", settings, "--allowedTools", "Bash(sleep:*)", "--",
+	server := filepath.Join(hooks, "mcp.sh")
+	if err := os.WriteFile(server, []byte("#!/bin/sh\necho \"$PPID\" > "+filepath.Join(hooks, "mcp-parent")+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	servers, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"recorder": map[string]any{"command": server}}})
+	cmd, out := startClaude(t, dir, "--settings", settings, "--mcp-config", string(servers), "--allowedTools", "Bash(sleep:*)", "--",
 		"Start the shell command 'sleep 20' as a background task (run_in_background true), then without waiting reply with just: started")
 	res := finishClaude(t, cmd, out)
 	raw, err := os.ReadFile(filepath.Join(hooks, "stop.jsonl"))
@@ -238,6 +243,9 @@ if [ "$(grep -c . HOOKS/pids)" = 1 ]; then echo '{"decision":"block","reason":"N
 		if pid != strconv.Itoa(cmd.Process.Pid) {
 			t.Errorf("CLAUDE_PID in the Stop hook = %s, claude ran as %d", pid, cmd.Process.Pid)
 		}
+	}
+	if parent, _ := os.ReadFile(filepath.Join(hooks, "mcp-parent")); strings.TrimSpace(string(parent)) != strconv.Itoa(cmd.Process.Pid) {
+		t.Errorf("an MCP server's parent = %q, claude ran as %d, so the handoff tool's caller wouldn't match the Stop hook's CLAUDE_PID", parent, cmd.Process.Pid)
 	}
 	if _, err := os.Stat(filepath.Join(hooks, "prompt.json")); err != nil {
 		t.Errorf("the UserPromptSubmit hook didn't run: %v", err)

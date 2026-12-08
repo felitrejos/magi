@@ -230,7 +230,7 @@ func TestATakeIsRefusedWhenWhatGoesChangedSinceTheYesInTheSession(t *testing.T) 
 	}
 	t.Setenv("HOME", filepath.Join(f.home, "server"))
 	var out strings.Builder
-	if err := promptHook(strings.NewReader(`{"session_id":"`+id+`"}`), &out); err != nil || !strings.Contains(out.String(), `"additionalContext"`) || !strings.Contains(out.String(), "what goes changed since the user's yes") || !strings.Contains(out.String(), "notes.txt") || !strings.Contains(out.String(), "--digest ") || strings.Contains(out.String(), `"decision"`) {
+	if err := promptHook(strings.NewReader(`{"session_id":"`+id+`"}`), &out); err != nil || !strings.Contains(out.String(), `"additionalContext"`) || !strings.Contains(out.String(), "what goes changed since the user's yes") || !strings.Contains(out.String(), "notes.txt") || !strings.Contains(out.String(), "call the handoff tool again with to Felipes-MacBook-Pro and digest ") || strings.Contains(out.String(), `"decision"`) {
 		t.Errorf("the next prompt: %v\n%s", err, out.String())
 	}
 	if f.read(wanted, id+".refused") != "<missing>" {
@@ -242,16 +242,17 @@ func (f *fixture) armedBack(id string) string {
 	f.t.Helper()
 	server, here := filepath.Join(f.home, "server"), f.machine().Name()
 	f.t.Setenv("HOME", server)
-	f.t.Setenv("CLAUDE_PID", "4242")
 	f.write(filepath.Join(server, ".magi", "watchers"), here, `{"secrets":[".env"]}`)
-	var out strings.Builder
-	if err := arm(here, id, "", "", &out); err != nil || !strings.HasPrefix(out.String(), "Not armed") {
-		f.t.Fatalf("arm without a yes: %v\n%s", err, out.String())
+	proc := f.runningSession(server, f.remote, id, "busy")
+	f.parent = proc.pid
+	defer os.Remove(filepath.Join(server, ".claude", "sessions", strconv.Itoa(proc.pid)+".json"))
+	out, err := f.handoff(here, "", "")
+	if err != nil || !strings.HasPrefix(out, "Not armed") {
+		f.t.Fatalf("arm without a yes: %v\n%s", err, out)
 	}
-	yes := digestIn(f.t, out.String())
-	out.Reset()
-	if err := arm(here, id, "", yes, &out); err != nil || !strings.HasPrefix(out.String(), "Asked "+here) {
-		f.t.Fatalf("arm with a yes: %v\n%s", err, out.String())
+	yes := digestIn(f.t, out)
+	if out, err = f.handoff(here, "", yes); err != nil || !strings.HasPrefix(out, "Asked "+here) {
+		f.t.Fatalf("arm with a yes: %v\n%s", err, out)
 	}
 	return yes
 }
@@ -276,7 +277,7 @@ func TestTheTurnEndAsksAgainWhenWhatGoesBackChangedSinceTheYes(t *testing.T) {
 	f.armedBack(id)
 	f.write(f.remote, "notes.txt", "written in the turn")
 	var out strings.Builder
-	if err := stopHook(strings.NewReader(`{"session_id":"`+id+`"}`), &out); err != nil || !strings.Contains(out.String(), `"decision":"block"`) || !strings.Contains(out.String(), "what goes changed since the user's yes") || !strings.Contains(out.String(), "notes.txt") || !strings.Contains(out.String(), "--digest ") {
+	if err := stopHook(strings.NewReader(`{"session_id":"`+id+`"}`), &out); err != nil || !strings.Contains(out.String(), `"decision":"block"`) || !strings.Contains(out.String(), "what goes changed since the user's yes") || !strings.Contains(out.String(), "notes.txt") || !strings.Contains(out.String(), "call the handoff tool again with to Felipes-MacBook-Pro and digest ") {
 		t.Errorf("stop hook: %v\n%s", err, out.String())
 	}
 	if f.read(filepath.Join(f.home, "server", ".magi", "wanted"), id+".json") != "<missing>" {

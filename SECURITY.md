@@ -17,7 +17,7 @@ listen on `127.0.0.1`.
   service once you set a machine up.
 - **The other machine** runs short shell scripts magi sends over SSH, and
   the session or task in a Rex tab. Setup installs the plugin there.
-- **Claude** runs three magi commands itself, `magi arm`, `magi wait` and
+- **Claude** runs two magi commands itself, `magi wait` and
   `magi tasks wait`. Everything else is a tool call.
 - **Codex** runs `~/.magi/bin/magi mcp --harness codex` as an MCP server
   and only makes tool calls. Its sandboxed shell can't write magi's
@@ -233,8 +233,9 @@ and its changed files, untracked and secret files by name, the size, what
 The menu bar app's card leaves out that last one. `.magi.toml` runs
 nothing until you approve it, on any move.
 When the list holds a secret file, an untracked file, or 50 MB or more,
-`magi arm` arms nothing and `move_session` moves nothing. They return
-the list and its fingerprint, and Claude calls again with your yes.
+the `handoff` tool arms nothing and `move_session` moves nothing. They
+return the list and its fingerprint, and Claude calls again with your
+yes.
 
 - The fingerprint is a SHA-256 over the target machine, the session id,
   the branch, the sorted secret file names, the sorted untracked file
@@ -242,9 +243,8 @@ the list and its fingerprint, and Claude calls again with your yes.
   names of changed files, the files `exclude` leaves out, the Git LFS
   count, the file count, the exact size, or whether `.magi.toml` would
   run.
-- The yes carries the fingerprint: the `digest` input of `move_session`,
-  or `magi arm <host> <session> --digest <digest>` from the handoff
-  skill.
+- The yes carries the fingerprint: the `digest` input of `move_session`
+  or of the `handoff` tool, which the handoff skill calls.
 - magi works out the list again and moves only when the fingerprint
   matches. Otherwise nothing moves, and it returns the new list and its
   fingerprint.
@@ -294,9 +294,9 @@ unit on Linux. It runs as you, never as root, and starts at login.
   that is one of your Rex hosts, and runs a small loop there. The loop refreshes
   `~/.magi/watchers/<laptop name>`, which holds the laptop's `secrets` and
   `exclude` lists, and reports hand-back requests.
-- A request is the file `~/.magi/wanted/<session-id>.json` that `magi arm`
-  writes on the far machine. It can only make the laptop pull a session
-  from the machine the request is on.
+- A request is the file `~/.magi/wanted/<session-id>.json` that the
+  `handoff` tool writes on the far machine. It can only make the laptop
+  pull a session from the machine the request is on.
 - Every 2 seconds the loop reads Claude Code's own record of each live
   session in `~/.claude/sessions`, on the laptop too. When that changes,
   and every 30 seconds, it works out where each session runs: it lists
