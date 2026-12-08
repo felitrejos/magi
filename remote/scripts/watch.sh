@@ -235,11 +235,8 @@ while :; do
       grep -qF "\"to\":\"$name\"" "$f" || continue
       id=${f##*/}
       id=${id%.json}
-      if grep -qF '"harness":"codex"' "$f"; then
-        held=$(codex_holders "$id")
-      else
-        held=$(alive "$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$f")")
-      fi
+      agent=$(sed -n 's/.*"harness":"\([a-z]*\)".*/\1/p' "$f")
+      held=$("${agent:-claude}_holders" "$id" "$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$f")")
       if [ -n "$held" ]; then
         printf '%s\n' "$id"
       else

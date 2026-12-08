@@ -8,3 +8,6 @@ newest_transcript() {
   printf '%s\n' "$newest"
 }
 
+claude_holders() {
+  alive "$2"
+}

@@ -47,14 +47,18 @@ type Session struct {
 	// agent that doesn't say when it waits on the user, such as Codex,
 	// reads as busy until the turn ends.
 	Status string
-	// Interrupted says the user interrupted the session's last turn, for
-	// an agent that records it, such as Codex. Status is then "idle".
+	// Interrupted says the session's last turn was aborted, such as by the
+	// user interrupting it, for an agent that records it, such as Codex.
+	// Status is then "idle".
 	Interrupted bool
 	// WaitingFor says what a waiting session waits on, such as a
 	// permission prompt, when the agent says so.
 	WaitingFor string
 	// StatusAt is when Status last changed, in Unix milliseconds.
 	StatusAt int64
+	// TurnAt is when the session's latest turn started, in Unix
+	// milliseconds, for an agent that records it, such as Codex, or 0.
+	TurnAt int64
 	// StartedAt is when the agent started serving the session, in Unix
 	// milliseconds.
 	StartedAt int64
@@ -100,6 +104,10 @@ type Found struct {
 	Name string
 	// Live is the running session, or nil when nothing runs it.
 	Live *Session
+	// Recorded is the session as its history last recorded it, for an
+	// agent whose history says whether a turn ended, such as Codex.
+	// Status is "busy" there when the last turn never ended.
+	Recorded Session
 	// Copied is how many bytes of History [Mover.CopyHistory] carried to
 	// another machine, for an agent whose history it copies as one file,
 	// or 0. Retire then knows the session took a turn after the copy.
@@ -217,7 +225,9 @@ type Client interface {
 	ShellRunsMagi() bool
 	// StopHook says the agent runs magi's Stop hook when a turn ends, and
 	// the hook moves a session the handoff tool armed. When it's false,
-	// magi waits for the end of the turn itself.
+	// magi waits for the end of the turn itself, using [Session.TurnAt]
+	// to tell that turn apart, and drops the move, or the request to be
+	// taken back, when the turn is interrupted or another one starts.
 	StopHook() bool
 	// InstallsHere says setup sets magi up in the agent on the machine
 	// magi runs on as well as on other machines. It is false when the user

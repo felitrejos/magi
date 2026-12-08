@@ -203,9 +203,6 @@ func TestFindSessionPrefersTheNewestRecordAndRejectsBadIDs(t *testing.T) {
 
 func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	f := newFixture(t)
-	poll := turnEndPoll
-	turnEndPoll = 50 * time.Millisecond
-	t.Cleanup(func() { turnEndPoll = poll })
 	id := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	fake := startProcess(t, exec.Command("sh", "-c", "sleep 30; : claude --resume "+id))
 	pid := strconv.Itoa(fake.pid)
@@ -351,9 +348,15 @@ func TestTheHandoffToolNeedsAConfiguredHostAndTheCallingSession(t *testing.T) {
 	if _, err := f.handoff("nowhere", "", ""); err == nil || !strings.Contains(err.Error(), "server") {
 		t.Errorf("a handoff to an unknown host gave %v", err)
 	}
+	wanted := filepath.Join(f.home, ".magi", "wanted")
+	f.write(wanted, id+".json", `{"to":"laptop"}`)
+	f.write(wanted, id+".refused", `{"to":"laptop"}`)
 	out, err := f.handoff("server", "dev server on :3000", "")
 	if err != nil || !strings.Contains(out, "What goes to server:\n  branch main") {
 		t.Fatalf("handoff: %q, %v", out, err)
+	}
+	if f.read(wanted, id+".json") != "<missing>" || f.read(wanted, id+".refused") != "<missing>" {
+		t.Error("handing off to a host left the request to be taken back, so two moves could run")
 	}
 	path, _ := store.SessionPath("armed", id, ".json")
 	var a armed

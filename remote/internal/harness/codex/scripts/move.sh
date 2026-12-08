@@ -1,9 +1,4 @@
 #!/bin/sh
-codex_daemon() {
-  codex_args=$(args_of "$1")
-  case $codex_args in *--managed-daemon*) ;; *) return 1 ;; esac
-  case $codex_args in *' app-server '*) ;; *) return 1 ;; esac
-}
 codex_resuming() {
   processes | codex_id=" resume $1" awk '{
     program = $2

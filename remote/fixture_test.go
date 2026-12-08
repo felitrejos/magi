@@ -349,6 +349,19 @@ const (
 	codexNextTurn     = `{"timestamp":"2026-12-06T22:42:30.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}` + "\n"
 )
 
+func (f *fixture) codexQuits(home, id string) {
+	f.t.Helper()
+	daemons := filepath.Join(home, ".codex", "fake-daemons")
+	pid, err := strconv.Atoi(f.read(daemons, id))
+	if err != nil {
+		f.t.Fatalf("no daemon holds thread %s: %v", id, err)
+	}
+	syscall.Kill(pid, syscall.SIGTERM)
+	if !eventually(10*time.Second, func() bool { return f.read(daemons, id) == "<missing>" }) {
+		f.t.Fatalf("Codex's daemon didn't let go of thread %s", id)
+	}
+}
+
 func (f *fixture) codexTurnEnded(rollout string) {
 	f.codexAppends(rollout, codexTurnComplete)
 }
@@ -549,26 +562,37 @@ func (f *fixture) endRex() {
 	}
 }
 
-func (f *fixture) awaitRetirers() {
-	self, _ := os.Executable()
-	moves := filepath.Join(f.home, ".magi", "moves") + "/"
-	detached := func() []int {
-		var pids []int
-		if cmdlines, _ := filepath.Glob("/proc/[0-9]*/cmdline"); len(cmdlines) > 0 {
-			for _, path := range cmdlines {
-				if args, err := os.ReadFile(path); err == nil && (bytes.Contains(args, []byte(moves)) || bytes.HasPrefix(args, []byte(self+"\x00handoff\x00"))) {
-					pid, _ := strconv.Atoi(filepath.Base(filepath.Dir(path)))
-					pids = append(pids, pid)
-				}
+func processesMatching(match func(args string) bool) []int {
+	var pids []int
+	if cmdlines, _ := filepath.Glob("/proc/[0-9]*/cmdline"); len(cmdlines) > 0 {
+		for _, path := range cmdlines {
+			if args, err := os.ReadFile(path); err == nil && match(strings.ReplaceAll(string(args), "\x00", " ")) {
+				pid, _ := strconv.Atoi(filepath.Base(filepath.Dir(path)))
+				pids = append(pids, pid)
 			}
-			return pids
-		}
-		out, _ := exec.Command("pgrep", "-f", regexp.QuoteMeta(moves)+"|^"+regexp.QuoteMeta(self)+" handoff ").Output()
-		for _, field := range strings.Fields(string(out)) {
-			pid, _ := strconv.Atoi(field)
-			pids = append(pids, pid)
 		}
 		return pids
+	}
+	out, _ := exec.Command("ps", "-axo", "pid=,args=").Output()
+	for line := range strings.Lines(string(out)) {
+		pid, args, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if match(strings.TrimSpace(args)) {
+			n, _ := strconv.Atoi(pid)
+			pids = append(pids, n)
+		}
+	}
+	return pids
+}
+
+func handoffWaiters(id string) []int {
+	self, _ := os.Executable()
+	return processesMatching(func(args string) bool { return strings.HasPrefix(args, self+" handoff "+id) })
+}
+
+func (f *fixture) awaitRetirers() {
+	moves := filepath.Join(f.home, ".magi", "moves") + "/"
+	detached := func() []int {
+		return append(processesMatching(func(args string) bool { return strings.Contains(args, moves) }), handoffWaiters("")...)
 	}
 	if eventually(10*time.Second, func() bool { return len(detached()) == 0 }) {
 		return
@@ -711,7 +735,7 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
-	retireDelay, handoffEvery = 0, 50*time.Millisecond
+	retireDelay, turnEndPoll = 0, 50*time.Millisecond
 	forwardSubscribing, forwardRecheck = 200*time.Millisecond, 300*time.Millisecond
 	if os.Getenv("MAGI_TEST_EVENTS_ONLY") != "" {
 		forwardSubscribing, forwardRecheck = time.Hour, time.Hour

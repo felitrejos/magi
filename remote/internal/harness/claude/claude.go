@@ -23,7 +23,9 @@ import (
 
 var (
 	// TranscriptFunctions defines newest_transcript, which prints the
-	// newest transcript of the session id it is given.
+	// newest transcript of the session id it is given, and claude_holders,
+	// which prints the process of a session given its id and that pid if
+	// the process still runs. The functions need [sh.ProcScript].
 	//
 	//go:embed scripts/transcripts.sh
 	TranscriptFunctions string

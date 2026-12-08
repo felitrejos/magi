@@ -25,11 +25,13 @@ var (
 	// ThreadFunctions defines codex_watch, which a loop calls with its tick
 	// count to keep $codex up to date: one "codex " line for each running
 	// thread, for [Harness.Decode] to read. It finds running threads every
-	// 15 ticks and reads only what changed in between.
+	// 15 ticks and reads only what changed in between. It also defines
+	// codex_holders, which prints the processes that hold the thread it is
+	// given. The functions need [sh.ProcScript].
 	//
 	//go:embed scripts/threads.sh
 	ThreadFunctions string
-	script          = ThreadFunctions + `case $1 in
+	script          = sh.ProcScript + ThreadFunctions + `case $1 in
 live) codex_live ;;
 find) codex_one "$2" ;;
 esac`
@@ -83,6 +85,8 @@ type thread struct {
 	Status       string `json:"status"`
 	Interrupted  bool   `json:"interrupted"`
 	At           string `json:"at"`
+	TurnAt       string `json:"turnAt"`
+	Holder       string `json:"holder"`
 	Name         string `json:"name"`
 	Originator   string `json:"originator"`
 	Source       string `json:"source"`
@@ -94,10 +98,19 @@ type thread struct {
 
 func (t thread) session() harness.Session {
 	s := harness.Session{Harness: name, ID: t.ID, Name: t.Name, Cwd: t.Cwd, Status: t.Status, Interrupted: t.Interrupted, Refusal: t.refusal()}
-	if at, err := time.Parse(time.RFC3339Nano, t.At); err == nil {
-		s.StatusAt = at.UnixMilli()
+	s.StatusAt, s.TurnAt = unixMilli(t.At), unixMilli(t.TurnAt)
+	if t.Holder == "app" {
+		s.HostSession = t.ID
 	}
 	return s
+}
+
+func unixMilli(timestamp string) int64 {
+	at, err := time.Parse(time.RFC3339Nano, timestamp)
+	if err != nil {
+		return 0
+	}
+	return at.UnixMilli()
 }
 
 func (t thread) refusal() string {
@@ -108,6 +121,10 @@ func (t thread) refusal() string {
 		return "Codex started it itself"
 	case !t.terminal():
 		return "it isn't a terminal Codex session"
+	case t.Holder == "app":
+		return "the ChatGPT app has it open; quit the app to move it"
+	case t.Holder == "process":
+		return "it runs in a Codex process of its own; quit it there first"
 	case t.Forked:
 		return "it continues another session's history, as a fork or a rewind does"
 	case t.Files > 1:
@@ -154,7 +171,7 @@ func (h Harness) Find(m sh.Machine, id string) (harness.Found, error) {
 	if err != nil {
 		return f, err
 	}
-	f.History, f.Cwd, f.Name = rollout, s.Cwd, s.Name
+	f.History, f.Cwd, f.Name, f.Recorded = rollout, s.Cwd, s.Name, s
 	if held {
 		f.Live = &s
 	}

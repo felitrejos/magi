@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -22,6 +24,23 @@ const (
 	running = "01a24d85-2721-7c92-886e-359cffbaaa49"
 	stopped = "01a24d88-085a-7050-9d3b-bf7041e3b52a"
 )
+
+func TestMain(m *testing.M) {
+	if lock := os.Getenv("MAGI_TEST_HOLDS"); lock != "" {
+		file, err := os.Open(lock)
+		if err == nil {
+			err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println("held")
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
 
 func home(t *testing.T) string {
 	t.Helper()
@@ -75,15 +94,29 @@ func rollout(t *testing.T, dir, id string, lines ...string) string {
 
 func hold(t *testing.T, dir, id string) {
 	t.Helper()
-	path := filepath.Join(dir, "thread-writer-locks", id+".lock")
-	write(t, path, "")
-	file, err := os.Open(path)
+	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { file.Close() })
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	holdFrom(t, self, dir, id, "app-server", "--listen", "unix://", "--managed-daemon")
+}
+
+func holdFrom(t *testing.T, program, dir, id string, args ...string) {
+	t.Helper()
+	path := filepath.Join(dir, "thread-writer-locks", id+".lock")
+	write(t, path, "")
+	cmd := exec.Command(program, args...)
+	cmd.Env = append(os.Environ(), "MAGI_TEST_HOLDS="+path)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
 		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	if line, err := bufio.NewReader(out).ReadString('\n'); line != "held\n" {
+		t.Fatalf("%s didn't hold thread %s: %q, %v", program, id, line, err)
 	}
 }
 
@@ -107,7 +140,8 @@ func TestLiveListsOnlyHeldThreadsWithTheirLatestFolderAndState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := harness.Session{Harness: "codex", ID: running, Name: `Fix the "cart"`, Cwd: "/Users/sam/code/shop", Status: "busy", StatusAt: time.Date(2026, 12, 6, 22, 42, 10, 500e6, time.UTC).UnixMilli()}
+	turn := time.Date(2026, 12, 6, 22, 42, 10, 500e6, time.UTC).UnixMilli()
+	want := harness.Session{Harness: "codex", ID: running, Name: `Fix the "cart"`, Cwd: "/Users/sam/code/shop", Status: "busy", StatusAt: turn, TurnAt: turn}
 	if len(sessions) != 1 || sessions[0] != want {
 		t.Fatalf("Live listed %+v, want only %+v", sessions, want)
 	}
@@ -177,7 +211,7 @@ func TestTheWatcherReadsOnlyWhatEachThreadAppended(t *testing.T) {
 	index := filepath.Join(dir, "session_index.jsonl")
 	write(t, index, "")
 	cut := strings.Index(later, "_msg")
-	out, err := sh.Run(local(t), ThreadFunctions+`
+	out, err := sh.Run(local(t), sh.ProcScript+ThreadFunctions+`
 for tick in 0 1 2 3 4 5; do
   codex_watch $tick
   printf '%s--\n' "$codex"
@@ -200,17 +234,17 @@ done`, path, complete, index, `{"id":"`+running+`","thread_name":"Cart","updated
 			if err != nil {
 				t.Fatalf("unreadable line %q: %v", line, err)
 			}
-			states = append(states, s.ID[:8]+" "+s.Status+" "+s.Name)
+			states = append(states, s.ID[:8]+" "+s.Status+" "+time.UnixMilli(s.TurnAt).UTC().Format("15:04:05")+" "+s.Name)
 		}
 		got = append(got, strings.Join(states, ", "))
 	}
 	want := []string{
-		"01a24d85 busy , 01a24d90 busy ",
-		"01a24d85 idle , 01a24d90 busy ",
-		"01a24d85 idle , 01a24d90 busy ",
-		"01a24d85 busy , 01a24d90 busy ",
-		"01a24d85 busy Cart, 01a24d90 busy ",
-		"01a24d90 busy ",
+		"01a24d85 busy 22:41:44 , 01a24d90 busy 22:41:44 ",
+		"01a24d85 idle 22:41:44 , 01a24d90 busy 22:41:44 ",
+		"01a24d85 idle 22:41:44 , 01a24d90 busy 22:41:44 ",
+		"01a24d85 busy 22:42:10 , 01a24d90 busy 22:41:44 ",
+		"01a24d85 busy 22:42:10 Cart, 01a24d90 busy 22:41:44 ",
+		"01a24d90 busy 22:41:44 ",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("over six ticks the watcher read\n%q, want\n%q", got, want)
@@ -227,11 +261,60 @@ func TestFindGivesTheRolloutAndTheRunningThread(t *testing.T) {
 	if err != nil || f.Harness != "codex" || f.History != path || f.Live == nil || f.Cwd != `/Users/sam/code/shop "v2"` {
 		t.Fatalf("Find gave %+v, %v", f, err)
 	}
-	if f, err := H.Find(local(t), stopped); err != nil || f.Live != nil {
+	if f, err := H.Find(local(t), stopped); err != nil || f.Live != nil || f.Recorded.Status != "idle" || f.Recorded.TurnAt != time.Date(2026, 12, 6, 22, 41, 44, 119e6, time.UTC).UnixMilli() {
 		t.Fatalf("Find of a thread nothing holds gave %+v, %v", f, err)
 	}
 	if _, err := H.Find(local(t), "01a24d99-0000-7000-8000-000000000000"); !errors.Is(err, harness.ErrNoSession) {
 		t.Fatalf("Find of a missing thread gave %v", err)
+	}
+}
+
+func TestAThreadHeldOutsideCodexsDaemonSaysWhereItIsOpen(t *testing.T) {
+	dir := home(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		daemon = running
+		own    = "01a24d92-1111-7222-8333-444444444444"
+		app    = "01a24d93-1111-7222-8333-444444444444"
+	)
+	want := map[string][2]string{
+		daemon: {"", ""},
+		own:    {"it runs in a Codex process of its own; quit it there first", ""},
+	}
+	for _, id := range []string{daemon, own, app} {
+		rollout(t, dir, id, started, context1, complete)
+	}
+	hold(t, dir, daemon)
+	holdFrom(t, self, dir, own, "resume", own)
+	if runtime.GOOS == "darwin" {
+		bundle := filepath.Join(t.TempDir(), "ChatGPT.app")
+		write(t, filepath.Join(bundle, "Contents", "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.openai.codex</string></dict></plist>`)
+		program := filepath.Join(bundle, "Contents", "Resources", "codex-cli", "bin", "codex")
+		if err := os.MkdirAll(filepath.Dir(program), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(self, program); err != nil {
+			t.Fatal(err)
+		}
+		holdFrom(t, program, dir, app, "app-server")
+		want[app] = [2]string{"the ChatGPT app has it open; quit the app to move it", app}
+	}
+	live, err := H.Live(local(t))
+	if err != nil || len(live) != len(want) {
+		t.Fatalf("Live gave %+v, %v", live, err)
+	}
+	for _, s := range live {
+		if got := [2]string{s.Refusal, s.HostSession}; got != want[s.ID] {
+			t.Errorf("Live: thread %s has refusal and host %q, want %q", s.ID, got, want[s.ID])
+		}
+		f, err := H.Find(local(t), s.ID)
+		if err != nil || f.Live == nil || f.Live.Refusal != s.Refusal || f.Live.HostSession != s.HostSession {
+			t.Errorf("Find of thread %s gave %+v, %v, want what Live gave", s.ID, f.Live, err)
+		}
 	}
 }
 

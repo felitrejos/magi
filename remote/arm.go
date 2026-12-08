@@ -60,7 +60,7 @@ func arm(agent harness.Client, self harness.Session, hostName, note, digest stri
 	if back {
 		w := wanted{To: to, PID: self.PID, Harness: self.Harness, Note: note, Digest: digest}
 		if !agent.StopHook() {
-			w.Since = self.StatusAt
+			w.Since = self.TurnAt
 		}
 		err = writeWanted(self.ID, w)
 		fmt.Fprintf(out, "Asked %s to take this session back: it moves there as soon as this turn ends. End the turn now.\n", to)
@@ -76,19 +76,19 @@ func arm(agent harness.Client, self harness.Session, hostName, note, digest stri
 }
 
 func forgetOtherWays(sessionID string, back bool) error {
-	other := [2]string{"wanted", ".json"}
+	other := "wanted"
 	if back {
-		other = [2]string{"armed", ".json"}
+		other = "armed"
 	}
-	var errs []error
-	for _, stale := range [][2]string{{"wanted", ".refused"}, other} {
-		path, err := store.SessionPath(stale[0], sessionID, stale[1])
-		if err == nil {
-			err = ignoreMissing(os.Remove(path))
-		}
-		errs = append(errs, err)
+	return errors.Join(removeRecord("wanted", sessionID, ".refused"), removeRecord(other, sessionID, ".json"))
+}
+
+func removeRecord(dir, sessionID, ext string) error {
+	path, err := store.SessionPath(dir, sessionID, ext)
+	if err != nil {
+		return err
 	}
-	return errors.Join(errs...)
+	return ignoreMissing(os.Remove(path))
 }
 
 func armHere(agent harness.Client, self harness.Session, a armed) error {
@@ -99,7 +99,7 @@ func armHere(agent harness.Client, self harness.Session, a armed) error {
 		}
 		return store.WriteJSON(path, a)
 	}
-	a.Since, a.Nonce = self.StatusAt, rand.Text()
+	a.Since, a.Nonce = self.TurnAt, rand.Text()
 	h, err := newArmedHandoff(self.ID, a.Nonce)
 	if err != nil {
 		return err
@@ -107,13 +107,11 @@ func armHere(agent harness.Client, self harness.Session, a armed) error {
 	if err := h.edit(func() error { return store.WriteJSON(h.path, a) }); err != nil {
 		return err
 	}
-	if _, err := detach("handoff", self.ID, a.Nonce, handoffEvery.String()); err != nil {
+	if _, err := detach("handoff", self.ID, a.Nonce, turnEndPoll.String()); err != nil {
 		return errors.Join(err, h.settle())
 	}
 	return nil
 }
-
-var handoffEvery = 2 * time.Second
 
 var (
 	errNotArmed    = errors.New("the handoff isn't armed any more")
@@ -121,18 +119,18 @@ var (
 	errNewTurn     = errors.New("a new turn started before magi could move it")
 )
 
-func turnEnded(s *harness.Session, since int64) (bool, error) {
-	switch {
-	case s == nil:
-		return true, nil
-	case s.Interrupted:
-		return false, errInterrupted
-	case s.Status == "idle":
-		return true, nil
-	case s.StatusAt != since:
-		return false, errNewTurn
+func turnEnded(f harness.Found, since int64) (bool, error) {
+	s := f.Recorded
+	if f.Live != nil {
+		s = *f.Live
 	}
-	return false, nil
+	switch {
+	case s.TurnAt != since:
+		return false, errNewTurn
+	case s.Interrupted || f.Live == nil && s.Status == "busy":
+		return false, errInterrupted
+	}
+	return f.Live == nil || s.Status == "idle", nil
 }
 
 func droppedTurn(err error) bool {
@@ -193,7 +191,7 @@ func (h armedHandoff) finish(a armed, err error) error {
 	var logged error
 	if err != nil {
 		note := fmt.Sprintf("magi didn't hand session %s off to %s: %v", store.ShortID(h.id), cmp.Or(a.Host, "the machine it was armed for"), err)
-		logged = appendLog(logEntry{Time: time.Now(), Kind: "handoff", Session: h.id, To: a.Host, Note: flatten(note)})
+		logged = appendLog(logEntry{Time: time.Now(), Kind: "failed", Session: h.id, To: a.Host, Note: flatten(note)})
 	}
 	return errors.Join(logged, h.settle())
 }
@@ -249,7 +247,7 @@ func (h armedHandoff) awaitTurnEnd(local *sh.Local, every time.Duration, deadlin
 		if err != nil {
 			continue
 		}
-		if ended, err := turnEnded(f.Live, a.Since); ended || err != nil {
+		if ended, err := turnEnded(f, a.Since); ended || err != nil {
 			return a, err
 		}
 		if late {

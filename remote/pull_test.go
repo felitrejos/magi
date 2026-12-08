@@ -13,7 +13,6 @@ import (
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
-	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -147,9 +146,6 @@ func TestAPullWithoutLocalRootsSaysSoBeforeLookingOnTheServer(t *testing.T) {
 
 func TestATakenBackSessionGetsTheNoteItsLastTurnLeft(t *testing.T) {
 	f := newFixture(t)
-	poll := turnEndPoll
-	turnEndPoll = 50 * time.Millisecond
-	t.Cleanup(func() { turnEndPoll = poll })
 	id := "0f0f0f0f-1111-2222-3333-999999999990"
 	f.sessionToTakeBack("#!/bin/sh\n"+fakeAgents+"printf '%s\\n' \"$@\" > \"$HOME/claude-args\"\n"+fakeStart+"exec sleep 60\n", id)
 	server, pid := filepath.Join(f.home, "server"), running(t, "claude-session").pid
@@ -332,8 +328,6 @@ func TestACodexThreadAsksToBeTakenBackInsteadOfAnEarlierHandoff(t *testing.T) {
 	rollout := f.codexThread(server, id, f.remote, true)
 	f.write(filepath.Join(server, ".magi", "wanted"), id+".refused", `{"to":"`+here+`","pid":0,"harness":"codex"}`)
 	f.write(filepath.Join(server, ".magi", "armed"), id+".json", `{"host":"elsewhere","nonce":"earlier"}`)
-	f.agent = codex.H
-	f.meta = map[string]any{"threadId": id}
 	if out := f.codexHandsOff(id, here, ""); !strings.HasPrefix(out, "Asked "+here) {
 		t.Fatalf("handoff back:\n%s", out)
 	}
@@ -353,5 +347,24 @@ func TestACodexThreadAsksToBeTakenBackInsteadOfAnEarlierHandoff(t *testing.T) {
 	}
 	if f.read(wanted, id+".json") != "<missing>" || f.codexCalls(server) != "" {
 		t.Errorf("the request is still there (%s) or magi acted on the thread on the server:\n%s", f.read(wanted, id+".json"), f.codexCalls(server))
+	}
+}
+
+func TestSettlingARequestToBeTakenBackLeavesANewerOneAlone(t *testing.T) {
+	f := newFixture(t)
+	wanted := filepath.Join(f.home, ".magi", "wanted")
+	id := "01a24d85-2721-7c92-886e-359cffbaaa5a"
+	f.write(wanted, id+".json", `{"to":"laptop","harness":"codex","since":1765061010000}`)
+	if err := settleRequest(f.machine(), id, 1765061000000, false); err != nil {
+		t.Fatal(err)
+	}
+	if f.read(wanted, id+".json") == "<missing>" {
+		t.Fatal("settling a request for an earlier turn removed the newer one")
+	}
+	if err := settleRequest(f.machine(), id, 1765061010000, true); err != nil {
+		t.Fatal(err)
+	}
+	if f.read(wanted, id+".json") != "<missing>" || f.read(wanted, id+".refused") == "<missing>" {
+		t.Error("the request wasn't set aside as refused")
 	}
 }

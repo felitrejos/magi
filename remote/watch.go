@@ -921,13 +921,14 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 	progress := func(step string) {
 		logger.Printf("%s: taking session %s back: %s", name, store.ShortID(id), step)
 	}
-	res, err := pullHere(Move{HostName: name, Session: harness.Found{ID: id}, Progress: progress})
+	w, err := readWanted(remote, id)
+	if err != nil {
+		logger.Printf("%s: taking session %s back failed: %s", name, store.ShortID(id), flatten(err.Error()))
+		return
+	}
+	res, err := pullHere(Move{HostName: name, Session: harness.Found{ID: id}, Since: w.Since, Progress: progress})
 	if _, asks := errors.AsType[needsYes](err); err == nil || asks || droppedTurn(err) {
-		request := `rm -f "$HOME/.magi/wanted/$1.json"`
-		if asks {
-			request = `mv -f "$HOME/.magi/wanted/$1.json" "$HOME/.magi/wanted/$1.refused"`
-		}
-		if _, err := sh.Run(remote, request, id); err != nil {
+		if err := settleRequest(remote, id, w.Since, asks); err != nil {
 			logger.Printf("%s: settling the request for session %s failed: %v", name, store.ShortID(id), err)
 		}
 	}
@@ -936,6 +937,15 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 		return
 	}
 	logger.Print(flatten(res.Report()))
+}
+
+func settleRequest(remote sh.Machine, id string, since int64, refused bool) error {
+	settle := `rm -f "$f"`
+	if refused {
+		settle = `mv -f "$f" "$HOME/.magi/wanted/$1.refused"`
+	}
+	_, err := sh.Run(remote, `f="$HOME/.magi/wanted/$1.json"; if [ "$2" = 0 ] || grep -qE "\"since\":$2[,}]" "$f" 2>/dev/null; then `+settle+`; fi`, id, strconv.FormatInt(since, 10))
+	return err
 }
 
 func endArchived(name string, m sh.Machine, s harness.Session, logger *log.Logger) {

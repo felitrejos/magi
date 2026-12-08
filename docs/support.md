@@ -143,10 +143,11 @@ network, and before the lists. It hasn't been measured since.
   either machine's patterns match.
 - magi moves a Codex thread a person started in Codex's terminal UI and
   kept in one rollout file. It refuses a fork, a rewind, a compressed
-  history, a thread from `codex exec`, an editor or the Codex app, and
-  one Codex started itself, such as a subagent. A thread that runs in a
-  process of its own, such as the `codex --no-daemon` tab
-  `session_elsewhere` opens, moves only once it's quit there.
+  history, a thread from `codex exec`, an editor or the ChatGPT app,
+  and one Codex started itself, such as a subagent. A thread the ChatGPT
+  app has open, or one that runs in a process of its own, such as the
+  `codex --no-daemon` tab `session_elsewhere` opens, moves only once
+  it's quit there.
 - A Codex thread hands itself off when the turn that armed the handoff
   ends. magi adds no hooks to Codex, so it waits for that turn itself,
   checking every 2 seconds. If you interrupt that turn, or start another
@@ -257,7 +258,8 @@ the same, and breaking one needs the major version after it.
 
 - What you ask for. "Hand this off to" and "hand this back" move the
   session you are in, a failed move leaves it running where it was, and
-  the copy it left refuses new messages. The agent still asks first, and a `.magi.toml` runs nothing until you approve it.
+  the copy it left refuses new messages. The agent still asks first,
+  and a `.magi.toml` runs nothing until you approve it.
 - The tools' names and existing inputs. A delegated Claude or Codex
   keeps getting only `machines`, `sessions`, `diff` and `task_status`.
 - `magi install codex`, and the `magi mcp --harness codex` entry it
@@ -279,7 +281,8 @@ the same, and breaking one needs the major version after it.
   is that agent's name to show. `measured` is false for a session with
   no process of its own, such as a Codex thread, whose `cpu` and
   `memoryMB` are then 0.
-- The lines of `~/.magi/handoffs.jsonl`, which can gain new fields.
+- The lines of `~/.magi/handoffs.jsonl`, which can gain new fields and
+  new kinds, such as `failed` for a handoff that didn't happen.
 
 Anything else can change in any release. That includes message wording,
 time budgets, the magi program's own arguments, the menu bar app's look

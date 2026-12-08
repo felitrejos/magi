@@ -28,11 +28,11 @@ func stopAtTurnEnd(mover harness.Mover, r sh.Machine, s harness.Found, since int
 			if err != nil {
 				return false, err
 			}
+			if _, err := turnEnded(f, since); err != nil {
+				return false, err
+			}
 			if s.Live = f.Live; s.Live == nil {
 				return false, nil
-			}
-			if _, err := turnEnded(s.Live, since); err != nil {
-				return false, err
 			}
 		}
 		stopped, err := mover.StopIfIdle(r, *s.Live)
