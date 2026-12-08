@@ -5,10 +5,6 @@ import _ "embed"
 var (
 	//go:embed scripts/transfer.sh
 	transferScript string
-	//go:embed scripts/launcher.sh
-	launcherScript string
-	//go:embed scripts/install.sh
-	installScript string
 	// ProcScript defines the shell functions that look at processes on
 	// any machine: started, alive, same, args_of, env_of, pgid_of,
 	// children_of, stdin_of, resumers, processes and end. resumers prints

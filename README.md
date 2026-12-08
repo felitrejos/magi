@@ -85,18 +85,18 @@ bar app.
 
 ### Codex
 
-Run this on the machine you'll use Codex on, with `VERSION` set to a
-magi release newer than 2.0.0. Then start a new Codex session and say
-**"set up magi with my homelab"**.
+Codex support comes with the first magi release after 2.0.0. Run these
+on your laptop.
 
 ```sh
-curl -fsSL "https://raw.githubusercontent.com/felitrejos/magi/v$VERSION/plugin/bin/magi" | MAGI_VERSION=$VERSION sh -s -- install codex
+codex plugin marketplace add felitrejos/magi
+codex plugin add magi@magi
 ```
 
-That downloads magi's binary to `~/.magi/bin`, adds magi to Codex's
-MCP servers and its handoff skill to `~/.agents/skills`.
-Setup does the same on each machine it sets up that has Codex, this
-one included.
+If you use both agents on your laptop, install the plugin in each.
+Then start a new Codex session and say **"set up magi with my
+homelab"**. Codex says what it will install and waits for your yes. On
+a Mac, setup also installs the menu bar app.
 
 ### Each machine
 

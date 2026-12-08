@@ -50,12 +50,10 @@ func main() {
 		if r, err = waitTask(args[2], waitEvery); err == nil {
 			fmt.Print(describeReport(r))
 		}
-	case len(args) == 2 && args[0] == "install":
-		err = installHere(args[1], os.Stdout)
 	case len(args) == 1 && args[0] == "version":
 		fmt.Println("magi", version)
 	default:
-		fmt.Fprintln(os.Stderr, "magi runs inside Claude Code and Codex; ask your agent for what you need. To set magi up in Codex on this machine, run magi install codex")
+		fmt.Fprintln(os.Stderr, "magi runs inside Claude Code and Codex; ask your agent for what you need.")
 		os.Exit(2)
 	}
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -11,8 +12,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/felitrejos/magi/remote/internal/harness/codex"
 )
 
 const fakeClaudeToSetUp = "#!/bin/sh\n" + fakeAgents + `case "$1 $2" in
@@ -345,7 +344,7 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(server, "code"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if text, failed := f.call("setup_machine", nil); failed || !strings.Contains(text, "Set up Rex's skill and hook for Codex on this machine") || !strings.Contains(text, "Registered magi as an MCP server in Codex's config on "+f.machine().Name()) || strings.Contains(text, "Claude Code") {
+	if text, failed := f.call("setup_machine", nil); failed || !strings.Contains(text, "Set up Rex's skill and hook for Codex on this machine") || strings.Contains(text, "Claude Code") {
 		t.Errorf("setting up only this machine, with only Codex:\n%s", text)
 	}
 	text, failed := f.call("setup_machine", map[string]any{"host": "server", "local_roots": []string{"~/laptop"}})
@@ -358,8 +357,8 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "Claude Code") || strings.Contains(text, "plugin") {
-		t.Errorf("setting up a machine with only Codex mentions Claude Code or its plugin:\n%s", text)
+	if strings.Contains(text, "Claude Code") {
+		t.Errorf("setting up a machine with only Codex mentions Claude Code:\n%s", text)
 	}
 	if h, err := loadHost("server"); err != nil || h.Claude != "" || path.Base(h.Codex) != "codex" {
 		t.Errorf("host = %+v, %v", h, err)
@@ -367,21 +366,13 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 	if f.read(server, "rex-skill") != "codex\n" {
 		t.Errorf("Rex's skill on the server was set up for %q, want Codex", f.read(server, "rex-skill"))
 	}
-	skill, err := os.ReadFile(filepath.Join("..", "plugin", "skills", "handoff", "SKILL.md"))
-	if err != nil {
-		t.Fatal(err)
+	if calls := f.read(server, "codex-calls"); calls != "plugin marketplace add felitrejos/magi\nplugin add magi@magi\n" {
+		t.Errorf("codex ran on the server with %q", calls)
 	}
-	skills := func(home string) string { return filepath.Join(home, ".agents", "skills", "magi-handoff") }
-	for _, home := range []string{f.home, server} {
-		if got := f.read(skills(home), "SKILL.md"); got != string(skill) {
-			t.Errorf("the handoff skill for Codex in %s is %q", home, got)
-		}
-		entry := f.read(home, "codex-mcp.json")
-		if !strings.Contains(entry, `"command":"`+home+`/.magi/bin/magi","args":["mcp","--harness","codex"],"env_vars":["SSH_AUTH_SOCK",`) || !strings.Contains(entry, `"tool_timeout_sec":900.0`) {
-			t.Errorf("magi's entry in Codex's config in %s: %s", home, entry)
-		}
+	if _, err := os.Stat(filepath.Join(f.home, "codex-calls")); !os.IsNotExist(err) {
+		t.Errorf("setup changed Codex's plugins on this machine, where the user installs magi's plugin: %v", err)
 	}
-	for _, want := range []string{"Registered magi as an MCP server in Codex's config on fakehost", "✓ Codex on server runs magi dev through its config", "✓ Codex on this machine runs magi dev through its config"} {
+	for _, want := range []string{"Installed the magi plugin in Codex on fakehost", "✓ Codex on server runs magi 9.9.9 through its plugin"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
@@ -392,30 +383,33 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 		t.Errorf("setup_machine with a Codex magi wasn't tested with:\n%s", text)
 	}
 	t.Setenv("MAGI_FAKE_CODEX_VERSION", tested)
-	f.write(skills(server), "SKILL.md", "an older skill")
-	host, err := loadHost("server")
-	if err != nil {
-		t.Fatal(err)
+	f.write(filepath.Join(server, ".codex", "plugins", "cache", "magi", "magi", "1.0.0"), "off", "")
+	newer := version
+	version = "1.1.0"
+	t.Setenv("MAGI_FAKE_CODEX_PLUGIN", "1.1.0")
+	if text, _ := f.call("setup_machine", map[string]any{"host": "server"}); !strings.Contains(text, "Updated the magi plugin in Codex on fakehost") || !strings.Contains(text, "Codex on server runs magi 9.9.9 through its plugin, which is turned off there") {
+		t.Errorf("setup_machine with an older plugin the user turned off on the server:\n%s", text)
 	}
-	remote, err := newRemote(context.Background(), host)
-	if err != nil {
-		t.Fatal(err)
+	if calls := f.read(server, "codex-calls"); !strings.HasSuffix(calls, "plugin add magi@magi\nplugin marketplace upgrade magi\n") {
+		t.Errorf("the older plugin on the server wasn't updated through its marketplace alone: %q", calls)
 	}
-	if _, err := codex.H.Check(remote); err == nil || !strings.Contains(err.Error(), "magi's handoff skill for Codex there isn't this magi's") {
-		t.Errorf("checking a stale handoff skill: %v", err)
-	}
+	version = newer
 	f.write(filepath.Join(server, ".codex"), "fake-daemon-version", "9.9.9")
 	if text, failed := f.call("setup_machine", map[string]any{"host": "server"}); failed || !strings.Contains(text, "Codex's background server 9.9.9 on server isn't a version magi was tested with") || !strings.Contains(text, "No check failed, so magi is ready to send work to server.") {
 		t.Errorf("setup_machine where Codex's background server is a version magi wasn't tested with:\n%s", text)
 	}
-	if text, failed := f.call("uninstall", nil); failed || !strings.Contains(text, "Removed magi from Codex's MCP servers.") || strings.Contains(text, "/plugin") {
+	for _, args := range [][]string{{"plugin", "marketplace", "add", "felitrejos/magi"}, {"plugin", "add", "magi@magi"}} {
+		if out, err := exec.Command(filepath.Join(f.home, "bin", "codex"), args...).CombinedOutput(); err != nil {
+			t.Fatalf("installing the plugin here: %v\n%s", err, out)
+		}
+	}
+	if text, failed := f.call("uninstall", nil); failed || !strings.Contains(text, "Removed the magi plugin and its marketplace from Codex.") || strings.Contains(text, "/plugin") {
 		t.Errorf("uninstall:\n%s", text)
 	}
-	if _, err := os.Stat(filepath.Join(f.home, "codex-mcp.json")); !os.IsNotExist(err) {
-		t.Errorf("uninstall left magi in Codex's config here: %v", err)
-	}
-	if _, err := os.Stat(skills(f.home)); !os.IsNotExist(err) {
-		t.Errorf("uninstall left magi's handoff skill for Codex here: %v", err)
+	for _, left := range []string{filepath.Join("plugins", "cache", "magi", "magi"), "fake-marketplace"} {
+		if _, err := os.Stat(filepath.Join(f.home, ".codex", left)); !os.IsNotExist(err) {
+			t.Errorf("uninstall left %s in Codex here: %v", left, err)
+		}
 	}
 
 	if err := os.Remove(filepath.Join(f.home, "bin", "codex")); err != nil {
@@ -423,26 +417,5 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 	}
 	if text, _ := f.call("setup_machine", map[string]any{"host": "server"}); !strings.Contains(text, "Neither Claude Code nor Codex is installed on server.") {
 		t.Errorf("setting up a machine whose agent was uninstalled:\n%s", text)
-	}
-}
-
-func TestMagiInstallCodexSetsMagiUpInCodexHere(t *testing.T) {
-	f := newFixture(t)
-	var out strings.Builder
-	if err := installHere("codex", &out); err != nil || !strings.Contains(out.String(), "Registered magi as an MCP server in Codex's config") || !strings.Contains(f.read(f.home, "codex-mcp.json"), `"args":["mcp","--harness","codex"]`) {
-		t.Fatalf("install codex: %v\n%s", err, out.String())
-	}
-	out.Reset()
-	if err := installHere("codex", &out); err != nil || out.String() != "magi is already set up in Codex on this machine.\n" {
-		t.Errorf("install codex again: %v\n%s", err, out.String())
-	}
-	if err := installHere("claude", &out); err == nil || !strings.Contains(err.Error(), "gets magi from the plugin") {
-		t.Errorf("install claude: %v", err)
-	}
-	if err := os.Remove(filepath.Join(f.home, "bin", "codex")); err != nil {
-		t.Fatal(err)
-	}
-	if err := installHere("codex", &out); err == nil || !strings.Contains(err.Error(), "Codex isn't installed on this machine") {
-		t.Errorf("without Codex: %v", err)
 	}
 }

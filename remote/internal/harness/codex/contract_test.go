@@ -153,34 +153,46 @@ func TestContractCodexReportsNoDaemonWhereNoneRuns(t *testing.T) {
 	}
 }
 
-func TestContractCodexListsMagisHandoffSkill(t *testing.T) {
+func TestContractCodexLoadsMagisPluginWithItsSkillAndNoHooks(t *testing.T) {
 	m, dir := contractHome(t)
-	if _, err := installSkill(m); err != nil {
+	repo, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
 		t.Fatal(err)
 	}
-	var listed struct {
+	if out, err := exec.Command("codex", "plugin", "marketplace", "add", repo).CombinedOutput(); err != nil {
+		t.Fatalf("adding this checkout as Codex's magi marketplace: %v\n%s", err, out)
+	}
+	if _, err := H.Install(m, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	var skills, hooks struct {
 		Data []struct {
 			Skills []struct {
 				Name        string `json:"name"`
 				Description string `json:"description"`
-				Path        string `json:"path"`
-				Scope       string `json:"scope"`
 			} `json:"skills"`
+			Hooks  []json.RawMessage `json:"hooks"`
 			Errors []json.RawMessage `json:"errors"`
 		} `json:"data"`
 	}
 	if err := withAppServer(m, func(rpc *appServer) error {
-		return rpc.call("skills/list", map[string]any{"cwds": []string{dir}, "forceReload": true}, &listed)
+		if err := rpc.call("skills/list", map[string]any{"cwds": []string{dir}, "forceReload": true}, &skills); err != nil {
+			return err
+		}
+		return rpc.call("hooks/list", map[string]any{"cwds": []string{dir}}, &hooks)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.Data) != 1 || len(listed.Data[0].Errors) > 0 {
-		t.Fatalf("skills/list = %+v", listed)
+	if len(hooks.Data) != 1 || len(hooks.Data[0].Hooks) > 0 || len(hooks.Data[0].Errors) > 0 {
+		t.Errorf("hooks/list = %+v; Codex must not run the Claude Code plugin's hooks", hooks)
 	}
-	for _, s := range listed.Data[0].Skills {
-		if s.Name == "handoff" && s.Scope == "user" && strings.HasPrefix(s.Description, "Move this running session to another machine") && strings.HasSuffix(s.Path, filepath.Join(".agents", "skills", "magi-handoff", "SKILL.md")) {
+	if len(skills.Data) != 1 || len(skills.Data[0].Errors) > 0 {
+		t.Fatalf("skills/list = %+v", skills)
+	}
+	for _, s := range skills.Data[0].Skills {
+		if s.Name == "magi:handoff" && strings.HasPrefix(s.Description, "Move this running session to another machine") {
 			return
 		}
 	}
-	t.Errorf("Codex doesn't list magi's handoff skill: %+v", listed.Data[0].Skills)
+	t.Errorf("Codex doesn't list magi's handoff skill: %+v", skills.Data[0].Skills)
 }

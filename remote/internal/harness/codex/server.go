@@ -3,11 +3,8 @@ package codex
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"context"
-	_ "embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -21,182 +18,6 @@ import (
 )
 
 var _ harness.Harness = H
-
-// envVars are the variables Codex passes on to magi's MCP server. Codex
-// starts MCP servers with only a few basic variables, and these come from
-// the process that hosts the thread: Codex's daemon for a thread in its
-// TUI, the TUI itself under codex --no-daemon, and codex exec for a
-// delegated task.
-var envVars = []string{
-	"SSH_AUTH_SOCK",
-	"XDG_RUNTIME_DIR",
-	harness.DelegateVar,
-	"CODEX_HOME",
-	"XDG_CONFIG_HOME",
-	"REX_RUNTIME_DIR",
-	"XDG_STATE_HOME",
-	"XDG_DATA_HOME",
-}
-
-// toolTimeout is how long Codex waits for one of magi's tools, in seconds.
-// Codex's default of 300 is shorter than setup_machine can take.
-const toolTimeout = 900
-
-const serverKey = "mcp_servers.magi"
-
-// handoffSkill is magi's handoff skill, the one in the Claude Code plugin.
-// Codex reads a user's skills from ~/.agents/skills, by the name in each
-// SKILL.md, and ignores the frontmatter keys it doesn't know.
-//
-//go:embed handoff.md
-var handoffSkill string
-
-const skillDir = `"$HOME/.agents/skills/magi-handoff"`
-
-func skillCurrent(m sh.Machine) (bool, error) {
-	out, err := sh.Run(m, `if printf '%s' "$1" | cmp -s - `+skillDir+`/SKILL.md; then echo current; fi`, handoffSkill)
-	return strings.TrimSpace(string(out)) == "current", err
-}
-
-func installSkill(m sh.Machine) (string, error) {
-	current, err := skillCurrent(m)
-	if err != nil || current {
-		return "", err
-	}
-	if _, err := sh.Run(m, `dir=`+skillDir+` && mkdir -p "$dir" && printf '%s' "$1" > "$dir/.SKILL.md.$$" && mv -f "$dir/.SKILL.md.$$" "$dir/SKILL.md"`, handoffSkill); err != nil {
-		return "", fmt.Errorf("writing magi's handoff skill for Codex on %s failed: %w", m.Name(), err)
-	}
-	return fmt.Sprintf("Installed magi's handoff skill for Codex on %s in ~/.agents/skills/magi-handoff.\n", m.Name()), nil
-}
-
-type server struct {
-	Enabled   bool `json:"enabled"`
-	Transport struct {
-		Command string            `json:"command"`
-		Args    []string          `json:"args"`
-		EnvVars []json.RawMessage `json:"env_vars"`
-	} `json:"transport"`
-	ToolTimeoutSec float64 `json:"tool_timeout_sec"`
-}
-
-type entry struct {
-	Command        string   `json:"command"`
-	Args           []string `json:"args"`
-	EnvVars        []string `json:"env_vars"`
-	ToolTimeoutSec int      `json:"tool_timeout_sec"`
-}
-
-func wanted(m sh.Machine) entry {
-	return entry{Command: m.Home() + "/.magi/bin/magi", Args: []string{"mcp", "--harness", name}, EnvVars: envVars, ToolTimeoutSec: toolTimeout}
-}
-
-func (s server) is(e entry) bool {
-	names := make([]string, len(s.Transport.EnvVars))
-	for i, v := range s.Transport.EnvVars {
-		if json.Unmarshal(v, &names[i]) != nil {
-			return false
-		}
-	}
-	return s.Transport.Command == e.Command && slices.Equal(s.Transport.Args, e.Args) && slices.Equal(names, e.EnvVars) && s.ToolTimeoutSec == float64(e.ToolTimeoutSec)
-}
-
-func registered(m sh.Machine) (server, bool, error) {
-	out, err := sh.Run(m, `"$1" mcp list --json`, program(m))
-	if err != nil {
-		return server{}, false, err
-	}
-	var servers []json.RawMessage
-	if err := json.Unmarshal(out, &servers); err != nil {
-		return server{}, false, fmt.Errorf("read Codex's MCP servers on %s: %w", m.Name(), err)
-	}
-	for _, raw := range servers {
-		var s struct {
-			Name string `json:"name"`
-		}
-		if err := json.Unmarshal(raw, &s); err != nil {
-			return server{}, false, fmt.Errorf("read Codex's MCP servers on %s: %w", m.Name(), err)
-		}
-		if s.Name != "magi" {
-			continue
-		}
-		var magi server
-		if err := json.Unmarshal(raw, &magi); err != nil {
-			return server{}, false, fmt.Errorf("read magi's entry among Codex's MCP servers on %s: %w", m.Name(), err)
-		}
-		return magi, true, nil
-	}
-	return server{}, false, nil
-}
-
-// Install installs magi's binary at version on m, registers it in Codex's
-// user config as the MCP server magi, unless that entry is there already,
-// and writes magi's handoff skill to ~/.agents/skills/magi-handoff. It
-// never changes whether the entry is turned on.
-func (Harness) Install(m sh.Machine, version string) (string, error) {
-	installed, err := sh.InstallMagi(m, version)
-	if err != nil {
-		return "", err
-	}
-	skill, err := installSkill(m)
-	if err != nil {
-		return "", err
-	}
-	installed += skill
-	want := wanted(m)
-	s, found, err := registered(m)
-	if err != nil {
-		return "", err
-	}
-	if found && s.is(want) {
-		return installed, nil
-	}
-	if err := writeConfig(m, configEdit{KeyPath: serverKey, Value: want, MergeStrategy: "upsert"}); err != nil {
-		return "", err
-	}
-	return installed + fmt.Sprintf("Registered magi as an MCP server in Codex's config on %s; Codex sessions started from now on have its tools.\n", m.Name()), nil
-}
-
-// Check says which magi Codex runs on m through its config, and whether
-// the user turned it off there. It fails when magi's handoff skill there
-// isn't this magi's.
-func (Harness) Check(m sh.Machine) (string, error) {
-	s, found, err := registered(m)
-	switch {
-	case err != nil:
-		return "", err
-	case !found:
-		return "", errors.New("magi isn't among Codex's MCP servers there; call setup_machine again")
-	case !s.is(wanted(m)):
-		return "", errors.New("magi's entry in Codex's config there isn't the one magi writes; call setup_machine again")
-	}
-	if current, err := skillCurrent(m); err != nil || !current {
-		return "", cmp.Or(err, errors.New("magi's handoff skill for Codex there isn't this magi's; call setup_machine again"))
-	}
-	version := sh.MagiVersion(m)
-	if version == "" {
-		return "", errors.New("~/.magi/bin/magi doesn't run there; call setup_machine again")
-	}
-	runs := "magi " + version + " through its config"
-	if !s.Enabled {
-		runs += ", which is turned off there, so Codex sessions don't get its tools until the user turns it on"
-	}
-	return runs, nil
-}
-
-// Uninstall removes magi's handoff skill and magi's entry among Codex's
-// MCP servers on m.
-func (Harness) Uninstall(m sh.Machine) (string, error) {
-	if _, err := sh.Run(m, `rm -rf `+skillDir); err != nil {
-		return "", err
-	}
-	if _, found, err := registered(m); err != nil || !found {
-		return "", err
-	}
-	if _, err := sh.Run(m, `"$1" mcp remove magi >/dev/null`, program(m)); err != nil {
-		return "", err
-	}
-	return "Removed magi from Codex's MCP servers.", nil
-}
 
 // Caller is the thread named in the call's _meta.threadId, which Codex
 // sets on every tool call.
@@ -275,10 +96,6 @@ func (Harness) ShellRunsMagi() bool { return false }
 // StopHook is false: magi installs no hooks in Codex, since Codex runs a
 // hook only after the user trusts it.
 func (Harness) StopHook() bool { return false }
-
-// InstallsHere is true: magi registers itself in Codex's config on every
-// machine, this one included.
-func (Harness) InstallsHere() bool { return true }
 
 // StartNote is "": a Codex session has no link of its own elsewhere.
 func (Harness) StartNote() string { return "" }

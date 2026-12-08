@@ -1,8 +1,8 @@
 # Security
 
-magi is one program, `magi`, that runs on your own machines. The Claude
-Code plugin runs it, Codex runs it as one of its MCP servers, and you ask
-your agent for what you need. It reaches your
+magi is one program, `magi`, that runs on your own machines. Its plugin
+for Claude Code and for Codex runs it, and you ask your agent for what
+you need. It reaches your
 other machines through your own `ssh` and through `rex`, the command of
 Rex, which must be installed on every machine. Its other connections are
 HTTPS downloads from GitHub: the release binary, the tested versions list
@@ -43,14 +43,12 @@ shell script every hook and tool goes through.
 - `MAGI_VERSION` and `MAGI_RELEASE_URL` in the environment change which
   version runs and where it and the menu bar app download from, `file://`
   included.
-- Codex has no plugin, so for Codex the same launcher runs from setup or
-  from `magi install codex`. They keep a magi in `~/.magi/bin` that is
-  the same version or newer, and otherwise download and check the
-  release as above, then point `~/.magi/bin/magi` at it. The launcher
-  itself points `~/.magi/bin/magi` at each version it downloads, so on a
-  machine with both agents, Codex runs the version Claude Code's plugin
-  last downloaded, older or not. Setup never passes `MAGI_RELEASE_URL`
-  to another machine.
+- Codex runs the same launcher from its copy of the plugin, in
+  `$CODEX_HOME/plugins/cache/magi/magi/<version>/bin/magi`, so each
+  plugin runs its own version. The launcher points `~/.magi/bin/magi`
+  at each version it downloads, which is what magi's scripts on that
+  machine run. Setup never passes `MAGI_RELEASE_URL` to another
+  machine.
 
 Release builds come from GitHub Actions, with actions pinned to commit
 hashes, when a `v*` tag is pushed. A release publishes only after the
@@ -72,11 +70,10 @@ test suite passes on macOS, Ubuntu and Alpine.
 - On the other machine it adds the marketplace `felitrejos/magi`, installs
   or updates the plugin with the `claude plugin` commands, and runs the
   launcher once.
-- Where Codex is installed, on the other machine and here, it installs
-  magi's binary as described above, adds magi to Codex's MCP servers, as
-  "magi inside Codex" below describes, and writes magi's handoff skill
-  to `~/.agents/skills/magi-handoff/SKILL.md`. That file is instructions
-  Codex reads, and runs nothing.
+- Where Codex is installed on the other machine, it adds the same
+  marketplace and installs or upgrades the plugin there with the
+  `codex plugin` commands, as "magi inside Codex" below describes, and
+  runs the plugin's launcher once.
 - On both machines it runs `rex skill setup --agent claude` and
   `rex skill setup --agent codex` for each agent there, which changes
   that agent's skills and hooks, so its sessions in Rex come back after
@@ -98,11 +95,11 @@ test suite passes on macOS, Ubuntu and Alpine.
   reads the tab, so it never sees or stores your login.
 
 `uninstall` removes the watcher service here and `~/.magi/bin`, removes
-magi from Codex's MCP servers here with `codex mcp remove magi` and its
-handoff skill from `~/.agents/skills`, and stops every forwarded port.
-When Codex can't remove its entry, such as when its config doesn't
-parse, uninstall does the rest and says so. It keeps your config, the
-rest of `~/.magi` and the menu bar app.
+magi's plugin and its marketplace from Codex here with
+`codex plugin remove` and `codex plugin marketplace remove`, and stops
+every forwarded port. When Codex can't remove them, such as when its
+config doesn't parse, uninstall does the rest and says so. It keeps
+your config, the rest of `~/.magi` and the menu bar app.
 
 ## SSH
 
@@ -145,26 +142,26 @@ project group replace each other's.
 
 ## magi inside Codex
 
-- **Codex's config.** Setup writes one entry, `[mcp_servers.magi]` in
-  Codex's user `config.toml`: the command `~/.magi/bin/magi` as a full
-  path, its arguments, a 900-second tool timeout and the names of the
-  variables Codex passes to it. It holds no variable's value. magi
-  writes it through a `codex app-server --listen stdio://` it starts
-  itself with `-c analytics.enabled=false`, never through Codex's
-  shared daemon, so Codex checks the entry before it saves it. It
-  writes only when the entry differs from what magi wants, never turns
-  it on or off, and fails if a managed layer of Codex's config
-  overrides it. An `[mcp_servers.magi]` in a project's own
-  `.codex/config.toml` isn't reported, and makes setup there rewrite the
-  user's entry each time. Codex has no lock across its processes for that
-  file, so a change Codex makes at the same instant can be lost.
-- **That app server.** It runs for about a second. It says it is
-  `magi`, which only that process sees, and Codex's own startup there
-  can reach OpenAI's servers the way any Codex start does.
+- **Codex's plugin.** It declares one MCP server, `magi`: `sh -c`
+  running the plugin's own launcher with `mcp --harness codex`, a
+  900-second tool timeout and the names of the variables Codex passes
+  to it, never their values. It sets `hooks` to nothing, so Codex
+  doesn't run the Claude Code plugin's hooks, which sit in the same
+  folder. Its handoff skill is instructions Codex reads, and runs
+  nothing. Setup installs or updates the plugin and never turns it on
+  or off.
+- **Codex's config.** magi writes there only the trust answers below,
+  through a `codex app-server --listen stdio://` it starts itself with
+  `-c analytics.enabled=false`, never through Codex's shared daemon, so
+  Codex checks each write. That app server runs for about a second. It
+  says it is `magi`, which only that process sees, and Codex's own
+  startup there can reach OpenAI's servers the way any Codex start
+  does. Codex has no lock across its processes for that file, so a
+  change Codex makes at the same instant can be lost.
 - **Whose environment.** Codex starts magi with only its basic
-  variables plus the ones the entry lists: `SSH_AUTH_SOCK`,
-  `XDG_RUNTIME_DIR`, `MAGI_DELEGATE`, `CODEX_HOME`, `XDG_CONFIG_HOME`,
-  `REX_RUNTIME_DIR`, `XDG_STATE_HOME` and `XDG_DATA_HOME`. It takes them
+  variables plus the ones the plugin lists: `SSH_AUTH_SOCK`,
+  `XDG_RUNTIME_DIR`, `MAGI_DELEGATE`, `MAGI_VERSION`, `CODEX_HOME`,
+  `XDG_CONFIG_HOME`, `REX_RUNTIME_DIR`, `XDG_STATE_HOME` and `XDG_DATA_HOME`. It takes them
   from the process that hosts the thread: for a thread in Codex's
   terminal UI that is Codex's shared daemon, which got them from the
   terminal that started it, maybe days ago; for `codex --no-daemon` it

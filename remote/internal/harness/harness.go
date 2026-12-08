@@ -314,10 +314,6 @@ type Harness interface {
 	// and set [Found.Recorded] in Find even while nothing holds the
 	// session.
 	StopHook() bool
-	// InstallsHere says setup sets magi up in the agent on the machine
-	// magi runs on as well as on other machines. It is false when the user
-	// sets magi up there through the agent itself.
-	InstallsHere() bool
 	// StartNote says where else a session Start opens shows up besides its
 	// Rex tab, such as "with Remote Control so it's also in every Claude
 	// app on their account", or is "" when nowhere.
