@@ -29,9 +29,9 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 	if err != nil {
 		return nil, err
 	}
-	var client harness.Client
+	var client harness.Harness
 	if spec.Kind == kindSession {
-		if client, err = clientNamed(spec.Harness); err != nil {
+		if client, err = harnessNamed(spec.Harness); err != nil {
 			return nil, err
 		}
 	}

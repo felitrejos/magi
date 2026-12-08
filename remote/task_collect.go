@@ -305,7 +305,7 @@ func (t *Task) removeCopy(r *sh.Remote) error {
 		}
 	}
 	if t.Kind == kindSession && ours && strings.HasPrefix(t.RunDir, t.Dir+"/") {
-		if c, err := clientNamed(t.agent()); err == nil {
+		if c, err := harnessNamed(t.agent()); err == nil {
 			dirs := []string{t.RunDir}
 			if t.Git && t.Checkout != t.RunDir {
 				dirs = append(dirs, t.Checkout)

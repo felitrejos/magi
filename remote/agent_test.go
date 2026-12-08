@@ -118,7 +118,7 @@ func TestMagiUnderCodexNeverForwardsThisMachinesSSHAgent(t *testing.T) {
 	if failed || !strings.Contains(text, "Moved session 1a1a1a1a to server") || !strings.Contains(text, want) {
 		t.Errorf("move_session from Codex:\n%s", text)
 	}
-	if len(kept) == 0 || slices.ContainsFunc(kept, func(note string) bool { return note != agentKept("Codex", "server") }) {
+	if len(kept) == 0 || slices.ContainsFunc(kept, func(note string) bool { return note != keptAgentNote(codex.H, "server") }) {
 		t.Errorf("the move's journal kept the agent with %q, want magi under Codex's note at every step, so its recovery doesn't forward it", kept)
 	}
 	if agents, calls := f.agentForwards(), f.read(f.rexState(), "calls"); len(agents) > 0 || strings.Contains(calls, "ssh-agent") {

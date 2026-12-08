@@ -2,9 +2,8 @@
 // and moves, such as Claude Code and Codex, and what magi needs from each.
 //
 // Each agent is a [Harness]. Its package knows where the agent keeps its
-// sessions and how to tell whether one is running. An agent magi can give
-// a task to run headless is a [Delegator], and one whose sessions magi can
-// also stop, copy and resume is a [Mover].
+// sessions, how to tell whether one is running, how to stop, copy and
+// resume one, how to run a task headless, and how to run magi's tools.
 package harness
 
 import (
@@ -21,18 +20,18 @@ import (
 // with the id it was given.
 var ErrNoSession = errors.New("no session")
 
-// ErrBusy is returned by [Mover.StopIfIdle] when the session is in a turn
+// ErrBusy is returned by [Harness.StopIfIdle] when the session is in a turn
 // or waiting on the user.
 var ErrBusy = errors.New("busy")
 
-// ErrQuitThere is wrapped by [Mover.StopIfIdle] and [Mover.Stop] when
+// ErrQuitThere is wrapped by [Harness.StopIfIdle] and [Harness.Stop] when
 // magi would quit the program that runs the session by pressing keys in
 // its terminal but can't, or pressed and it didn't quit. The user has to
 // quit it there: trying again could press keys in their terminal at a
 // moment they don't expect.
 var ErrQuitThere = errors.New("quit it there first")
 
-// ErrResumed is wrapped by [Mover.Retire] when the copy it would set aside
+// ErrResumed is wrapped by [Harness.Retire] when the copy it would set aside
 // was resumed during the move, so the move gives way to that copy.
 var ErrResumed = errors.New("resumed during the move")
 
@@ -117,7 +116,7 @@ type Found struct {
 	// agent whose history says whether a turn ended, such as Codex.
 	// Status is "busy" there when the last turn never ended.
 	Recorded Session
-	// Copied is how many bytes of History [Mover.CopyHistory] carried to
+	// Copied is how many bytes of History [Harness.CopyHistory] carried to
 	// another machine, for an agent whose history it copies as one file,
 	// or 0. Retire then knows the session took a turn after the copy.
 	Copied int64
@@ -146,7 +145,8 @@ func (d Delegation) CheckModel() error {
 	return nil
 }
 
-// A Harness is one coding agent magi shows sessions for.
+// A Harness is one coding agent: magi shows its sessions, moves and
+// resumes them, delegates tasks to it, and runs its tools in it.
 type Harness interface {
 	// Name is the agent's short name, such as "claude". magi finds the
 	// agent's program on a machine by it.
@@ -169,9 +169,6 @@ type Harness interface {
 	Find(m sh.Machine, id string) (Found, error)
 	// Refusal says why magi won't move f, or returns "" when it may.
 	Refusal(m sh.Machine, f Found) (string, error)
-	// Version is the agent's version on m. It fails when m doesn't have
-	// the agent or its program doesn't say its version.
-	Version(m sh.Machine) (string, error)
 	// AsksToTrustHooks says the agent asks the user once before it runs a
 	// hook someone else installed, such as Rex's.
 	AsksToTrustHooks() bool
@@ -185,22 +182,98 @@ type Harness interface {
 	// agent's version on a machine isn't one magi was tested with or
 	// doesn't say which it is.
 	UntestedFailsSetup() bool
-}
 
-// Call is what magi's MCP server knows about one tool call.
-type Call struct {
-	// Parent is the process that started the MCP server.
-	Parent int
-	// Meta is the call's _meta, which some agents fill in with the
-	// calling session.
-	Meta map[string]any
-}
+	// ServerVersions are the versions of the background server that runs
+	// the agent's sessions on m, which can update itself apart from the
+	// agent's command: the one running and the one it would restart into.
+	// There are none when the agent has no such server or none runs there.
+	ServerVersions(m sh.Machine) ([]string, error)
+	// RunningThere reports whether anything on m runs session id,
+	// including a process that is still starting it.
+	RunningThere(m sh.Machine, id string) (bool, error)
+	// StopIfIdle stops s unless it is in a turn or waiting on the user, in
+	// which case it returns ErrBusy and leaves s running. It reports
+	// whether it stopped anything: a process that already ended is left
+	// alone.
+	StopIfIdle(m sh.Machine, s Session) (stopped bool, err error)
+	// Stop stops each of sessions that still runs as the process it was
+	// listed with, whatever turn it is in. It stops at the first session
+	// it can't stop and returns why.
+	Stop(m sh.Machine, sessions []Session) error
+	// StopAll ends the processes on m that were started to resume session
+	// id, whatever turn it is in, such as a launch that hasn't shown up in
+	// Live yet. It needn't end a process that Stop would quit another way.
+	StopAll(m sh.Machine, id string) error
+	// HistoryPath is where f's history goes on to, when f moves there from
+	// from and runs in toDir. An agent that can't merge two histories
+	// fails when to already has a copy of the session with turns f's
+	// doesn't.
+	HistoryPath(from, to sh.Machine, f Found, toDir string) (string, error)
+	// CopyHistory copies f's history from one machine to another, where
+	// the session will run in toDir. fromRoot and toRoot are the project's
+	// root on each machine, for what the agent keeps per project. It
+	// returns a folder on to that the session should be told about, or "",
+	// and sets f.Copied when the agent counts what it copied.
+	CopyHistory(from sh.Machine, f *Found, fromRoot string, to sh.Machine, toRoot, toDir string) (sidecar string, err error)
+	// KeepsMemory says CopyHistory also carries the memory the agent keeps
+	// for the project.
+	KeepsMemory() bool
+	// Resume is the command that resumes session id on m in dir, gives it
+	// name where the agent shows one, and sends it prompt.
+	Resume(m sh.Machine, id, name, dir, prompt string) []string
+	// WaitStarted waits until the Resume command run on m at since serves
+	// session id. It returns a link that opens the session from another
+	// device, or "" when the agent has none. It gives up when m's context
+	// ends.
+	WaitStarted(m sh.Machine, id string, since time.Time) (link string, err error)
+	// Trusted reports whether the agent on m trusts dir, so it starts
+	// there without asking the user first.
+	Trusted(m sh.Machine, dir string) (bool, error)
+	// Trust makes the agent on m trust dir, so a session starts there
+	// without asking the user first.
+	Trust(m sh.Machine, dir string) error
+	// CarryName gives f's copy on to the session's name, for an agent that
+	// keeps names apart from the history it copies.
+	CarryName(to sh.Machine, f Found) error
+	// Retire sets f's copy on m aside once the session has moved to host,
+	// so nothing resumes that copy again. Retiring a copy twice is
+	// harmless. It fails with [ErrResumed] when the agent can tell that
+	// the copy was resumed during the move.
+	Retire(m sh.Machine, f Found, host string) error
+	// Unretire undoes Retire(m, f, host), or a stop that set m's copy
+	// aside, so the session resumes on m again. It does nothing when m
+	// already has a current copy.
+	Unretire(m sh.Machine, f Found, host string) error
+	// RetiredAs is where Retire keeps the history of f's copy once the
+	// session has moved to host.
+	RetiredAs(f Found, host string) string
+	// Turns counts the turns the user started in the history file.
+	Turns(m sh.Machine, history string) (int, error)
 
-// A Client is an agent that runs magi's MCP server, so that its sessions
-// can call magi's tools. Its sessions delegate to their own agent by
-// default, so a Client is also a Delegator.
-type Client interface {
-	Delegator
+	// DelegateArgs checks d, whose model the caller checked with
+	// d.CheckModel, and returns the arguments that run a delegated task
+	// headless with it, with systemPrompt added to the agent's
+	// instructions.
+	DelegateArgs(d Delegation, systemPrompt string) ([]string, error)
+	// Delegate is the command that runs a delegated task headless on m
+	// with args from DelegateArgs. The command reads the task from its
+	// standard input and logs what the agent does to its standard output.
+	// It starts a new session when session is "", and otherwise continues
+	// that session. addDir is another folder the task may use, or "".
+	Delegate(m sh.Machine, session, addDir string, args []string) []string
+	// TaskResult reads the log a delegated task wrote: the session it ran
+	// in, and the agent's final message. Each is "" when the log doesn't
+	// say, such as when the agent stopped before it started a session.
+	TaskResult(log []byte) (session, message string)
+	// View is a jq filter that turns one event $m of the log Delegate
+	// writes into the text the task's tab shows, or into empty when the
+	// event shows nothing.
+	View() string
+	// CleanTask removes what the agent kept on m about session, which a
+	// delegated task ran in runDir. The caller makes sure runDir is a
+	// task's copy.
+	CleanTask(m sh.Machine, runDir, session string) error
+
 	// Install sets magi up in the agent on m, for magi at version. It
 	// returns what it changed, or "" when nothing needed changing.
 	Install(m sh.Machine, version string) (string, error)
@@ -251,15 +324,26 @@ type Client interface {
 	StartNote() string
 }
 
+// Call is what magi's MCP server knows about one tool call.
+type Call struct {
+	// Parent is the process that started the MCP server.
+	Parent int
+	// Meta is the call's _meta, which some agents fill in with the
+	// calling session.
+	Meta map[string]any
+}
+
 // DelegateVar is the environment variable magi sets for an agent it runs
 // as a delegated task. magi's MCP server under that agent offers only its
 // read-only tools.
 const DelegateVar = "MAGI_DELEGATE"
 
-// ProgramVersion runs program --version on m, where program is h's, and
-// returns the first match of pattern in what it prints. It is how a
-// harness implements Version.
-func ProgramVersion(h Harness, m sh.Machine, pattern *regexp.Regexp) (string, error) {
+var versionPattern = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
+
+// Version is h's version on m: the first version number its program
+// prints for --version. It fails when m doesn't have the agent or its
+// program prints no version.
+func Version(h Harness, m sh.Machine) (string, error) {
 	program := m.Program(h.Name())
 	if program == "" {
 		return "", fmt.Errorf("%s isn't installed on %s", h.Product(), m.Name())
@@ -268,106 +352,8 @@ func ProgramVersion(h Harness, m sh.Machine, pattern *regexp.Regexp) (string, er
 	if err != nil {
 		return "", err
 	}
-	if v := pattern.FindString(string(out)); v != "" {
+	if v := versionPattern.FindString(string(out)); v != "" {
 		return v, nil
 	}
 	return "", fmt.Errorf("%s --version on %s printed no version: %q", program, m.Name(), out)
-}
-
-// A Delegator is a Harness that can run a task headless, with no one
-// watching, and continue it later with a follow-up.
-type Delegator interface {
-	Harness
-	// DelegateArgs checks d, including d.CheckModel, and returns the
-	// arguments that run a delegated task headless with it, with
-	// systemPrompt added to the agent's instructions.
-	DelegateArgs(d Delegation, systemPrompt string) ([]string, error)
-	// Delegate is the command that runs a delegated task headless on m
-	// with args from DelegateArgs. The command reads the task from its
-	// standard input and logs what the agent does to its standard output.
-	// It starts a new session when session is "", and otherwise continues
-	// that session. addDir is another folder the task may use, or "".
-	Delegate(m sh.Machine, session, addDir string, args []string) []string
-	// TaskResult reads the log a delegated task wrote: the session it ran
-	// in, and the agent's final message. Each is "" when the log doesn't
-	// say, such as when the agent stopped before it started a session.
-	TaskResult(log []byte) (session, message string)
-	// View is a jq filter that turns one event $m of the log Delegate
-	// writes into the text the task's tab shows, or into empty when the
-	// event shows nothing.
-	View() string
-	// CleanTask removes what the agent kept on m about session, which a
-	// delegated task ran in runDir. The caller makes sure runDir is a
-	// task's copy.
-	CleanTask(m sh.Machine, runDir, session string) error
-}
-
-// A Mover is a Harness whose sessions magi can move and resume.
-type Mover interface {
-	Harness
-	// ServerVersions are the versions of the background server that runs
-	// the agent's sessions on m, which can update itself apart from the
-	// agent's command: the one running and the one it would restart into.
-	// There are none when the agent has no such server or none runs there.
-	ServerVersions(m sh.Machine) ([]string, error)
-	// RunningThere reports whether anything on m runs session id,
-	// including a process that is still starting it.
-	RunningThere(m sh.Machine, id string) (bool, error)
-	// StopIfIdle stops s unless it is in a turn or waiting on the user, in
-	// which case it returns ErrBusy and leaves s running. It reports
-	// whether it stopped anything: a process that already ended is left
-	// alone.
-	StopIfIdle(m sh.Machine, s Session) (stopped bool, err error)
-	// Stop stops each of sessions that still runs as the process it was
-	// listed with, whatever turn it is in. It stops at the first session
-	// it can't stop and returns why.
-	Stop(m sh.Machine, sessions []Session) error
-	// StopAll ends the processes on m that were started to resume session
-	// id, whatever turn it is in, such as a launch that hasn't shown up in
-	// Live yet. It needn't end a process that Stop would quit another way.
-	StopAll(m sh.Machine, id string) error
-	// HistoryPath is where f's history goes on to, when f moves there from
-	// from and runs in toDir. An agent that can't merge two histories
-	// fails when to already has a copy of the session with turns f's
-	// doesn't.
-	HistoryPath(from, to sh.Machine, f Found, toDir string) (string, error)
-	// CopyHistory copies f's history from one machine to another, where
-	// the session will run in toDir. fromRoot and toRoot are the project's
-	// root on each machine, for what the agent keeps per project. It
-	// returns a folder on to that the session should be told about, or "",
-	// and sets f.Copied when the agent counts what it copied.
-	CopyHistory(from sh.Machine, f *Found, fromRoot string, to sh.Machine, toRoot, toDir string) (sidecar string, err error)
-	// KeepsMemory says CopyHistory also carries the memory the agent keeps
-	// for the project.
-	KeepsMemory() bool
-	// Resume is the command that resumes session id on m in dir, gives it
-	// name where the agent shows one, and sends it prompt.
-	Resume(m sh.Machine, id, name, dir, prompt string) []string
-	// WaitStarted waits until the Resume command run on m at since serves
-	// session id. It returns a link that opens the session from another
-	// device, or "" when the agent has none. It gives up when m's context
-	// ends.
-	WaitStarted(m sh.Machine, id string, since time.Time) (link string, err error)
-	// Trusted reports whether the agent on m trusts dir, so it starts
-	// there without asking the user first.
-	Trusted(m sh.Machine, dir string) (bool, error)
-	// CarryTrust trusts toDir on to when the agent trusts fromDir on from.
-	CarryTrust(from, to sh.Machine, fromDir, toDir string) error
-	// CarryName gives f's copy on to the session's name, for an agent that
-	// keeps names apart from the history it copies.
-	CarryName(to sh.Machine, f Found) error
-	// Retire sets f's copy on m aside once the session has moved to host,
-	// so nothing resumes that copy again. Retiring a copy twice is
-	// harmless. It fails with [ErrResumed] when the agent can tell that
-	// the copy was resumed during the move.
-	Retire(m sh.Machine, f Found, host string) error
-	// Unretire undoes Retire(m, f, host), or a stop that set m's copy
-	// aside, so the session resumes on m again. It does nothing when m
-	// already has a current copy.
-	Unretire(m sh.Machine, f Found, host string) error
-	// RetiredAs is where Retire keeps the history of f's copy once the
-	// session has moved to host.
-	RetiredAs(f Found, host string) string
-	// Turns counts the turns the user started in the history file.
-	Turns(m sh.Machine, history string) (int, error)
 }

@@ -544,7 +544,7 @@ func (w *watcher) follow(me string) error {
 
 func (w *watcher) hear(line string, now time.Time) {
 	kind, rest, _ := strings.Cut(line, " ")
-	if _, ok := harnessNamed(kind); ok || kind == "waiting" || kind == "place" {
+	if _, err := harnessNamed(kind); err == nil || kind == "waiting" || kind == "place" {
 		w.block = append(w.block, line)
 		return
 	}
@@ -576,7 +576,7 @@ func (w *watcher) sessions() {
 	places := map[string]location{}
 	for _, line := range w.block {
 		kind, rest, _ := strings.Cut(line, " ")
-		if h, ok := harnessNamed(kind); ok {
+		if h, err := harnessNamed(kind); err == nil {
 			if s, err := h.Decode([]byte(rest)); err == nil {
 				sessions = append(sessions, s)
 				products = append(products, h.Product())

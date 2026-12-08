@@ -1,4 +1,4 @@
-// Package claude is the [harness.Mover] and [harness.Delegator] for Claude
+// Package claude is the [harness.Harness] and [harness.Harness] for Claude
 // Code.
 //
 // Claude Code lists its running sessions with "claude agents --json" and
@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -242,8 +241,6 @@ func (Harness) StopAll(m sh.Machine, id string) error {
 	return err
 }
 
-var versionPattern = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
-
 // AsksToTrustHooks is false: Claude Code runs the hooks in its settings.
 func (Harness) AsksToTrustHooks() bool { return false }
 
@@ -258,11 +255,6 @@ func (Harness) UntestedFailsSetup() bool { return true }
 // ServerVersions are none: Claude Code runs each session in its own
 // process.
 func (Harness) ServerVersions(sh.Machine) ([]string, error) { return nil, nil }
-
-// Version reads the version claude --version prints on m.
-func (h Harness) Version(m sh.Machine) (string, error) {
-	return harness.ProgramVersion(h, m, versionPattern)
-}
 
 // IsAgent reports whether a process is Claude Code: the claude binary, or
 // node running Claude Code's package.
@@ -304,8 +296,3 @@ func (Harness) Turns(m sh.Machine, history string) (int, error) {
 	}
 	return n, nil
 }
-
-var (
-	_ harness.Mover     = H
-	_ harness.Delegator = H
-)

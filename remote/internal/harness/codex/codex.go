@@ -1,4 +1,4 @@
-// Package codex is the [harness.Delegator] for Codex CLI.
+// Package codex is the [harness.Harness] for Codex CLI.
 //
 // Codex keeps each thread's history in a rollout file under
 // $CODEX_HOME/sessions, which defaults to ~/.codex. A thread is running
@@ -60,8 +60,6 @@ func (Harness) Name() string { return name }
 // Product returns "Codex".
 func (Harness) Product() string { return "Codex" }
 
-var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
-
 // AsksToTrustHooks is true: Codex asks before it runs a hook it hasn't
 // seen, and again when the hook changes.
 func (Harness) AsksToTrustHooks() bool { return true }
@@ -75,11 +73,6 @@ func (Harness) SessionEnv() bool { return false }
 // wasn't tested with, since magi still shows its threads and delegates to
 // it. Moving a thread with that version is refused all the same.
 func (Harness) UntestedFailsSetup() bool { return false }
-
-// Version reads the version codex --version prints on m.
-func (h Harness) Version(m sh.Machine) (string, error) {
-	return harness.ProgramVersion(h, m, versionPattern)
-}
 
 var programPattern = regexp.MustCompile(`^codex(-(x86_64|aarch64)-.*)?$`)
 

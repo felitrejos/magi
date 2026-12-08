@@ -19,9 +19,6 @@ func (Harness) DelegateArgs(d harness.Delegation, systemPrompt string) ([]string
 	if d.PermissionMode != "" || len(d.AllowedTools) > 0 {
 		return nil, errors.New("permission_mode and allowed_tools are Claude Code's; a delegated Codex runs in its workspace-write sandbox, which lets it edit its copy and run commands there without network access, and never asks for approval")
 	}
-	if err := d.CheckModel(); err != nil {
-		return nil, err
-	}
 	instructions, err := json.Marshal(systemPrompt)
 	if err != nil {
 		return nil, err

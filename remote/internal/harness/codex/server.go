@@ -20,7 +20,7 @@ import (
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-var _ harness.Client = H
+var _ harness.Harness = H
 
 // envVars are the variables Codex passes on to magi's MCP server. Codex
 // starts MCP servers with only a few basic variables, and these come from

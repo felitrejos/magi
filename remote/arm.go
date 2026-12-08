@@ -29,7 +29,7 @@ type armed struct {
 	Nonce  string `json:"nonce,omitempty"`
 }
 
-func arm(agent harness.Client, self harness.Session, hostName, note, digest string, out io.Writer) error {
+func arm(agent harness.Harness, self harness.Session, hostName, note, digest string, out io.Writer) error {
 	if self.Refusal != "" {
 		return refused("this session", self.Refusal)
 	}
@@ -95,7 +95,7 @@ func removeRecord(dir, sessionID, ext string) error {
 	return ignoreMissing(os.Remove(path))
 }
 
-func armHere(agent harness.Client, self harness.Session, a armed) error {
+func armHere(agent harness.Harness, self harness.Session, a armed) error {
 	if agent.StopHook() {
 		path, err := store.SessionPath("armed", self.ID, ".json")
 		if err != nil {

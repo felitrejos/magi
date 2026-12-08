@@ -48,8 +48,8 @@ func (h Harness) WaitStarted(m sh.Machine, id string, since time.Time) (string, 
 // Trusted reports whether Claude Code on m trusts dir, or a folder above
 // it, so it starts there without asking.
 func (Harness) Trusted(m sh.Machine, dir string) (bool, error) {
-	out, err := sh.Run(m, `cat "$HOME"/.claude.json`)
-	if err != nil {
+	out, err := sh.Run(m, `f="$HOME/.claude.json"; [ ! -e "$f" ] || cat "$f"`)
+	if err != nil || len(out) == 0 {
 		return false, err
 	}
 	var state struct {
@@ -74,24 +74,9 @@ func (Harness) Trusted(m sh.Machine, dir string) (bool, error) {
 // transcript, which goes across with the session.
 func (Harness) CarryName(sh.Machine, harness.Found) error { return nil }
 
-// CarryTrust trusts toDir on to when fromDir is trusted on from. It
-// changes only that folder's entry in to's ~/.claude.json, and refuses to
-// write it if it changed while it was being read.
-func (h Harness) CarryTrust(from, to sh.Machine, fromDir, toDir string) error {
-	trustedHere, err := h.Trusted(from, fromDir)
-	if err != nil || !trustedHere {
-		return nil
-	}
-	if trustedThere, err := h.Trusted(to, toDir); err == nil && trustedThere {
-		return nil
-	}
-	if err := markTrusted(to, toDir); err != nil {
-		return fmt.Errorf("marking %s trusted there failed, so Claude may ask you to trust it first: %v", toDir, err)
-	}
-	return nil
-}
-
-func markTrusted(m sh.Machine, dir string) error {
+// Trust trusts dir in m's ~/.claude.json. It changes only that folder's
+// entry, and refuses to write it if it changed while it was being read.
+func (Harness) Trust(m sh.Machine, dir string) error {
 	out, err := sh.Run(m, `f="$HOME/.claude.json"; cksum < "$f"; cat "$f"`)
 	if err != nil {
 		return err

@@ -18,9 +18,6 @@ var delegateModes = []string{"acceptEdits", "dontAsk", "auto"}
 // permission modes that would let the task approve itself, and allowed
 // tools that aren't permission rules.
 func (Harness) DelegateArgs(d harness.Delegation, systemPrompt string) ([]string, error) {
-	if err := d.CheckModel(); err != nil {
-		return nil, err
-	}
 	mode := d.PermissionMode
 	if mode == "" {
 		mode = "acceptEdits"

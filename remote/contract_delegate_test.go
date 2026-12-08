@@ -17,7 +17,7 @@ import (
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
-func delegateTwice(t *testing.T, d harness.Delegator, model string, check func(*sh.Local, string)) (*sh.Local, string) {
+func delegateTwice(t *testing.T, d harness.Harness, model string, check func(*sh.Local, string)) (*sh.Local, string) {
 	t.Helper()
 	dir := contractDir(t)
 	local, err := sh.NewLocal(context.Background())

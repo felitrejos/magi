@@ -17,7 +17,7 @@ var (
 	turnEndPoll = 2 * time.Second
 )
 
-func stopAtTurnEnd(mover harness.Mover, r sh.Machine, s harness.Found, since int64, stillWanted func() error, out io.Writer) (stopped bool, err error) {
+func stopAtTurnEnd(mover harness.Harness, r sh.Machine, s harness.Found, since int64, stillWanted func() error, out io.Writer) (stopped bool, err error) {
 	told := false
 	for {
 		if stillWanted != nil {

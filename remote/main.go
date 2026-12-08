@@ -34,7 +34,7 @@ func main() {
 	case len(args) == 1 && args[0] == "mcp":
 		err = serveMCP(context.Background(), &mcp.StdioTransport{}, claude.H)
 	case len(args) == 3 && args[0] == "mcp" && args[1] == "--harness":
-		agent, unknown := clientNamed(args[2])
+		agent, unknown := harnessNamed(args[2])
 		if unknown != nil {
 			fmt.Fprintln(os.Stderr, "magi:", unknown)
 			os.Exit(2)

@@ -182,7 +182,7 @@ type moveRun struct {
 	status      string
 	tab         sh.Tab
 	list        Copy
-	mover       harness.Mover
+	mover       harness.Harness
 	launchedAt  time.Time
 	stopped     bool
 	j           *moveJournal
@@ -351,10 +351,10 @@ func (r *moveRun) inspect(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := r.refuseUnmovable(); err != nil {
+	if r.mover, err = harnessNamed(r.Session.Harness); err != nil {
 		return err
 	}
-	if r.mover, err = moverNamed(r.Session.Harness); err != nil {
+	if err := r.refuseUnmovable(); err != nil {
 		return err
 	}
 	if r.to, r.res.To, r.toRoots, err = r.reach(ctx, r.destination); err != nil {
@@ -398,11 +398,7 @@ func (r *moveRun) reach(ctx context.Context, e end) (m sh.Machine, name string, 
 }
 
 func (r *moveRun) refuseUnmovable() error {
-	h, ok := harnessNamed(r.Session.Harness)
-	if !ok {
-		return fmt.Errorf("magi doesn't know the agent %q that session %s runs in", r.Session.Harness, store.ShortID(r.Session.ID))
-	}
-	reason, err := h.Refusal(r.from, r.Session)
+	reason, err := r.mover.Refusal(r.from, r.Session)
 	if err != nil || reason == "" {
 		return err
 	}
@@ -638,7 +634,7 @@ func (r *moveRun) launch(launcher sh.Rex, sidecar string) error {
 	}
 	name := baseName(r.where.Root)
 	prompt := handoffPrompt(Prompt{From: r.res.From, To: r.res.To, OldDir: r.Session.Cwd, NewDir: r.toDir, Git: r.ws.Git != nil, Memory: r.mover.KeepsMemory(), Note: r.Note, Sidecar: sidecar, Project: projectNote})
-	r.res.note(r.mover.CarryTrust(r.from, m, r.Session.Cwd, r.toDir))
+	r.res.note(carryTrust(r.mover, r.from, m, r.Session.Cwd, r.toDir))
 	r.res.note(r.mover.CarryName(m, r.Session))
 	r.res.note(clearMoved(m, r.Session.ID))
 	if r.tab, err = launcher.Start(r.where.Group, tabLabel(name, r.mover), r.toDir, r.mover.Resume(m, r.Session.ID, name, r.toDir, prompt), true); err != nil {
@@ -766,4 +762,17 @@ func closeRecordedTab(r sh.Machine, sessionID string) error {
 		return fmt.Errorf("unexpected tab record for session %s on %s", sessionID, r.Name())
 	}
 	return sh.Rex{Machine: r}.Discard(sh.Tab{Session: ids[0], Window: ids[1], SessionCreated: ids[2] == "true"})
+}
+
+func carryTrust(h harness.Harness, from, to sh.Machine, fromDir, toDir string) error {
+	if trusted, err := h.Trusted(from, fromDir); err != nil || !trusted {
+		return err
+	}
+	if trusted, err := h.Trusted(to, toDir); err != nil || trusted {
+		return err
+	}
+	if err := h.Trust(to, toDir); err != nil {
+		return fmt.Errorf("marking %s trusted there failed, so %s may ask you to trust it first: %w", toDir, h.Product(), err)
+	}
+	return nil
 }

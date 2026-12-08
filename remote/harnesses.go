@@ -15,39 +15,15 @@ import (
 
 var harnesses = []harness.Harness{claude.H, codex.H}
 
-func harnessNamed(name string) (harness.Harness, bool) {
-	for _, h := range harnesses {
+func harnessNamed(name string) (harness.Harness, error) {
+	names := make([]string, len(harnesses))
+	for i, h := range harnesses {
 		if h.Name() == name {
-			return h, true
+			return h, nil
 		}
+		names[i] = h.Name()
 	}
-	return nil, false
-}
-
-func delegatorNamed(name string) (harness.Delegator, error) {
-	return named[harness.Delegator](name, "isn't one magi delegates to")
-}
-
-func clientNamed(name string) (harness.Client, error) {
-	return named[harness.Client](name, "doesn't run magi's tools")
-}
-
-func moverNamed(name string) (harness.Mover, error) {
-	return named[harness.Mover](name, "isn't one magi moves sessions of")
-}
-
-func named[T harness.Harness](name, refusal string) (T, error) {
-	var names []string
-	for _, h := range harnesses {
-		if t, ok := h.(T); ok {
-			if h.Name() == name {
-				return t, nil
-			}
-			names = append(names, h.Name())
-		}
-	}
-	var none T
-	return none, fmt.Errorf("agent %q %s; use %s", name, refusal, strings.Join(names, " or "))
+	return nil, fmt.Errorf("magi doesn't know the agent %q; use %s", name, strings.Join(names, " or "))
 }
 
 func agentsOn(m sh.Machine) []harness.Harness {
@@ -60,19 +36,9 @@ func agentsOn(m sh.Machine) []harness.Harness {
 	return on
 }
 
-func clientsOn(m sh.Machine) []harness.Client {
-	var on []harness.Client
-	for _, h := range agentsOn(m) {
-		if c, ok := h.(harness.Client); ok {
-			on = append(on, c)
-		}
-	}
-	return on
-}
-
-func clientsToSetUp(m sh.Machine) []harness.Client {
+func clientsToSetUp(m sh.Machine) []harness.Harness {
 	_, here := m.(*sh.Local)
-	return slices.DeleteFunc(clientsOn(m), func(c harness.Client) bool { return here && !c.InstallsHere() })
+	return slices.DeleteFunc(agentsOn(m), func(c harness.Harness) bool { return here && !c.InstallsHere() })
 }
 
 func isAgent(argv0, script string) bool {

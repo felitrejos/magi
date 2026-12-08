@@ -51,7 +51,7 @@ func TestTrustCarriesOverToTheOtherMachineAndKeepsEverythingElse(t *testing.T) {
 	f.write(f.home, ".claude.json", `{"numStartups":7,"projects":{"`+f.home+`/Projects":{"hasTrustDialogAccepted":true,"allowedTools":["Bash"]}}}`)
 	r := f.remoteHost()
 	local := f.remoteHost()
-	if err := claude.H.CarryTrust(local, r, filepath.Join(f.home, "Projects", "api"), f.remote); err != nil {
+	if err := carryTrust(claude.H, local, r, filepath.Join(f.home, "Projects", "api"), f.remote); err != nil {
 		t.Fatal(err)
 	}
 	if trusted, err := claude.H.Trusted(r, f.remote); err != nil || !trusted {
@@ -67,7 +67,7 @@ func TestTrustCarriesOverToTheOtherMachineAndKeepsEverythingElse(t *testing.T) {
 		t.Errorf("mode = %v, %v", info.Mode().Perm(), err)
 	}
 	untrusted := filepath.Join(f.home, "elsewhere")
-	if err := claude.H.CarryTrust(local, r, untrusted, filepath.Join(f.home, "copy")); err != nil {
+	if err := carryTrust(claude.H, local, r, untrusted, filepath.Join(f.home, "copy")); err != nil {
 		t.Fatal(err)
 	}
 	if trusted, _ := claude.H.Trusted(r, filepath.Join(f.home, "copy")); trusted {

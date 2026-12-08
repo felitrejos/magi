@@ -121,7 +121,7 @@ func describeSessions(all []machineSessions) string {
 			if link := s.Link; link != "" {
 				line += "  " + link
 			}
-			if h, ok := harnessNamed(s.Harness); ok && s.Harness != claude.H.Name() {
+			if h, err := harnessNamed(s.Harness); err == nil && s.Harness != claude.H.Name() {
 				line += "  " + h.Product()
 			}
 			if s.Refusal != "" {

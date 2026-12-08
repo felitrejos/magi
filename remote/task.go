@@ -89,7 +89,7 @@ type TaskSpec struct {
 	Args    []string
 	Keep    bool
 	Sender  *harness.Session
-	From    harness.Client
+	From    harness.Harness
 }
 
 func taskPath(name string) (string, error) {
@@ -173,8 +173,8 @@ func (t *Task) agent() string {
 	return cmp.Or(t.Harness, claude.H.Name())
 }
 
-func (t *Task) delegator() (harness.Delegator, error) {
-	return delegatorNamed(t.agent())
+func (t *Task) delegator() (harness.Harness, error) {
+	return harnessNamed(t.agent())
 }
 
 func (t *Task) neverStarted() bool {

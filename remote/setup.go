@@ -33,7 +33,7 @@ type setupInput struct {
 	ForwardSSHAgent *bool    `json:"forward_ssh_agent,omitempty" jsonschema:"true to forward this machine's SSH agent to the tasks and moved sessions magi starts on that machine, so git and ssh there can use this machine's keys; anyone using that account there can use the agent meanwhile. Only when the user asked for it. Leave out to keep what the config has"`
 }
 
-func setupMachine(in setupInput, from harness.Client) (string, error) {
+func setupMachine(in setupInput, from harness.Harness) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	local, err := sh.NewLocal(ctx)
@@ -142,8 +142,8 @@ func setupMachine(in setupInput, from harness.Client) (string, error) {
 	fmt.Fprintf(&b, "Saved %s to %s.\n", in.Host, path)
 	if h.ForwardAgent {
 		fmt.Fprintf(&b, "Tasks and moved sessions on %s get this machine's SSH agent.\n%s", in.Host, agentKeys(local, in.Host))
-		if by := keptAgent(from); by != "" {
-			fmt.Fprintf(&b, "Not for work %s sends, though: %s.\n", by, agentKept(by, in.Host))
+		if note := keptAgentNote(from, in.Host); note != "" {
+			fmt.Fprintf(&b, "Not for work %s sends, though: %s.\n", from.Product(), note)
 		}
 	}
 	setUp := installClients(&b, remote, in.Host)
@@ -158,8 +158,7 @@ func setupMachine(in setupInput, from harness.Client) (string, error) {
 		return b.String(), nil
 	}
 	if slices.ContainsFunc(agentsOn(local), func(a harness.Harness) bool {
-		_, moves := a.(harness.Mover)
-		return moves && remote.Program(a.Name()) != "" && !unmoved[a.Name()]
+		return remote.Program(a.Name()) != "" && !unmoved[a.Name()]
 	}) {
 		fmt.Fprintf(&b, "\nNo check failed, so magi is ready to move sessions between this machine and %s.\n", in.Host)
 	} else {
@@ -199,7 +198,7 @@ printf '%s' "$c"`, name, known)
 }
 
 func installHere(agent string, out io.Writer) error {
-	c, err := clientNamed(agent)
+	c, err := harnessNamed(agent)
 	if err != nil {
 		return err
 	}
@@ -554,7 +553,7 @@ func (c *checks) resume(m sh.Machine, where string, api int) {
 	}
 }
 
-func (c *checks) servers(r testedRange, h harness.Mover, m sh.Machine, where string) {
+func (c *checks) servers(r testedRange, h harness.Harness, m sh.Machine, where string) {
 	servers, err := h.ServerVersions(m)
 	if err != nil {
 		c.warn("reading the version of "+h.Product()+"'s background server on "+where+" failed", fmt.Sprintf("magi doesn't move its sessions until it can (%v)", err))
@@ -572,7 +571,7 @@ func (c *checks) agent(r testedRange, m sh.Machine, where string, h harness.Harn
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
 	program := m.Program(h.Name())
-	v, err := h.Version(m.With(ctx))
+	v, err := harness.Version(h, m.With(ctx))
 	switch {
 	case h.UntestedFailsSetup() && !c.check(err, h.Name()+" at "+program+" on "+where, "call setup_machine again so it finds "+h.Name()+" there"):
 		return
@@ -582,8 +581,8 @@ func (c *checks) agent(r testedRange, m sh.Machine, where string, h harness.Harn
 	default:
 		c.tested(r, h, where, v)
 	}
-	if mover, ok := h.(harness.Mover); ok && !c.unmoved[h.Name()] {
-		c.servers(r, mover, m.With(ctx), where)
+	if !c.unmoved[h.Name()] {
+		c.servers(r, h, m.With(ctx), where)
 	}
 	switch h {
 	case claude.H:

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -81,6 +82,8 @@ func quitError(m sh.Machine, err error) error {
 	}
 	return err
 }
+
+var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
 
 // ServerVersions are the versions of Codex's daemon on m, which runs
 // threads opened in Codex's terminal UI and updates itself apart from the
@@ -363,24 +366,14 @@ func (Harness) CarryName(to sh.Machine, f harness.Found) error {
 	return nil
 }
 
-// CarryTrust trusts toDir's project in Codex's config on to when Codex on
-// from trusts fromDir.
-func (h Harness) CarryTrust(from, to sh.Machine, fromDir, toDir string) error {
-	trustedHere, err := h.Trusted(from, fromDir)
-	if err != nil || !trustedHere {
-		return err
-	}
-	if trustedThere, err := h.Trusted(to, toDir); err != nil || trustedThere {
-		return err
-	}
-	root, err := trustRoot(to, toDir)
-	if err == nil {
-		err = writeConfig(to, configEdit{KeyPath: projectKey(root) + ".trust_level", Value: "trusted", MergeStrategy: "upsert"})
-	}
+// Trust trusts dir's project, its git checkout's root or else dir
+// itself, in Codex's config on m.
+func (Harness) Trust(m sh.Machine, dir string) error {
+	root, err := trustRoot(m, dir)
 	if err != nil {
-		return fmt.Errorf("marking %s trusted there failed, so Codex may ask you to trust it first: %w", toDir, err)
+		return err
 	}
-	return nil
+	return writeConfig(m, configEdit{KeyPath: projectKey(root) + ".trust_level", Value: "trusted", MergeStrategy: "upsert"})
 }
 
 // Retire archives f's thread on m unless it is archived already or m
@@ -427,8 +420,3 @@ func (Harness) Turns(m sh.Machine, history string) (int, error) {
 	}
 	return n, nil
 }
-
-var (
-	_ harness.Mover     = H
-	_ harness.Delegator = H
-)

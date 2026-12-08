@@ -159,7 +159,7 @@ func describeSession(m sh.Machine, hostName string, host Host, sessionID string)
 	if err != nil {
 		return Copy{}, err
 	}
-	mover, err := moverNamed(s.Harness)
+	mover, err := harnessNamed(s.Harness)
 	if err != nil {
 		return Copy{}, err
 	}

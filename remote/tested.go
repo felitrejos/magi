@@ -112,7 +112,7 @@ func (r testedRange) refuse(product, where, version string) error {
 	return nil
 }
 
-func refuseUntested(h harness.Mover, machines ...sh.Machine) error {
+func refuseUntested(h harness.Harness, machines ...sh.Machine) error {
 	tested, err := loadTested()
 	if err != nil {
 		return fmt.Errorf("reading which versions magi was tested with failed: %w", err)
@@ -121,7 +121,7 @@ func refuseUntested(h harness.Mover, machines ...sh.Machine) error {
 		if m.Program(h.Name()) == "" {
 			return fmt.Errorf("%s doesn't have %s, so a %s session can't move there or from there", m.Name(), h.Product(), h.Product())
 		}
-		version, err := h.Version(m)
+		version, err := harness.Version(h, m)
 		if err != nil {
 			return fmt.Errorf("reading the %s version on %s failed: %w", h.Product(), m.Name(), err)
 		}

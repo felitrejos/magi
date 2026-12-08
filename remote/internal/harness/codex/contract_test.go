@@ -118,7 +118,7 @@ func TestContractCodexThreadIsFoundWhileCodexHoldsItAndArchivedOnceItLetsGo(t *t
 	}
 }
 
-func TestContractCodexTrustCarriesToTheMovedCheckoutsRoot(t *testing.T) {
+func TestContractCodexTrustsTheMovedCheckoutsRoot(t *testing.T) {
 	m, dir := contractHome(t)
 	from, to := filepath.Join(dir, "shop"), filepath.Join(dir, "moved", "shop")
 	for _, root := range []string{from, to} {
@@ -130,8 +130,8 @@ func TestContractCodexTrustCarriesToTheMovedCheckoutsRoot(t *testing.T) {
 		}
 	}
 	write(t, filepath.Join(dir, ".codex", "config.toml"), "[projects."+`"`+from+`"`+"]\ntrust_level = \"trusted\"\n")
-	if err := H.CarryTrust(m, m, filepath.Join(from, "web"), filepath.Join(to, "web")); err != nil {
-		t.Fatalf("CarryTrust = %v", err)
+	if err := H.Trust(m, filepath.Join(to, "web")); err != nil {
+		t.Fatalf("Trust = %v", err)
 	}
 	config, _ := os.ReadFile(filepath.Join(dir, ".codex", "config.toml"))
 	if !strings.Contains(string(config), `[projects."`+to+`"]`) {
