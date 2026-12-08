@@ -4,6 +4,7 @@ package codex
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -150,4 +151,36 @@ func TestContractCodexReportsNoDaemonWhereNoneRuns(t *testing.T) {
 	if versions, err := H.ServerVersions(m); err != nil || versions != nil {
 		t.Errorf("ServerVersions with no daemon = %q, %v", versions, err)
 	}
+}
+
+func TestContractCodexListsMagisHandoffSkill(t *testing.T) {
+	m, dir := contractHome(t)
+	if _, err := installSkill(m); err != nil {
+		t.Fatal(err)
+	}
+	var listed struct {
+		Data []struct {
+			Skills []struct {
+				Name        string `json:"name"`
+				Description string `json:"description"`
+				Path        string `json:"path"`
+				Scope       string `json:"scope"`
+			} `json:"skills"`
+			Errors []json.RawMessage `json:"errors"`
+		} `json:"data"`
+	}
+	if err := withAppServer(m, func(rpc *appServer) error {
+		return rpc.call("skills/list", map[string]any{"cwds": []string{dir}, "forceReload": true}, &listed)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Data) != 1 || len(listed.Data[0].Errors) > 0 {
+		t.Fatalf("skills/list = %+v", listed)
+	}
+	for _, s := range listed.Data[0].Skills {
+		if s.Name == "handoff" && s.Scope == "user" && strings.HasPrefix(s.Description, "Move this running session to another machine") && strings.HasSuffix(s.Path, filepath.Join(".agents", "skills", "magi-handoff", "SKILL.md")) {
+			return
+		}
+	}
+	t.Errorf("Codex doesn't list magi's handoff skill: %+v", listed.Data[0].Skills)
 }

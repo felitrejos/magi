@@ -30,10 +30,11 @@ Start them in a Rex pane with `claude --remote-control`, and you can
 also continue them in the Claude app and on your phone. Sessions in the
 Claude desktop app or under `claude rc` stay where they are: the menu
 bar app lists and opens them, but doesn't move them. A Codex thread
-started in Codex's terminal UI moves from the menu bar app, or when you
-ask Claude or Codex to move it, but not at the end of its own turn.
+started in Codex's terminal UI hands itself off the same way, when you
+ask it to, and also moves from the menu bar app or another session. It
+has no Remote Control link there.
 
-Claude asks first when secret files, untracked files or 50 MB or more
+The agent asks first when secret files, untracked files or 50 MB or more
 would go. Nothing that is running moves, and a handoff that fails leaves
 the session running where it was.
 
@@ -86,9 +87,10 @@ Codex session and ask it to set up your other machines.
 curl -fsSL "https://raw.githubusercontent.com/felitrejos/magi/v$VERSION/plugin/bin/magi" | MAGI_VERSION=$VERSION sh -s -- install codex
 ```
 
-That downloads magi's binary to `~/.magi/bin` and adds magi to Codex's
-MCP servers. `setup_machine` does the same on each machine it sets up
-that has Codex, this one included.
+That downloads magi's binary to `~/.magi/bin`, adds magi to Codex's
+MCP servers and its handoff skill to `~/.agents/skills`.
+`setup_machine` does the same on each machine it sets up that has
+Codex, this one included.
 
 Each machine needs `curl`, git 2.31 or newer, `tar`, Rex and Claude Code
 signed in with a claude.ai account, or Codex, or both. A session moves

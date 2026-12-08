@@ -21,7 +21,11 @@ listen on `127.0.0.1`.
   `magi tasks wait`. Everything else is a tool call.
 - **Codex** runs `~/.magi/bin/magi mcp --harness codex` as an MCP server
   and only makes tool calls. Its sandboxed shell can't write magi's
-  state or reach other machines, so it doesn't run magi.
+  state or reach other machines, so it doesn't run magi. magi adds no
+  hooks to Codex. When a Codex session hands itself off, magi's MCP
+  server starts `magi handoff` in the background, which waits for that
+  turn to end and then moves the session, as the Stop hook does for
+  Claude Code.
 
 ## The launcher's download
 
@@ -69,8 +73,10 @@ test suite passes on macOS, Ubuntu and Alpine.
   or updates the plugin with the `claude plugin` commands, and runs the
   launcher once.
 - Where Codex is installed, on the other machine and here, it installs
-  magi's binary as described above and adds magi to Codex's MCP servers,
-  as "magi inside Codex" below describes.
+  magi's binary as described above, adds magi to Codex's MCP servers, as
+  "magi inside Codex" below describes, and writes magi's handoff skill
+  to `~/.agents/skills/magi-handoff/SKILL.md`. That file is instructions
+  Codex reads, and runs nothing.
 - On both machines it runs `rex skill setup --agent claude` and
   `rex skill setup --agent codex` for each agent there, which changes
   that agent's skills and hooks, so its sessions in Rex come back after
@@ -92,10 +98,11 @@ test suite passes on macOS, Ubuntu and Alpine.
   reads the tab, so it never sees or stores your login.
 
 `uninstall` removes the watcher service here and `~/.magi/bin`, removes
-magi from Codex's MCP servers here with `codex mcp remove magi`, and
-stops every forwarded port. When Codex can't remove its entry, such as
-when its config doesn't parse, uninstall does the rest and says so. It keeps your config, the rest of `~/.magi`
-and the menu bar app.
+magi from Codex's MCP servers here with `codex mcp remove magi` and its
+handoff skill from `~/.agents/skills`, and stops every forwarded port.
+When Codex can't remove its entry, such as when its config doesn't
+parse, uninstall does the rest and says so. It keeps your config, the
+rest of `~/.magi` and the menu bar app.
 
 ## SSH
 

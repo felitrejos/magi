@@ -147,8 +147,12 @@ network, and before the lists. It hasn't been measured since.
   one Codex started itself, such as a subagent. A thread that runs in a
   process of its own, such as the `codex --no-daemon` tab
   `session_elsewhere` opens, moves only once it's quit there.
-- A Codex thread moves from the menu bar app, or when you ask Claude or
-  Codex to move it, but not at the end of its own turn.
+- A Codex thread hands itself off when the turn that armed the handoff
+  ends. magi adds no hooks to Codex, so it waits for that turn itself,
+  checking every 2 seconds. If you start another turn first, the handoff
+  is dropped. A handoff that fails after the turn, or a hand-back the
+  other machine refused, shows in `status` rather than in the thread,
+  and the thread keeps running where it was.
 - A moved Codex thread has no Remote Control link. Its goals, pins,
   queued messages and drafts stay behind, and so do its subagents'
   threads, archived.
