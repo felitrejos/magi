@@ -4,6 +4,47 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
+## 2.1.0, 2026-12-08
+
+magi works with Codex CLI 0.174 as well as Claude Code.
+
+- Codex can use magi's tools. Add magi's plugin in Codex with
+  `codex plugin marketplace add felitrejos/magi` and
+  `codex plugin add magi@magi`. `setup_machine` installs or updates it
+  on each machine that has Codex, and `uninstall` removes it here.
+- A machine needs Claude Code, Codex, or both. The `claude` config key
+  is optional, and the new `codex` key holds Codex's path. Setup checks
+  each agent a machine has, and sets up Rex's resume rule for each with
+  `rex skill setup --agent`.
+- `sessions` and the menu bar app show Codex threads next to Claude
+  Code sessions. Busy and idle come from the thread's history. Threads
+  in Codex's background server have no CPU or memory reading.
+- Codex threads move between machines with `move_session`, the app's
+  Move menu, and "hand this off to". magi archives the thread on the
+  machine it leaves and resumes it with `codex resume` in a Rex tab on
+  the other, with its name and its folder's trust. Only threads started
+  in a terminal move: not `codex exec` threads, forks, subagent threads
+  or threads open in the ChatGPT app. A thread running in a
+  `codex --no-daemon` tab magi knows is quit there first.
+- `delegate` has an `agent` input, `claude` or `codex`, which defaults
+  to the calling session's agent. `session_elsewhere` starts the
+  caller's agent.
+- A handoff is armed with the new `handoff` tool. The `magi arm` command
+  is gone. A Codex thread hands itself off at the end of the turn that
+  armed it, and a handoff that fails then, or a hand-back the other
+  machine refused, shows in `status`.
+- Pulling a session that already runs here is refused, and undoing a
+  move brings back a Claude transcript that was already set aside.
+- In the menu bar app, each row shows its machine as a device icon, and
+  its agent's mark once your machines run more than one agent. A Codex
+  thread magi knows no other place for opens in the ChatGPT app. A row
+  no longer shows the question its session waits on. The Settings
+  window takes focus when it opens.
+- Live files gain `agents` per machine, and `harness`, `product`,
+  `refusal` and `measured` per session.
+- A machine that was renamed or removed leaves the app once the
+  watcher restarts.
+
 ## 2.0.0, 2026-12-03
 
 Breaking, against what 1.x promised to keep:

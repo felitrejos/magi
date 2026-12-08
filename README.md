@@ -77,7 +77,7 @@ Add magi's plugin to each agent you use on your laptop. In Claude Code:
 /plugin install magi@magi
 ```
 
-For Codex, in a terminal (this needs a magi release newer than 2.0.0):
+For Codex, in a terminal:
 
 ```sh
 codex plugin marketplace add felitrejos/magi
