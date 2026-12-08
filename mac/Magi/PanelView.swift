@@ -143,6 +143,7 @@ struct PanelView: View {
                 .containerShape(.rect(cornerRadius: PanelView.radius))
                 .glassEffect(.regular, in: .rect(cornerRadius: PanelView.radius))
                 .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+                .mask(TopFade())
             }
             .frame(maxHeight: .infinity, alignment: .top)
             .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.4), value: place.module == nil)
@@ -978,19 +979,15 @@ extension [String: Machine] {
 
 struct TopFade: View {
     var body: some View {
-        HStack(spacing: 0) {
-            side
-            Color.black.frame(width: PanelView.width)
-            side
+        ZStack {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: PanelView.margin)
+                Color.black
+            }
+            .padding([.horizontal, .bottom], -PanelView.margin)
+            RoundedRectangle(cornerRadius: PanelView.radius + 1)
+                .padding(-1)
         }
-    }
-
-    private var side: some View {
-        VStack(spacing: 0) {
-            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                .frame(height: PanelView.margin)
-            Color.black
-        }
-        .frame(width: PanelView.margin)
     }
 }
