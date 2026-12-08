@@ -212,10 +212,14 @@ func watch() error {
 		return err
 	}
 	logger := log.New(os.Stderr, "", log.LstdFlags)
+	machines := append([]string{local.Name()}, cfg.Order...)
+	if err := forgetOtherMachines(machines); err != nil {
+		logger.Printf("removing machines that are no longer set up failed: %v", err)
+	}
 	forwards, stopForwarding := context.WithCancel(context.Background())
 	quit := func() {
 		stopForwarding()
-		stopWatching(append([]string{local.Name()}, cfg.Order...), logger)
+		stopWatching(machines, logger)
 	}
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
@@ -223,7 +227,7 @@ func watch() error {
 		<-signals
 		quit()
 	}()
-	app := &requests{here: local.Name(), machines: append([]string{local.Name()}, cfg.Order...), logger: logger, claims: map[string]*claim{}}
+	app := &requests{here: local.Name(), machines: machines, logger: logger, claims: map[string]*claim{}}
 	go heartbeat(logger, cfg.seen(), quit, app.settle)
 	go keepForwards(forwards, logger)
 	go followRequests(app)
@@ -894,6 +898,27 @@ var liveFiles sync.Mutex
 
 func livePath(name string) (string, error) {
 	return store.Dir(filepath.Join("live", name+".json"))
+}
+
+func forgetOtherMachines(machines []string) error {
+	dir, err := store.Dir("live")
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		if name, ok := strings.CutSuffix(e.Name(), ".json"); ok && !slices.Contains(machines, name) {
+			errs = append(errs, os.Remove(filepath.Join(dir, e.Name())))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func stopWatching(names []string, logger *log.Logger) {

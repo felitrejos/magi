@@ -579,10 +579,16 @@ func TestWatchMarksAMachineThatStopsAnswering(t *testing.T) {
 	}
 }
 
-func TestStoppingTheWatcherMarksEveryMachineAsNotAnswering(t *testing.T) {
+func TestTheWatcherForgetsRenamedMachinesAndMarksEveryMachineAsNotAnsweringWhenItStops(t *testing.T) {
 	f := newFixture(t)
-	f.serverHome()
+	server := f.serverHome()
 	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\n")
+	old, _ := livePath("old-name")
+	f.write(filepath.Dir(old), filepath.Base(old), `{"answering":true}`)
+	watchers := filepath.Join(server, ".magi", "watchers")
+	f.write(watchers, "old-mac", `{}`)
+	week := time.Now().Add(-8 * 24 * time.Hour)
+	os.Chtimes(filepath.Join(watchers, "old-mac"), week, week)
 	cmd := exec.Command(os.Args[0])
 	cmd.Env = append(os.Environ(), "MAGI_TEST_RUN=watch")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -593,6 +599,12 @@ func TestStoppingTheWatcherMarksEveryMachineAsNotAnswering(t *testing.T) {
 	names := []string{f.machine().Name(), "server"}
 	if !eventually(15*time.Second, func() bool { return readLive(t, names[0]).Answering && readLive(t, names[1]).Answering }) {
 		t.Fatal("the machines were never marked as answering")
+	}
+	if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the live file of a machine no longer configured is still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(watchers, "old-mac")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a watcher record unrefreshed for a week is still there: %v", err)
 	}
 	loops := descendants(cmd.Process.Pid)
 	t.Cleanup(func() {
