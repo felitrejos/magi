@@ -4,6 +4,13 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
+## 2.1.1, 2026-12-08
+
+- The menu bar panel's shadow fades out instead of stopping in a
+  straight line. Its window has room for the shadow on every side, the
+  shadow beside the card fades out at the menu bar, and the card's
+  top edge has its outline like the sides.
+
 ## 2.1.0, 2026-12-08
 
 magi works with Codex CLI 0.174 as well as Claude Code.

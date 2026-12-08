@@ -1,7 +1,7 @@
 {
   "name": "magi",
   "description": "Move a live Codex session to another machine and back, and have Codex send work to your other machines that comes back by itself",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "author": {
     "name": "felitrejos",
     "url": "https://github.com/felitrejos"
@@ -14,7 +14,7 @@
       "command": "sh",
       "args": [
         "-c",
-        "exec \"${CODEX_HOME:-$HOME/.codex}/plugins/cache/magi/magi/2.1.0/bin/magi\" mcp --harness codex"
+        "exec \"${CODEX_HOME:-$HOME/.codex}/plugins/cache/magi/magi/2.1.1/bin/magi\" mcp --harness codex"
       ],
       "env_vars": [
         "SSH_AUTH_SOCK",
