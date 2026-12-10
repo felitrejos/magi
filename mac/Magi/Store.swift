@@ -14,7 +14,6 @@ final class Store {
     private(set) var hosts: [RexHost] = []
     private var transfers: [String: Transfer] = [:]
 
-    @ObservationIgnored private let home: URL
     @ObservationIgnored private let live: URL
     @ObservationIgnored private let requests: URL
     @ObservationIgnored private let moves: URL
@@ -33,7 +32,6 @@ final class Store {
 
     init(home: URL, patience: Duration = .seconds(130)) {
         self.patience = patience
-        self.home = home
         live = home.appending(path: "live")
         requests = home.appending(path: "requests")
         moves = home.appending(path: "moves.json")

@@ -84,7 +84,7 @@ struct PanelView: View {
     private var status: String {
         if let scope { return scope }
         if store.machines.isEmpty { return "magi isn't set up here" }
-        let waiting = store.rows.count { $0.session.state == .waiting }
+        let waiting = store.rows.count(where: \.waiting)
         if waiting > 0 { return "\(waiting) waiting on you" }
         if store.answering.isEmpty { return "No machine is answering" }
         let busy = store.rows.count { $0.session.state == .busy }

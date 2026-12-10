@@ -57,10 +57,10 @@ var programPattern = regexp.MustCompile(`^codex(-(x86_64|aarch64)-.*)?$`)
 // TUIs that run their own thread, as codex --no-daemon does, to $roots.
 func (Harness) WatchScript() string { return threadFunctions }
 
-// Traits returns Codex's traits. Codex asks before it runs a hook it
-// hasn't seen, and again when the hook changes, so magi installs none in
-// it. By default Codex runs a
-// TUI's thread, and magi's MCP server for it, in a background server
+// Traits returns Codex's traits. Codex asks the user to trust a hook it
+// hasn't seen, such as Rex's, before it runs it, and again when the hook
+// changes; magi installs no hook of its own in it. By default Codex runs
+// a TUI's thread, and magi's MCP server for it, in a background server
 // shared with other threads; only a codex --no-daemon runs them in its
 // own terminal's environment. Setup only warns about a Codex version magi
 // wasn't tested with, since magi still shows its threads and delegates to
