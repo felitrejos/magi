@@ -43,6 +43,28 @@ struct StoreTests {
         #expect(store.machines["laptop"]?.cores == 10)
     }
 
+    @Test func followsMagisFolderWhenItIsDeletedAndMadeAgain() async throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = Store(home: home)
+        try publish(fixture("live/laptop.json"), as: "laptop", in: home)
+        await until { store.machines["laptop"] != nil }
+        try FileManager.default.removeItem(at: home)
+        try await Task.sleep(for: .milliseconds(200))
+        try FileManager.default.createDirectory(at: home.appending(path: "live"), withIntermediateDirectories: true)
+        try publish(fixture("live/box.json"), as: "box", in: home)
+        try fixture("machines.json").write(to: home.appending(path: "machines.json"), options: .atomic)
+        await until { store.machines["box"] != nil && !store.hosts.isEmpty }
+    }
+
+    @Test func keepsFollowingMagisFolderWhileTheLiveFolderIsGone() async throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = Store(home: home)
+        try FileManager.default.removeItem(at: home.appending(path: "live"))
+        try await Task.sleep(for: .milliseconds(200))
+        try fixture("machines.json").write(to: home.appending(path: "machines.json"), options: .atomic)
+        await until { !store.hosts.isEmpty }
+    }
+
     @Test func stopsAnsweringAtTheDeadline() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
         let store = Store(home: home)

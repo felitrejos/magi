@@ -14,15 +14,15 @@ final class Store {
     private(set) var hosts: [RexHost] = []
     private var transfers: [String: Transfer] = [:]
 
+    @ObservationIgnored private let home: URL
     @ObservationIgnored private let live: URL
     @ObservationIgnored private let requests: URL
     @ObservationIgnored private let moves: URL
     @ObservationIgnored private let hostsFile: URL
-    @ObservationIgnored private let watch: any DispatchSourceFileSystemObject
-    @ObservationIgnored private let reports: any DispatchSourceFileSystemObject
+    @ObservationIgnored private var watches: [URL: any DispatchSourceFileSystemObject] = [:]
+    @ObservationIgnored private var unreadable: Set<String> = []
     @ObservationIgnored private let deadline = DispatchSource.makeTimerSource(queue: .main)
     @ObservationIgnored private var modified: [String: Date] = [:]
-    @ObservationIgnored private var unreadable: Set<String> = []
     @ObservationIgnored private var reported: Date?
     @ObservationIgnored private var dismissed: Set<String> = []
     @ObservationIgnored private let patience: Duration
@@ -33,25 +33,44 @@ final class Store {
 
     init(home: URL, patience: Duration = .seconds(130)) {
         self.patience = patience
+        self.home = home
         live = home.appending(path: "live")
         requests = home.appending(path: "requests")
         moves = home.appending(path: "moves.json")
         hostsFile = home.appending(path: "machines.json")
         try? FileManager.default.createDirectory(at: live, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        watch = DispatchSource.makeFileSystemObjectSource(fileDescriptor: open(live.path, O_EVTONLY), eventMask: [.write, .extend], queue: .main)
-        reports = DispatchSource.makeFileSystemObjectSource(fileDescriptor: open(home.path, O_EVTONLY), eventMask: .write, queue: .main)
-        watch.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.read() } }
-        watch.activate()
-        reports.setEventHandler { [weak self] in MainActor.assumeIsolated {
-            self?.follow()
-            self?.listHosts()
-        } }
-        reports.activate()
         deadline.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.evaluate() } }
         deadline.activate()
-        read()
-        follow()
-        listHosts()
+        watch(live) { [weak self] in self?.read() }
+        watch(home) { [weak self] in
+            self?.follow()
+            self?.listHosts()
+        }
+    }
+
+    private func watch(_ folder: URL, then changed: @escaping @MainActor () -> Void) {
+        let descriptor = open(folder.path, O_EVTONLY)
+        guard descriptor >= 0 else {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                self?.watch(folder, then: changed)
+            }
+            return
+        }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .extend, .delete, .rename], queue: .main)
+        source.setEventHandler { [weak self, weak source] in MainActor.assumeIsolated {
+            guard let self, let source else { return }
+            if source.data.isDisjoint(with: [.delete, .rename]) {
+                changed()
+            } else {
+                source.cancel()
+                self.watch(folder, then: changed)
+            }
+        } }
+        source.setCancelHandler { close(descriptor) }
+        source.activate()
+        watches[folder] = source
+        changed()
     }
 
     var here: String? {
