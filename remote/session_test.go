@@ -17,7 +17,6 @@ import (
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
-	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -174,12 +173,8 @@ EOF
 			t.Errorf("sessions lack %q:\n%s", want, text)
 		}
 	}
-	out, err := sh.Run(f.machine(), platformScript, "claude")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m := parsePlatform("here", string(out)); !m.measured() || m.MemoryTotal <= 0 || m.Working != 1 {
-		t.Errorf("this machine's own probe = %+v from %q, want its load and memory and the one session claude agents calls busy", m, out)
+	if m, err := probePlatform(f.machine(), "here"); err != nil || !m.measured() || m.MemoryTotal <= 0 || m.Working != 2 {
+		t.Errorf("this machine's own probe = %+v, %v, want its load and memory and the two busy sessions, Claude's and Codex's", m, err)
 	}
 }
 

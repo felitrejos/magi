@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
@@ -77,6 +78,17 @@ func liveSessions(m sh.Machine) (all []harness.Session, unread map[string]error)
 		all = append(all, sessions...)
 	}
 	return all, unread
+}
+
+func busySessions(m sh.Machine) (int, error) {
+	sessions, unread := liveSessions(m)
+	n := 0
+	for _, s := range sessions {
+		if s.Status == "busy" && !strings.Contains(s.Cwd, "/.magi/tasks/") {
+			n++
+		}
+	}
+	return n, unreadable(unread)
 }
 
 func unreadable(unread map[string]error) error {

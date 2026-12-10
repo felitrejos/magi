@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -402,7 +401,7 @@ func TestTheFirstMachineInConfigOrderWithRoomIsChosen(t *testing.T) {
 		"- gpu (ssh gpu): reachable; budget: no budget; ",
 		"; agents: Claude Code, Codex\n",
 		"; agents: Claude Code\n",
-		"1 Claude sessions working",
+		"1 agent sessions working",
 		"Suggested: small,",
 	} {
 		if !strings.Contains(text, want) {
@@ -479,6 +478,11 @@ func TestTheTargetRechecksItsBudgetWhenATaskStarts(t *testing.T) {
 	}
 	collectTask(first.Task.ID, true)
 	collectTask(f.task(TaskSpec{Kind: kindDelegate, Prompt: "z"}).Task.ID, true)
+
+	f.tool("claude", "#!/bin/sh\nexit 3\n")
+	if _, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "w"}); err == nil || !strings.Contains(err.Error(), "couldn't count the agent sessions working on server") {
+		t.Errorf("a delegate where claude can't list its sessions = %v, want it refused", err)
+	}
 }
 
 func TestADelegatedClaudeNeverBypassesPermissions(t *testing.T) {
@@ -1027,19 +1031,13 @@ func TestForgettingATaskRemovesEveryTurnsLog(t *testing.T) {
 	}
 }
 
-func TestAMachineWithOnlyCodexIsListedAndItsBudgetCountsMagisTasks(t *testing.T) {
+func TestAMachineWithOnlyCodexIsListedAndItsBudgetCountsItsBusyThreads(t *testing.T) {
 	f := newFixture(t)
 	server := f.serverHome()
 	f.config("[hosts.server]\ncodex = \"~/bin/codex\"\nroots = [\"~/developer\"]\nmax_agents = 1\n")
-	if text, failed := f.call("machines", nil); failed || !strings.Contains(text, "agents: Codex\n") {
-		t.Errorf("machines with a Codex-only host:\n%s", text)
-	}
 	if text, failed := f.call("sessions", nil); failed || strings.Contains(text, "Not checked") {
 		t.Errorf("sessions with a Codex-only host:\n%s", text)
 	}
-	running := filepath.Join(server, ".magi", "tasks", "0a0b0c0d")
-	f.write(running, "kind", "delegate")
-	f.write(running, "pid", strconv.Itoa(os.Getpid()))
 	host, err := loadHost("server")
 	if err != nil {
 		t.Fatal(err)
@@ -1048,8 +1046,17 @@ func TestAMachineWithOnlyCodexIsListedAndItsBudgetCountsMagisTasks(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	next := &Task{Host: "server", Kind: kindDelegate, Dir: filepath.Join(server, ".magi", "tasks", "0e0f0a0b")}
+	f.codexThread(server, newSessionID(), filepath.Join(server, ".magi", "tasks", "0a0b0c0d", "checkout"), true)
+	if err := checkRoom(remote, host, next, "room"); err != nil {
+		t.Errorf("checking room next to a busy thread in magi's own task = %v, want room", err)
+	}
+	f.codexThread(server, newSessionID(), f.remote, true)
+	if text, failed := f.call("machines", nil); failed || !strings.Contains(text, "agents: Codex\n") || !strings.Contains(text, "1 agent sessions working") {
+		t.Errorf("machines with a Codex-only host running a busy thread:\n%s", text)
+	}
 	var full *noRoomError
-	if err := checkRoom(remote, host, &Task{Host: "server", Kind: kindDelegate, Dir: filepath.Join(server, ".magi", "tasks", "0e0f0a0b")}, "room"); !errors.As(err, &full) || !strings.HasPrefix(full.Reason, "1 agents are already running there") {
-		t.Errorf("checking room next to a running delegate on a Codex-only host = %v, want no room", err)
+	if err := checkRoom(remote, host, next, "room"); !errors.As(err, &full) || !strings.HasPrefix(full.Reason, "1 agents are already running there") {
+		t.Errorf("checking room next to a busy thread on a Codex-only host = %v, want no room", err)
 	}
 }

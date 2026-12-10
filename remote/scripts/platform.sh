@@ -1,6 +1,5 @@
 #!/bin/sh
 PATH="$PATH:$HOME/.local/bin:$HOME/go/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin"
-claude=$1
 if [ "$(uname -s)" = Darwin ]; then
   echo "macOS $(sw_vers -productVersion)"
 else
@@ -18,4 +17,4 @@ for t in docker podman; do
 done
 echo
 load
-working "$claude"
+working

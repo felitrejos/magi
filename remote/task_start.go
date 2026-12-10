@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
-	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -219,7 +218,14 @@ func checkRoom(remote *sh.Remote, host Host, t *Task, action string) error {
 	if reason := b.noRoom(time.Now(), nil, false); reason != "" {
 		return &noRoomError{Host: t.Host, Reason: reason}
 	}
-	_, err := sh.Run(remote, taskScript, action, t.Dir, t.Kind, strconv.Itoa(b.MaxAgents), fmt.Sprintf("%.0f", b.MinFree), remote.Program(claude.H.Name()))
+	busy := 0
+	if b.MaxAgents > 0 && (t.Kind == kindDelegate || t.Kind == kindSession) {
+		var err error
+		if busy, err = busySessions(remote); err != nil {
+			return fmt.Errorf("couldn't count the agent sessions working on %s for its budget: %w", t.Host, err)
+		}
+	}
+	_, err := sh.Run(remote, taskScript, action, t.Dir, t.Kind, strconv.Itoa(b.MaxAgents), fmt.Sprintf("%.0f", b.MinFree), strconv.Itoa(busy))
 	var ce *sh.Error
 	if sh.ExitCode(err) == sh.ExitNoRoom && errors.As(err, &ce) {
 		return &noRoomError{Host: t.Host, Reason: ce.Stderr}

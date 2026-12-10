@@ -164,8 +164,10 @@ quiet_hours = "22:00-07:00"
 ```
 
 - **`max_agents`.** magi won't start a delegate or a new session there
-  while that many agents already work there. Claude sessions in a turn
-  count, and so do magi's delegates and sessions. Shell commands sent
+  while that many agents already work there. Every agent's sessions in a
+  turn count, and so do magi's delegates and sessions. A Codex thread
+  counts while it waits on you too, since Codex records it as working,
+  and so does each subagent thread Codex starts. Shell commands sent
   with "run the tests on my homelab" don't.
 - **`min_free_memory`.** magi starts no new work there when less memory
   than that is free. Units are K, M, G and T, like `"512M"`.

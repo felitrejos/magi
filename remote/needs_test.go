@@ -110,7 +110,7 @@ func TestAMachineReportsItsLoadOverSSH(t *testing.T) {
 	if !m.measured() || m.Cores != 8 || m.Load != 3.2 || m.MemoryUsed != 12e9 || m.Working != 2 {
 		t.Fatalf("parsed %+v", m)
 	}
-	if got := m.describe(); got != "load 3.20 on 8 cores, memory 11.2 GB of 14.9 GB, 2 Claude sessions working" {
+	if got := m.describe(); got != "load 3.20 on 8 cores, memory 11.2 GB of 14.9 GB, 2 agent sessions working" {
 		t.Errorf("describe = %q", got)
 	}
 }
@@ -137,7 +137,7 @@ func TestAMacsAvailableMemoryIsItsFreeCachedAndPurgeablePages(t *testing.T) {
 	f.tool("uname", "#!/bin/sh\ncase $1 in -s) echo Darwin ;; -m) echo arm64 ;; esac\n")
 	f.tool("sw_vers", "#!/bin/sh\necho 27.2\n")
 	f.tool("sysctl", macSysctl)
-	out, err := sh.Run(f.machine(), platformScript, "claude")
+	out, err := sh.Run(f.machine(), platformScript)
 	if err != nil {
 		t.Fatal(err)
 	}
