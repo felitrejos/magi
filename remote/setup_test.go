@@ -415,7 +415,7 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 	if err := os.Remove(filepath.Join(f.home, "bin", "codex")); err != nil {
 		t.Fatal(err)
 	}
-	if text, _ := f.call("setup_machine", map[string]any{"host": "server"}); !strings.Contains(text, "Neither Claude Code nor Codex is installed on server.") {
+	if text, _ := f.call("setup_machine", map[string]any{"host": "server"}); !strings.Contains(text, "None of the agents magi works with (Claude Code or Codex) is installed on server.") {
 		t.Errorf("setting up a machine whose agent was uninstalled:\n%s", text)
 	}
 }

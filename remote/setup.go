@@ -15,7 +15,6 @@ import (
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
-	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/semver"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
@@ -85,14 +84,13 @@ func setupMachine(in setupInput, from harness.Client) (string, error) {
 			return fmt.Sprintf("%s runs in WSL (kernel %s), which magi doesn't support. Set magi up between macOS and Linux machines instead.\n", m.name, kernel), nil
 		}
 	}
-	if h.Claude, err = findProgram(remote, claude.H.Name(), h.Claude); err != nil {
-		return "", err
+	for name, p := range h.programFields() {
+		if *p, err = findProgram(remote, name, *p); err != nil {
+			return "", err
+		}
 	}
-	if h.Codex, err = findProgram(remote, codex.H.Name(), h.Codex); err != nil {
-		return "", err
-	}
-	if h.Claude == "" && h.Codex == "" {
-		return fmt.Sprintf("Neither Claude Code nor Codex is installed on %s. Only the user can install one there and log in. Then call setup_machine again.\n", in.Host), nil
+	if !h.hasAgent() {
+		return fmt.Sprintf("None of the agents magi works with (%s) is installed on %s. Only the user can install one there and log in. Then call setup_machine again.\n", agentList[harness.Agent](harness.Agent.Product, "or"), in.Host), nil
 	}
 	if remote, err = newRemote(ctx, h); err != nil {
 		return sshFailed(h.SSH, err), nil
@@ -556,13 +554,12 @@ func (c *checks) agent(r testedRange, m sh.Machine, where string, h harness.Agen
 	if mover, ok := h.(harness.Mover); ok && !c.unmoved[h.Name()] {
 		c.servers(r, mover, m.With(ctx), where)
 	}
-	switch h {
-	case claude.H:
+	if h == claude.H {
 		status, err := c.run(m, `"$1" auth status`, program)
 		c.login(where, string(status), err, login)
-	case codex.H:
-		if _, err := c.run(m, `"$1" login status`, program); err != nil {
-			c.warn("Codex on "+where+" isn't logged in ("+err.Error()+")", "a task delegated to Codex there fails until the user runs codex login there")
+	} else if args := h.Traits().LoginCheck; args != "" {
+		if _, err := c.run(m, `"$1" `+args, program); err != nil {
+			c.warn(h.Product()+" on "+where+" isn't logged in ("+err.Error()+")", "a task delegated to "+h.Product()+" there fails until the user runs "+h.Name()+" login there")
 		}
 	}
 }
@@ -574,7 +571,7 @@ func doctorMachine(c *checks, versions testedVersions, m sh.Machine, name string
 	c.check(err, "tar on "+name, "install tar there")
 	agents := agentsOn[harness.Agent](m)
 	if len(agents) == 0 {
-		c.fail("neither Claude Code nor Codex is installed on "+name, "only the user can install one there and log in; then call setup_machine again")
+		c.fail("none of the agents magi works with ("+agentList[harness.Agent](harness.Agent.Product, "or")+") is installed on "+name, "only the user can install one there and log in; then call setup_machine again")
 	}
 	for _, h := range agents {
 		c.agent(versions[h.Name()], m, name, h, login)

@@ -368,6 +368,12 @@ type Traits struct {
 	// and set [Found.Recorded] in Find even while nothing holds the
 	// session.
 	StopHook bool
+	// LoginCheck is the arguments, after the agent's program, of a
+	// command that fails while the agent isn't logged in, such as
+	// "login status". Setup warns when it fails. It is "" for Claude Code:
+	// setup checks its claude.ai login separately, since Remote Control
+	// needs it.
+	LoginCheck string
 	// StartNote says where else a session [Client.Start] opens shows up
 	// besides its Rex tab, such as "with Remote Control so it's also in
 	// every Claude app on their account", or is "" when nowhere. Only a

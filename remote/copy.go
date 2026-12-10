@@ -193,10 +193,14 @@ func names(items []string) string {
 	if len(items) > 5 {
 		items = append(items[:5:5], fmt.Sprintf("%d more", len(items)-5))
 	}
+	return list(items, "and")
+}
+
+func list(items []string, conj string) string {
 	if len(items) < 2 {
 		return strings.Join(items, "")
 	}
-	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+	return strings.Join(items[:len(items)-1], ", ") + " " + conj + " " + items[len(items)-1]
 }
 
 func plural(n int, word string) string {

@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
@@ -53,8 +54,25 @@ func configPath() (string, error) {
 	return filepath.Join(home, ".config", "magi", "config.toml"), nil
 }
 
+func (h *Host) programFields() map[string]*string {
+	return map[string]*string{claude.H.Name(): &h.Claude, codex.H.Name(): &h.Codex}
+}
+
 func (h Host) programs() map[string]string {
-	return map[string]string{claude.H.Name(): h.Claude, codex.H.Name(): h.Codex}
+	programs := map[string]string{}
+	for name, p := range h.programFields() {
+		programs[name] = *p
+	}
+	return programs
+}
+
+func (h Host) hasAgent() bool {
+	for _, p := range h.programFields() {
+		if *p != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func newRemote(ctx context.Context, h Host) (*sh.Remote, error) {
@@ -166,8 +184,8 @@ func (h Host) validate(name string) error {
 		return fmt.Errorf("host %q: %s is required", name, field)
 	}
 	switch {
-	case h.Claude == "" && h.Codex == "":
-		return missing("claude or codex")
+	case !h.hasAgent():
+		return missing(agentList[harness.Agent](harness.Agent.Name, "or"))
 	case len(h.Roots) == 0:
 		return missing("roots")
 	}

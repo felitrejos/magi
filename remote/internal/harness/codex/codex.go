@@ -69,7 +69,7 @@ func (Harness) WatchScript() string { return threadFunctions }
 // state or reach other machines, and a thread has no link of its own
 // elsewhere.
 func (Harness) Traits() harness.Traits {
-	return harness.Traits{AsksToTrustHooks: true}
+	return harness.Traits{AsksToTrustHooks: true, LoginCheck: "login status"}
 }
 
 // IsAgent reports whether the process is Codex: its native program, under

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
@@ -16,14 +15,22 @@ import (
 var harnesses = []harness.Agent{claude.H, codex.H}
 
 func harnessNamed(name string) (harness.Agent, error) {
-	names := make([]string, len(harnesses))
-	for i, h := range harnesses {
+	for _, h := range harnesses {
 		if h.Name() == name {
 			return h, nil
 		}
-		names[i] = h.Name()
 	}
-	return nil, fmt.Errorf("magi doesn't know the agent %q; use %s", name, strings.Join(names, " or "))
+	return nil, fmt.Errorf("magi doesn't know the agent %q; use %s", name, agentList[harness.Agent](harness.Agent.Name, "or"))
+}
+
+func agentList[T harness.Agent](name func(harness.Agent) string, conj string) string {
+	var names []string
+	for _, h := range harnesses {
+		if _, ok := h.(T); ok {
+			names = append(names, name(h))
+		}
+	}
+	return list(names, conj)
 }
 
 func agentAs[T harness.Agent](name string) (T, error) {
