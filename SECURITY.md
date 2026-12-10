@@ -625,6 +625,11 @@ rename, readable only by you.
 - A finished entry is removed when the file is next written, at least a
   minute after it finished. So the list from a cancelled preview can
   stay until the next move.
+- When magi is updated or its machines change, the watcher restarts
+  once no move is under way. A move still waiting for a turn to end
+  fails with `magi's watcher restarted` before anything moved, and a
+  request to take a session back waits for the restarted watcher. A
+  request the app makes meanwhile waits for the restarted watcher too.
 - If the watcher restarts mid-move, a move with a journal is marked
   `interrupted` until magi settles it, then `moved` or `failed`. A move
   without one is marked `failed`.

@@ -254,7 +254,42 @@ func watch() error {
 
 var heartbeatEvery = time.Minute
 
-var taking sync.RWMutex
+var taking drain
+
+type drain struct {
+	mu      sync.Mutex
+	busy    int
+	closing bool
+}
+
+func (d *drain) enter() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closing {
+		return false
+	}
+	d.busy++
+	return true
+}
+
+func (d *drain) leave() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.busy--
+}
+
+func (d *drain) pending() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.closing
+}
+
+func (d *drain) close() (idle bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.closing = true
+	return d.busy == 0
+}
 
 func heartbeat(logger *log.Logger, machines string, restart func(), settled func([]recovered)) {
 	link, err := magiLink()
@@ -265,6 +300,7 @@ func heartbeat(logger *log.Logger, machines string, restart func(), settled func
 	self, _ := filepath.EvalSymlinks(link)
 	var appTried time.Time
 	var appCurrent, appUpdating atomic.Bool
+	changed := ""
 	for range time.Tick(heartbeatEvery) {
 		moves, err := sweepMoves()
 		if err != nil {
@@ -276,17 +312,21 @@ func heartbeat(logger *log.Logger, machines string, restart func(), settled func
 			}
 		}
 		settled(moves)
-		changed := ""
-		if now, err := filepath.EvalSymlinks(link); err == nil && now != self {
-			changed = "magi was updated to " + now
-		}
-		if now, _, err := loadMachines(); err == nil && now.seen() != machines {
-			changed = "magi's machines changed"
+		if changed == "" {
+			if now, err := filepath.EvalSymlinks(link); err == nil && now != self {
+				changed = "magi was updated to " + now
+			}
+			if now, _, err := loadMachines(); err == nil && now.seen() != machines {
+				changed = "magi's machines changed"
+			}
+			if changed != "" {
+				logger.Printf("%s; restarting once no session is being taken back", changed)
+			}
 		}
 		if changed != "" {
-			logger.Printf("%s; restarting once no session is being taken back", changed)
-			taking.Lock()
-			restart()
+			if taking.close() {
+				restart()
+			}
 		} else if !appCurrent.Load() && !appUpdating.Load() && time.Since(appTried) >= time.Hour {
 			appTried = time.Now()
 			appUpdating.Store(true)
@@ -941,8 +981,10 @@ func stopWatching(names []string, logger *log.Logger) {
 }
 
 func take(name string, remote sh.Machine, id string, logger *log.Logger) {
-	taking.RLock()
-	defer taking.RUnlock()
+	if !taking.enter() {
+		return
+	}
+	defer taking.leave()
 	progress := func(step string) {
 		logger.Printf("%s: taking session %s back: %s", name, store.ShortID(id), step)
 	}
@@ -955,6 +997,9 @@ func take(name string, remote sh.Machine, id string, logger *log.Logger) {
 		return
 	}
 	stillWanted := func() error {
+		if taking.pending() {
+			return errRestarting
+		}
 		if now, err := readWanted(remote, id); err != nil || now.To != "" && now.Since == w.Since {
 			return err
 		}
@@ -983,8 +1028,10 @@ func settleRequest(remote sh.Machine, id string, since int64, refused bool) erro
 }
 
 func endArchived(name string, m sh.Machine, s harness.Session, logger *log.Logger) {
-	taking.RLock()
-	defer taking.RUnlock()
+	if !taking.enter() {
+		return
+	}
+	defer taking.leave()
 	stopped, err := claude.H.StopIfIdle(m, s)
 	if errors.Is(err, harness.ErrBusy) || err == nil && !stopped {
 		return

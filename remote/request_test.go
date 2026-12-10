@@ -270,7 +270,7 @@ func TestTheAppsMoveQueuesBehindAnotherAndWaitsForABusyTurnToEnd(t *testing.T) {
 	}
 }
 
-func TestTheAppsWaitEndsWhenTheSessionWaitsOnTheUserOrEndsOrTheRequestIsDeletedOrTimeRunsOut(t *testing.T) {
+func TestTheAppsWaitEndsWhenTheSessionWaitsOnTheUserOrEndsOrTheRequestIsDeletedOrTheWatcherRestartsOrTimeRunsOut(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
@@ -292,6 +292,10 @@ func TestTheAppsWaitEndsWhenTheSessionWaitsOnTheUserOrEndsOrTheRequestIsDeletedO
 		{"not answering", "failed", "isn't answering", true, func(string) {
 			path, _ := livePath(a.q.here)
 			store.WriteJSON(path, liveMachine{Sessions: []liveEntry{cli(id, "idle")}})
+		}},
+		{"the watcher waiting to restart", "failed", "magi's watcher restarted", false, func(string) {
+			taking.close()
+			t.Cleanup(func() { reopenTaking(t) })
 		}},
 	} {
 		a.live(a.q.here, cli(id, "busy"))
@@ -601,6 +605,26 @@ func newSessionID() string {
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func TestARequestMadeWhileTheWatcherWaitsToRestartIsLeftForTheRestartedWatcher(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	a := f.app()
+	id := newSessionID()
+	a.idleSession(id)
+	t.Cleanup(func() { reopenTaking(t) })
+	taking.close()
+	req := appRequest("preview", id, a.q.here, "server", "")
+	path := a.write(req)
+	a.q.poll()
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("the request was taken: %v", err)
+	}
+	if _, claimed := a.q.claims[req.ID]; claimed {
+		t.Error("the request was claimed, so the restarted watcher would never run it")
+	}
 }
 
 func TestARequestThatCantBeTakenStaysForTheNextTry(t *testing.T) {

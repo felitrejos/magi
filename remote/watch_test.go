@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -907,15 +908,19 @@ func TestTheWatcherRestartsForAnUpdateOnlyOnceNoSessionIsBeingTakenBack(t *testi
 	if err := errors.Join(os.Remove(link), os.Symlink("magi-1", link)); err != nil {
 		t.Fatal(err)
 	}
-	taking.RLock()
+	t.Cleanup(func() { reopenTaking(t) })
+	taking.enter()
 	restarted, ticked := make(chan struct{}), make(chan struct{})
 	var once sync.Once
+	var settles atomic.Int32
 	var logs logged
 	go heartbeat(log.New(&logs, "", 0), "", func() {
-		taking.Unlock()
 		close(restarted)
 		runtime.Goexit()
-	}, func([]recovered) { once.Do(func() { close(ticked) }) })
+	}, func([]recovered) {
+		settles.Add(1)
+		once.Do(func() { close(ticked) })
+	})
 	<-ticked
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
@@ -931,7 +936,20 @@ func TestTheWatcherRestartsForAnUpdateOnlyOnceNoSessionIsBeingTakenBack(t *testi
 		t.Fatal("the watcher restarted while it was taking a session back")
 	case <-time.After(200 * time.Millisecond):
 	}
-	taking.RUnlock()
+	if before := settles.Load(); !eventually(time.Second, func() bool { return settles.Load() > before }) {
+		t.Error("the watcher stopped settling interrupted moves while it waited to restart")
+	}
+	another := make(chan struct{})
+	go func() {
+		take("server", nil, "0f0f0f0f-1111-2222-3333-555555555555", log.New(io.Discard, "", 0))
+		close(another)
+	}()
+	select {
+	case <-another:
+	case <-time.After(time.Second):
+		t.Error("taking another session back waited for the restart instead of leaving it to the restarted watcher")
+	}
+	taking.leave()
 	select {
 	case <-restarted:
 	case <-time.After(5 * time.Second):
@@ -945,6 +963,7 @@ func TestTheWatcherRestartsWhenAMachineIsAddedOrRexReachesItElsewhere(t *testing
 	heartbeatEvery = 10 * time.Millisecond
 	t.Cleanup(func() { heartbeatEvery = every })
 	f.config("local_roots = [\"/tmp\"]\n")
+	t.Cleanup(func() { reopenTaking(t) })
 	for _, c := range []struct {
 		change string
 		apply  func()
@@ -958,9 +977,9 @@ func TestTheWatcherRestartsWhenAMachineIsAddedOrRexReachesItElsewhere(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
+		reopenTaking(t)
 		restarted := make(chan struct{})
 		go heartbeat(log.New(io.Discard, "", 0), cfg.seen(), func() {
-			taking.Unlock()
 			close(restarted)
 			runtime.Goexit()
 		}, func([]recovered) {})

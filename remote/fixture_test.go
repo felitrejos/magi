@@ -246,6 +246,21 @@ func (f *fixture) messUp(dir string) {
 	f.write(dir, "node_modules/pkg/.env", "not ours")
 }
 
+func reopenTaking(t *testing.T) {
+	t.Helper()
+	idle := eventually(5*time.Second, func() bool {
+		taking.mu.Lock()
+		defer taking.mu.Unlock()
+		return taking.busy == 0
+	})
+	if !idle {
+		t.Fatal("something still takes a session back or moves one")
+	}
+	taking.mu.Lock()
+	taking.closing = false
+	taking.mu.Unlock()
+}
+
 func eventually(within time.Duration, done func() bool) bool {
 	for deadline := time.Now().Add(within); !done(); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
