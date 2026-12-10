@@ -89,17 +89,6 @@ func forget(dir string) configEdit {
 	return configEdit{KeyPath: projectKey(dir), MergeStrategy: "replace"}
 }
 
-// ShellRunsMagi is false: Codex's sandboxed shell can't write magi's state
-// or reach other machines.
-func (Harness) ShellRunsMagi() bool { return false }
-
-// StopHook is false: magi installs no hooks in Codex, since Codex runs a
-// hook only after the user trusts it.
-func (Harness) StopHook() bool { return false }
-
-// StartNote is "": a Codex session has no link of its own elsewhere.
-func (Harness) StartNote() string { return "" }
-
 type configEdit struct {
 	KeyPath       string `json:"keyPath"`
 	Value         any    `json:"value"`

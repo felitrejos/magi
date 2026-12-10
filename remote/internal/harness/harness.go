@@ -169,19 +169,8 @@ type Harness interface {
 	Find(m sh.Machine, id string) (Found, error)
 	// Refusal says why magi won't move f, or returns "" when it may.
 	Refusal(m sh.Machine, f Found) (string, error)
-	// AsksToTrustHooks says the agent asks the user once before it runs a
-	// hook someone else installed, such as Rex's.
-	AsksToTrustHooks() bool
-	// SessionEnv says the agent runs each session in its own terminal's
-	// environment, which magi's MCP server under it then gets too. It is
-	// false for an agent that runs sessions in a background server shared
-	// with others: magi uses the SSH agent it finds there but never
-	// forwards it to another machine, since it may not be the session's.
-	SessionEnv() bool
-	// UntestedFailsSetup says setup fails, rather than warns, when the
-	// agent's version on a machine isn't one magi was tested with or
-	// doesn't say which it is.
-	UntestedFailsSetup() bool
+	// Traits are what the agent does that magi works around.
+	Traits() Traits
 
 	// ServerVersions are the versions of the background server that runs
 	// the agent's sessions on m, which can update itself apart from the
@@ -215,9 +204,6 @@ type Harness interface {
 	// returns a folder on to that the session should be told about, or "",
 	// and sets f.Copied when the agent counts what it copied.
 	CopyHistory(from sh.Machine, f *Found, fromRoot string, to sh.Machine, toRoot, toDir string) (sidecar string, err error)
-	// KeepsMemory says CopyHistory also carries the memory the agent keeps
-	// for the project.
-	KeepsMemory() bool
 	// Resume is the command that resumes session id on m in dir, gives it
 	// name where the agent shows one, and sends it prompt.
 	Resume(m sh.Machine, id, name, dir, prompt string) []string
@@ -301,10 +287,30 @@ type Harness interface {
 	// of the copy of a project a session started by Start ran in, before
 	// magi removes that copy or after it's gone.
 	ForgetCopy(m sh.Machine, dirs ...string) error
+}
+
+// Traits are what an agent does that magi works around rather than calls.
+type Traits struct {
+	// AsksToTrustHooks says the agent asks the user once before it runs a
+	// hook someone else installed, such as Rex's.
+	AsksToTrustHooks bool
+	// SessionEnv says the agent runs each session in its own terminal's
+	// environment, which magi's MCP server under it then gets too. It is
+	// false for an agent that runs sessions in a background server shared
+	// with others: magi uses the SSH agent it finds there but never
+	// forwards it to another machine, since it may not be the session's.
+	SessionEnv bool
+	// UntestedFailsSetup says setup fails, rather than warns, when the
+	// agent's version on a machine isn't one magi was tested with or
+	// doesn't say which it is.
+	UntestedFailsSetup bool
+	// KeepsMemory says CopyHistory also carries the memory the agent keeps
+	// for the project.
+	KeepsMemory bool
 	// ShellRunsMagi says the agent's sessions can run magi from their
 	// shell tool, so magi tells them to wait on a task or a session with
 	// magi wait as a background command rather than checking back later.
-	ShellRunsMagi() bool
+	ShellRunsMagi bool
 	// StopHook says the agent runs magi's Stop hook when a turn ends, and
 	// the hook moves a session the handoff tool armed. When it's false,
 	// magi waits for the end of the turn itself, and drops the move, or
@@ -313,11 +319,11 @@ type Harness interface {
 	// [Session.TurnAt] and [Session.Interrupted] from what it records,
 	// and set [Found.Recorded] in Find even while nothing holds the
 	// session.
-	StopHook() bool
+	StopHook bool
 	// StartNote says where else a session Start opens shows up besides its
 	// Rex tab, such as "with Remote Control so it's also in every Claude
 	// app on their account", or is "" when nowhere.
-	StartNote() string
+	StartNote string
 }
 
 // Call is what magi's MCP server knows about one tool call.

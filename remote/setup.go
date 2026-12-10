@@ -226,7 +226,7 @@ func setUpRex(b *strings.Builder, m sh.Machine, where string) bool {
 		fmt.Fprintf(b, "Set up Rex's skill and hook for %s on %s, so their sessions resume after Rex restarts.\n", strings.Join(set, " and "), where)
 	}
 	for _, h := range agentsOn(m) {
-		if h.AsksToTrustHooks() && slices.Contains(set, h.Product()) {
+		if h.Traits().AsksToTrustHooks && slices.Contains(set, h.Product()) {
 			fmt.Fprintf(b, "%s on %s asks to trust Rex's hook before it first runs it, and again if Rex changes it; magi never trusts it for you.\n", h.Product(), where)
 		}
 	}
@@ -314,7 +314,7 @@ func (c *checks) tested(r testedRange, h harness.Harness, where, version string)
 	switch {
 	case err == nil:
 		c.pass(h.Product() + " " + version + " on " + where + " is a version magi was tested with")
-	case h.UntestedFailsSetup():
+	case h.Traits().UntestedFailsSetup:
 		c.fail(err.Error(), "magi refuses to move sessions with it until then")
 	default:
 		c.warn(h.Product()+" "+version+" on "+where+" isn't a version magi was tested with", "magi still shows its sessions and delegates to it, but doesn't move them until then")
@@ -545,7 +545,7 @@ func (c *checks) agent(r testedRange, m sh.Machine, where string, h harness.Harn
 	program := m.Program(h.Name())
 	v, err := harness.Version(h, m.With(ctx))
 	switch {
-	case h.UntestedFailsSetup() && !c.check(err, h.Name()+" at "+program+" on "+where, "call setup_machine again so it finds "+h.Name()+" there"):
+	case h.Traits().UntestedFailsSetup && !c.check(err, h.Name()+" at "+program+" on "+where, "call setup_machine again so it finds "+h.Name()+" there"):
 		return
 	case err != nil:
 		c.warn(h.Name()+" at "+program+" on "+where+" didn't say its version", fmt.Sprintf("magi still shows its sessions and delegates to it, but doesn't move them (%v)", err))

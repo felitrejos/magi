@@ -139,7 +139,7 @@ func unshareAgent(local sh.Machine, user string) error {
 }
 
 func keptAgentNote(from harness.Harness, host string) string {
-	if from.SessionEnv() {
+	if from.Traits().SessionEnv {
 		return ""
 	}
 	return fmt.Sprintf("magi under %s doesn't forward this machine's SSH agent to %s, since the agent it finds there may be another terminal's", from.Product(), host)

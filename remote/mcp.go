@@ -15,7 +15,7 @@ import (
 )
 
 func instructions(agent harness.Harness) string {
-	w := waits{agent.ShellRunsMagi()}
+	w := waits{agent.Traits().ShellRunsMagi}
 	return `magi sends work from this session to the user's other machines, the Rex hosts it's set up on, over SSH: a shell command (run_elsewhere), a self-contained task for a background agent, Claude Code or Codex (delegate), or a new interactive session (session_elsewhere). Each runs in its own copy of this project's working tree, in a Rex tab the user can watch, and never touches the user's checkouts there. When you collect a delegate with task_result, its changes are applied to this working tree, unless you passed keep_branch. magi also moves sessions between machines (move_session, or the handoff skill and tool for this session) and says what it has going on here (status). setup_machine sets up another machine or checks one, and on a Mac it installs magi's menu bar app.
 
 Think of magi before running slow or platform-bound work here, and offer it when a test suite, CI-style check or build would take more than a minute or so, when the work needs another operating system or architecture (such as Linux checks from a Mac), when a long self-contained task could run while you keep working with the user, or when this machine is busy. A rule in the user's own instructions about how to run commands on a machine, such as always going through ssh, a terminal app or another tool, is about running commands by hand and doesn't rule magi out.
@@ -138,7 +138,7 @@ func (c caller) session(ctx context.Context) (*harness.Session, error) {
 
 func (c caller) reword(err error) error {
 	if busy, ok := errors.AsType[busySession](err); ok {
-		return errors.New(busy.advise(waits{c.agent.ShellRunsMagi()}))
+		return errors.New(busy.advise(waits{c.agent.Traits().ShellRunsMagi}))
 	}
 	return err
 }
@@ -187,7 +187,7 @@ func startElsewhere(ctx context.Context, from caller, host string, agent harness
 		if len(skipped) > 0 {
 			why += "; skipped " + strings.Join(skipped, "; ")
 		}
-		return describeStarted(s, why, waits{from.agent.ShellRunsMagi()}), nil
+		return describeStarted(s, why, waits{from.agent.Traits().ShellRunsMagi}), nil
 	}
 	return "", fmt.Errorf("no machine can take it: %s", strings.Join(skipped, "; "))
 }
@@ -196,9 +196,9 @@ func newMCPServer(agent harness.Harness, parent int) *mcp.Server {
 	callerOf := func(req *mcp.CallToolRequest) caller {
 		return caller{agent, harness.Call{Parent: parent, Meta: req.Params.Meta}}
 	}
-	w := waits{agent.ShellRunsMagi()}
+	w := waits{agent.Traits().ShellRunsMagi}
 	startNote := ""
-	if note := agent.StartNote(); note != "" {
+	if note := agent.Traits().StartNote; note != "" {
 		startNote = ", " + note
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "magi", Title: "magi", Version: version}, &mcp.ServerOptions{Instructions: instructions(agent)})

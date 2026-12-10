@@ -1,5 +1,4 @@
-// Package claude is the [harness.Harness] and [harness.Harness] for Claude
-// Code.
+// Package claude is the [harness.Harness] for Claude Code.
 //
 // Claude Code lists its running sessions with "claude agents --json" and
 // keeps a registry file for each one under ~/.claude/sessions. It keeps each
@@ -241,20 +240,25 @@ func (Harness) StopAll(m sh.Machine, id string) error {
 	return err
 }
 
-// AsksToTrustHooks is false: Claude Code runs the hooks in its settings.
-func (Harness) AsksToTrustHooks() bool { return false }
-
-// SessionEnv is true: Claude Code runs each session in its own process,
-// which starts magi's MCP server.
-func (Harness) SessionEnv() bool { return true }
-
-// UntestedFailsSetup is true: a Claude Code version magi wasn't tested with
-// fails setup.
-func (Harness) UntestedFailsSetup() bool { return true }
-
 // ServerVersions are none: Claude Code runs each session in its own
 // process.
 func (Harness) ServerVersions(sh.Machine) ([]string, error) { return nil, nil }
+
+// Traits returns Claude Code's traits. It runs the hooks in its settings,
+// and each session in its own process, which starts magi's MCP server. A
+// version magi wasn't tested with fails setup. CopyHistory merges the
+// project's memory, Claude Code's shell runs magi, magi's plugin gives it a
+// Stop hook, and Start turns on Remote Control.
+func (Harness) Traits() harness.Traits {
+	return harness.Traits{
+		SessionEnv:         true,
+		UntestedFailsSetup: true,
+		KeepsMemory:        true,
+		ShellRunsMagi:      true,
+		StopHook:           true,
+		StartNote:          "with Remote Control so it's also in every Claude app on their account",
+	}
+}
 
 // IsAgent reports whether a process is Claude Code: the claude binary, or
 // node running Claude Code's package.

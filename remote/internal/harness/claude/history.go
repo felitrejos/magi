@@ -74,9 +74,6 @@ func (Harness) CopyHistory(from sh.Machine, f *harness.Found, fromRoot string, t
 	return sidecar, syncMemory(from, fromMemory+"/memory", to, toMemory+"/memory")
 }
 
-// KeepsMemory is true: CopyHistory merges the project's memory.
-func (Harness) KeepsMemory() bool { return true }
-
 type sessionFileSet struct {
 	Dir       string
 	Files     []string

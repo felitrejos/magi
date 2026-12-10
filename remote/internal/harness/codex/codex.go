@@ -60,21 +60,22 @@ func (Harness) Name() string { return name }
 // Product returns "Codex".
 func (Harness) Product() string { return "Codex" }
 
-// AsksToTrustHooks is true: Codex asks before it runs a hook it hasn't
-// seen, and again when the hook changes.
-func (Harness) AsksToTrustHooks() bool { return true }
-
-// SessionEnv is false: by default Codex runs a TUI's thread, and magi's
-// MCP server for it, in a background server shared with other threads.
-// Only a codex --no-daemon runs them in its own terminal's environment.
-func (Harness) SessionEnv() bool { return false }
-
-// UntestedFailsSetup is false: setup only warns about a Codex version magi
-// wasn't tested with, since magi still shows its threads and delegates to
-// it. Moving a thread with that version is refused all the same.
-func (Harness) UntestedFailsSetup() bool { return false }
-
 var programPattern = regexp.MustCompile(`^codex(-(x86_64|aarch64)-.*)?$`)
+
+// Traits returns Codex's traits. Codex asks before it runs a hook it
+// hasn't seen, and again when the hook changes, so magi installs none in
+// it. By default Codex runs a
+// TUI's thread, and magi's MCP server for it, in a background server
+// shared with other threads; only a codex --no-daemon runs them in its
+// own terminal's environment. Setup only warns about a Codex version magi
+// wasn't tested with, since magi still shows its threads and delegates to
+// it; moving a thread with that version is refused all the same. Codex
+// keeps no memory per project, its sandboxed shell can't write magi's
+// state or reach other machines, and a thread has no link of its own
+// elsewhere.
+func (Harness) Traits() harness.Traits {
+	return harness.Traits{AsksToTrustHooks: true}
+}
 
 // IsAgent reports whether the process is Codex: its native program, under
 // its own name or its release's, or the script the npm package runs it

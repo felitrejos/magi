@@ -33,7 +33,7 @@ func arm(agent harness.Harness, self harness.Session, hostName, note, digest str
 	if self.Refusal != "" {
 		return refused("this session", self.Refusal)
 	}
-	if !agent.StopHook() && self.TurnAt == 0 {
+	if !agent.Traits().StopHook && self.TurnAt == 0 {
 		return errors.New("magi can't see this session's turn yet, so nothing was armed; try again in a moment")
 	}
 	to := hostName
@@ -63,7 +63,7 @@ func arm(agent harness.Harness, self harness.Session, hostName, note, digest str
 	var done string
 	if back {
 		w := wanted{To: to, PID: self.PID, Harness: self.Harness, Note: note, Digest: digest}
-		if !agent.StopHook() {
+		if !agent.Traits().StopHook {
 			w.Since = self.TurnAt
 		}
 		err = writeWanted(self.ID, w)
@@ -96,7 +96,7 @@ func removeRecord(dir, sessionID, ext string) error {
 }
 
 func armHere(agent harness.Harness, self harness.Session, a armed) error {
-	if agent.StopHook() {
+	if agent.Traits().StopHook {
 		path, err := store.SessionPath("armed", self.ID, ".json")
 		if err != nil {
 			return err

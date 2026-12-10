@@ -47,17 +47,6 @@ func (Harness) Start(m sh.Machine, name, prompt string) []string {
 // ~/.magi/tasks once, which covers every copy, as TrustNote says.
 func (Harness) ForgetCopy(sh.Machine, ...string) error { return nil }
 
-// ShellRunsMagi is true: Claude Code's shell runs magi.
-func (Harness) ShellRunsMagi() bool { return true }
-
-// StopHook is true: magi's plugin gives Claude Code a Stop hook.
-func (Harness) StopHook() bool { return true }
-
-// StartNote is Remote Control's, which Start turns on.
-func (Harness) StartNote() string {
-	return "with Remote Control so it's also in every Claude app on their account"
-}
-
 // TrustNote says Claude Code asks to trust dir unless its folder is
 // trusted already, and how to skip that for later sessions.
 func (h Harness) TrustNote(m sh.Machine, dir string) (string, error) {

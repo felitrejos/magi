@@ -360,7 +360,7 @@ func (r *moveRun) inspect(ctx context.Context) error {
 	if r.to, r.res.To, r.toRoots, err = r.reach(ctx, r.destination); err != nil {
 		return err
 	}
-	if r.KeptAgent == "" && !r.mover.SessionEnv() {
+	if r.KeptAgent == "" && !r.mover.Traits().SessionEnv {
 		r.KeptAgent = fmt.Sprintf("magi doesn't forward this machine's SSH agent to %s for this session, since %s runs it in a background server shared with other sessions", r.res.To, r.mover.Product())
 	}
 	if r.destination.here() {
@@ -439,7 +439,7 @@ func (r *moveRun) confirm() error {
 	for _, h := range r.hosts() {
 		listed.Secrets = append(listed.Secrets, h.Secrets...)
 	}
-	c, err := describeCopy(r.from, r.res.To, r.Session.ID, listed, r.ws, r.source.here(), r.mover.KeepsMemory())
+	c, err := describeCopy(r.from, r.res.To, r.Session.ID, listed, r.ws, r.source.here(), r.mover.Traits().KeepsMemory)
 	if err != nil {
 		return err
 	}
@@ -612,7 +612,7 @@ func (r *moveRun) open(sidecar string) error {
 		if trusted, trustErr := r.mover.Trusted(r.to.With(check), r.toDir); trustErr == nil && !trusted {
 			return fmt.Errorf("%w: the new session was waiting for you to trust %s; accept that there", err, r.toDir)
 		}
-		if r.mover.AsksToTrustHooks() {
+		if r.mover.Traits().AsksToTrustHooks {
 			return fmt.Errorf("%w; the new session may be asking in its tab to review Rex's hook, which the user answers there", err)
 		}
 		return err
@@ -633,7 +633,7 @@ func (r *moveRun) launch(launcher sh.Rex, sidecar string) error {
 		projectNote = projectPrompt(r.project, r.status)
 	}
 	name := baseName(r.where.Root)
-	prompt := handoffPrompt(Prompt{From: r.res.From, To: r.res.To, OldDir: r.Session.Cwd, NewDir: r.toDir, Git: r.ws.Git != nil, Memory: r.mover.KeepsMemory(), Note: r.Note, Sidecar: sidecar, Project: projectNote})
+	prompt := handoffPrompt(Prompt{From: r.res.From, To: r.res.To, OldDir: r.Session.Cwd, NewDir: r.toDir, Git: r.ws.Git != nil, Memory: r.mover.Traits().KeepsMemory, Note: r.Note, Sidecar: sidecar, Project: projectNote})
 	r.res.note(carryTrust(r.mover, r.from, m, r.Session.Cwd, r.toDir))
 	r.res.note(r.mover.CarryName(m, r.Session))
 	r.res.note(clearMoved(m, r.Session.ID))

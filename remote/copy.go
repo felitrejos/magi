@@ -167,7 +167,7 @@ func describeSession(m sh.Machine, hostName string, host Host, sessionID string)
 	if err != nil {
 		return Copy{}, err
 	}
-	return describeCopy(m, hostName, sessionID, host, ws, true, mover.KeepsMemory())
+	return describeCopy(m, hostName, sessionID, host, ws, true, mover.Traits().KeepsMemory)
 }
 
 func nested(ws Workspace, list func(Workspace) []string) []string {

@@ -286,9 +286,6 @@ func recordedPath(m sh.Machine, id string) (string, error) {
 	return read.Thread.Path, nil
 }
 
-// KeepsMemory is false: Codex keeps no memory per project.
-func (Harness) KeepsMemory() bool { return false }
-
 // Resume is the command that resumes thread id in Codex's daemon on m in
 // dir and sends it prompt. Codex can't name a thread as it resumes it. It
 // leaves out an SSH_AUTH_SOCK that leads to an agent Rex forwards from
