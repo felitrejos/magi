@@ -95,15 +95,15 @@ var heartbeatEvery = time.Minute
 var taking drain
 
 type drain struct {
-	mu      sync.Mutex
-	busy    int
-	closing bool
+	mu   sync.Mutex
+	busy int
+	idle chan struct{}
 }
 
 func (d *drain) enter() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.closing {
+	if d.idle != nil {
 		return false
 	}
 	d.busy++
@@ -114,19 +114,27 @@ func (d *drain) leave() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.busy--
+	if d.idle != nil && d.busy == 0 {
+		close(d.idle)
+	}
 }
 
 func (d *drain) pending() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.closing
+	return d.idle != nil
 }
 
-func (d *drain) close() (idle bool) {
+func (d *drain) close() (idle <-chan struct{}) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.closing = true
-	return d.busy == 0
+	if d.idle == nil {
+		d.idle = make(chan struct{})
+		if d.busy == 0 {
+			close(d.idle)
+		}
+	}
+	return d.idle
 }
 
 func heartbeat(logger *log.Logger, machines string, restart func(), settled func([]recovered)) {
@@ -159,13 +167,14 @@ func heartbeat(logger *log.Logger, machines string, restart func(), settled func
 			}
 			if changed != "" {
 				logger.Printf("%s; restarting once no session is being taken back", changed)
+				idle := taking.close()
+				go func() {
+					<-idle
+					restart()
+				}()
 			}
 		}
-		if changed != "" {
-			if taking.close() {
-				restart()
-			}
-		} else if !appCurrent.Load() && !appUpdating.Load() && time.Since(appTried) >= time.Hour {
+		if changed == "" && !appCurrent.Load() && !appUpdating.Load() && time.Since(appTried) >= time.Hour {
 			appTried = time.Now()
 			appUpdating.Store(true)
 			go func() {

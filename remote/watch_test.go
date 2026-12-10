@@ -957,6 +957,26 @@ func TestTheWatcherRestartsForAnUpdateOnlyOnceNoSessionIsBeingTakenBack(t *testi
 	}
 }
 
+func TestTheRestartFollowsTheLastMoveAtOnce(t *testing.T) {
+	var d drain
+	d.enter()
+	idle := d.close()
+	if d.enter() {
+		t.Error("a move started after the watcher asked to restart")
+	}
+	select {
+	case <-idle:
+		t.Fatal("the watcher may restart while a move is under way")
+	default:
+	}
+	d.leave()
+	select {
+	case <-idle:
+	default:
+		t.Fatal("the watcher waits for its next heartbeat to restart after the last move")
+	}
+}
+
 func TestTheWatcherRestartsWhenAMachineIsAddedOrRexReachesItElsewhere(t *testing.T) {
 	f := newFixture(t)
 	every := heartbeatEvery

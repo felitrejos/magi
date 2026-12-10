@@ -423,9 +423,10 @@ func TestTakingBackACodexThreadThatRunsInItsOwnProcessQuitsItThereOrTriesAgainOn
 func TestTakingBackACodexThreadDependsOnTheRequestOnlyUntilTheStop(t *testing.T) {
 	for _, c := range []struct {
 		name, at, want string
-		calls          bool
+		calls, restart bool
 	}{
 		{name: "withdrawn while the turn runs", at: "back: stop", want: "the request to take session ffbaaa5b back was withdrawn on server"},
+		{name: "given way to a restart while the turn runs", at: "back: stop", want: "magi's watcher restarted", restart: true},
 		{name: "removed by the watcher once the thread stopped", at: "back: recheck", want: "Brought session ffbaaa5b back from server", calls: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -435,8 +436,14 @@ func TestTakingBackACodexThreadDependsOnTheRequestOnlyUntilTheStop(t *testing.T)
 				f.codexAppends(rollout, codexTurnComplete)
 			}
 			var logged strings.Builder
+			wanted := filepath.Join(server, ".magi", "wanted", id+".json")
 			remove := &onSaying{said: c.at, then: func() {
-				os.Remove(filepath.Join(server, ".magi", "wanted", id+".json"))
+				if c.restart {
+					t.Cleanup(func() { reopenTaking(t) })
+					taking.close()
+				} else {
+					os.Remove(wanted)
+				}
 				if !c.calls {
 					f.codexAppends(rollout, codexTurnComplete)
 				}
@@ -447,6 +454,9 @@ func TestTakingBackACodexThreadDependsOnTheRequestOnlyUntilTheStop(t *testing.T)
 			}
 			if calls := f.codexCalls(server); (calls != "") != c.calls || strings.Contains(calls, "unarchive") {
 				t.Errorf("magi's calls to Codex on the server:\n%s", calls)
+			}
+			if _, err := os.Stat(wanted); c.restart && err != nil {
+				t.Errorf("the request to take the thread back is gone after the watcher gave way to a restart: %v", err)
 			}
 			here := strings.Replace(rollout, server, f.home, 1)
 			if got := f.read(filepath.Dir(here), filepath.Base(here)); c.calls && !strings.Contains(got, "dev server on :3000") {

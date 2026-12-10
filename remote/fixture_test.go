@@ -257,7 +257,7 @@ func reopenTaking(t *testing.T) {
 		t.Fatal("something still takes a session back or moves one")
 	}
 	taking.mu.Lock()
-	taking.closing = false
+	taking.idle = nil
 	taking.mu.Unlock()
 }
 
