@@ -54,7 +54,7 @@ func main() {
 	case len(args) == 1 && args[0] == "version":
 		fmt.Println("magi", version)
 	default:
-		fmt.Fprintln(os.Stderr, "magi runs inside Claude Code and Codex; ask your agent for what you need.")
+		fmt.Fprintln(os.Stderr, "magi runs inside "+agentList[harness.Client](harness.Agent.Product, "or")+"; ask your agent for what you need.")
 		os.Exit(2)
 	}
 	if err != nil {
