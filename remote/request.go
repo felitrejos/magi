@@ -75,6 +75,7 @@ type requests struct {
 	logger   *log.Logger
 	mu       sync.Mutex
 	claims   map[string]*claim
+	stuck    map[string]bool
 	seeded   bool
 	moves    []moveEntry
 	said     string
@@ -237,11 +238,24 @@ func (q *requests) claim(dir, taken *os.Root, id string) (started bool) {
 		q.logger.Printf("app: request %s was taken before, so it was removed", store.ShortID(id))
 		return false
 	}
-	if err := dir.Rename(id+".json", "taken/"+id+".json"); err != nil {
-		q.mu.Lock()
+	err := dir.Rename(id+".json", "taken/"+id+".json")
+	q.mu.Lock()
+	first := !q.stuck[id]
+	missing := errors.Is(err, fs.ErrNotExist)
+	if err != nil {
 		delete(q.claims, id)
-		q.mu.Unlock()
-		if !errors.Is(err, fs.ErrNotExist) {
+	}
+	if err != nil && !missing {
+		if q.stuck == nil {
+			q.stuck = map[string]bool{}
+		}
+		q.stuck[id] = true
+	} else {
+		delete(q.stuck, id)
+	}
+	q.mu.Unlock()
+	if err != nil {
+		if first && !missing {
 			q.logger.Printf("app: taking request %s failed, so it stays for the next try: %v", store.ShortID(id), err)
 		}
 		return false

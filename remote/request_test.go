@@ -646,6 +646,9 @@ func TestARequestThatCantBeTakenStaysForTheNextTry(t *testing.T) {
 	if _, err := os.Lstat(path); err != nil {
 		t.Fatalf("the request was removed after taking it failed once: %v", err)
 	}
+	if n := strings.Count(a.logged.String(), "stays for the next try"); n != 1 {
+		t.Errorf("taking the request failed twice and was logged %d times, want once", n)
+	}
 	if err := os.Remove(blocker); err != nil {
 		t.Fatal(err)
 	}
