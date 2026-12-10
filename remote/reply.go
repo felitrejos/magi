@@ -89,22 +89,12 @@ func replyTask(ctx context.Context, from harness.Client, id, message string) (*s
 	if note != "" {
 		res.Notes = append(res.Notes, note)
 	}
-	launcher := sh.Rex{Machine: r}
-	tab, err := launcher.Start(t.Group, t.Label, t.RunDir, command, false)
+	tab, note, err := t.startTab(local, r, command, false, agent)
 	if err != nil {
 		return nil, err
 	}
-	if agent {
-		note, err := giveAgent(local, r, t.Host, tab.Session, t.Group, t.ID, t.Dir)
-		if err != nil {
-			return nil, errors.Join(err, abandonTab(r, local, tab, t.ID))
-		}
-		if note != "" {
-			res.Notes = append(res.Notes, note)
-		}
-	}
-	if err := waitForTask(r, t.Dir); err != nil {
-		return nil, errors.Join(err, abandonTab(r, local, tab, t.ID))
+	if note != "" {
+		res.Notes = append(res.Notes, note)
 	}
 	t.Outcome, t.Tab, t.Reply = nil, tab, message
 	t.Turn++

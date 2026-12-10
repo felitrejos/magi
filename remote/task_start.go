@@ -143,23 +143,14 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		command = append([]string{"sh", "-c", taskScript, "magi", "session", t.Dir}, client.Start(remote, ws.Name+" task "+id, spec.Prompt)...)
 	}
 
-	launcher := sh.Rex{Machine: remote}
-	tab, err := launcher.Start(group, t.Label, t.RunDir, command, spec.Kind == kindSession)
+	tab, note, err := t.startTab(local, remote, command, spec.Kind == kindSession, agent)
 	if err != nil {
 		return nil, removeCopy(err)
 	}
-	if agent {
-		note, err := giveAgent(local, remote, spec.Host, tab.Session, group, t.ID, t.Dir)
-		if err != nil {
-			return nil, removeCopy(errors.Join(err, abandonTab(remote, local, tab, t.ID)))
-		}
-		if note != "" {
-			res.Notes = append(res.Notes, note)
-		}
+	if note != "" {
+		res.Notes = append(res.Notes, note)
 	}
-	if err := waitForTask(remote, t.Dir); err != nil {
-		return nil, removeCopy(errors.Join(err, abandonTab(remote, local, tab, t.ID)))
-	}
+	launcher := sh.Rex{Machine: remote}
 	t.Tab, t.Where, t.Starting = tab, launcher.Where(group), false
 	if spec.Kind == kindSession {
 		if note, err := client.TrustNote(remote, t.RunDir); err == nil && note != "" {
@@ -177,6 +168,23 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		return nil, removeCopy(errors.Join(err, cancelErr, abandonTab(remote, local, tab, t.ID)))
 	}
 	return res, nil
+}
+
+func (t *Task) startTab(local, remote sh.Machine, command []string, focus, agent bool) (sh.Tab, string, error) {
+	tab, err := sh.Rex{Machine: remote}.Start(t.Group, t.Label, t.RunDir, command, focus)
+	if err != nil {
+		return sh.Tab{}, "", err
+	}
+	note := ""
+	if agent {
+		if note, err = giveAgent(local, remote, t.Host, tab.Session, t.Group, t.ID, t.Dir); err != nil {
+			return sh.Tab{}, "", errors.Join(err, abandonTab(remote, local, tab, t.ID))
+		}
+	}
+	if err := waitForTask(remote, t.Dir); err != nil {
+		return sh.Tab{}, "", errors.Join(err, abandonTab(remote, local, tab, t.ID))
+	}
+	return tab, note, nil
 }
 
 func abandonTab(remote, local sh.Machine, tab sh.Tab, task string) error {
