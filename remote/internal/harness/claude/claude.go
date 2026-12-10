@@ -20,17 +20,14 @@ import (
 )
 
 var (
-	// SessionFunctions defines newest_transcript, which prints the newest
-	// transcript of the session id it is given, and claude_holders, which
-	// is given a session id and its process id, and prints that process id
-	// while the process runs. The functions need [sh.ProcScript].
-	//
 	//go:embed scripts/transcripts.sh
-	SessionFunctions string
+	transcripts string
+	//go:embed scripts/watch.sh
+	watch string
 	//go:embed scripts/session.sh
 	session string
 
-	script = sh.ProcScript + SessionFunctions + session
+	script = sh.ProcScript + transcripts + session
 )
 
 func program(m sh.Machine) string { return m.Program(H.Name()) }
@@ -243,6 +240,12 @@ func (Harness) StopAll(m sh.Machine, id string) error {
 // ServerVersions are none: Claude Code runs each session in its own
 // process.
 func (Harness) ServerVersions(sh.Machine) ([]string, error) { return nil, nil }
+
+// WatchScript defines the watcher's functions for Claude Code. claude_watch
+// reads each running session's entry in ~/.claude/sessions, claude_report
+// reports sessions archived in the Claude app, and claude_extra adds what
+// claude agents --json says about sessions waiting on the user.
+func (Harness) WatchScript() string { return transcripts + watch }
 
 // Traits returns Claude Code's traits. It runs the hooks in its settings,
 // and each session in its own process, which starts magi's MCP server. A

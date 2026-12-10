@@ -173,6 +173,28 @@ type Agent interface {
 	Refusal(m sh.Machine, f Found) (string, error)
 	// Traits are what the agent does that magi works around.
 	Traits() Traits
+	// WatchScript defines the shell functions the watcher calls for the
+	// agent, each named after it, such as claude_watch. They run in the
+	// watcher's own shell, so every variable they set is named after the
+	// agent too, such as claude_pids, apart from $live and $roots. They can
+	// use the functions of [sh.ProcScript] and must define:
+	//   - NAME_watch TICK, called every tick, which adds a line for each
+	//     running session to $live, the agent's name and then what Decode
+	//     reads, and the process ids that run them to $roots, each after a
+	//     space;
+	//   - NAME_holders ID PID, called for each request to take session ID
+	//     back, which prints the processes that still hold it, given the
+	//     process id that held it when the request was made;
+	//   - NAME_report, called when the sessions change and every 15 ticks,
+	//     which prints a line for each session the agent says something
+	//     about, such as "archived" and the session's line;
+	//   - NAME_places, called then too, which prints "place KEY rex BLOCK"
+	//     for each session in a Rex pane, where KEY is its process id or
+	//     its session id;
+	//   - NAME_extra, called when the sessions or their places changed,
+	//     which adds lines to $live.
+	// $NAME_program is the agent's program on the machine, or "".
+	WatchScript() string
 }
 
 // A Mover is an agent whose sessions magi moves and resumes on another

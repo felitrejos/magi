@@ -80,7 +80,7 @@ func TestWatchStreamsWhatChanges(t *testing.T) {
 	session("busy", busySince)
 	r := f.remoteHost()
 	w := newWatcher("server", "", r, log.New(io.Discard, "", 0), "")
-	cmd := r.Command(watchScript, "", "claude")
+	cmd := r.Command(watchScript, testWatchArgs("", "")...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func firstStats(t *testing.T, m sh.Machine) string {
 
 func heardStats(t *testing.T, m sh.Machine, w *watcher, n int, apart time.Duration) []string {
 	t.Helper()
-	cmd := m.Command(watchScript, "", "claude")
+	cmd := m.Command(watchScript, testWatchArgs("", "")...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -479,7 +479,7 @@ func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 	f := newFixture(t)
 	claudeID := "0f0f0f0f-1111-2222-3333-555555555562"
 	pid := f.sleeper()
-	f.claudeSession(f.home, pid, claudeID, "/srv/api", `"status":"idle","kind":"interactive","entrypoint":"cli"`)
+	f.claudeSession(f.home, pid, claudeID, "/srv/api", `"status":"waiting","waitingFor":"permission","kind":"interactive","entrypoint":"cli"`)
 	codexID := "01a24d85-2721-7c92-886e-359cffbaaa49"
 	f.codexThread(f.home, codexID, "/srv/shop", true)
 	w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
@@ -490,7 +490,7 @@ func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 	for _, s := range live.Sessions {
 		got[s.ID] = s
 	}
-	if s := got[claudeID]; s.Harness != "claude" || s.Product != "Claude Code" || s.Folder != "/srv/api" || s.State != "idle" || s.Refusal != "" || !s.Measured {
+	if s := got[claudeID]; s.Harness != "claude" || s.Product != "Claude Code" || s.Folder != "/srv/api" || s.State != "waiting" || s.WaitingOn != "permission" || s.Refusal != "" || !s.Measured {
 		t.Errorf("the Claude session reads as %+v", s)
 	}
 	if s := got[codexID]; s.Harness != "codex" || s.Product != "Codex" || s.Folder != "/srv/shop" || s.State != "busy" || s.Refusal != "" || s.Measured {
@@ -651,7 +651,7 @@ func sessionsOnce(t *testing.T, m sh.Machine, w *watcher) []string {
 
 func watchUntil(t *testing.T, m sh.Machine, w *watcher, last string) []string {
 	t.Helper()
-	cmd := m.Command(watchScript, "", m.Program(claude.H.Name()))
+	cmd := m.Command(watchScript, watchArgs("", "", m)...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -875,7 +875,7 @@ func TestANewWatchLoopStopsOrphanedLoopsForItsMachine(t *testing.T) {
 	}
 	old, other := orphan("laptop"), orphan("other")
 	connected := startProcess(t, exec.Command("sh", "-c", line("laptop")))
-	cmd := r.Command(watchScript, "laptop", "claude")
+	cmd := r.Command(watchScript, testWatchArgs("laptop", "")...)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -1432,7 +1432,7 @@ func TestTheWatcherKeepsACodexHandBackRequestOnlyWhileTheThreadIsHeld(t *testing
 			t.Fatal(err)
 		}
 	}
-	cmd := f.machine().Command(watchScript, "laptop", "claude", "{}")
+	cmd := f.machine().Command(watchScript, testWatchArgs("laptop", "{}")...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -1453,10 +1453,32 @@ func TestTheWatcherKeepsACodexHandBackRequestOnlyWhileTheThreadIsHeld(t *testing
 	}
 }
 
-func TestTheWatcherKnowsWhatHoldsEachAgentsSessions(t *testing.T) {
+func testWatchArgs(name, copies string) []string {
+	args := []string{name, copies}
 	for _, h := range harnesses {
-		if !strings.Contains(watchScript, "\n"+h.Name()+"_holders() {") {
-			t.Errorf("the watcher can't tell whether a %s session asking to be taken back still runs: no %s_holders", h.Product(), h.Name())
+		args = append(args, h.Name(), h.Name())
+	}
+	return args
+}
+
+func TestTheWatcherHasEveryFunctionItCallsForEachAgentAndEachOnlyOnce(t *testing.T) {
+	defined := map[string]int{}
+	for _, m := range regexp.MustCompile(`(?m)^([a-z_]+)\(\) \{`).FindAllStringSubmatch(watchScript, -1) {
+		defined[m[1]]++
+	}
+	for fn, n := range defined {
+		if n > 1 {
+			t.Errorf("the watcher defines %s %d times, so the last one silently replaces the others", fn, n)
+		}
+	}
+	for _, h := range harnesses {
+		if !regexp.MustCompile(`^[a-z][a-z0-9]*$`).MatchString(h.Name()) {
+			t.Errorf("the watcher can't name shell functions after %q", h.Name())
+		}
+		for _, fn := range []string{"watch", "holders", "places", "report", "extra"} {
+			if defined[h.Name()+"_"+fn] == 0 {
+				t.Errorf("the watcher calls %s_%s, which %s's WatchScript doesn't define", h.Name(), fn, h.Product())
+			}
 		}
 	}
 }

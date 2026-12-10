@@ -255,7 +255,7 @@ func TestTheWatcherReadsOnlyWhatEachThreadAppended(t *testing.T) {
 	index := filepath.Join(dir, "session_index.jsonl")
 	write(t, index, "")
 	cut := strings.Index(later, "_msg")
-	out, err := sh.Run(local(t), sh.ProcScript+ThreadFunctions+`
+	out, err := sh.Run(local(t), sh.ProcScript+threadFunctions+`
 for tick in 0 1 2 3 4 5; do
   codex_watch $tick
   printf '%s--\n' "$codex"

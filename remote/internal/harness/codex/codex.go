@@ -22,23 +22,9 @@ import (
 )
 
 var (
-	// ThreadFunctions defines codex_watch, which a loop calls with its tick
-	// count to keep $codex up to date: one "codex " line for each running
-	// thread, for [Harness.Decode] to read. It finds running threads every
-	// 15 ticks and reads only what changed in between. It also defines
-	// codex_holders, which prints the processes that hold the thread it is
-	// given, and codex_daemon, which succeeds when the process it is given
-	// is Codex's shared background server. codex_watch also keeps
-	// $codex_known, a line for each running thread with its id, what holds
-	// it (daemon, app, other, tui, or tui-outside-rex for a TUI outside a
-	// Rex pane), that holder's pid or 0, its Rex block or "-", and its
-	// rollout; and $codex_own, the pids of the Codex TUIs that run their
-	// thread themselves, as codex --no-daemon does, each after a space.
-	// The functions need [sh.ProcScript].
-	//
 	//go:embed scripts/threads.sh
-	ThreadFunctions string
-	script          = sh.ProcScript + ThreadFunctions + `case $1 in
+	threadFunctions string
+	script          = sh.ProcScript + threadFunctions + `case $1 in
 live) codex_live ;;
 find) codex_one "$2" ;;
 esac`
@@ -61,6 +47,15 @@ func (Harness) Name() string { return name }
 func (Harness) Product() string { return "Codex" }
 
 var programPattern = regexp.MustCompile(`^codex(-(x86_64|aarch64)-.*)?$`)
+
+// WatchScript defines the watcher's functions for Codex. codex_watch finds
+// running threads every 15 ticks and reads only what changed in between.
+// It keeps $codex_known, a line for each running thread with its id, what
+// holds it (daemon, app, other, tui, or tui-outside-rex for a TUI outside a
+// Rex pane), that holder's pid or 0, its Rex block or "-", and its
+// rollout, which codex_places reads. codex_watch adds the pids of the Codex
+// TUIs that run their own thread, as codex --no-daemon does, to $roots.
+func (Harness) WatchScript() string { return threadFunctions }
 
 // Traits returns Codex's traits. Codex asks before it runs a hook it
 // hasn't seen, and again when the hook changes, so magi installs none in

@@ -228,7 +228,21 @@ EOT
 codex_watch() {
   if [ $(($1 % 15)) -eq 0 ]; then codex_find; fi
   if codex_changed; then codex_scan; fi
+  live="$live${codex-}" roots="$roots${codex_own-}"
 }
+codex_report() { :; }
+codex_places() {
+  printf '%s\n' "${codex_known-}" | while read -r _ codex_holder codex_pid codex_block _; do
+    if [ "$codex_holder" = tui ]; then printf 'place %s rex %s\n' "$codex_pid" "$codex_block"; fi
+  done
+  printf '%s\n' "${codex_known-}" | while read -r codex_id _; do
+    if [ ! -f "$HOME/.magi/tabs/$codex_id" ] || [ ! -f "$HOME/.magi/tabs/$codex_id.block" ]; then continue; fi
+    { read -r codex_tab_session && read -r codex_tab_window; } < "$HOME/.magi/tabs/$codex_id"
+    read -r codex_block_session codex_block_window codex_block < "$HOME/.magi/tabs/$codex_id.block"
+    if [ "$codex_block_session $codex_block_window" = "$codex_tab_session $codex_tab_window" ] && [ -n "$codex_block" ]; then printf 'place %s rex %s\n' "$codex_id" "$codex_block"; fi
+  done
+}
+codex_extra() { :; }
 codex_live() {
   codex_find
   codex_changed || :

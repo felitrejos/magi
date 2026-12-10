@@ -1,13 +1,9 @@
 #!/bin/sh
 
 newest_transcript() {
-  newest=
-  for f in "$HOME"/.claude/projects/*/"$1.jsonl"; do
-    if [ -f "$f" ] && { [ -z "$newest" ] || [ -n "$(find "$f" -prune -newer "$newest")" ]; }; then newest=$f; fi
+  claude_newest=
+  for claude_f in "$HOME"/.claude/projects/*/"$1.jsonl"; do
+    if [ -f "$claude_f" ] && { [ -z "$claude_newest" ] || [ -n "$(find "$claude_f" -prune -newer "$claude_newest")" ]; }; then claude_newest=$claude_f; fi
   done
-  printf '%s\n' "$newest"
-}
-
-claude_holders() {
-  alive "$2"
+  printf '%s\n' "$claude_newest"
 }

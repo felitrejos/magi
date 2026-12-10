@@ -547,7 +547,7 @@ func (w *watcher) follow(me string) error {
 	for _, h := range agentsOn[harness.Agent](w.m) {
 		w.live.Agents = append(w.live.Agents, h.Name())
 	}
-	cmd := w.m.Command(watchScript, me, w.m.Program(claude.H.Name()), w.copies)
+	cmd := w.m.Command(watchScript, watchArgs(me, w.copies, w.m)...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err

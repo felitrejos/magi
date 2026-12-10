@@ -21,7 +21,7 @@ var (
 	moveFunctions string
 	//go:embed scripts/resume.sh
 	resumeScript string
-	moves        = "PATH=" + sh.ProgramPath + "\n" + sh.ProcScript + ThreadFunctions + moveFunctions + "codex_rex_missing=" + strconv.Itoa(sh.RexNotFound) + `
+	moves        = "PATH=" + sh.ProgramPath + "\n" + sh.ProcScript + threadFunctions + moveFunctions + "codex_rex_missing=" + strconv.Itoa(sh.RexNotFound) + `
 op=$1
 shift
 case $op in
