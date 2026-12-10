@@ -1,10 +1,12 @@
 import Foundation
 import Observation
+import os
 
 @MainActor
 @Observable
 final class Store {
     static let silence = "magi didn't answer, so nothing moved"
+    private static let log = Logger(subsystem: "io.github.felitrejos.magi", category: "store")
 
     private(set) var machines: [String: Machine] = [:]
     private(set) var rows: [Row] = []
@@ -20,6 +22,7 @@ final class Store {
     @ObservationIgnored private let reports: any DispatchSourceFileSystemObject
     @ObservationIgnored private let deadline = DispatchSource.makeTimerSource(queue: .main)
     @ObservationIgnored private var modified: [String: Date] = [:]
+    @ObservationIgnored private var unreadable: Set<String> = []
     @ObservationIgnored private var reported: Date?
     @ObservationIgnored private var dismissed: Set<String> = []
     @ObservationIgnored private let patience: Duration
@@ -166,7 +169,7 @@ final class Store {
         guard dated.mapValues(\.1) != modified else { return }
         machines = dated.reduce(into: [:]) { machines, entry in
             let (name, (file, date)) = entry
-            machines[name] = modified[name] == date ? self.machines[name] : try? JSONDecoder.magi.decode(Machine.self, from: Data(contentsOf: file))
+            machines[name] = modified[name] == date ? self.machines[name] : decode(file, of: name) ?? self.machines[name]
         }
         modified = dated.mapValues(\.1)
         for (session, transfer) in transfers where transfer.stage == .moved && lists(transfer.to, session) && !lists(transfer.row.machine, session) {
@@ -174,6 +177,19 @@ final class Store {
         }
         arrange()
         evaluate()
+    }
+
+    private func decode(_ file: URL, of machine: String) -> Machine? {
+        do {
+            let read = try JSONDecoder.magi.decode(Machine.self, from: Data(contentsOf: file))
+            unreadable.remove(machine)
+            return read
+        } catch {
+            if unreadable.insert(machine).inserted {
+                Store.log.error("The live file of \(machine, privacy: .public) can't be read, so the panel keeps what it last read: \(error, privacy: .private)")
+            }
+            return nil
+        }
     }
 
     private func lists(_ machine: String, _ session: String) -> Bool {

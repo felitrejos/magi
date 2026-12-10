@@ -32,6 +32,17 @@ struct StoreTests {
         #expect(Glance(store: store).waiting.count == 1)
     }
 
+    @Test func keepsWhatItLastReadOfAMachineWhoseLiveFileCantBeRead() async throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = Store(home: home)
+        try publish(fixture("live/laptop.json"), as: "laptop", in: home)
+        await until { store.machines["laptop"] != nil }
+        try publish(Data(#"{"name":"#.utf8), as: "laptop", in: home)
+        try publish(fixture("live/box.json"), as: "box", in: home)
+        await until { store.machines["box"] != nil }
+        #expect(store.machines["laptop"]?.cores == 10)
+    }
+
     @Test func stopsAnsweringAtTheDeadline() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
         let store = Store(home: home)
