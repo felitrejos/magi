@@ -16,6 +16,13 @@ struct Magi: App {
         .defaultLaunchBehavior(welcomed ? .suppressed : .presented)
         Settings {
             SettingsView(store: app.store, permission: app.permission)
+                .onDisappear { NSApp.setActivationPolicy(.accessory) }
+        }
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings\u{2026}") { app.openSettings() }
+                    .keyboardShortcut(",")
+            }
         }
     }
 }
@@ -65,7 +72,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.level = .popUpMenu
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.settings = { [weak self] in self?.openSettings() }
         panel.moves = { [moveKey] in moveKey.show() }
         UNUserNotificationCenter.current().delegate = self
         Task { await permission.refresh() }
@@ -151,11 +157,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSMenu.popUpContextMenu(menu, with: event, for: button)
     }
 
-    @objc private func openSettings() {
+    @objc func openSettings() {
         close()
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         EnvironmentValues().openSettings()
-        Task { NSApp.windows.first { $0.identifier?.rawValue == "com_apple_SwiftUI_Settings_window" }?.makeKeyAndOrderFront(nil) }
     }
 
     private func open() {
@@ -238,21 +244,14 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
 }
 
 final class Panel: NSPanel {
-    var settings: () -> Void = {}
     var moves: () -> Bool = { false }
 
     override var canBecomeKey: Bool { true }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else { return super.performKeyEquivalent(with: event) }
-        switch event.charactersIgnoringModifiers {
-        case ",":
-            settings()
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "m", moves() {
             return true
-        case "m" where moves():
-            return true
-        default:
-            return super.performKeyEquivalent(with: event)
         }
+        return super.performKeyEquivalent(with: event)
     }
 }
