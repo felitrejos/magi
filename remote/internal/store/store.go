@@ -33,7 +33,26 @@ func SessionPath(sub, sessionID, suffix string) (string, error) {
 	return filepath.Join(dir, sessionID+suffix), nil
 }
 
+// WriteAtomic replaces path with data. Readers see the old file or the new
+// one, never part of either, and the new data is on the disk before it
+// replaces the old.
 func WriteAtomic(path string, data []byte) error {
+	return replace(path, data, true)
+}
+
+// WriteJSONNoSync replaces path with v as JSON like [WriteJSON], without
+// waiting for the disk, so a power cut can leave it empty. It is for files
+// the watcher rewrites on a schedule, such as the live status the menu bar
+// app reads.
+func WriteJSONNoSync(path string, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return replace(path, data, false)
+}
+
+func replace(path string, data []byte, durable bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -43,6 +62,9 @@ func WriteAtomic(path string, data []byte) error {
 	}
 	defer os.Remove(f.Name())
 	_, err = f.Write(data)
+	if err == nil && durable {
+		err = f.Sync()
+	}
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}

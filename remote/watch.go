@@ -876,7 +876,7 @@ func writeMachines(setUp []string) error {
 	if err != nil {
 		return err
 	}
-	return store.WriteJSON(path, file)
+	return store.WriteJSONNoSync(path, file)
 }
 
 func (w *watcher) save() error {
@@ -891,7 +891,7 @@ func (w *watcher) save() error {
 	}
 	liveFiles.Lock()
 	defer liveFiles.Unlock()
-	return store.WriteJSON(path, w.live)
+	return store.WriteJSONNoSync(path, w.live)
 }
 
 var liveFiles sync.Mutex
@@ -931,7 +931,7 @@ func stopWatching(names []string, logger *log.Logger) {
 		}
 		if err == nil {
 			live.Answering = false
-			err = store.WriteJSON(path, live)
+			err = store.WriteJSONNoSync(path, live)
 		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			logger.Printf("%s: marking it as not watched failed: %v", name, err)

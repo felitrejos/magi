@@ -303,7 +303,7 @@ func (w *follower) apply() {
 func (w *follower) write() {
 	state := forwardState{Forwarded: slices.Sorted(maps.Keys(w.forwards)), Busy: w.busy}
 	if path, err := forwardStatePath(w.record.Session); err == nil {
-		store.WriteJSON(path, state)
+		store.WriteJSONNoSync(path, state)
 	}
 	said := fmt.Sprintf("waiting for %s on %s to listen on a port", w.record.Project, w.record.Host)
 	if len(state.Forwarded) > 0 {
