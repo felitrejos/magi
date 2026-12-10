@@ -446,7 +446,8 @@ unit on Linux. It runs as you, never as root, and starts at login.
   link, the folder if it is new, forwarded ports and notes. A move
   that fails logs its full error on one line. The log also says when a
   request is refused, with the reason, when a request was taken before
-  and removed, when a request can't be taken, when the requests folder
+  and removed, when a request can't be taken and stays for the next
+  try, when the requests folder
   can't be read, once per new reason, and when `moves.json` can't be
   written. For app moves it never holds the list of what goes, secret
   file names, replies or prompts, except where an error quotes them.

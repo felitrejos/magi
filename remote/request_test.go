@@ -602,3 +602,31 @@ func newSessionID() string {
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
+
+func TestARequestThatCantBeTakenStaysForTheNextTry(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	a := f.app()
+	id := newSessionID()
+	a.idleSession(id)
+	a.q.poll()
+	req := appRequest("preview", id, a.q.here, "server", "")
+	blocker := filepath.Join(a.dir, "taken", req.ID+".json")
+	if err := os.Mkdir(blocker, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := a.write(req)
+	a.q.poll()
+	a.q.poll()
+	if _, err := os.Lstat(path); err != nil {
+		t.Fatalf("the request was removed after taking it failed once: %v", err)
+	}
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	a.q.poll()
+	if e := a.until(req.ID, finished); e.State != "confirm" {
+		t.Errorf("the request once it could be taken: %+v", e)
+	}
+}

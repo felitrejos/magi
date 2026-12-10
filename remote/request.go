@@ -230,8 +230,12 @@ func (q *requests) claim(dir, taken *os.Root, id string) {
 		return
 	}
 	if err := dir.Rename(id+".json", "taken/"+id+".json"); err != nil {
-		q.logger.Printf("app: taking request %s failed", store.ShortID(id))
-		q.done(id)
+		q.mu.Lock()
+		delete(q.claims, id)
+		q.mu.Unlock()
+		if !errors.Is(err, fs.ErrNotExist) {
+			q.logger.Printf("app: taking request %s failed, so it stays for the next try: %v", store.ShortID(id), err)
+		}
 		return
 	}
 	req, err := q.readRequest(taken, id)
