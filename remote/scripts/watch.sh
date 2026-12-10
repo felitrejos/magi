@@ -27,7 +27,7 @@ while :; do
       id=${f##*/}
       id=${id%.json}
       agent=$(sed -n 's/.*"harness":"\([a-z]*\)".*/\1/p' "$f")
-      case " $agents " in *" ${agent:=claude} "*) ;; *) continue ;; esac
+      command -v "${agent:=claude}_holders" >/dev/null || continue
       held=$("${agent}_holders" "$id" "$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$f")")
       if [ -n "$held" ]; then
         printf '%s\n' "$id"
@@ -39,14 +39,14 @@ while :; do
   live='' roots=''
   for agent in $agents; do "${agent}_watch" "$tick"; done
   if [ "$live" != "$registry" ] || [ $((tick % 15)) -eq 0 ]; then
-    for agent in $agents; do "${agent}_report"; done
+    for agent in $agents; do if command -v "${agent}_report" >/dev/null; then "${agent}_report"; fi; done
     found=$(
       for agent in $agents; do "${agent}_places"; done
       places "$roots"
     )
     if [ "$live$found" != "$registry$placed" ]; then
       registry=$live placed=$found
-      for agent in $agents; do "${agent}_extra"; done
+      for agent in $agents; do if command -v "${agent}_extra" >/dev/null; then "${agent}_extra"; fi; done
       if [ -n "$found" ]; then live="$live$found
 "; fi
       printf '%s' "$live"

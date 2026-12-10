@@ -230,7 +230,6 @@ codex_watch() {
   if codex_changed; then codex_scan; fi
   live="$live${codex-}" roots="$roots${codex_own-}"
 }
-codex_report() { :; }
 codex_places() {
   printf '%s\n' "${codex_known-}" | while read -r _ codex_holder codex_pid codex_block _; do
     if [ "$codex_holder" = tui ]; then printf 'place %s rex %s\n' "$codex_pid" "$codex_block"; fi
@@ -242,7 +241,6 @@ codex_places() {
     if [ "$codex_block_session $codex_block_window" = "$codex_tab_session $codex_tab_window" ] && [ -n "$codex_block" ]; then printf 'place %s rex %s\n' "$codex_id" "$codex_block"; fi
   done
 }
-codex_extra() { :; }
 codex_live() {
   codex_find
   codex_changed || :

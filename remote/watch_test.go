@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
@@ -1501,7 +1502,11 @@ func TestTheWatcherHasEveryFunctionItCallsForEachAgentAndEachOnlyOnce(t *testing
 		if !regexp.MustCompile(`^[a-z][a-z0-9]*$`).MatchString(h.Name()) {
 			t.Errorf("the watcher can't name shell functions after %q", h.Name())
 		}
-		for _, fn := range []string{"watch", "holders", "places", "report", "extra"} {
+		required := []string{"watch", "places"}
+		if _, ok := h.(harness.Mover); ok {
+			required = append(required, "holders")
+		}
+		for _, fn := range required {
 			if defined[h.Name()+"_"+fn] == 0 {
 				t.Errorf("the watcher calls %s_%s, which %s's WatchScript doesn't define", h.Name(), fn, h.Product())
 			}

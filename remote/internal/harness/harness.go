@@ -177,20 +177,22 @@ type Agent interface {
 	// agent, each named after it, such as claude_watch. They run in the
 	// watcher's own shell, so every variable they set is named after the
 	// agent too, such as claude_pids, apart from $live and $roots. They can
-	// use the functions of [sh.ProcScript] and must define:
+	// use the functions of [sh.ProcScript]. Every agent defines:
 	//   - NAME_watch TICK, called every tick, which adds a line for each
 	//     running session to $live, the agent's name and then what Decode
 	//     reads, and the process ids that run them to $roots, each after a
 	//     space;
-	//   - NAME_holders ID PID, called for each request to take session ID
-	//     back, which prints the processes that still hold it, given the
-	//     process id that held it when the request was made;
-	//   - NAME_report, called when the sessions change and every 15 ticks,
-	//     which prints a line for each session the agent says something
-	//     about, such as "archived" and the session's line;
-	//   - NAME_places, called then too, which prints "place KEY rex BLOCK"
-	//     for each session in a Rex pane, where KEY is its process id or
-	//     its session id;
+	//   - NAME_places, called when the sessions change and every 15 ticks,
+	//     which prints "place KEY rex BLOCK" for each session in a Rex pane,
+	//     where KEY is its process id or its session id.
+	// A [Mover] also defines NAME_holders ID PID, called for each request
+	// to take session ID back, which prints the processes that still hold
+	// it, given the process id that held it when the request was made. A
+	// request for an agent without it stays for a watcher that has it.
+	// The watcher also calls these when they're defined:
+	//   - NAME_report, called with NAME_places, which prints a line for
+	//     each session the agent says something about, such as "archived"
+	//     and the session's line;
 	//   - NAME_extra, called when the sessions or their places changed,
 	//     which adds lines to $live.
 	// $NAME_program is the agent's program on the machine, or "".
