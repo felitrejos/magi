@@ -425,9 +425,9 @@ func TestTakingBackACodexThreadDependsOnTheRequestOnlyUntilTheStop(t *testing.T)
 		name, at, want string
 		calls, restart bool
 	}{
-		{name: "withdrawn while the turn runs", at: "back: stop", want: "the request to take session ffbaaa5b back was withdrawn on server"},
+		{name: "withdrawn while the turn runs", at: "back: stop", want: "back was withdrawn on server"},
 		{name: "given way to a restart while the turn runs", at: "back: stop", want: "magi's watcher restarted", restart: true},
-		{name: "removed by the watcher once the thread stopped", at: "back: recheck", want: "Brought session ffbaaa5b back from server", calls: true},
+		{name: "removed by the watcher once the thread stopped", at: "back: recheck", want: "back from server", calls: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f, id, server, rollout := askedToTakeACodexThreadBack(t)
@@ -474,7 +474,7 @@ func askedToTakeACodexThreadBack(t *testing.T) (f *fixture, id, server, rollout 
 	f.clone(f.remote)
 	t.Setenv("HOME", server)
 	f.write(filepath.Join(server, ".magi", "watchers"), here, `{"secrets":[".env"]}`)
-	id = "01a24d85-2721-7c92-886e-359cffbaaa5b"
+	id = newSessionID()
 	rollout = f.codexThread(server, id, f.remote, true)
 	if out := f.codexHandsOff(id, here, "dev server on :3000"); !strings.HasPrefix(out, "Asked "+here) {
 		t.Fatalf("handoff back:\n%s", out)
