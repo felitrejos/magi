@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -208,19 +209,27 @@ func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	pid := strconv.Itoa(fake.pid)
 	f.write(f.home, ".claude/sessions/"+pid+".json", `{"entrypoint":"cli","pid":`+pid+`,"sessionId":"`+id+`","status":"busy"}`)
 	idle := `{"entrypoint":"cli","pid":` + pid + `,"sessionId":"` + id + `","status":"idle"}`
+	waiting, stopped := make(chan struct{}), make(chan error, 1)
 	go func() {
-		time.Sleep(500 * time.Millisecond)
-		if err := os.WriteFile(filepath.Join(f.home, ".claude/sessions", pid+".json"), []byte(idle), 0o644); err != nil {
-			t.Error(err)
-		}
+		_, err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: fake.pid}}, 0, nil, &onSaying{said: "Waiting", then: func() { close(waiting) }})
+		stopped <- err
 	}()
-	var out strings.Builder
-	started := time.Now()
-	if _, err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: fake.pid}}, 0, nil, &out); err != nil {
+	select {
+	case <-waiting:
+	case err := <-stopped:
+		t.Fatalf("magi stopped the session without waiting for its turn to end: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("magi never said it was waiting for the turn to end")
+	}
+	time.Sleep(300 * time.Millisecond)
+	if !alive(fake.pid) {
+		t.Fatal("magi stopped the session while its turn ran")
+	}
+	if err := os.WriteFile(filepath.Join(f.home, ".claude/sessions", pid+".json"), []byte(idle), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if time.Since(started) < 500*time.Millisecond || !strings.Contains(out.String(), "Waiting") {
-		t.Errorf("stopped before the turn ended (%s, %q)", time.Since(started), out.String())
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
 	}
 	select {
 	case <-fake.exited:
@@ -229,7 +238,7 @@ func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	}
 
 	other := sleeping(t)
-	if _, err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: other}}, 0, nil, &out); err != nil {
+	if _, err := stopAtTurnEnd(claude.H, f.remoteHost(), harness.Found{ID: id, Live: &harness.Session{ID: id, PID: other}}, 0, nil, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if !alive(other) {
