@@ -27,7 +27,8 @@ while :; do
       id=${f##*/}
       id=${id%.json}
       agent=$(sed -n 's/.*"harness":"\([a-z]*\)".*/\1/p' "$f")
-      held=$("${agent:-claude}_holders" "$id" "$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$f")")
+      case " $agents " in *" ${agent:=claude} "*) ;; *) continue ;; esac
+      held=$("${agent}_holders" "$id" "$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$f")")
       if [ -n "$held" ]; then
         printf '%s\n' "$id"
       else

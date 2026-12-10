@@ -1422,15 +1422,18 @@ func TestAZombieSessionIsNotListed(t *testing.T) {
 	}
 }
 
-func TestTheWatcherKeepsACodexHandBackRequestOnlyWhileTheThreadIsHeld(t *testing.T) {
+func TestTheWatcherKeepsACodexHandBackRequestOnlyWhileTheThreadIsHeldAndLeavesAnUnknownAgentsAlone(t *testing.T) {
 	f := newFixture(t)
-	held, quit := "01a24d85-2721-7c92-886e-359cffbaaa55", "01a24d85-2721-7c92-886e-359cffbaaa56"
+	held, quit, unknown := "01a24d85-2721-7c92-886e-359cffbaaa55", "01a24d85-2721-7c92-886e-359cffbaaa56", "01a24d85-2721-7c92-886e-359cffbaaa57"
 	f.codexThread(f.home, held, f.local, true)
 	f.codexThread(f.home, quit, f.local, false)
 	for _, id := range []string{held, quit} {
 		if err := writeWanted(id, wanted{To: "laptop", Harness: "codex"}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := writeWanted(unknown, wanted{To: "laptop", Harness: "gemini"}); err != nil {
+		t.Fatal(err)
 	}
 	cmd := f.machine().Command(watchScript, testWatchArgs("laptop", "{}")...)
 	stdout, err := cmd.StdoutPipe()
@@ -1450,6 +1453,9 @@ func TestTheWatcherKeepsACodexHandBackRequestOnlyWhileTheThreadIsHeld(t *testing
 	}
 	if path, _ := store.SessionPath("wanted", quit, ".json"); f.read(filepath.Dir(path), filepath.Base(path)) != "<missing>" {
 		t.Error("the request of a thread nothing holds was kept")
+	}
+	if path, _ := store.SessionPath("wanted", unknown, ".json"); f.read(filepath.Dir(path), filepath.Base(path)) == "<missing>" {
+		t.Error("the request for a session of an agent this watcher doesn't know was removed")
 	}
 }
 
