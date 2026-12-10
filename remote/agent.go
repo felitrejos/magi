@@ -138,14 +138,14 @@ func unshareAgent(local sh.Machine, user string) error {
 	})
 }
 
-func keptAgentNote(from harness.Harness, host string) string {
+func keptAgentNote(from harness.Agent, host string) string {
 	if from.Traits().SessionEnv {
 		return ""
 	}
 	return fmt.Sprintf("magi under %s doesn't forward this machine's SSH agent to %s, since the agent it finds there may be another terminal's", from.Product(), host)
 }
 
-func wantAgent(local, remote sh.Machine, host Host, name, dir string, from harness.Harness) (bool, string, error) {
+func wantAgent(local, remote sh.Machine, host Host, name, dir string, from harness.Agent) (bool, string, error) {
 	if !host.ForwardAgent {
 		return false, "", nil
 	}

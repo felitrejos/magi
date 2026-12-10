@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,7 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func instructions(agent harness.Harness) string {
+func instructions(agent harness.Agent) string {
 	w := waits{agent.Traits().ShellRunsMagi}
 	return `magi sends work from this session to the user's other machines, the Rex hosts it's set up on, over SSH: a shell command (run_elsewhere), a self-contained task for a background agent, Claude Code or Codex (delegate), or a new interactive session (session_elsewhere). Each runs in its own copy of this project's working tree, in a Rex tab the user can watch, and never touches the user's checkouts there. When you collect a delegate with task_result, its changes are applied to this working tree, unless you passed keep_branch. magi also moves sessions between machines (move_session, or the handoff skill and tool for this session) and says what it has going on here (status). setup_machine sets up another machine or checks one, and on a Mac it installs magi's menu bar app.
 
@@ -107,7 +108,7 @@ func addTool[In any](server *mcp.Server, tool *mcp.Tool, run func(context.Contex
 }
 
 type caller struct {
-	agent harness.Harness
+	agent harness.Client
 	call  harness.Call
 }
 
@@ -143,18 +144,15 @@ func (c caller) reword(err error) error {
 	return err
 }
 
-func (c caller) delegator(name string) (harness.Harness, error) {
-	if name == "" {
-		return c.agent, nil
-	}
-	return harnessNamed(name)
+func (c caller) delegator(name string) (harness.Delegator, error) {
+	return agentAs[harness.Delegator](cmp.Or(name, c.agent.Name()))
 }
 
 func setupWanted(setup *bool) bool {
 	return setup == nil || *setup
 }
 
-func delegateArgs(d harness.Harness, in delegateInput) ([]string, error) {
+func delegateArgs(d harness.Delegator, in delegateInput) ([]string, error) {
 	delegation := harness.Delegation{PermissionMode: in.PermissionMode, AllowedTools: in.AllowedTools, Model: in.Model}
 	if err := delegation.CheckModel(); err != nil {
 		return nil, err
@@ -162,7 +160,7 @@ func delegateArgs(d harness.Harness, in delegateInput) ([]string, error) {
 	return d.DelegateArgs(delegation, delegateSystemPrompt)
 }
 
-func startElsewhere(ctx context.Context, from caller, host string, agent harness.Harness, spec TaskSpec) (string, error) {
+func startElsewhere(ctx context.Context, from caller, host string, agent harness.Agent, spec TaskSpec) (string, error) {
 	sender, _ := from.session(ctx)
 	spec.Sender, spec.From = sender, from.agent
 	if agent != nil {
@@ -192,7 +190,7 @@ func startElsewhere(ctx context.Context, from caller, host string, agent harness
 	return "", fmt.Errorf("no machine can take it: %s", strings.Join(skipped, "; "))
 }
 
-func newMCPServer(agent harness.Harness, parent int) *mcp.Server {
+func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 	callerOf := func(req *mcp.CallToolRequest) caller {
 		return caller{agent, harness.Call{Parent: parent, Meta: req.Params.Meta}}
 	}
@@ -420,7 +418,7 @@ func delegated() bool {
 	return os.Getenv(harness.DelegateVar) != ""
 }
 
-func serveMCP(ctx context.Context, transport mcp.Transport, agent harness.Harness) error {
+func serveMCP(ctx context.Context, transport mcp.Transport, agent harness.Client) error {
 	if !delegated() {
 		go func() {
 			sweepMoves()

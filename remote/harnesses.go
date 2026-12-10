@@ -13,9 +13,9 @@ import (
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-var harnesses = []harness.Harness{claude.H, codex.H}
+var harnesses = []harness.Agent{claude.H, codex.H}
 
-func harnessNamed(name string) (harness.Harness, error) {
+func harnessNamed(name string) (harness.Agent, error) {
 	names := make([]string, len(harnesses))
 	for i, h := range harnesses {
 		if h.Name() == name {
@@ -26,18 +26,38 @@ func harnessNamed(name string) (harness.Harness, error) {
 	return nil, fmt.Errorf("magi doesn't know the agent %q; use %s", name, strings.Join(names, " or "))
 }
 
-func agentsOn(m sh.Machine) []harness.Harness {
-	var on []harness.Harness
+func agentAs[T harness.Agent](name string) (T, error) {
+	var as T
+	a, err := harnessNamed(name)
+	if err != nil {
+		return as, err
+	}
+	as, ok := a.(T)
+	if ok {
+		return as, nil
+	}
+	switch any(&as).(type) {
+	case *harness.Mover:
+		return as, fmt.Errorf("magi doesn't move %s sessions yet", a.Product())
+	case *harness.Delegator:
+		return as, fmt.Errorf("magi doesn't delegate to %s yet", a.Product())
+	default:
+		return as, fmt.Errorf("magi doesn't run in %s yet", a.Product())
+	}
+}
+
+func agentsOn[T harness.Agent](m sh.Machine) []T {
+	var on []T
 	for _, h := range harnesses {
-		if m.Program(h.Name()) != "" {
-			on = append(on, h)
+		if as, ok := h.(T); ok && m.Program(h.Name()) != "" {
+			on = append(on, as)
 		}
 	}
 	return on
 }
 
 func isAgent(argv0, script string) bool {
-	return slices.ContainsFunc(harnesses, func(h harness.Harness) bool { return h.IsAgent(argv0, script) })
+	return slices.ContainsFunc(harnesses, func(h harness.Agent) bool { return h.IsAgent(argv0, script) })
 }
 
 func liveSessions(m sh.Machine) (all []harness.Session, unread map[string]error) {

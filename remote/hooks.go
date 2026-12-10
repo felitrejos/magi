@@ -198,7 +198,7 @@ func stillRunning(note string, tasks []backgroundTask) string {
 
 var retireDelay = time.Second
 
-func retire(mover harness.Harness, local sh.Machine, host string, f harness.Found, pid int) (int, error) {
+func retire(mover harness.Mover, local sh.Machine, host string, f harness.Found, pid int) (int, error) {
 	if err := markMoved(local, f.ID, host); err != nil {
 		return 0, err
 	}
@@ -221,7 +221,7 @@ func retireCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	mover, err := harnessNamed(args[7])
+	mover, err := agentAs[harness.Mover](args[7])
 	if err != nil {
 		return err
 	}
@@ -244,7 +244,7 @@ func endProcess(pid int) {
 	syscall.Kill(pid, syscall.SIGKILL)
 }
 
-func retireCopyHere(mover harness.Harness, local sh.Machine, host string, f harness.Found, rexBlock, journal string) error {
+func retireCopyHere(mover harness.Mover, local sh.Machine, host string, f harness.Found, rexBlock, journal string) error {
 	if err := mover.Retire(local, f, host); err != nil {
 		return err
 	}

@@ -61,7 +61,7 @@ type Result struct {
 	ToDir     string
 }
 
-func tabLabel(name string, h harness.Harness) string {
+func tabLabel(name string, h harness.Agent) string {
 	return name + " · " + h.Name()
 }
 
@@ -182,7 +182,7 @@ type moveRun struct {
 	status      string
 	tab         sh.Tab
 	list        Copy
-	mover       harness.Harness
+	mover       harness.Mover
 	launchedAt  time.Time
 	stopped     bool
 	j           *moveJournal
@@ -351,7 +351,7 @@ func (r *moveRun) inspect(ctx context.Context) error {
 			return err
 		}
 	}
-	if r.mover, err = harnessNamed(r.Session.Harness); err != nil {
+	if r.mover, err = agentAs[harness.Mover](r.Session.Harness); err != nil {
 		return err
 	}
 	if err := r.refuseUnmovable(); err != nil {
@@ -764,7 +764,7 @@ func closeRecordedTab(r sh.Machine, sessionID string) error {
 	return sh.Rex{Machine: r}.Discard(sh.Tab{Session: ids[0], Window: ids[1], SessionCreated: ids[2] == "true"})
 }
 
-func carryTrust(h harness.Harness, from, to sh.Machine, fromDir, toDir string) error {
+func carryTrust(h harness.Mover, from, to sh.Machine, fromDir, toDir string) error {
 	if trusted, err := h.Trusted(from, fromDir); err != nil || !trusted {
 		return err
 	}

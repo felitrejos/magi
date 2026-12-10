@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -159,7 +160,7 @@ func describeSession(m sh.Machine, hostName string, host Host, sessionID string)
 	if err != nil {
 		return Copy{}, err
 	}
-	mover, err := harnessNamed(s.Harness)
+	mover, err := agentAs[harness.Mover](s.Harness)
 	if err != nil {
 		return Copy{}, err
 	}

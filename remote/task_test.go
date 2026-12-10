@@ -515,11 +515,15 @@ func TestADelegateTakesOnlyAnAgentMagiKnowsAndAModelName(t *testing.T) {
 	if _, err := from.delegator("gemini"); err == nil {
 		t.Error("an agent magi doesn't know was accepted")
 	}
-	if d, err := from.delegator("claude"); err != nil || d != harness.Harness(claude.H) {
+	if d, err := from.delegator("claude"); err != nil || d != harness.Delegator(claude.H) {
 		t.Errorf("a Codex caller naming claude got %v, %v", d, err)
 	}
 	for _, h := range harnesses {
-		if _, err := delegateArgs(h, delegateInput{Model: "--yolo"}); err == nil {
+		d, ok := h.(harness.Delegator)
+		if !ok {
+			continue
+		}
+		if _, err := delegateArgs(d, delegateInput{Model: "--yolo"}); err == nil {
 			t.Errorf("%s took a flag as its model", h.Name())
 		}
 	}

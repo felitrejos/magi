@@ -192,7 +192,7 @@ func (view fleetView) candidates() (picks []choice, skipped []string) {
 	return picks, skipped
 }
 
-func chooseHosts(ctx context.Context, requested string, agent harness.Harness) ([]choice, []string, error) {
+func chooseHosts(ctx context.Context, requested string, agent harness.Agent) ([]choice, []string, error) {
 	cfg, path, err := loadMachines()
 	if err != nil {
 		return nil, nil, err

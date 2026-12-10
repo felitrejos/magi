@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -305,7 +306,7 @@ func (t *Task) removeCopy(r *sh.Remote) error {
 		}
 	}
 	if t.Kind == kindSession && ours && strings.HasPrefix(t.RunDir, t.Dir+"/") {
-		if c, err := harnessNamed(t.agent()); err == nil {
+		if c, err := agentAs[harness.Client](t.agent()); err == nil {
 			dirs := []string{t.RunDir}
 			if t.Git && t.Checkout != t.RunDir {
 				dirs = append(dirs, t.Checkout)

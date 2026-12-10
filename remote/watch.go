@@ -544,7 +544,7 @@ func recent[T any](readings []T, at func(T) int64, now time.Time) []T {
 func (w *watcher) follow(me string) error {
 	w.block, w.measured = nil, false
 	w.live.Agents = []string{}
-	for _, h := range agentsOn(w.m) {
+	for _, h := range agentsOn[harness.Agent](w.m) {
 		w.live.Agents = append(w.live.Agents, h.Name())
 	}
 	cmd := w.m.Command(watchScript, me, w.m.Program(claude.H.Name()), w.copies)

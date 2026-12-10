@@ -1,7 +1,8 @@
 // Package harness describes the coding agents whose sessions magi shows
 // and moves, such as Claude Code and Codex, and what magi needs from each.
 //
-// Each agent is a [Harness]. Its package knows where the agent keeps its
+// Each agent is an [Agent], and a [Harness] when magi fully supports it. Its
+// package knows where the agent keeps its
 // sessions, how to tell whether one is running, how to stop, copy and
 // resume one, how to run a task headless, and how to run magi's tools.
 package harness
@@ -16,22 +17,22 @@ import (
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
-// ErrNoSession is wrapped by [Harness.Find] when a machine has no session
+// ErrNoSession is wrapped by [Agent.Find] when a machine has no session
 // with the id it was given.
 var ErrNoSession = errors.New("no session")
 
-// ErrBusy is returned by [Harness.StopIfIdle] when the session is in a turn
+// ErrBusy is returned by [Mover.StopIfIdle] when the session is in a turn
 // or waiting on the user.
 var ErrBusy = errors.New("busy")
 
-// ErrQuitThere is wrapped by [Harness.StopIfIdle] and [Harness.Stop] when
+// ErrQuitThere is wrapped by [Mover.StopIfIdle] and [Mover.Stop] when
 // magi would quit the program that runs the session by pressing keys in
 // its terminal but can't, or pressed and it didn't quit. The user has to
 // quit it there: trying again could press keys in their terminal at a
 // moment they don't expect.
 var ErrQuitThere = errors.New("quit it there first")
 
-// ErrResumed is wrapped by [Harness.Retire] when the copy it would set aside
+// ErrResumed is wrapped by [Mover.Retire] when the copy it would set aside
 // was resumed during the move, so the move gives way to that copy.
 var ErrResumed = errors.New("resumed during the move")
 
@@ -116,7 +117,7 @@ type Found struct {
 	// agent whose history says whether a turn ended, such as Codex.
 	// Status is "busy" there when the last turn never ended.
 	Recorded Session
-	// Copied is how many bytes of History [Harness.CopyHistory] carried to
+	// Copied is how many bytes of History [Mover.CopyHistory] carried to
 	// another machine, for an agent whose history it copies as one file,
 	// or 0. Retire then knows the session took a turn after the copy.
 	Copied int64
@@ -145,9 +146,10 @@ func (d Delegation) CheckModel() error {
 	return nil
 }
 
-// A Harness is one coding agent: magi shows its sessions, moves and
-// resumes them, delegates tasks to it, and runs its tools in it.
-type Harness interface {
+// An Agent is one coding agent whose sessions magi shows. An Agent may
+// also implement [Mover], [Delegator] and [Client]; magi refuses what it
+// doesn't implement.
+type Agent interface {
 	// Name is the agent's short name, such as "claude". magi finds the
 	// agent's program on a machine by it.
 	Name() string
@@ -171,7 +173,12 @@ type Harness interface {
 	Refusal(m sh.Machine, f Found) (string, error)
 	// Traits are what the agent does that magi works around.
 	Traits() Traits
+}
 
+// A Mover is an agent whose sessions magi moves and resumes on another
+// machine.
+type Mover interface {
+	Agent
 	// ServerVersions are the versions of the background server that runs
 	// the agent's sessions on m, which can update itself apart from the
 	// agent's command: the one running and the one it would restart into.
@@ -235,7 +242,11 @@ type Harness interface {
 	RetiredAs(f Found, host string) string
 	// Turns counts the turns the user started in the history file.
 	Turns(m sh.Machine, history string) (int, error)
+}
 
+// A Delegator is an agent magi runs headless to do a delegated task.
+type Delegator interface {
+	Agent
 	// DelegateArgs checks d, whose model the caller checked with
 	// d.CheckModel, and returns the arguments that run a delegated task
 	// headless with it, with systemPrompt added to the agent's
@@ -259,7 +270,11 @@ type Harness interface {
 	// delegated task ran in runDir. The caller makes sure runDir is a
 	// task's copy.
 	CleanTask(m sh.Machine, runDir, session string) error
+}
 
+// A Client is an agent that runs magi's MCP server and tools.
+type Client interface {
+	Agent
 	// Install sets magi up in the agent on m, for magi at version. It
 	// returns what it changed, or "" when nothing needed changing.
 	Install(m sh.Machine, version string) (string, error)
@@ -289,6 +304,14 @@ type Harness interface {
 	ForgetCopy(m sh.Machine, dirs ...string) error
 }
 
+// A Harness is an agent magi fully supports: it shows its sessions, moves
+// and resumes them, delegates tasks to it, and runs its tools in it.
+type Harness interface {
+	Mover
+	Delegator
+	Client
+}
+
 // Traits are what an agent does that magi works around rather than calls.
 type Traits struct {
 	// AsksToTrustHooks says the agent asks the user once before it runs a
@@ -304,12 +327,13 @@ type Traits struct {
 	// agent's version on a machine isn't one magi was tested with or
 	// doesn't say which it is.
 	UntestedFailsSetup bool
-	// KeepsMemory says CopyHistory also carries the memory the agent keeps
-	// for the project.
+	// KeepsMemory says [Mover.CopyHistory] also carries the memory the
+	// agent keeps for the project. Only a Mover sets it.
 	KeepsMemory bool
 	// ShellRunsMagi says the agent's sessions can run magi from their
 	// shell tool, so magi tells them to wait on a task or a session with
 	// magi wait as a background command rather than checking back later.
+	// Only a Client sets it.
 	ShellRunsMagi bool
 	// StopHook says the agent runs magi's Stop hook when a turn ends, and
 	// the hook moves a session the handoff tool armed. When it's false,
@@ -320,9 +344,10 @@ type Traits struct {
 	// and set [Found.Recorded] in Find even while nothing holds the
 	// session.
 	StopHook bool
-	// StartNote says where else a session Start opens shows up besides its
-	// Rex tab, such as "with Remote Control so it's also in every Claude
-	// app on their account", or is "" when nowhere.
+	// StartNote says where else a session [Client.Start] opens shows up
+	// besides its Rex tab, such as "with Remote Control so it's also in
+	// every Claude app on their account", or is "" when nowhere. Only a
+	// Client sets it.
 	StartNote string
 }
 
@@ -345,7 +370,7 @@ var versionPattern = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
 // Version is h's version on m: the first version number its program
 // prints for --version. It fails when m doesn't have the agent or its
 // program prints no version.
-func Version(h Harness, m sh.Machine) (string, error) {
+func Version(h Agent, m sh.Machine) (string, error) {
 	program := m.Program(h.Name())
 	if program == "" {
 		return "", fmt.Errorf("%s isn't installed on %s", h.Product(), m.Name())

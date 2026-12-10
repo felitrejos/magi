@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -34,7 +35,7 @@ func main() {
 	case len(args) == 1 && args[0] == "mcp":
 		err = serveMCP(context.Background(), &mcp.StdioTransport{}, claude.H)
 	case len(args) == 3 && args[0] == "mcp" && args[1] == "--harness":
-		agent, unknown := harnessNamed(args[2])
+		agent, unknown := agentAs[harness.Client](args[2])
 		if unknown != nil {
 			fmt.Fprintln(os.Stderr, "magi:", unknown)
 			os.Exit(2)
