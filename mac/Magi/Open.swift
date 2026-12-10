@@ -66,7 +66,7 @@ extension Row {
     }
 
     func route(isInstalled: (String) -> Bool) -> Route? {
-        if remote == nil, let hostSession = session.hostSession, let agent = session.agent, let url = Script.continuing(hostSession, in: agent) {
+        if remote == nil, let hostSession = session.hostSession, let agent = session.agent, let url = agent.continuing(hostSession) {
             return .link(url, app: agent.app)
         }
         let otherwise = outsideRex(isInstalled: isInstalled)
@@ -83,7 +83,7 @@ extension Row {
         if let link = session.remoteControl {
             return .remoteControl(link)
         }
-        if remote == nil, session.agent == .codex, isInstalled(BundleID.chatGPT), let url = Script.continuing(session.id, in: .codex) {
+        if remote == nil, session.agent == .codex, isInstalled(BundleID.chatGPT), let url = Agent.codex.continuing(session.id) {
             return .link(url, app: BundleID.chatGPT)
         }
         return nil
@@ -91,21 +91,6 @@ extension Row {
 }
 
 enum Script {
-    static func continuing(_ session: String, in agent: Agent) -> URL? {
-        var components = URLComponents()
-        if agent == .codex {
-            components.scheme = "codex"
-            components.host = "threads"
-            components.path = "/" + session
-            return components.url
-        }
-        components.scheme = "claude"
-        components.host = "code"
-        components.path = "/continue"
-        components.queryItems = [URLQueryItem(name: "session", value: session)]
-        return components.url
-    }
-
     static func inClaude(_ url: URL) -> URL? {
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         components?.scheme = "claude"

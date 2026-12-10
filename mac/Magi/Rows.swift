@@ -225,9 +225,10 @@ struct SessionRow: View {
 
     private var accessibility: String {
         let state = switch row.session.state {
-        case "waiting": "waiting on you"
-        case "busy": "working"
-        default: row.session.state
+        case .waiting: "waiting on you"
+        case .busy: "working"
+        case .idle: "idle"
+        case let .other(state): state
         }
         let detail = if usage, row.session.showsUsage {
             "CPU \(row.session.cpu)%, memory \(amount(megabytes: row.session.memoryMB))"
@@ -321,7 +322,7 @@ extension Agent {
 
 extension Row {
     var waiting: Bool {
-        session.state == "waiting"
+        session.state == .waiting
     }
 
     func elapsed(now: Date) -> String? {
@@ -391,29 +392,29 @@ struct HostIcon: View {
 }
 
 struct StateSymbol: View {
-    let state: String
+    let state: Session.Status
     @State private var arrivals = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var symbol: String {
         switch state {
-        case "waiting": "hand.raised.fill"
-        case "busy": "progress.indicator"
-        default: "circle"
+        case .waiting: "hand.raised.fill"
+        case .busy: "progress.indicator"
+        case .idle, .other: "circle"
         }
     }
 
     private var color: Color? {
         switch state {
-        case "waiting": .orange
-        case "busy": .blue
-        default: nil
+        case .waiting: .orange
+        case .busy: .blue
+        case .idle, .other: nil
         }
     }
 
     private var spins: Bool {
-        state == "busy" && !reduceMotion
+        state == .busy && !reduceMotion
     }
 
     var body: some View {
@@ -440,7 +441,7 @@ struct StateSymbol: View {
             }
             .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.3), value: state)
             .onChange(of: state) {
-                if state == "waiting", !reduceMotion {
+                if state == .waiting, !reduceMotion {
                     arrivals += 1
                 }
             }

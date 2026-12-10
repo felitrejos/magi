@@ -69,7 +69,7 @@ struct Session: Decodable {
     let id: String
     let title: String
     let folder: String
-    let state: String
+    let state: Status
     let waitingOn: String?
     let since: Date?
     let measured: Bool?
@@ -97,6 +97,26 @@ struct Session: Decodable {
 
     var showsUsage: Bool {
         measured != false
+    }
+}
+
+extension Session {
+    enum Status: Equatable, Decodable {
+        case busy, waiting, idle
+        case other(String)
+
+        init(_ state: String) {
+            self = switch state {
+            case "busy": .busy
+            case "waiting": .waiting
+            case "idle": .idle
+            default: .other(state)
+            }
+        }
+
+        init(from decoder: any Decoder) throws {
+            try self.init(decoder.singleValueContainer().decode(String.self))
+        }
     }
 }
 
@@ -171,7 +191,11 @@ struct Row: Identifiable {
     }
 
     private var rank: Int {
-        ["waiting", "busy"].firstIndex(of: session.state) ?? 2
+        switch session.state {
+        case .waiting: 0
+        case .busy: 1
+        case .idle, .other: 2
+        }
     }
 
     static func urgent(_ rows: [Row]) -> [Row] {
@@ -228,6 +252,22 @@ enum Agent: String {
         case .claude: BundleID.claude
         case .codex: BundleID.chatGPT
         }
+    }
+
+    func continuing(_ session: String) -> URL? {
+        var components = URLComponents()
+        switch self {
+        case .claude:
+            components.scheme = "claude"
+            components.host = "code"
+            components.path = "/continue"
+            components.queryItems = [URLQueryItem(name: "session", value: session)]
+        case .codex:
+            components.scheme = "codex"
+            components.host = "threads"
+            components.path = "/" + session
+        }
+        return components.url
     }
 }
 

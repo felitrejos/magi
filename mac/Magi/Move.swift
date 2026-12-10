@@ -223,7 +223,7 @@ extension Row {
         if target == machine { return .alreadyHere }
         if let reason = session.refusal { return .cannot(reason) }
         if let harness = session.harness, let product = session.product, let lacking = [machine, target].first(where: { agents[$0]?.contains(harness) == false }) { return .cannot("\(lacking) doesn't have \(product)") }
-        if session.state == "waiting" { return .waiting }
+        if session.state == .waiting { return .waiting }
         if let silent = [machine, target, here].compactMap(\.self).first(where: { !answering.contains($0) }) { return .notAnswering(silent) }
         return nil
     }
