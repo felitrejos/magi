@@ -19,19 +19,19 @@ Run these in Claude Code on your Mac.
 /plugin install magi@magi
 ```
 
-Then say "set up magi with my homelab". Claude tells you what it will
-install and waits for your yes. Setup installs or updates Rex on a Linux
-`homelab` and adds it to your Rex hosts, installs the plugin there, and
-runs `rex skill setup --agent claude` on both machines, so a Claude
-session in Rex comes back after Rex restarts. It starts a background
-watcher on your Mac, installs the menu bar app there,
-and checks both machines. When no check fails, the result ends with a
-line that starts "No check failed". If Claude Code
-isn't logged in to claude.ai on `homelab`, setup opens a "claude login"
-tab there instead. Finish the sign-in in that tab, then say "set up
-magi with my homelab" again.
+Then say "set up magi with my homelab". Your agent tells you what it
+will install and waits for your yes. Setup installs or updates Rex on a
+Linux `homelab` and adds it to your Rex hosts, installs the plugin
+there, and runs `rex skill setup --agent claude` on both machines, so a
+Claude session in Rex comes back after Rex restarts. It starts a
+background watcher on your Mac, installs the menu bar app there, and
+checks both machines. When no check fails, the result ends with a line
+that starts "No check failed". If Claude Code isn't logged in to
+claude.ai on `homelab`, setup opens a "claude login" tab there instead.
+Finish the sign-in in that tab, then say "set up magi with my homelab"
+again.
 
-If a check fails, Claude says what to fix.
+If a check fails, your agent says what to fix.
 [Troubleshooting](troubleshooting.md) covers each message.
 
 ## 2. Hand a session off
@@ -39,10 +39,11 @@ If a check fails, Claude says what to fix.
 Open Claude Code in a project on your Mac, leave an edit uncommitted, and
 say "hand this off to my homelab".
 
-Claude stops anything it has running in the background, because nothing
-that is running moves. It shows you what goes across and may ask first.
+Your agent stops anything it has running in the background, because
+nothing that is running moves. It shows you what goes across and may ask
+first.
 
-The move starts when Claude's turn ends. The result gives each step's
+The move starts when your agent's turn ends. The result gives each step's
 time and the session's Remote Control link. Open the link to continue in
 the Claude app, or use the session's tab in Rex. magi shows that tab in
 your Rex app when Remote Control is on in Rex's Settings, under General.
@@ -57,12 +58,13 @@ is back in the checkout you left.
 
 ## 4. Move another session
 
-Ask "does anything need me?" and Claude lists the sessions on all your
-machines. Then say "move the billing session to the homelab" or "bring
-the billing session here". Claude says which session goes where and
-waits for your yes. A session in the middle of a turn, or waiting on you,
-isn't moved. A session you quit moves too, by its full id. On a Mac, the
-menu bar app in step 6 moves a session too, without Claude.
+Ask "does anything need me?" and your agent lists the sessions on all
+your machines. Then say "move the billing session to the homelab" or
+"bring the billing session here". Your agent says which session goes
+where and waits for your yes. A session in the middle of a turn, or
+waiting on you, isn't moved. A session you quit moves too, by its full
+id. On a Mac, the menu bar app in step 6 moves a session too, without
+your agent.
 
 ## 5. Approve a project's setup
 
@@ -75,15 +77,15 @@ services = ["pnpm dev"]
 ports = [3000]
 ```
 
-Say "let this project's setup run". Claude Code shows a dialog with the
-exact commands and ports, which Claude can't answer for you. Any edit to
+Say "let this project's setup run". Your agent shows a dialog with the
+exact commands and ports, which it can't answer for you. Any edit to
 the file needs a new yes.
 
 After that, each move runs `setup` and each service in a Rex split of
 the session's tab: the first below it, the next ones to its right.
 
 After a handoff, the machine you left forwards every port a program in
-the session's tab listens on, other than Claude Code's own, as Rex sees
+the session's tab listens on, other than the agent's own, as Rex sees
 them, so `localhost:3000` there reaches the session's server until the
 session comes back. That needs no `.magi.toml`. Rex usually reports a
 new port within seconds, and can take a few minutes in a tab that has
@@ -108,8 +110,8 @@ the menu bar gets a badge when a session is waiting on you.
   With more than one machine, a row's grey line starts with its
   machine's icon. Machines of the same kind, such as two servers, get
   their own colour, up to four, which their tiles at the bottom of the
-  panel show too. When your machines run both Claude Code and Codex,
-  Claude's or OpenAI's mark follows. A
+  panel show too. When your machines run more than one agent, the
+  agent's mark follows. A
   notification names the agent too, unless the notification already
   shows that agent's app.
   The first time, macOS asks whether magi may control Rex, or Ghostty or
@@ -174,7 +176,7 @@ quiet_hours = "22:00-07:00"
 - **`quiet_hours`.** magi starts no new work there in that window, by
   the clock of the machine sending the work. It may cross midnight.
 - **`forward_ssh_agent`.** Set it to `true` under a machine, or ask
-  Claude to turn it on there, and the tasks and moved sessions magi
+  your agent to turn it on there, and the tasks and moved sessions magi
   starts on that machine get this machine's SSH agent, so `git` and
   `ssh` there can use your keys without copying them. It needs Rex
   preview.27 (API revision 31) or newer on both machines, and keys in your agent:
@@ -191,9 +193,9 @@ quiet_hours = "22:00-07:00"
   and `target`. Setting it replaces that list.
 
 A limit you leave out doesn't apply. magi also holds off a machine that
-is 90% busy, with no setting. When a limit stops new work, Claude says
-the machine has no room and why, so you can pick another machine or run
-it here. Moving a session isn't limited.
+is 90% busy, with no setting. When a limit stops new work, your agent
+says the machine has no room and why, so you can pick another machine or
+run it here. Moving a session isn't limited.
 
 If the file has a mistake, magi names the key and what it expected.
 

@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated 2 December 2026.
+Last updated 12 December 2026.
 
 magi is software you run on your own machines. It has no servers, no
 telemetry, no analytics, no accounts and no crash reports. Nobody
@@ -12,13 +12,14 @@ magi connects to machines you configured yourself: your Rex hosts that
 you set magi up on, over SSH, with your own keys. To move a session or
 send work it copies these to the machine you chose, and nowhere else.
 
-- The session transcript and the project's memory files.
+- The session transcript, and for Claude Code the project's memory files.
 - The project's working tree, with uncommitted and untracked files.
 - The gitignored files that match your `secrets` patterns.
 
-Before a move magi lists what goes, and Claude asks you first when secret
-files, untracked files, or 50 MB or more would go. A move from the menu
-bar app shows that list on a card every time and waits for your click.
+Before a move magi lists what goes, and your agent asks you first when
+secret files, untracked files, or 50 MB or more would go. A move from
+the menu bar app shows that list on a card every time and waits for your
+click.
 [SECURITY.md](SECURITY.md) has the exact rules, the defaults and what
 stays behind.
 
@@ -27,13 +28,13 @@ stays behind.
 To list machines and sessions, magi reads each configured machine's
 system, load, memory and disk, its process list (and, for a Codex that
 runs a thread in its own terminal, that process's start-up environment,
-of which it keeps only `REX_BLOCK`), and its Claude Code sessions with
-their titles, folders and state. For an idle session with no Remote
-Control link, the watcher reads the last 256 KiB of its transcript on
-that machine, to see whether you archived or deleted it in the Claude
-app. The check runs on that machine, and only its yes or no leaves it.
-The answers go to the Claude session that asked and to files in
-`~/.magi` on your own machine.
+of which it keeps only `REX_BLOCK`), and your coding agents' sessions
+with their titles, folders and state. For an idle Claude Code session
+with no Remote Control link, the watcher reads the last 256 KiB of its
+transcript on that machine, to see whether you archived or deleted it in
+the Claude app. The check runs on that machine, and only its yes or no
+leaves it. The answers go to the agent session that asked and to files
+in `~/.magi` on your own machine.
 
 magi keeps its settings in `~/.config/magi/config.toml` and its state in
 `~/.magi` on each machine. That includes a log of handoffs with session
@@ -60,16 +61,18 @@ GitHub sees your IP address and a user agent.
 
 - The plugin downloads the magi program for its version from the
   project's GitHub releases, on first run and after each plugin update.
-- magi downloads the list of Claude Code versions it was tested with,
-  at most once an hour, when a session moves or you set up or check a
+- magi downloads the list of agent versions it was tested with, at
+  most once an hour, when a session moves or you set up or check a
   machine.
 
 ## Other services
 
-Claude Code, Anthropic, GitHub, Rex (by Superlogical) and your SSH or
-VPN provider have their own privacy policies. magi relies on Rex for
-tabs, forwarded ports and opening sessions. A moved session runs with
-Remote Control, which is Anthropic's service and shows the session in
-the Claude apps on your account.
+Each agent talks to its own company's service: Claude Code to
+Anthropic, Codex to OpenAI and Antigravity to Google. They, GitHub, Rex
+(by Superlogical) and your SSH or VPN provider have their own privacy
+policies. magi relies on Rex for tabs, forwarded ports and opening
+sessions. A Claude Code session that moves runs with Remote Control,
+which is Anthropic's service and shows the session in the Claude apps
+on your account.
 
 Questions go to the [issues](https://github.com/felitrejos/magi/issues).

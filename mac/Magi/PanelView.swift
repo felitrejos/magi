@@ -106,7 +106,7 @@ struct PanelView: View {
                                 VStack(spacing: 0) {
                                     header(now: context.date)
                                     if store.machines.isEmpty {
-                                        Text("Ask Claude Code or Codex:\n\(said("set up magi with my homelab"))\nYour machines and sessions will show up here.")
+                                        Text("Ask your coding agent:\n\(said("set up magi with my homelab"))\nYour machines and sessions will show up here.")
                                             .font(.callout)
                                             .foregroundStyle(.secondary)
                                             .padding([.horizontal, .bottom], 16)

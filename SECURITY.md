@@ -1,14 +1,13 @@
 # Security
 
 magi is one program, `magi`, that runs on your own machines. Its plugin
-for Claude Code and for Codex runs it, and you ask your agent for what
-you need. It reaches your
-other machines through your own `ssh` and through `rex`, the command of
-Rex, which must be installed on every machine. Its other connections are
-HTTPS downloads from GitHub: the release binary, the tested versions list
-and, on a Mac, the menu bar app. It opens no network listener itself. The
-ports it forwards for a moved session are opened by Rex's `forward`, and
-listen on `127.0.0.1`.
+for your coding agent runs it, and you ask your agent for what you need.
+It reaches your other machines through your own `ssh` and through `rex`,
+the command of Rex, which must be installed on every machine. Its other
+connections are HTTPS downloads from GitHub: the release binary, the
+tested versions list and, on a Mac, the menu bar app. It opens no
+network listener itself. The ports it forwards for a moved session are
+opened by Rex's `forward`, and listen on `127.0.0.1`.
 
 ## What runs where
 
@@ -26,6 +25,10 @@ listen on `127.0.0.1`.
   server starts `magi handoff` in the background, which waits for that
   turn to end and then moves the session, as the Stop hook does for
   Claude Code.
+- **Antigravity** runs the plugin's launcher with `mcp --harness agy` as
+  an MCP server and only makes tool calls. magi adds no hooks to agy.
+  When an Antigravity session hands itself off, magi's MCP server starts
+  `magi handoff` in the background, as it does for Codex.
 
 ## The launcher's download
 
@@ -44,8 +47,9 @@ shell script every hook and tool goes through.
   version runs and where it and the menu bar app download from, `file://`
   included.
 - Codex runs the same launcher from its copy of the plugin, in
-  `$CODEX_HOME/plugins/cache/magi/magi/<version>/bin/magi`, so each
-  plugin runs its own version. The launcher points `~/.magi/bin/magi`
+  `$CODEX_HOME/plugins/cache/magi/magi/<version>/bin/magi`, and agy
+  from its copy in `~/.gemini/config/plugins/magi`, so each plugin runs
+  its own version. The launcher points `~/.magi/bin/magi`
   at each version it downloads, which is what magi's scripts on that
   machine run. Setup never passes `MAGI_RELEASE_URL` to another
   machine.
@@ -56,7 +60,8 @@ test suite passes on macOS, Ubuntu and Alpine.
 
 ## Setting up another machine
 
-`setup_machine` runs after Claude says what it installs and you say yes.
+`setup_machine` runs after your agent says what it installs and you say
+yes.
 
 - It checks that `ssh` logs in. It never accepts a host key for you.
 - It saves the machine and the project folders it found in
@@ -231,7 +236,7 @@ project group replace each other's.
 ## What a move copies
 
 - The branch, commits, staged and unstaged changes, the transcript with
-  anything pasted into the chat, and Claude's project memory.
+  anything pasted into the chat, and for Claude Code its project memory.
 - Files git doesn't track and doesn't ignore, unless their name is in
   `exclude`. Without an `exclude` of your own the names are
   `node_modules`, `.venv`, `dist`, `build` and `target`.
@@ -303,7 +308,7 @@ If agy trusts the folder the conversation leaves, magi adds the copy's
 folder to `trustedWorkspaces` in agy's `settings.json` where it arrives,
 leaving the rest of the file as it was.
 
-## When Claude asks you first
+## When your agent asks you first
 
 Before a move copies anything, magi lists what goes. That is the branch
 and its changed files, untracked and secret files by name, the size, what
@@ -483,10 +488,8 @@ unit on Linux. It runs as you, never as root, and starts at login.
   memory, memory pressure, swap, disk, boot time,
   battery, the last hour of CPU,
   temperature, thermal level and network traffic, and each session's id,
-  agent (`harness` and `product`), title, folder, state, how Claude Code
-  says it was started
-  (`entrypoint`, `cli` for the `claude` command), why magi won't move
-  it (`refusal`), what it waits on,
+  agent (`harness` and `product`), title, folder, state, why magi won't
+  move it (`refusal`), what it waits on,
   CPU and its last hour, memory, whether magi could measure those
   (`measured`),
   Remote Control link, Claude desktop session id (`hostSession`), Rex
@@ -681,7 +684,7 @@ files in `~/.magi`.
 - The fingerprint is a plain SHA-256 that anyone can compute. It isn't
   a secret.
 - So anything running as your user could write a preview and then a
-  move. That includes Claude, through a shell command.
+  move. That includes your agent, through a shell command.
 - In the app your click is the yes, but a request doesn't prove that a
   click happened.
 
@@ -710,10 +713,10 @@ rename, readable only by you.
 
 - `run_elsewhere`, `delegate` and `session_elsewhere` work in a fresh copy
   under `~/.magi/tasks` on the other machine and never write to your
-  checkouts there. Claude proposes the machine and the work, and you
-  approve both.
+  checkouts there. Your agent proposes the machine and the work, and
+  you approve both.
 - A delegated Claude runs headless in `acceptEdits` mode by default, or
-  `dontAsk` or `auto` when Claude asks for one, never with permission
+  `dontAsk` or `auto` when the agent asks for one, never with permission
   checks bypassed.
 - A delegated Codex runs headless (`codex exec`) in Codex's
   `workspace-write` sandbox, with network access and approvals off. It
@@ -751,9 +754,10 @@ rename, readable only by you.
   records one of the conversation's folders in that copy.
 - A delegated Claude gets only the magi tools `machines`, `sessions`,
   `diff` and `task_status`. It can't send work on, move a session, set up
-  a machine or approve a project. magi gives a delegated Codex none of
-  its tools, and a delegated Antigravity the same four as Claude, which
-  agy denies unless `allowed_tools` allows them.
+  a machine or approve a project. A delegated Codex gets the same four,
+  which it runs without asking since magi marks them read-only. A
+  delegated Antigravity gets the same four too, which agy denies unless
+  `allowed_tools` allows them.
 - A collected delegate's changes are written into your working tree and
   kept as the branch `magi/task-<id>`. If they clash with edits made
   since, nothing is applied and they stay on the branch.
@@ -789,10 +793,11 @@ rename, readable only by you.
 - A project's `.magi.toml` runs nothing until you approve that exact file
   on that machine. Then its `setup`, `services` and `ports` run after
   moves and before `run_elsewhere` and `delegate` tasks.
-- Claude calls `allow_project` with the file's SHA-256 as magi gave it.
+- Your agent calls `allow_project` with the file's SHA-256 as magi gave
+  it.
   If the file changed since, it allows nothing.
-- Then Claude Code shows you a dialog with the file's path, the machine
-  and the exact commands and ports. Claude can't answer it, and magi
+- Then your agent shows you a dialog with the file's path, the machine
+  and the exact commands and ports. The agent can't answer it, and magi
   records the approval only when you accept.
 - The approval is the file's path and SHA-256 in `~/.magi/allowed`, so any
   edit needs a new one. A file with unknown keys, or control or format
@@ -800,11 +805,11 @@ rename, readable only by you.
 - Ports are forwarded to the machine a session left by Rex: the
   `ports` in `.magi.toml`, and every port a program in the session's
   tab listens on, which needs no approval. That includes programs
-  Claude's tools start, such as a test server or a debugger port.
+  the agent's tools start, such as a test server or a debugger port.
   While the session is away, any program on that machine can reach
   those ports on `127.0.0.1`. A window named `ports · <project>` in a
   Rex session named `magi` there runs `magi forwards follow`. It asks
-  Rex which ports the tab's programs other than Claude Code listen on
+  Rex which ports the tab's programs other than the agent listen on
   (`rex block call … ports`), follows `rex -S <label> events -s
   <session>` for changes, and runs one `rex -S <label> forward new`
   per port, which listens on `127.0.0.1` only. It skips a port that

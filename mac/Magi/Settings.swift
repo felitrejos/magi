@@ -235,7 +235,7 @@ struct General: View {
 
 extension RexHost {
     var subtitle: String? {
-        let facts = [rex.map { "Rex \($0)" }, setUp ? nil : "Ask Claude Code or Codex to \(said("set up magi with \(label)"))."].compactMap(\.self)
+        let facts = [rex.map { "Rex \($0)" }, setUp ? nil : "Ask your coding agent to \(said("set up magi with \(label)"))."].compactMap(\.self)
         return facts.isEmpty ? nil : facts.joined(separator: " \u{00B7} ")
     }
 }

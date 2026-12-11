@@ -9,8 +9,8 @@ struct Welcome: View {
     @Environment(\.dismiss) private var dismiss
 
     private var status: String {
-        if store.machines.isEmpty { return "Ask Claude Code or Codex to \(said("set up magi with my homelab"))." }
-        if store.answering.isEmpty { return "No machine is answering. Ask Claude Code or Codex to \(said("check magi on this Mac"))." }
+        if store.machines.isEmpty { return "Ask your coding agent to \(said("set up magi with my homelab"))." }
+        if store.answering.isEmpty { return "No machine is answering. Ask your coding agent to \(said("check magi on this Mac"))." }
         return "magi is set up here."
     }
 

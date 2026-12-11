@@ -5,24 +5,23 @@
 <h1 align="center">magi</h1>
 
 <p align="center">
-  <b>Move a live Claude Code, Codex or Antigravity session to another machine and back, and see every session from your menu bar.</b>
+  <b>Move a live coding agent session to another machine and back, and see every session from your menu bar.</b>
 </p>
 
 <p align="center">
   <img src="assets/handoff.gif" alt="A Claude Code session on a Mac runs a small server on localhost:3000. The user types hand this off to my homelab. When the turn ends, the session moves to the homelab with the server's uncommitted edit, and the Mac's localhost:3000 now answers from the homelab. Told to hand this back to the Mac, the session returns." width="820">
 </p>
 
-magi works inside Claude Code, Codex and Antigravity. You ask your agent, and there
-are no magi commands to type. Your machines are your
+magi works inside your coding agent. You ask your agent, and there are
+no magi commands to type. Your machines are your
 [Rex](https://superlogical.com/rex) hosts, between macOS and Linux.
 Rex runs the tabs, forwards the ports and opens sessions. magi's copies and git travel over your own SSH.
 
 ## The handoff
 
-Say **"hand this off to my homelab"** in Claude Code, Codex or
-Antigravity. When the
-turn ends, the session moves there with its conversation, its branch
-and your uncommitted work. It keeps going in a Rex tab on the homelab,
+Say **"hand this off to my homelab"** to your agent. When the turn
+ends, the session moves there with its conversation, its branch and
+your uncommitted work. It keeps going in a Rex tab on the homelab,
 in the Rex session of its project group. Say **"hand this back to my
 Mac"** and it returns. You can also move a session from the menu bar
 app, or ask another session to move it.
@@ -39,9 +38,9 @@ The agent asks first when secret files, untracked files or 50 MB or more
 would go. Nothing that is running moves, and a handoff that fails leaves
 the session running where it was.
 
-You can also ask your agent to run a command, or a background Claude
-Code, Codex or Antigravity, on another machine. It proposes a machine, waits for
-your yes, and brings the changes back into your working tree.
+You can also ask your agent to run a command, or a background agent, on
+another machine. It proposes a machine, waits for your yes, and brings
+the changes back into your working tree.
 
 ## The menu bar app
 

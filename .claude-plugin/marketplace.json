@@ -1,6 +1,6 @@
 {
   "name": "magi",
-  "description": "Move a live Claude Code or Codex session to another machine and back, and have your agent send work to your other machines that comes back by itself",
+  "description": "Move a live coding agent session to another machine and back, and have your agent send work to your other machines that comes back by itself",
   "owner": {
     "name": "felitrejos",
     "url": "https://github.com/felitrejos"

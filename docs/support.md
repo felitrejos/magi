@@ -1,8 +1,8 @@
 # Support
 
-magi moves Claude Code and Codex sessions between machines that run
-macOS or Linux, and Claude Code and Codex can both use its tools. The
-machines are your Rex hosts, and the copies travel over your own SSH.
+magi moves your coding agent's sessions between machines that run
+macOS or Linux, and your agent can use its tools. The machines are
+your Rex hosts, and the copies travel over your own SSH.
 
 ## What works
 
@@ -312,24 +312,23 @@ the same, and breaking one needs the major version after it.
   session you are in, a failed move leaves it running where it was, and
   the copy it left refuses new messages. The agent still asks first,
   and a `.magi.toml` runs nothing until you approve it.
-- The tools' names and existing inputs. A delegated Claude or Codex
-  keeps getting only `machines`, `sessions`, `diff` and `task_status`.
-- The magi plugin for Codex, and the `magi mcp --harness codex` server
-  it declares. The `ssh` input
+- The tools' names and existing inputs. A delegated agent keeps getting
+  only `machines`, `sessions`, `diff` and `task_status`.
+- The magi plugins for Codex and Antigravity, and the
+  `magi mcp --harness codex` and `magi mcp --harness agy` servers they
+  declare. The `ssh` input
   of `setup_machine` is only used for a machine that isn't one of your
   Rex hosts yet.
-- The config keys `local_roots`, `exclude`, `claude`, `codex`,
+- The config keys `local_roots`, `exclude`, `claude`, `codex`, `agy`,
   `roots`, `secrets`, `max_agents`, `min_free_memory`, `quiet_hours`
   and `forward_ssh_agent`, and
   `setup`, `services` and `ports` in `.magi.toml`. Each `[hosts.<name>]`
   is the label of a Rex host. A key magi no longer uses is ignored.
 - The fields of `~/.magi/live/<machine>.json`, which can gain new ones.
   `ssh` is the SSH destination from the Rex host's endpoint. A
-  session's `rex` field holds its Rex `block` id. Its
-  `entrypoint` field is how Claude Code says the session was
-  started, such as `cli` for the `claude` command. Its `refusal`
+  session's `rex` field holds its Rex `block` id. Its `refusal`
   field, when present, says why magi won't move the session. Its
-  `harness` field names the agent, `claude` or `codex`, and `product`
+  `harness` field names the agent, `claude`, `codex` or `agy`, and `product`
   is that agent's name to show. `measured` is false for a session magi
   reads no process for, such as a thread Codex's background server runs
   or a subagent Codex started, whose `cpu` and `memoryMB` are then 0.
@@ -338,8 +337,8 @@ the same, and breaking one needs the major version after it.
 
 Anything else can change in any release. That includes message wording,
 time budgets, the magi program's own arguments, the menu bar app's look
-and settings, the other files in `~/.magi`, the default `exclude` and `secrets`, and which Claude Code
-versions magi accepts. Run the same magi version on machines that work
-together. Claude Code's session files and hooks aren't documented
-interfaces, so a new Claude Code can break a move. magi then refuses that
-version until a fix is out.
+and settings, the other files in `~/.magi`, the default `exclude` and
+`secrets`, and which agent versions magi accepts. Run the same magi
+version on machines that work together. The files where each agent keeps
+its sessions aren't documented interfaces, so a new version of an agent
+can break a move. magi then refuses that version until a fix is out.

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/felitrejos/magi/remote/internal/harness"
 	"os"
 
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
@@ -52,7 +51,7 @@ func main() {
 	case len(args) == 1 && args[0] == "version":
 		fmt.Println("magi", version)
 	default:
-		fmt.Fprintln(os.Stderr, "magi runs inside "+agentList(harness.Agent.Product, "or")+"; ask your agent for what you need.")
+		fmt.Fprintln(os.Stderr, "magi runs inside your coding agent; ask it for what you need.")
 		os.Exit(2)
 	}
 	if err != nil {
