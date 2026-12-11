@@ -92,11 +92,20 @@ processes() {
   fi
 }
 
+living() {
+  [ -n "$(alive "$1")" ]
+}
+
+wait_while() {
+  wait_until=$(($(date +%s) + $1))
+  shift
+  while "$@" && [ "$(date +%s)" -le "$wait_until" ]; do sleep 0.2; done
+}
+
 end() {
   kill -TERM "$1" 2>/dev/null
-  i=0
-  while [ -n "$(alive "$1")" ] && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
-  if [ -n "$(alive "$1")" ]; then
+  wait_while 10 living "$1"
+  if living "$1"; then
     echo "the session on this machine didn't stop" >&2
     return 1
   fi
