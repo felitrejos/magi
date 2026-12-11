@@ -12,10 +12,11 @@ codex_held() {
     if [ -f "$codex_lock" ]; then set -- "$@" "$codex_lock"; fi
   done
   if [ $# -eq 0 ]; then return; fi
-  if [ -r /proc/locks ]; then
-    stat -c '%i %n' -- "$@" | awk '
-      NR == FNR { inode = $1; sub(/^ *[0-9]+ /, ""); file[inode] = $0; next }
-      $2 != "->" { n = split($6, at, ":"); if (at[n] in file) print $5, file[at[n]] }' - /proc/locks
+  if [ -d /proc/self/fdinfo ]; then
+    { stat -c '%i %n' -- "$@"; echo; grep -r '^lock:' /proc/[0-9]*/fdinfo 2>/dev/null; } | awk '
+      !held && $0 == "" { held = 1; next }
+      !held { inode = $1; sub(/^ *[0-9]+ /, ""); file[inode] = $0; next }
+      { split($1, path, "/"); n = split($7, at, ":"); if (at[n] in file) print path[3], file[at[n]] }'
   else
     lsof -F pn -- "$@" 2>/dev/null | awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid, substr($0, 2) }'
   fi | while read -r codex_pid codex_lock; do

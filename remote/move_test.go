@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -932,7 +933,7 @@ func TestACodexMoveQuitsOnlyTheCodexThatHoldsTheThreadWhenAnotherHasItsLockFileO
 	}
 	if runtime.GOOS == "linux" {
 		if err != nil || f.read(f.rexState("keys"), "block:01dc") != "ctrl+c\n" {
-			t.Errorf("with /proc/locks naming the holder, the move gave %v and pressed %q", err, f.read(f.rexState("keys"), "block:01dc"))
+			t.Errorf("with Linux naming only the lock's holder, the move gave %v and pressed %q", err, f.read(f.rexState("keys"), "block:01dc"))
 		}
 		return
 	}
@@ -1209,5 +1210,35 @@ func TestSettlingAReplacedHandoffLeavesTheNewerOneArmed(t *testing.T) {
 	}
 	if err := newer.settle(); err != nil || newer.ours() == nil {
 		t.Errorf("the newer handoff wasn't settled: %v", err)
+	}
+}
+
+func TestACodexThreadsHolderIsFoundWhileOtherProcessesTakeAndReleaseLocks(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux lists every lock on the machine in one file that changes as it is read")
+	}
+	f := newFixture(t)
+	id := "01a24d85-2721-7c92-886e-359cffbaaa7d"
+	f.codexTurnEnded(f.codexThread(f.home, id, f.local, false))
+	f.codexInItsOwnProcess(f.home, id, "block:01de", false)
+	ctx, stop := context.WithCancel(context.Background())
+	var churn sync.WaitGroup
+	dir := t.TempDir()
+	for i := range 300 {
+		lock, err := os.Create(filepath.Join(dir, strconv.Itoa(i)))
+		must(t, err)
+		churn.Go(func() {
+			defer lock.Close()
+			for ctx.Err() == nil {
+				syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
+				syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+			}
+		})
+	}
+	t.Cleanup(func() { stop(); churn.Wait() })
+	for range 30 {
+		if running, err := codex.H.RunningThere(f.machine(), id); err != nil || !running {
+			t.Fatalf("with other locks changing, the thread's holder went unseen: %v, %v", running, err)
+		}
 	}
 }

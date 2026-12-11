@@ -340,8 +340,10 @@ unit on Linux. It runs as you, never as root, and starts at login.
   ended once it is idle. The transcript's text stays on that machine.
 - If you use Codex CLI, every 30 seconds the loop lists the lock files
   in `thread-writer-locks` under `$CODEX_HOME` (`~/.codex` by default)
-  and which of them a process holds, from `stat` and `/proc/locks` on
-  Linux and `lsof` on those files on macOS. It reads each holder's
+  and which of them a process holds. On Linux it reads the `lock:` lines
+  in `/proc/<pid>/fdinfo` of every process of yours and matches them to
+  those files by inode with `stat`; it doesn't see Codex run as another
+  user. On macOS it runs `lsof` on those files. It reads each holder's
   command line to tell Codex's shared background server, an editor,
   `codex exec` and a terminal UI of its own apart, and for a
   holder inside an app bundle, it runs `plutil` on that app's
