@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -91,7 +90,7 @@ func TestEnvOfReadsAVariableFromTheEnvironmentAProcessStartedWith(t *testing.T) 
 
 func TestLockHoldersNamesTheHolderWhileOtherProcessesTakeAndReleaseLocks(t *testing.T) {
 	dir := t.TempDir()
-	held, open := filepath.Join(dir, "held.lock"), filepath.Join(dir, "open.lock")
+	held, open := filepath.Join(dir, "0a1b.lock"), filepath.Join(dir, "0c2d.lock")
 	for _, file := range []string{held, open} {
 		if err := os.WriteFile(file, nil, 0o644); err != nil {
 			t.Fatal(err)
@@ -131,21 +130,14 @@ func TestLockHoldersNamesTheHolderWhileOtherProcessesTakeAndReleaseLocks(t *test
 		})
 	}
 	pid := strconv.Itoa(holder.Process.Pid)
-	want := []string{pid + " held.lock"}
+	want := "0a1b " + pid + "\n"
 	if runtime.GOOS == "darwin" {
-		want = []string{pid + " held.lock", pid + " open.lock"}
+		want += "0c2d " + pid + "\n"
 	}
 	for range 30 {
-		out, err := exec.Command("sh", "-c", ProcScript+"\nlock_holders \"$@\"", "sh", held, open).Output()
-		var got []string
-		for line := range strings.Lines(string(out)) {
-			if pid, file, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
-				got = append(got, pid+" "+filepath.Base(file))
-			}
-		}
-		slices.Sort(got)
-		if err != nil || !slices.Equal(got, want) {
-			t.Fatalf("lock_holders gave %q, %v, want %q", got, err, want)
+		out, err := exec.Command("sh", "-c", ProcScript+"\nlock_holders \"$1\"", "sh", dir).Output()
+		if err != nil || string(out) != want {
+			t.Fatalf("lock_holders gave %q, %v, want %q", out, err, want)
 		}
 	}
 }

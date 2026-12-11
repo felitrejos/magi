@@ -8,9 +8,9 @@ var (
 	// ProcScript defines the shell functions that look at processes on
 	// any machine: started, alive, living, same, args_of, env_of,
 	// rex_block, pgid_of, children_of, stdin_of, resumers, processes,
-	// lock_holders, wait_while and end. lock_holders FILE... prints
-	// "PID PATH" for each process holding a lock on one of the files (on
-	// macOS, through lsof, each process that has one open). wait_while N CMD... runs CMD until it fails, for
+	// lock_holders, wait_while and end. lock_holders DIR prints "ID PID"
+	// for each process holding a lock on DIR/ID.lock, where ID is a
+	// session id (on macOS, through lsof, each process that has it open). wait_while N CMD... runs CMD until it fails, for
 	// at most N seconds.
 	// resumers prints the processes whose program name matches the ERE $1
 	// and whose command line contains $2. env_of prints a variable from the

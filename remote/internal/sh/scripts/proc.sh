@@ -97,14 +97,20 @@ living() {
 }
 
 lock_holders() {
+  set -- "$1"/*.lock
+  if [ ! -f "$1" ]; then return; fi
   if [ -d /proc/self/fdinfo ]; then
-    { stat -c '%i %n' -- "$@"; echo; grep -r '^lock:' /proc/[0-9]*/fdinfo 2>/dev/null; } | awk '
+    { stat -c '%i %n' -- "$@" 2>/dev/null; echo; grep -r '^lock:' /proc/[0-9]*/fdinfo 2>/dev/null; } | awk '
       !held && $0 == "" { held = 1; next }
       !held { inode = $1; sub(/^ *[0-9]+ /, ""); file[inode] = $0; next }
       { split($1, path, "/"); n = split($7, at, ":"); if (at[n] in file) print path[3], file[at[n]] }'
   else
     lsof -F pn -- "$@" 2>/dev/null | awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid, substr($0, 2) }'
-  fi
+  fi | while read -r lock_pid lock_file; do
+    lock_id=${lock_file##*/}
+    lock_id=${lock_id%.lock}
+    case $lock_id in '' | *[!0-9a-f-]*) ;; *) printf '%s %s\n' "$lock_id" "$lock_pid" ;; esac
+  done | sort -u
 }
 
 wait_while() {

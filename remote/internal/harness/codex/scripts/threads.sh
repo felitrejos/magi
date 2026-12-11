@@ -7,16 +7,7 @@ codex_context="$codex_line\"turn_context\""
 codex_turn="$codex_line\"event_msg\",\"payload\":[{]\"type\":\"(task_started|task_complete|turn_aborted)\""
 codex_started="$codex_line\"event_msg\",\"payload\":[{]\"type\":\"task_started\""
 codex_held() {
-  set --
-  for codex_lock in "$codex_dir"/thread-writer-locks/*.lock; do
-    if [ -f "$codex_lock" ]; then set -- "$@" "$codex_lock"; fi
-  done
-  if [ $# -eq 0 ]; then return; fi
-  lock_holders "$@" | while read -r codex_pid codex_lock; do
-    codex_lock=${codex_lock##*/}
-    codex_lock=${codex_lock%.lock}
-    case $codex_lock in '' | *[!0-9a-f-]*) ;; *) printf '%s %s\n' "$codex_lock" "$codex_pid" ;; esac
-  done | sort -u
+  lock_holders "$codex_dir/thread-writer-locks"
 }
 codex_holders() {
   codex_held | awk -v id="$1" '$1 == id { print $2 }'
