@@ -502,67 +502,83 @@ func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 	}
 }
 
-func TestTheWatcherListsAnAntigravityConversationWithItsStateAndRexPane(t *testing.T) {
+func TestTheWatcherListsAnAntigravityConversationWithItsStateAndPlace(t *testing.T) {
 	needsSQLite(t)
-	f := newFixture(t)
-	id := "1a7c3e52-3f1e-4a9b-9d1e-0c2b5f6a7b10"
-	cwd, err := filepath.EvalSymlinks(t.TempDir())
-	must(t, err)
-	f.agyConversation(id, cwd, "block:01a2557d-5de7-77ef-b8f6-9a6f81e9a8b3", "CASCADE_RUN_STATUS_RUNNING", 9)
-	w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
-	sessionsOnce(t, f.machine(), w)
-	var got *liveEntry
-	for _, s := range readLive(t, "box").Sessions {
-		if s.ID == id {
-			got = &s
-		}
-	}
-	if got == nil || got.Harness != "agy" || got.Product != "Antigravity" || got.Folder != cwd || got.State != "waiting" || got.Refusal != "magi doesn't move Antigravity sessions yet" || got.Rex == nil || got.Rex.Block != "block:01a2557d-5de7-77ef-b8f6-9a6f81e9a8b3" {
-		t.Errorf("the Antigravity conversation reads as %+v", got)
+	block := "block:01a2557d-5de7-77ef-b8f6-9a6f81e9a8b3"
+	for _, folder := range []string{"antigravity-cli", "antigravity"} {
+		t.Run(folder, func(t *testing.T) {
+			f := newFixture(t)
+			id := "1a7c3e52-3f1e-4a9b-9d1e-0c2b5f6a7b10"
+			cwd, err := filepath.EvalSymlinks(t.TempDir())
+			must(t, err)
+			f.agyConversation(folder, id, cwd, block, "CASCADE_RUN_STATUS_RUNNING", 9)
+			w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
+			sessionsOnce(t, f.machine(), w)
+			var got *liveEntry
+			for _, s := range readLive(t, "box").Sessions {
+				if s.ID == id {
+					got = &s
+				}
+			}
+			if got == nil || got.Harness != "agy" || got.Product != "Antigravity" || got.State != "waiting" || got.Refusal != "magi doesn't move Antigravity sessions yet" {
+				t.Fatalf("the Antigravity conversation reads as %+v", got)
+			}
+			inCLI := folder == "antigravity-cli"
+			if inCLI && (got.Folder != cwd || got.Rex == nil || got.Rex.Block != block) {
+				t.Errorf("agy's conversation reads as %+v, want it in %s and Rex", got, cwd)
+			}
+			if !inCLI && (got.Folder != "" || got.Rex != nil || got.App != "com.google.antigravity") {
+				t.Errorf("the app's conversation reads as %+v, want it in the app with no folder", got)
+			}
+		})
 	}
 }
 
 func TestTheWatcherSeesAnAntigravityTurnEndThatLeavesTheDatabaseTheSameSize(t *testing.T) {
 	needsSQLite(t)
-	f := newFixture(t)
-	id := "1a7c3e52-3f1e-4a9b-9d1e-0c2b5f6a7b10"
-	f.agyConversation(id, t.TempDir(), "", "CASCADE_RUN_STATUS_RUNNING", 3)
-	m := f.machine()
-	cmd := m.Command(watchScript, watchArgs("", "", m)...)
-	stdout, err := cmd.StdoutPipe()
-	must(t, err)
-	must(t, cmd.Start())
-	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
-	heard := make(chan string)
-	go func() {
-		for lines := bufio.NewScanner(stdout); lines.Scan(); {
-			if strings.HasPrefix(lines.Text(), "agy "+id) {
-				heard <- lines.Text()
-			}
-		}
-	}()
-	await := func(state string) {
-		t.Helper()
-		for deadline := time.After(10 * time.Second); ; {
-			select {
-			case line := <-heard:
-				if strings.Contains(line, "\t"+state+"\t") {
-					return
+	for _, folder := range []string{"antigravity-cli", "antigravity"} {
+		t.Run(folder, func(t *testing.T) {
+			f := newFixture(t)
+			id := "1a7c3e52-3f1e-4a9b-9d1e-0c2b5f6a7b10"
+			f.agyConversation(folder, id, t.TempDir(), "", "CASCADE_RUN_STATUS_RUNNING", 3)
+			m := f.machine()
+			cmd := m.Command(watchScript, watchArgs("", "", m)...)
+			stdout, err := cmd.StdoutPipe()
+			must(t, err)
+			must(t, cmd.Start())
+			t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
+			heard := make(chan string)
+			go func() {
+				for lines := bufio.NewScanner(stdout); lines.Scan(); {
+					if strings.HasPrefix(lines.Text(), "agy "+id) {
+						heard <- lines.Text()
+					}
 				}
-			case <-deadline:
-				t.Fatalf("the watcher never reported the conversation %s", state)
+			}()
+			await := func(state string) {
+				t.Helper()
+				for deadline := time.After(10 * time.Second); ; {
+					select {
+					case line := <-heard:
+						if strings.Contains(line, "\t"+state+"\t") {
+							return
+						}
+					case <-deadline:
+						t.Fatalf("the watcher never reported the conversation %s", state)
+					}
+				}
 			}
-		}
+			await("busy")
+			db := filepath.Join(f.home, ".gemini", folder, "conversation_summaries.db")
+			before, err := os.Stat(db)
+			must(t, err)
+			sqlite(t, db, "update conversation_summaries set status = 'CASCADE_RUN_STATUS_IDLE' where conversation_id = '"+id+"';")
+			if after, err := os.Stat(db); err != nil || after.Size() != before.Size() {
+				t.Fatalf("the turn's end changed the database's size, so this doesn't test what it means to: %v", err)
+			}
+			await("idle")
+		})
 	}
-	await("busy")
-	db := filepath.Join(f.home, ".gemini", "antigravity-cli", "conversation_summaries.db")
-	before, err := os.Stat(db)
-	must(t, err)
-	sqlite(t, db, "update conversation_summaries set status = 'CASCADE_RUN_STATUS_IDLE' where conversation_id = '"+id+"';")
-	if after, err := os.Stat(db); err != nil || after.Size() != before.Size() {
-		t.Fatalf("the turn's end changed the database's size, so this doesn't test what it means to: %v", err)
-	}
-	await("idle")
 }
 
 func TestAWatcherOnAMachineWithOnlyCodexListsItsThreadsAndLogsNoError(t *testing.T) {

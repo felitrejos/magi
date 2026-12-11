@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -24,14 +25,16 @@ const (
 )
 
 func TestMain(m *testing.M) {
-	if lock := os.Getenv("MAGI_TEST_HOLDS"); lock != "" {
-		file, err := os.Open(lock)
-		if err == nil {
-			err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX)
-		}
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+	if locks := os.Getenv("MAGI_TEST_HOLDS"); locks != "" {
+		for _, lock := range filepath.SplitList(locks) {
+			file, err := os.Open(lock)
+			if err == nil {
+				err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX)
+			}
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
 		}
 		fmt.Println("held")
 		time.Sleep(time.Minute)
@@ -48,16 +51,16 @@ func TestLiveReadsEachOpenConversationsStateFromAgysFiles(t *testing.T) {
 		cwd, err := filepath.EvalSymlinks(t.TempDir())
 		must(t, err)
 		cwds[id] = cwd
-		pids[id] = hold(t, filepath.Join(dir, "presence", id+".lock"), cwd)
+		pids[id] = hold(t, cwd, filepath.Join(dir, "presence", id+".lock"))
 	}
 	write(t, filepath.Join(dir, "presence", closed+".lock"), "")
 	sqlite(t, filepath.Join(dir, "conversation_summaries.db"), `
-		create table conversation_summaries (conversation_id text primary key, status text, last_modified_time datetime);
+		create table conversation_summaries (conversation_id text primary key, status text, last_modified_time datetime, workspace_uris text not null default '', title text not null default '');
 		insert into conversation_summaries values
-			('`+busy+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:46:45.6467+00:00'),
-			('`+waiting+`', 'CASCADE_RUN_STATUS_RUNNING', '0001-01-01 00:00:00+00:00'),
-			('`+idle+`', 'CASCADE_RUN_STATUS_IDLE', '2026-12-11 11:48:00+00:00'),
-			('`+closed+`', 'CASCADE_RUN_STATUS_IDLE', '2026-12-11 11:49:00+00:00');`)
+			('`+busy+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:46:45.6467+00:00', '', ''),
+			('`+waiting+`', 'CASCADE_RUN_STATUS_RUNNING', '0001-01-01 00:00:00+00:00', '', ''),
+			('`+idle+`', 'CASCADE_RUN_STATUS_IDLE', '2026-12-11 11:48:00+00:00', '', ''),
+			('`+closed+`', 'CASCADE_RUN_STATUS_IDLE', '2026-12-11 11:49:00+00:00', '', '');`)
 	for id, step := range map[string]int{busy: 3, waiting: 9, idle: 9, closed: 3} {
 		sqlite(t, filepath.Join(dir, "conversations", id+".db"), fmt.Sprintf("create table steps (idx integer, status integer); insert into steps values (0, 3), (1, %d);", step))
 	}
@@ -87,13 +90,42 @@ func TestLiveReadsEachOpenConversationsStateFromAgysFiles(t *testing.T) {
 	}
 }
 
+func TestTheAntigravityAppsConversationsReadTheirFolderFromAgysSummary(t *testing.T) {
+	cli := home(t)
+	app := filepath.Join(filepath.Dir(cli), "antigravity")
+	hold(t, t.TempDir(), filepath.Join(app, "presence", busy+".lock"), filepath.Join(app, "presence", waiting+".lock"))
+	sqlite(t, filepath.Join(app, "conversation_summaries.db"), `
+		create table conversation_summaries (conversation_id text primary key, status text, last_modified_time datetime, workspace_uris text not null default '', title text not null default '');
+		insert into conversation_summaries values
+			('`+busy+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:46:45+00:00', '["file:///Users/me/my%20proj","file:///Users/me/other"]', 'Fix the login | page' || char(9) || 'now' || char(10) || 'please'),
+			('`+waiting+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:47:00+00:00', '["vscode-remote://ssh-remote%2Bbox/home/me/p"]', '');`)
+	for id, step := range map[string]int{busy: 3, waiting: 9} {
+		sqlite(t, filepath.Join(app, "conversations", id+".db"), fmt.Sprintf("create table steps (idx integer, status integer); insert into steps values (0, %d);", step))
+	}
+	m := local(t)
+
+	sessions, err := H.Live(m)
+	must(t, err)
+	got := map[string]harness.Session{}
+	for _, s := range sessions {
+		got[s.ID] = s
+	}
+	if len(got) != 2 || got[busy].Status != "busy" || got[busy].PID != 0 || got[busy].Started != "" || got[busy].Cwd != "/Users/me/my proj" || got[busy].Name != "Fix the login | page now please" || got[waiting].Status != "waiting" || got[waiting].PID != 0 || got[waiting].Cwd != "" {
+		t.Errorf("Live gave %+v, want the app's busy conversation, with its title, in /Users/me/my proj, its waiting one in no local folder, and no pid for either", sessions)
+	}
+	found, err := H.Find(m, busy)
+	if err != nil || found.History != filepath.Join(app, "conversations", busy+".db") || found.Live == nil || found.Cwd != "/Users/me/my proj" {
+		t.Errorf("Find gave %+v, %v", found, err)
+	}
+}
+
 func TestFindTellsAnOpenConversationFromAClosedOne(t *testing.T) {
 	dir := home(t)
-	pid := hold(t, filepath.Join(dir, "presence", busy+".lock"), t.TempDir())
+	pid := hold(t, t.TempDir(), filepath.Join(dir, "presence", busy+".lock"))
 	write(t, filepath.Join(dir, "presence", closed+".lock"), "")
 	sqlite(t, filepath.Join(dir, "conversation_summaries.db"), `
-		create table conversation_summaries (conversation_id text primary key, status text, last_modified_time datetime);
-		insert into conversation_summaries values ('`+busy+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:46:45+00:00');`)
+		create table conversation_summaries (conversation_id text primary key, status text, last_modified_time datetime, workspace_uris text not null default '', title text not null default '');
+		insert into conversation_summaries values ('`+busy+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:46:45+00:00', '', '');`)
 	for _, id := range []string{busy, closed} {
 		sqlite(t, filepath.Join(dir, "conversations", id+".db"), "create table steps (idx integer, status integer);")
 	}
@@ -151,20 +183,22 @@ func home(t *testing.T) string {
 	return dir
 }
 
-func hold(t *testing.T, lock, cwd string) int {
+func hold(t *testing.T, cwd string, locks ...string) int {
 	t.Helper()
-	write(t, lock, "")
+	for _, lock := range locks {
+		write(t, lock, "")
+	}
 	self, err := os.Executable()
 	must(t, err)
 	cmd := exec.Command(self)
 	cmd.Dir = cwd
-	cmd.Env = append(os.Environ(), "MAGI_TEST_HOLDS="+lock)
+	cmd.Env = append(os.Environ(), "MAGI_TEST_HOLDS="+strings.Join(locks, string(filepath.ListSeparator)))
 	out, err := cmd.StdoutPipe()
 	must(t, err)
 	must(t, cmd.Start())
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
 	if line, err := bufio.NewReader(out).ReadString('\n'); line != "held\n" {
-		t.Fatalf("the holder didn't take %s: %q, %v", lock, line, err)
+		t.Fatalf("the holder didn't take %s: %q, %v", locks, line, err)
 	}
 	return cmd.Process.Pid
 }

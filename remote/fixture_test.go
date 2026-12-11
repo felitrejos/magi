@@ -290,9 +290,9 @@ func needsSQLite(t *testing.T) {
 	}
 }
 
-func (f *fixture) agyConversation(id, cwd, block, status string, step int) {
+func (f *fixture) agyConversation(folder, id, cwd, block, status string, step int) {
 	f.t.Helper()
-	dir := filepath.Join(f.home, ".gemini", "antigravity-cli")
+	dir := filepath.Join(f.home, ".gemini", folder)
 	lock := filepath.Join(dir, "presence", id+".lock")
 	f.write(dir, "presence/"+id+".lock", "")
 	self, err := os.Executable()
@@ -310,7 +310,7 @@ func (f *fixture) agyConversation(id, cwd, block, status string, step int) {
 			f.t.Fatalf("agy's stand-in didn't take %s", lock)
 		}
 	}
-	sqlite(f.t, filepath.Join(dir, "conversation_summaries.db"), "create table if not exists conversation_summaries (conversation_id text primary key, status text, last_modified_time datetime); insert into conversation_summaries values ('"+id+"', '"+status+"', '2026-12-11 11:46:45+00:00');")
+	sqlite(f.t, filepath.Join(dir, "conversation_summaries.db"), "create table if not exists conversation_summaries (conversation_id text primary key, status text, last_modified_time datetime, workspace_uris text not null default '', title text not null default ''); insert into conversation_summaries values ('"+id+"', '"+status+"', '2026-12-11 11:46:45+00:00', '', '');")
 	sqlite(f.t, filepath.Join(dir, "conversations", id+".db"), fmt.Sprintf("create table steps (idx integer, status integer); insert into steps values (0, %d);", step))
 }
 
