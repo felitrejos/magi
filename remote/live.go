@@ -185,6 +185,9 @@ func (w *watcher) sessions() {
 		kind, rest, _ := strings.Cut(line, " ")
 		if h, err := harnessNamed(kind); err == nil {
 			if s, err := h.Decode([]byte(rest)); err == nil {
+				if _, err := agentAs[harness.Mover](kind); err != nil {
+					s.Refusal = err.Error()
+				}
 				sessions = append(sessions, s)
 				products = append(products, h.Product())
 			}

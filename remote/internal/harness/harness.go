@@ -169,8 +169,6 @@ type Agent interface {
 	// Find finds session id on m, running or not. It wraps ErrNoSession
 	// when m has no such session.
 	Find(m sh.Machine, id string) (Found, error)
-	// Refusal says why magi won't move f, or returns "" when it may.
-	Refusal(m sh.Machine, f Found) (string, error)
 	// Traits are what the agent does that magi works around.
 	Traits() Traits
 	// WatchScript defines the shell functions the watcher calls for the
@@ -205,6 +203,8 @@ type Agent interface {
 // machine.
 type Mover interface {
 	Agent
+	// Refusal says why magi won't move f, or returns "" when it may.
+	Refusal(m sh.Machine, f Found) (string, error)
 	// ServerVersions are the versions of the background server that runs
 	// the agent's sessions on m, which can update itself apart from the
 	// agent's command: the one running and the one it would restart into.

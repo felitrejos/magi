@@ -295,6 +295,9 @@ func rexCommand(dir string, c rexCall) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"resume_rules": rules, "resume_rules_omitted": []any{}})
 	case "skill setup":
+		if c.agent != "claude" && c.agent != "codex" {
+			return fmt.Errorf("unknown agent %q", c.agent)
+		}
 		f, err := os.OpenFile(filepath.Join(os.Getenv("HOME"), "rex-skill"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err != nil {
 			return err

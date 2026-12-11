@@ -212,7 +212,7 @@ func installClients(b *strings.Builder, m sh.Machine, where string) bool {
 func setUpRex(b *strings.Builder, m sh.Machine, where string) bool {
 	var set []string
 	ok := true
-	for _, h := range agentsOn[harness.Agent](m) {
+	for _, h := range agentsOn[harness.Mover](m) {
 		if err := (sh.Rex{Machine: m}).SetUpSkill(h.Name()); err != nil {
 			failLine(b, "Rex's skill and hook for "+h.Product()+" weren't set up on "+where, err.Error())
 			ok = false
@@ -315,8 +315,15 @@ func (c *checks) tested(r testedRange, h harness.Agent, where, version string) {
 	case h.Traits().UntestedFailsSetup:
 		c.fail(err.Error(), "magi refuses to move sessions with it until then")
 	default:
-		c.warn(h.Product()+" "+version+" on "+where+" isn't a version magi was tested with", "magi still shows its sessions and delegates to it, but doesn't move them until then")
-		c.unmoved[h.Name()] = true
+		note := "magi still shows its sessions"
+		if _, ok := h.(harness.Delegator); ok {
+			note += " and delegates to it"
+		}
+		if _, ok := h.(harness.Mover); ok {
+			note += ", but doesn't move them until then"
+			c.unmoved[h.Name()] = true
+		}
+		c.warn(h.Product()+" "+version+" on "+where+" isn't a version magi was tested with", note)
 	}
 }
 
@@ -507,7 +514,7 @@ func (c *checks) resume(m sh.Machine, where string, api int) {
 		c.warn("magi can't check that Rex on "+where+" resumes sessions after it restarts", fmt.Sprintf("that needs Rex API revision %d or newer there", resumeRevision))
 		return
 	}
-	for _, h := range agentsOn[harness.Agent](m) {
+	for _, h := range agentsOn[harness.Mover](m) {
 		ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 		rule, err := sh.Rex{Machine: m.With(ctx)}.Resumes(h.Name())
 		cancel()

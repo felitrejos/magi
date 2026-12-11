@@ -489,8 +489,11 @@ func findQuit(all []machineSessions, id string, notRunning error) (machineSessio
 			continue
 		}
 		if f, err := findSession(m.Machine, id); err == nil {
-			h, _ := harnessNamed(f.Harness)
-			reason, err := h.Refusal(m.Machine, f)
+			mover, err := agentAs[harness.Mover](f.Harness)
+			if err != nil {
+				return m, harness.Session{Harness: f.Harness, ID: id, Cwd: f.Cwd, Status: "idle", Refusal: err.Error()}, nil
+			}
+			reason, err := mover.Refusal(m.Machine, f)
 			return m, harness.Session{Harness: f.Harness, ID: id, Cwd: f.Cwd, Status: "idle", Refusal: reason}, err
 		}
 	}
