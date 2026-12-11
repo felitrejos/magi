@@ -366,6 +366,21 @@ unit on Linux. It runs as you, never as root, and starts at login.
   and counts its CPU and memory. While a thread waits to be taken back by
   another machine, it checks every 2 seconds whether a process still
   holds that thread. The rollout's text stays on that machine.
+- If you use Antigravity CLI, `agy`, every 30 seconds and whenever a
+  file is added to or removed from its `presence` folder (which it checks
+  with `ls` every 2 seconds), the loop lists the lock files in
+  `~/.gemini/antigravity-cli/presence` and which of them a process holds,
+  the same way as Codex's. For each conversation held open there, it
+  reads the folder from the process (`/proc/<pid>/cwd` on Linux, `lsof`
+  on macOS). It reads, read-only, two things from agy's SQLite files: the
+  conversation's run status and last change time from
+  `conversation_summaries.db`, and whether one of its steps waits for
+  your approval from `conversations/<id>.db`. It reads them with
+  `sqlite3`, or else Python's `sqlite3` module, and only again when
+  `stat` shows a different size or modification time for one of those
+  databases or its write-ahead log. On a machine with neither, the
+  conversations show without a state. It reads no messages or code from
+  them.
 - About every 30 seconds it reads load, memory, memory pressure, swap,
   the boot time, the disk your home folder is on, the battery's charge
   and whether the machine runs on it, and every process's number,

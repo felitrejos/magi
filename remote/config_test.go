@@ -8,7 +8,7 @@ import (
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
-func TestAHostNeedsAbsoluteRootsAndClaudeCodeOrCodex(t *testing.T) {
+func TestAHostNeedsAbsoluteRootsAndAnAgent(t *testing.T) {
 	for _, c := range []struct {
 		host Host
 		want string
@@ -16,7 +16,7 @@ func TestAHostNeedsAbsoluteRootsAndClaudeCodeOrCodex(t *testing.T) {
 		{Host{SSH: "s", Claude: "c", Roots: []string{"developer"}}, "roots must start with / or ~/"},
 		{Host{SSH: "s", Claude: "c", Roots: []string{"~/developer", "/srv/code"}}, ""},
 		{Host{SSH: "s", Codex: "x", Roots: []string{"~/developer"}}, ""},
-		{Host{SSH: "s", Roots: []string{"~/developer"}}, "claude or codex is required"},
+		{Host{SSH: "s", Roots: []string{"~/developer"}}, "claude, codex or agy is required"},
 	} {
 		err := c.host.validate("server")
 		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {

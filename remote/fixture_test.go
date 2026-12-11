@@ -281,6 +281,54 @@ func inRexPane(t *testing.T, block string) int {
 	return startProcess(t, cmd).pid
 }
 
+func needsSQLite(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		if _, err := exec.LookPath("python3"); err != nil {
+			t.Skip("this machine has neither sqlite3 nor python3 to read agy's state with")
+		}
+	}
+}
+
+func (f *fixture) agyConversation(id, cwd, block, status string, step int) {
+	f.t.Helper()
+	dir := filepath.Join(f.home, ".gemini", "antigravity-cli")
+	lock := filepath.Join(dir, "presence", id+".lock")
+	f.write(dir, "presence/"+id+".lock", "")
+	self, err := os.Executable()
+	must(f.t, err)
+	cmd := exec.Command(self)
+	cmd.Dir = cwd
+	cmd.Env = append(os.Environ(), "MAGI_TEST_SLEEP=1", "MAGI_TEST_LOCK="+lock, "REX_BLOCK="+block)
+	startProcess(f.t, cmd)
+	probe, err := os.Open(lock)
+	must(f.t, err)
+	defer probe.Close()
+	for deadline := time.Now().Add(10 * time.Second); syscall.Flock(int(probe.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil; time.Sleep(10 * time.Millisecond) {
+		syscall.Flock(int(probe.Fd()), syscall.LOCK_UN)
+		if time.Now().After(deadline) {
+			f.t.Fatalf("agy's stand-in didn't take %s", lock)
+		}
+	}
+	sqlite(f.t, filepath.Join(dir, "conversation_summaries.db"), "create table if not exists conversation_summaries (conversation_id text primary key, status text, last_modified_time datetime); insert into conversation_summaries values ('"+id+"', '"+status+"', '2026-12-11 11:46:45+00:00');")
+	sqlite(f.t, filepath.Join(dir, "conversations", id+".db"), fmt.Sprintf("create table steps (idx integer, status integer); insert into steps values (0, %d);", step))
+}
+
+func sqlite(t *testing.T, db, sql string) {
+	t.Helper()
+	must(t, os.MkdirAll(filepath.Dir(db), 0o755))
+	sql = "pragma journal_mode = wal;" + sql
+	cmd := exec.Command("sqlite3", db, sql)
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		cmd = exec.Command("python3", "-I", "-c", "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.executescript(sys.argv[2]); c.commit()", db, sql)
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("writing %s: %v: %s", db, err, out)
+	}
+	os.Remove(db + "-wal")
+	os.Remove(db + "-shm")
+}
+
 func running(t *testing.T, name string, args ...string) sessionProc {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
@@ -739,6 +787,12 @@ func TestMain(m *testing.M) {
 		os.Exit(runFakeCodex(os.Args[1:]))
 	}
 	if os.Getenv("MAGI_TEST_SLEEP") != "" {
+		if lock := os.Getenv("MAGI_TEST_LOCK"); lock != "" {
+			file, err := os.Open(lock)
+			if err != nil || syscall.Flock(int(file.Fd()), syscall.LOCK_EX) != nil {
+				os.Exit(1)
+			}
+		}
 		time.Sleep(time.Minute)
 		os.Exit(0)
 	}

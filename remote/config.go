@@ -15,6 +15,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/antigravity"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
@@ -33,6 +34,7 @@ type Host struct {
 	SSH           string   `toml:"-"`
 	Claude        string   `toml:"claude,omitempty"`
 	Codex         string   `toml:"codex,omitempty"`
+	Agy           string   `toml:"agy,omitempty"`
 	Roots         []string `toml:"roots"`
 	Secrets       []string `toml:"secrets"`
 	MaxAgents     int      `toml:"max_agents,omitempty"`
@@ -55,7 +57,7 @@ func configPath() (string, error) {
 }
 
 func (h *Host) programFields() map[string]*string {
-	return map[string]*string{claude.H.Name(): &h.Claude, codex.H.Name(): &h.Codex}
+	return map[string]*string{claude.H.Name(): &h.Claude, codex.H.Name(): &h.Codex, antigravity.H.Name(): &h.Agy}
 }
 
 func (h Host) programs() map[string]string {

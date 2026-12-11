@@ -10,7 +10,7 @@ for job; do
     gnu)
       echo "== GNU"
       docker run --rm -e GOTEST_SHARDS -v "$PWD":/src -v "$cache":/cache -w /src/remote golang:1.27 sh -ec "
-        apt-get update -qq >/dev/null && apt-get install -y -qq fish tcsh git-lfs shellcheck >/dev/null
+        apt-get update -qq >/dev/null && apt-get install -y -qq fish tcsh git-lfs shellcheck sqlite3 >/dev/null
         useradd -m -u $uid ci
         su ci -c 'export PATH=/usr/local/go/bin:\$PATH GOTOOLCHAIN=auto; $setup; shellcheck --severity=style scripts/*.sh internal/*/scripts/*.sh internal/*/*/scripts/*.sh ../ci/*.sh ../mac/release.sh ../plugin/bin/magi && go vet ./... && ../ci/gotest.sh'
       "
@@ -18,7 +18,7 @@ for job; do
     busybox)
       echo "== BusyBox"
       docker run --rm -e GOTEST_SHARDS -v "$PWD":/src -v "$cache":/cache -w /src/remote golang:1.27-alpine sh -ec "
-        apk add --no-cache git git-lfs curl >/dev/null
+        apk add --no-cache git git-lfs curl sqlite >/dev/null
         adduser -D -u $uid ci
         su ci -c 'export PATH=/usr/local/go/bin:\$PATH GOTOOLCHAIN=local; $setup; ../ci/gotest.sh'
       "

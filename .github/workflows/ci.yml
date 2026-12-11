@@ -33,7 +33,7 @@ jobs:
           go-version-file: remote/go.mod
           cache-dependency-path: remote/go.sum
       - if: runner.os == 'Linux'
-        run: sudo apt-get install -y fish tcsh git-lfs
+        run: sudo apt-get install -y fish tcsh git-lfs sqlite3
       - if: runner.os == 'Linux'
         run: shellcheck --severity=style scripts/*.sh internal/*/scripts/*.sh internal/*/*/scripts/*.sh ../ci/*.sh ../mac/release.sh ../plugin/bin/magi
       - run: go vet ./... && go vet -tags contract ./...

@@ -207,6 +207,10 @@ func TestSetupMachineWithoutAHostSetsUpOnlyThisMachine(t *testing.T) {
 		app != (runtime.GOOS == "darwin") || app && !strings.Contains(text, "This magi is a dev build, so it doesn't install the menu bar app.\n") {
 		t.Errorf("setup_machine without a host:\n%s", text)
 	}
+	f.tool("agy", "#!/bin/sh\necho 1.5.29\n")
+	if text, failed := f.call("setup_machine", map[string]any{}); failed || strings.Contains(text, "✗") || strings.Contains(text, "Antigravity") && strings.Contains(text, "Rex") {
+		t.Errorf("setup_machine with Antigravity installed too:\n%s", text)
+	}
 }
 
 func TestSetupMachineRefusesWSLOnEitherMachine(t *testing.T) {
@@ -371,7 +375,7 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 	}
 
 	must(t, os.Remove(filepath.Join(f.home, "bin", "codex")))
-	if text, _ := f.call("setup_machine", map[string]any{"host": "server"}); !strings.Contains(text, "None of the agents magi works with (Claude Code or Codex) is installed on server.") {
+	if text, _ := f.call("setup_machine", map[string]any{"host": "server"}); !strings.Contains(text, "None of the agents magi works with (Claude Code, Codex or Antigravity) is installed on server.") {
 		t.Errorf("setting up a machine whose agent was uninstalled:\n%s", text)
 	}
 }

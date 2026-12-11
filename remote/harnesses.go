@@ -7,13 +7,14 @@ import (
 	"strings"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/antigravity"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-var harnesses = []harness.Agent{claude.H, codex.H}
+var harnesses = []harness.Agent{claude.H, codex.H, antigravity.H}
 
 func harnessNamed(name string) (harness.Agent, error) {
 	for _, h := range harnesses {
