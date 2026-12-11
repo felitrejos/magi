@@ -21,6 +21,7 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: remote
@@ -33,20 +34,19 @@ jobs:
           go-version-file: remote/go.mod
           cache-dependency-path: remote/go.sum
       - if: runner.os == 'Linux'
-        run: sudo apt-get install -y fish tcsh git-lfs sqlite3
-      - if: runner.os == 'Linux'
-        run: shellcheck --severity=style scripts/*.sh internal/*/scripts/*.sh internal/*/*/scripts/*.sh ../ci/*.sh ../mac/release.sh ../plugin/bin/magi
-      - run: go vet ./... && go vet -tags contract ./...
-      - if: runner.os == 'Linux'
         run: |
-          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags contract ./...
-          go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+          sudo apt-get install -y fish tcsh git-lfs sqlite3
+          ../ci/lint.sh
+      - if: runner.os == 'macOS'
+        run: brew install fish
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
       - run: ../ci/gotest.sh
 
   mac:
     name: menu bar app
     runs-on: xcode-27
+    timeout-minutes: 20
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     defaults:
@@ -64,6 +64,7 @@ jobs:
   core-busybox:
     name: magi on BusyBox
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

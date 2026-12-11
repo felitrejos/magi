@@ -8,12 +8,28 @@ permissions:
   contents: read
 
 jobs:
+  tag:
+    name: Check the tag matches the plugin's version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(jq -r .version plugin/.claude-plugin/plugin.json)
+          [ "$TAG" = "v$version" ] || { echo "tag $TAG doesn't match plugin.json's version $version" >&2; exit 1; }
+
   checks:
+    needs: tag
     uses: ./.github/workflows/ci.yml
 
   app:
     needs: checks
     runs-on: xcode-27
+    timeout-minutes: 30
     environment: release
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -53,6 +69,7 @@ jobs:
   release:
     needs: [checks, app]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -63,12 +80,6 @@ jobs:
         with:
           go-version-file: remote/go.mod
           cache-dependency-path: remote/go.sum
-      - name: Check the tag matches the plugin's version
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          version=$(jq -r .version plugin/.claude-plugin/plugin.json)
-          [ "$TAG" = "v$version" ] || { echo "tag $TAG doesn't match plugin.json's version $version" >&2; exit 1; }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: app

@@ -20,6 +20,7 @@ jobs:
   versions:
     name: Find the newest Claude Code, Codex and Antigravity
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       claude: ${{ steps.find.outputs.claude }}
       codex: ${{ steps.find.outputs.codex }}
@@ -32,6 +33,9 @@ jobs:
           claude=$(curl -fsSL https://downloads.claude.ai/claude-code-releases/latest)
           codex=$(npm view @openai/codex time --json | jq -er --arg cutoff "$(date -u -d '1 hour ago' +%FT%TZ)" '[to_entries[] | select((.key | test("^[0-9]+\\.[0-9]+\\.[0-9]+-linux-x64$")) and .value < $cutoff) | .key | rtrimstr("-linux-x64")] | max_by(split(".") | map(tonumber)) // error("no Codex release has had its Linux package out for an hour")')
           agy=$(curl -fsSL https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json)
+          for v in "$claude" "$(jq -r .version <<< "$agy")"; do
+            [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $v" >&2; exit 1; }
+          done
           {
             echo "claude=$claude"
             echo "codex=$codex"
@@ -46,6 +50,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     env:
       CLAUDE_VERSION: ${{ needs.versions.outputs.claude }}
       CODEX_VERSION: ${{ needs.versions.outputs.codex }}
@@ -64,12 +69,6 @@ jobs:
         run: |
           ci/install.sh "$CLAUDE_VERSION" "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Log in to Claude Code
-        env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        run: |
-          mkdir -p ~/.claude
-          jq -n --arg t "$CLAUDE_CODE_OAUTH_TOKEN" '{env: {CLAUDE_CODE_OAUTH_TOKEN: $t, DISABLE_AUTOUPDATER: "1"}}' > ~/.claude/settings.json
       - name: Install Codex
         if: runner.os == 'Linux'
         run: |
@@ -89,20 +88,36 @@ jobs:
           curl -fsSL https://pkgs.superlogical.com/rex/install.sh -o "$RUNNER_TEMP/rex-install.sh"
           sudo sh "$RUNNER_TEMP/rex-install.sh" --tarball --channel preview
           rex version
+      - name: Log in to Claude Code
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          mkdir -p ~/.claude
+          jq -n --arg t "$CLAUDE_CODE_OAUTH_TOKEN" '{env: {CLAUDE_CODE_OAUTH_TOKEN: $t, DISABLE_AUTOUPDATER: "1"}}' > ~/.claude/settings.json
       - name: Run the contract tests
         working-directory: remote
         run: |
           unset OPENAI_API_KEY CODEX_API_KEY
+          linux_only='^TestContract(Rex|Codex|Agy)'
           skip=
-          if [ "$RUNNER_OS" = macOS ]; then skip='-skip=^TestContract(Rex|Codex|Agy)'; fi
+          if [ "$RUNNER_OS" = macOS ]; then skip="-skip=$linux_only"; fi
           go test -count=1 -tags contract -run '^TestContract' $skip -v ./... | tee "$RUNNER_TEMP/contract.log"
-          ! grep -q -- '--- SKIP' "$RUNNER_TEMP/contract.log"
+          expected=$(go test -tags contract -list '^TestContract' ./... | grep '^TestContract' | { if [ -n "$skip" ]; then grep -Ev "$linux_only"; else cat; fi; } | wc -l)
+          passed=$(grep -c '^--- PASS: TestContract' "$RUNNER_TEMP/contract.log" || true)
+          if grep -q -- '--- SKIP' "$RUNNER_TEMP/contract.log" || [ "$passed" -ne "$expected" ]; then
+            echo "$passed of $expected contract tests passed, and none may skip" >&2
+            exit 1
+          fi
+      - name: Remove the Claude Code login
+        if: always()
+        run: rm -f ~/.claude/settings.json
 
   raise:
     name: Raise the tested versions
     needs: [versions, contract]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
@@ -127,6 +142,7 @@ jobs:
     needs: [versions, contract, raise]
     if: failure()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       issues: write
     steps:
