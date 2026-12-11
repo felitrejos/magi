@@ -55,12 +55,6 @@ func TestPlacesRankTheMachinesThatCanRunTheWork(t *testing.T) {
 	}
 }
 
-func TestAMachineWhoseLoadCantBeReadSaysSo(t *testing.T) {
-	if got := parsePlatform("homelab", "Ubuntu 26.04\nx86_64\n\n").describe(); got != "its system and tools were read over SSH, but not its load" {
-		t.Fatal(got)
-	}
-}
-
 func TestAMachineReportsItsLoadOverSSH(t *testing.T) {
 	m := parsePlatform("homelab", "Ubuntu 26.04\nx86_64\ndocker go\n8\n3.20 2.10 1.00\n16000000000 4000000000\n0 2048 1794928938 normal\n2\n")
 	if !m.measured() || m.Cores != 8 || m.Load != 3.2 || m.MemoryUsed != 12e9 || m.Working != 2 {
@@ -68,6 +62,9 @@ func TestAMachineReportsItsLoadOverSSH(t *testing.T) {
 	}
 	if got := m.describe(); got != "load 3.20 on 8 cores, memory 11.2 GB of 14.9 GB, 2 agent sessions working" {
 		t.Errorf("describe = %q", got)
+	}
+	if got := parsePlatform("homelab", "Ubuntu 26.04\nx86_64\n\n").describe(); got != "its system and tools were read over SSH, but not its load" {
+		t.Errorf("describe without a load = %q", got)
 	}
 }
 

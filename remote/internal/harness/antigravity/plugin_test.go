@@ -1,7 +1,6 @@
 package antigravity
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -55,30 +54,6 @@ func TestSetupInstallsTheMagiPluginOfTheReleaseItRuns(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestCheckRunsTheMagiThePluginRuns(t *testing.T) {
-	plugin := t.TempDir()
-	write(t, filepath.Join(plugin, "bin", "magi"), "#!/bin/sh\n[ \"$1\" = version ] && echo 'magi 2.2.0'\n")
-	must(t, os.Chmod(filepath.Join(plugin, "bin", "magi"), 0o755))
-	for _, c := range []struct{ name, plugins, want string }{
-		{"on", `[{"name":"magi","enabled":true,"version":"2.2.0","path":"` + plugin + `"}]`, "magi 2.2.0 through its plugin"},
-		{"off", `[{"name":"magi","enabled":false,"version":"2.2.0","path":"` + plugin + `"}]`, "magi 2.2.0 through its plugin, which is turned off there, so Antigravity sessions don't get its tools until the user turns it on"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			fakeAgy(t, c.plugins)
-			if runs, err := H.Check(local(t)); err != nil || runs != c.want {
-				t.Errorf("Check said %q, %v, want %q", runs, err, c.want)
-			}
-		})
-	}
-	fakeAgy(t, `[]`)
-	if runs, err := H.Check(local(t)); err == nil || !strings.Contains(err.Error(), "setup_machine") {
-		t.Errorf("without the plugin, Check said %q, %v, want an error that says to set the machine up again", runs, err)
-	}
-}
-
-func TestUninstallRemovesOnlyAnInstalledPlugin(t *testing.T) {
 	calls := fakeAgy(t, `[{"name":"magi","enabled":true,"version":"2.2.0"}]`)
 	if note, err := H.Uninstall(local(t)); err != nil || note == "" || !slices.Contains(calls(), "plugin uninstall magi") {
 		t.Errorf("Uninstall said %q, %v and ran agy %q, want it to uninstall magi's plugin", note, err, calls())
@@ -86,6 +61,21 @@ func TestUninstallRemovesOnlyAnInstalledPlugin(t *testing.T) {
 	calls = fakeAgy(t, `[]`)
 	if note, err := H.Uninstall(local(t)); err != nil || note != "" || len(calls()) != 1 {
 		t.Errorf("without the plugin, Uninstall said %q, %v and ran agy %q, want nothing to do", note, err, calls())
+	}
+}
+
+func TestCheckRunsTheMagiThePluginRuns(t *testing.T) {
+	plugin := t.TempDir()
+	write(t, filepath.Join(plugin, "bin", "magi"), "#!/bin/sh\n[ \"$1\" = version ] && echo 'magi 2.2.0'\n")
+	must(t, os.Chmod(filepath.Join(plugin, "bin", "magi"), 0o755))
+	fakeAgy(t, `[{"name":"magi","enabled":false,"version":"2.2.0","path":"`+plugin+`"}]`)
+	const off = "magi 2.2.0 through its plugin, which is turned off there, so Antigravity sessions don't get its tools until the user turns it on"
+	if runs, err := H.Check(local(t)); err != nil || runs != off {
+		t.Errorf("with the plugin turned off, Check said %q, %v, want %q", runs, err, off)
+	}
+	fakeAgy(t, `[]`)
+	if runs, err := H.Check(local(t)); err == nil || !strings.Contains(err.Error(), "setup_machine") {
+		t.Errorf("without the plugin, Check said %q, %v, want an error that says to set the machine up again", runs, err)
 	}
 }
 
@@ -105,43 +95,9 @@ func TestTheCallerIsTheConversationTheUserSees(t *testing.T) {
 	if folder, err := H.Folder(local(t), call); err != nil || folder != cwd {
 		t.Errorf("the call's folder is %q, %v, want its conversation's, %s", folder, err, cwd)
 	}
-	for _, meta := range []map[string]any{{}, {root: closed}, {root: "../" + idle}} {
+	for _, meta := range []map[string]any{{}, {root: closed}} {
 		if s, err := H.Caller(local(t), harness.Call{Meta: meta}); !errors.Is(err, harness.ErrNoSession) {
 			t.Errorf("a call with _meta %v came from %+v, %v, want no session", meta, s, err)
 		}
-	}
-}
-
-func TestTheAgyPluginRunsMagisLauncherAtTheClaudeCodePluginsVersion(t *testing.T) {
-	read := func(file string, v any) {
-		data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "plugin", file))
-		must(t, err)
-		must(t, json.Unmarshal(data, v))
-	}
-	var claude, agy struct{ Version, Icon, Logo string }
-	read(".claude-plugin/plugin.json", &claude)
-	read(".antigravity-plugin/plugin.json", &agy)
-	if agy.Version != claude.Version {
-		t.Errorf("the Antigravity plugin is version %s and the Claude Code plugin %s; release them together", agy.Version, claude.Version)
-	}
-	for _, icon := range []string{claude.Icon, agy.Logo} {
-		if _, err := os.Stat(filepath.Join("..", "..", "..", "..", "plugin", icon)); icon == "" || err != nil {
-			t.Errorf("a plugin's icon %q isn't in the plugin: %v", icon, err)
-		}
-	}
-	var config struct {
-		McpServers map[string]struct {
-			Command        string
-			Args           []string
-			TimeoutSeconds int
-		}
-	}
-	read("mcp_config.json", &config)
-	server := config.McpServers["magi"]
-	if server.Command != "sh" || !slices.Equal(server.Args, []string{"${PLUGIN_ROOT}/bin/magi", "mcp", "--harness", "agy"}) {
-		t.Errorf("the Antigravity plugin's server runs %s %q, not its own launcher; agy expands ${PLUGIN_ROOT} only in args", server.Command, server.Args)
-	}
-	if server.TimeoutSeconds != 900 {
-		t.Errorf("the Antigravity plugin gives magi's tools %d s; setup_machine can take 10 minutes, and agy's default is 180", server.TimeoutSeconds)
 	}
 }

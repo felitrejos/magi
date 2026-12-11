@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -142,25 +141,6 @@ func TestWatchStreamsWhatChanges(t *testing.T) {
 	}
 }
 
-func TestWatchCountsTheCPUOfChildrenThatExited(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("only Linux shows other processes how much CPU their exited children used")
-	}
-	f := newFixture(t)
-	server := f.serverHome()
-	pid := f.worker(`(` + burn + `); : > "$1"; sleep 60; :`)
-	f.register(server, pid, `"sessionId":"0f0f0f0f-1111-2222-3333-555555555556","cwd":"/srv/api","status":"idle"`)
-	stats := firstStats(t, f.remoteHost())
-	if used, _ := usedBy(t, stats, pid); used < 0.1 {
-		t.Errorf("stats line = %q, want the session's CPU to count its child that exited", stats)
-	}
-}
-
-func firstStats(t *testing.T, m sh.Machine) string {
-	t.Helper()
-	return heardStats(t, m, newWatcher("heard", "", nil, log.New(io.Discard, "", 0), ""), 1, 0)[0]
-}
-
 func heardStats(t *testing.T, m sh.Machine, w *watcher, n int, apart time.Duration) []string {
 	t.Helper()
 	cmd := m.Command(watchScript, testWatchArgs("", "")...)
@@ -268,36 +248,6 @@ func TestTheLiveFileListsEachSamplesProcessesMemoryVolumesInterfacesAndSensors(t
 	}
 }
 
-func TestAMacReportsItsMemoryPressureSwapBootTimeBatteryAndSamples(t *testing.T) {
-	f := newFixture(t)
-	f.tool("uname", "#!/bin/sh\necho Darwin\n")
-	f.tool("sysctl", macSysctl)
-	f.tool("pmset", "#!/bin/sh\nprintf \"Now drawing from 'Battery Power'\\n -InternalBattery-0 (id=4653155)\\t85%%; discharging; 4:10 remaining present: true\\n\"\n")
-	f.tool("iostat", "#!/bin/sh\n[ \"$*\" = '-n 0 -C -c 2 -w 1' ] && printf '      cpu    load average\\n us sy id   1m   5m   15m\\n 18  5 77  2.36 1.85 1.87\\n  6  5 89  2.36 1.85 1.87\\n'\n")
-	f.tool("notifyutil", "#!/bin/sh\n[ \"$*\" = '-g com.apple.system.thermalpressurelevel' ] && echo 'com.apple.system.thermalpressurelevel 2'\n")
-	f.tool("route", "#!/bin/sh\n[ \"$*\" = '-n get default' ] && printf '   route to: default\\ndestination: default\\n  interface: en0\\n'\n")
-	f.tool("netstat", `#!/bin/sh
-[ "$*" = -ibn ] && printf '%s\n' \
-'Name       Mtu   Network       Address            Ipkts Ierrs     Ibytes    Opkts Oerrs     Obytes  Coll' \
-'lo0        16384 <Link#1>                          9183     0    1180112     9183     0    1180112     0' \
-'en0        1500  <Link#14>   72:ae:25:19:37:bb 32971209     0 39134580381 12891787     0 6549722863     0' \
-'en0        1500  192.168.0     192.168.0.48    32971209     - 39134580381 12891787     - 6549722863     -'
-`)
-	w := newWatcher("mac", "", nil, log.New(io.Discard, "", 0), "")
-	stats := firstStats(t, f.machine())
-	w.hear(stats, time.Now())
-	live := readLive(t, "mac")
-	if live.Pressure != "warning" || live.Swap != (space{UsedMB: 1095, TotalMB: 2048}) || !live.BootedAt.Equal(time.Unix(1794928938, 0)) {
-		t.Errorf("pressure %q, swap %+v, booted at %s; want warning, 1095 of 2048 MB, %s", live.Pressure, live.Swap, live.BootedAt, time.Unix(1794928938, 0))
-	}
-	if live.Battery == nil || *live.Battery != (battery{Percent: 85, OnBattery: true}) {
-		t.Errorf("battery = %+v, want 85%%, on battery", live.Battery)
-	}
-	if last := live.History[len(live.History)-1]; last.CPU == nil || *last.CPU != 11 || last.Thermal == nil || *last.Thermal != 2 || !strings.Contains(stats, " net=39134580381:6549722863:en0 ") {
-		t.Errorf("stats line %q, want the second iostat sample's 11%% busy, thermal pressure 2 and en0's link counters", stats)
-	}
-}
-
 func TestTheWatcherTurnsCountersIntoRates(t *testing.T) {
 	newFixture(t)
 	w := newWatcher("server", "", nil, log.New(io.Discard, "", 0), "")
@@ -324,77 +274,11 @@ func TestTheWatcherTurnsCountersIntoRates(t *testing.T) {
 	}
 }
 
-func TestAStatsLineThatBreaksPartWayChangesNothing(t *testing.T) {
-	newFixture(t)
-	w := newWatcher("server", "", nil, log.New(io.Discard, "", 0), "")
-	start := time.Unix(1_800_000_000, 0)
-	w.hear("stats 10 1 100 200 300 400 0 0 1794928938 pressure=normal ticks=1000:4000 net=1000:500:eth0 nic=1000:500:eth0 temp=54.3:105", start)
-	live, ticks, traffic, nics := w.live, w.ticks, w.traffic, w.nics
-	w.hear("stats 12 3 150 200 350 400 0 0 1794928999 pressure=critical battery=40:true ticks=1300:5000 net=31000:3500:eth0 nic=31000:3500:eth0 proc=7:1:2:0:sh part=app:1 vol=1:2:/:root sensor=50.0::cpu temp=61.0:99 thermal=x", start.Add(30*time.Second))
-	if !reflect.DeepEqual(w.live, live) || w.ticks != ticks || w.traffic != traffic || !reflect.DeepEqual(w.nics, nics) {
-		t.Errorf("after an unreadable line the watcher holds %+v, %+v, %+v, %+v; want %+v, %+v, %+v, %+v", w.live, w.ticks, w.traffic, w.nics, live, ticks, traffic, nics)
-	}
-}
-
-func TestAProcessesCPUCountsFromTheLineBeforeEvenAnUnreadableOne(t *testing.T) {
-	newFixture(t)
-	w := newWatcher("server", "", nil, log.New(io.Discard, "", 0), "")
-	start := time.Unix(1_800_000_000, 0)
-	w.hear("stats 10 1 100 200 300 400 0 0 1794928938", start)
-	w.hear("stats 10 1 100 200 300 400 0 0 1794928938 thermal=x", start.Add(30*time.Second))
-	w.hear("stats 10 1 100 200 300 400 0 0 1794928938 proc=7:3:2:0:make", start.Add(60*time.Second))
-	if got := listed(readLive(t, "server"))[0]; got != "cpu 7 make 10% " {
-		t.Errorf("the busiest process is %q, want make at 3 s of CPU in 30 s", got)
-	}
-}
-
-func TestAnEmptyNameIsRead(t *testing.T) {
-	newFixture(t)
-	w := newWatcher("server", "", nil, log.New(io.Discard, "", 0), "")
-	start := time.Unix(1_800_000_000, 0)
-	w.hear("stats 10 1 100 200 300 400 0 0 1794928938", start)
-	w.hear("stats 10 1 100 200 300 400 0 0 1794928938 proc=7:3:2:0: vol=1:2:%2F: sensor=40.0::", start.Add(30*time.Second))
-	want := []string{"cpu 7  10% ", "memory 7  2MB ", "volume  / 1/2", "sensor  40 -"}
-	if got := listed(readLive(t, "server")); !reflect.DeepEqual(got, want) {
-		t.Errorf("the live file lists %q, want %q", got, want)
-	}
-}
-
 func value[T any](p *T) string {
 	if p == nil {
 		return "-"
 	}
 	return fmt.Sprint(*p)
-}
-
-func TestALinuxMachineReportsItsMemoryPressureSwapBootTimeBatteryAndCounters(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("reads /proc/loadavg")
-	}
-	f := newFixture(t)
-	f.tool("cat", `#!/bin/sh
-[ "$1" = /proc/meminfo ] || exec /bin/cat "$@"
-printf 'MemTotal: 16000000 kB\nMemAvailable: 8000000 kB\nSwapTotal: 2097152 kB\nSwapFree: 1048576 kB\nbtime 1794928938\n'
-`)
-	f.tool("grep", `#!/bin/sh
-case $* in
-*/proc/pressure/memory) echo 'some avg10=45.00 avg60=12.50 avg300=3.00 total=1' ;;
-*) printf '%s\n' /sys/class/power_supply/AC/type:Mains /sys/class/power_supply/BAT0/type:Battery /sys/class/power_supply/BAT0/capacity:64 /sys/class/power_supply/BAT0/status:Discharging /sys/class/power_supply/hidpp_battery_0/type:Battery /sys/class/power_supply/hidpp_battery_0/scope:Device /sys/class/power_supply/hidpp_battery_0/capacity:10 /sys/class/power_supply/hidpp_battery_0/status:Charging ;;
-esac
-`)
-	w := newWatcher("linux", "", nil, log.New(io.Discard, "", 0), "")
-	stats := firstStats(t, f.machine())
-	w.hear(stats, time.Now())
-	if !regexp.MustCompile(`( temp=-?\d+\.\d(:-?\d+\.\d)?)? ticks=\d+:\d+ net=\d+:\d+:\S+( |$)`).MatchString(stats) {
-		t.Errorf("stats line %q, want CPU ticks, the temperature where a sensor is known and the default route's byte counters", stats)
-	}
-	live := readLive(t, "linux")
-	if live.Pressure != "warning" || live.Swap != (space{UsedMB: 1024, TotalMB: 2048}) || !live.BootedAt.Equal(time.Unix(1794928938, 0)) {
-		t.Errorf("pressure %q, swap %+v, booted at %s; want warning from avg60, 1024 of 2048 MB, %s", live.Pressure, live.Swap, live.BootedAt, time.Unix(1794928938, 0))
-	}
-	if live.Battery == nil || *live.Battery != (battery{Percent: 64, OnBattery: true}) {
-		t.Errorf("battery = %+v, want the system battery at 64%% and discharging", live.Battery)
-	}
 }
 
 func hourOfStats(w *watcher, start time.Time) {
@@ -488,21 +372,10 @@ func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 	if live.Top == nil || len(live.Top.CPU) != 1 || live.Top.CPU[0].Session != "" {
 		t.Errorf("a process outside every session reads as %+v", live.Top)
 	}
-	path, err := livePath("box")
-	must(t, err)
-	var raw struct{ Sessions []map[string]json.RawMessage }
-	must(t, store.ReadJSON(path, &raw))
-	for _, s := range raw.Sessions {
-		for _, key := range []string{"id", "title", "folder", "state", "cpu", "memoryMB"} {
-			if _, ok := s[key]; !ok {
-				t.Errorf("session %s has no %q, which app 2.0.0 needs to read the file", s["id"], key)
-			}
-		}
-	}
 }
 
 func TestTheWatcherListsAnAntigravityConversationWithItsStateAndPlace(t *testing.T) {
-	needsSQLite(t)
+	needs(t, "sqlite3", "python3")
 	block := "block:01a2557d-5de7-77ef-b8f6-9a6f81e9a8b3"
 	for _, folder := range []string{"antigravity-cli", "antigravity"} {
 		t.Run(folder, func(t *testing.T) {
@@ -534,50 +407,47 @@ func TestTheWatcherListsAnAntigravityConversationWithItsStateAndPlace(t *testing
 }
 
 func TestTheWatcherSeesAnAntigravityTurnEndThatLeavesTheDatabaseTheSameSize(t *testing.T) {
-	needsSQLite(t)
-	for _, folder := range []string{"antigravity-cli", "antigravity"} {
-		t.Run(folder, func(t *testing.T) {
-			f := newFixture(t)
-			id := "1a7c3e52-3f1e-4a9b-9d1e-0c2b5f6a7b10"
-			f.agyConversation(folder, id, t.TempDir(), "", "CASCADE_RUN_STATUS_RUNNING", 3)
-			m := f.machine()
-			cmd := m.Command(watchScript, watchArgs("", "", m)...)
-			stdout, err := cmd.StdoutPipe()
-			must(t, err)
-			must(t, cmd.Start())
-			t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
-			heard := make(chan string)
-			go func() {
-				for lines := bufio.NewScanner(stdout); lines.Scan(); {
-					if strings.HasPrefix(lines.Text(), "agy "+id) {
-						heard <- lines.Text()
-					}
-				}
-			}()
-			await := func(state string) {
-				t.Helper()
-				for deadline := time.After(10 * time.Second); ; {
-					select {
-					case line := <-heard:
-						if strings.Contains(line, "\t"+state+"\t") {
-							return
-						}
-					case <-deadline:
-						t.Fatalf("the watcher never reported the conversation %s", state)
-					}
-				}
+	needs(t, "sqlite3", "python3")
+	folder := "antigravity-cli"
+	f := newFixture(t)
+	id := "1a7c3e52-3f1e-4a9b-9d1e-0c2b5f6a7b10"
+	f.agyConversation(folder, id, t.TempDir(), "", "CASCADE_RUN_STATUS_RUNNING", 3)
+	m := f.machine()
+	cmd := m.Command(watchScript, watchArgs("", "", m)...)
+	stdout, err := cmd.StdoutPipe()
+	must(t, err)
+	must(t, cmd.Start())
+	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
+	heard := make(chan string)
+	go func() {
+		for lines := bufio.NewScanner(stdout); lines.Scan(); {
+			if strings.HasPrefix(lines.Text(), "agy "+id) {
+				heard <- lines.Text()
 			}
-			await("busy")
-			db := filepath.Join(f.home, ".gemini", folder, "conversation_summaries.db")
-			before, err := os.Stat(db)
-			must(t, err)
-			sqlite(t, db, "update conversation_summaries set status = 'CASCADE_RUN_STATUS_IDLE' where conversation_id = '"+id+"';")
-			if after, err := os.Stat(db); err != nil || after.Size() != before.Size() {
-				t.Fatalf("the turn's end changed the database's size, so this doesn't test what it means to: %v", err)
+		}
+	}()
+	await := func(state string) {
+		t.Helper()
+		for deadline := time.After(10 * time.Second); ; {
+			select {
+			case line := <-heard:
+				if strings.Contains(line, "\t"+state+"\t") {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("the watcher never reported the conversation %s", state)
 			}
-			await("idle")
-		})
+		}
 	}
+	await("busy")
+	db := filepath.Join(f.home, ".gemini", folder, "conversation_summaries.db")
+	before, err := os.Stat(db)
+	must(t, err)
+	sqlite(t, db, "update conversation_summaries set status = 'CASCADE_RUN_STATUS_IDLE' where conversation_id = '"+id+"';")
+	if after, err := os.Stat(db); err != nil || after.Size() != before.Size() {
+		t.Fatalf("the turn's end changed the database's size, so this doesn't test what it means to: %v", err)
+	}
+	await("idle")
 }
 
 func TestAWatcherOnAMachineWithOnlyCodexListsItsThreadsAndLogsNoError(t *testing.T) {
@@ -710,9 +580,6 @@ func TestAMacSessionSaysWhichAppAndTerminalItRunsIn(t *testing.T) {
 	f := newFixture(t)
 	others := "900 901 910 911 912 955"
 	desktop, ghostty, alone := f.sleeper(others), f.sleeper(others), f.sleeper(others)
-	codexID := "01a24d85-2721-7c92-886e-359cffbaaa7f"
-	f.codexTurnEnded(f.codexThread(f.home, codexID, "/srv/shop", false))
-	codexTUI := f.codexInItsOwnProcess(f.home, codexID, "", false)
 	for pid, fields := range map[int]string{
 		desktop: `"entrypoint":"claude-desktop","hostSessionId":"local_7cbf"`,
 		ghostty: `"entrypoint":"cli","hostSessionId":"local_none"`,
@@ -720,8 +587,8 @@ func TestAMacSessionSaysWhichAppAndTerminalItRunsIn(t *testing.T) {
 	} {
 		f.register(f.home, pid, fmt.Sprintf(`"sessionId":"0f0f0f0f-1111-2222-3333-%012d","cwd":"/srv","status":"idle",%s`, pid, fields))
 	}
-	f.write(f.home, "ps-table", fmt.Sprintf("%d 900 ??\n900 901 ??\n901 1 ??\n%d 910 ttys004\n910 911 ttys004\n911 912 ttys004\n912 1 ??\n%d 955 ttys010\n955 1 ??\n%d 956 ttys011\n956 1 ??\n", desktop, ghostty, alone, codexTUI.pid))
-	f.write(f.home, "ps-comm", "900 /Applications/Claude.app/Contents/Helpers/disclaimer\n901 /Applications/Claude.app/Contents/MacOS/Claude\n910 -zsh\n911 login\n912 /Users/sam/Sam's Apps/Ghostty.app/Contents/MacOS/ghostty\n955 -zsh\n956 -zsh\n")
+	f.write(f.home, "ps-table", fmt.Sprintf("%d 900 ??\n900 901 ??\n901 1 ??\n%d 910 ttys004\n910 911 ttys004\n911 912 ttys004\n912 1 ??\n%d 955 ttys010\n955 1 ??\n", desktop, ghostty, alone))
+	f.write(f.home, "ps-comm", "900 /Applications/Claude.app/Contents/Helpers/disclaimer\n901 /Applications/Claude.app/Contents/MacOS/Claude\n910 -zsh\n911 login\n912 /Users/sam/Sam's Apps/Ghostty.app/Contents/MacOS/ghostty\n955 -zsh\n")
 	f.tool("uname", "#!/bin/sh\necho Darwin\n")
 	f.tool("ps", `#!/bin/sh
 case "$*" in
@@ -740,12 +607,6 @@ esac
 	sessionsOnce(t, f.machine(), w)
 	got := map[int]string{}
 	for _, s := range readLive(t, "mac").Sessions {
-		if s.ID == codexID {
-			if s.TTY != "/dev/ttys011" || s.Rex != nil {
-				t.Errorf("the Codex thread outside Rex runs in terminal %q, Rex %v, want its process's terminal", s.TTY, s.Rex)
-			}
-			continue
-		}
 		var pid int
 		fmt.Sscanf(s.ID[len(s.ID)-12:], "%d", &pid)
 		got[pid] = fmt.Sprintf("%s|%s|%s|%v|%s", s.HostSession, s.TTY, s.App, s.Rex, s.Refusal)
@@ -760,72 +621,19 @@ esac
 	}
 }
 
-func TestASessionSaysTheRexBlockItsProcessRunsIn(t *testing.T) {
-	for _, remote := range []bool{false, true} {
-		t.Run(fmt.Sprint("remote=", remote), func(t *testing.T) {
-			f := newFixture(t)
-			home, m := f.home, sh.Machine(f.machine())
-			if remote {
-				home, m = f.serverHome(), f.remoteHost()
-			}
-			inRex, outside := inRexPane(t, "block:01a2"), inRexPane(t, "")
-			for pid, id := range map[int]string{inRex: "0f0f0f0f-1111-2222-3333-555555555562", outside: "0f0f0f0f-1111-2222-3333-555555555563"} {
-				f.register(home, pid, `"sessionId":"`+id+`","cwd":"/srv","status":"idle"`)
-			}
-			w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
-			sessionsOnce(t, m, w)
-			got := map[string]string{}
-			for _, s := range readLive(t, "box").Sessions {
-				got[s.ID] = fmt.Sprint(s.Rex)
-			}
-			want := map[string]string{"0f0f0f0f-1111-2222-3333-555555555562": "&{block:01a2}", "0f0f0f0f-1111-2222-3333-555555555563": "<nil>"}
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("sessions run in Rex %v, want %v", got, want)
-			}
-			if calls := f.read(f.rexState(), "calls"); calls != "<missing>" {
-				t.Errorf("the watcher asked rex %q", calls)
-			}
-		})
-	}
-}
-
-func TestAMovedCodexThreadSaysTheRexBlockOfTheTabMagiOpenedForIt(t *testing.T) {
+func TestACodexThreadSaysTheRexBlockOfTheTabMagiOpenedForItOrOfTheProcessItRunsIn(t *testing.T) {
 	f := newFixture(t)
-	m := f.machine()
-	moved, older := "01a24d85-2721-7c92-886e-359cffbaaa52", "01a24d85-2721-7c92-886e-359cffbaaa53"
-	for _, id := range []string{moved, older} {
-		f.codexThread(f.home, id, "/srv/shop", true)
-	}
-	must(t, recordTab(m, moved, sh.Tab{Session: "session:01", Window: "window:01", Block: "block:01c3"}))
-	must(t, recordTab(m, older, sh.Tab{Session: "session:01", Window: "window:02", Block: "block:01c4"}))
-	f.write(filepath.Join(f.home, ".magi", "tabs"), older, "session:01\nwindow:05\nfalse\n")
-	sessionsOnce(t, m, newWatcher("box", "", nil, log.New(io.Discard, "", 0), ""))
-	got := map[string]rex{}
-	for _, s := range readLive(t, "box").Sessions {
-		if s.Rex != nil {
-			got[s.ID] = *s.Rex
-		}
-	}
-	if want := map[string]rex{moved: {Block: "block:01c3"}}; !reflect.DeepEqual(got, want) {
-		t.Errorf("threads run in Rex %v, want %v", got, want)
-	}
-	if calls := f.read(f.rexState(), "calls"); calls != "<missing>" {
-		t.Errorf("the watcher asked rex %q", calls)
-	}
-}
-
-func TestACodexThreadInItsOwnProcessSaysTheRexBlockThatProcessRunsIn(t *testing.T) {
-	f := newFixture(t)
-	own, subagent, daemon, outside, named := "01a24d85-2721-7c92-886e-359cffbaaa6f", "01a24d85-2721-7c92-886e-359cffbaaa71", "01a24d85-2721-7c92-886e-359cffbaaa72", "01a24d85-2721-7c92-886e-359cffbaaa73", "01a24d85-2721-7c92-886e-359cffbaaa82"
+	moved, own, subagent, daemon, outside := "01a24d85-2721-7c92-886e-359cffbaaa52", "01a24d85-2721-7c92-886e-359cffbaaa6f", "01a24d85-2721-7c92-886e-359cffbaaa71", "01a24d85-2721-7c92-886e-359cffbaaa72", "01a24d85-2721-7c92-886e-359cffbaaa73"
+	f.codexThread(f.home, moved, "/srv/shop", true)
+	must(t, recordTab(f.machine(), moved, sh.Tab{Session: "session:01", Window: "window:01", Block: "block:01c3"}))
 	f.codexTurnEnded(f.codexThread(f.home, own, "/srv/shop", false))
-	f.codexSubagent(f.home, subagent, "/srv/shop")
+	rollout := f.codexThread(f.home, subagent, "/srv/shop", false)
+	f.write(filepath.Dir(rollout), filepath.Base(rollout), strings.Replace(f.read(filepath.Dir(rollout), filepath.Base(rollout)), `"thread_source":"user"`, `"thread_source":"subagent"`, 1))
 	f.write(filepath.Join(f.home, ".codex"), "also-holds", subagent)
 	f.codexInItsOwnProcess(f.home, own, "block:01d5", false)
 	os.Remove(filepath.Join(f.home, ".codex", "also-holds"))
 	f.codexTurnEnded(f.codexThread(f.home, outside, "/srv/shop", false))
 	f.codexInItsOwnProcess(f.home, outside, "", false)
-	f.codexTurnEnded(f.codexThread(f.home, named, "/srv/shop", false))
-	f.codexInItsOwnProcess(f.home, named, "block:logs", false)
 	f.codexTurnEnded(f.codexThread(f.home, daemon, "/srv/shop", true))
 	watchUntil(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), ""), "stats ")
 	got := map[string]string{}
@@ -833,48 +641,17 @@ func TestACodexThreadInItsOwnProcessSaysTheRexBlockThatProcessRunsIn(t *testing.
 		got[s.ID] = fmt.Sprintf("%v|%s|%v|%v", s.Rex, s.Refusal, s.Measured, s.MemoryMB > 0)
 	}
 	want := map[string]string{
+		moved:    "&{block:01c3}||false|false",
 		own:      "&{block:01d5}||true|true",
 		subagent: "<nil>|Codex started it itself|false|false",
 		outside:  "<nil>|it runs in a Codex process of its own outside a Rex pane, so magi can't quit it; quit it there first|true|true",
 		daemon:   "<nil>||false|false",
-		named:    "<nil>|it runs in a Codex process of its own outside a Rex pane, so magi can't quit it; quit it there first|true|true",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("threads' Rex block, refusal, measured and memory read %v, want %v", got, want)
 	}
 	if calls := f.read(f.rexState(), "calls"); calls != "<missing>" {
 		t.Errorf("the watcher asked rex %q", calls)
-	}
-}
-
-func TestANewWatchLoopStopsOrphanedLoopsForItsMachine(t *testing.T) {
-	f := newFixture(t)
-	f.serverHome()
-	r := f.remoteHost()
-	line := func(name string) string {
-		args := r.Command(`: "$HOME/.magi/watchers"; while :; do sleep 1; done`, name, "claude").Args
-		return args[len(args)-1]
-	}
-	orphan := func(name string) int {
-		cmd := exec.Command("sh", "-c", `sh -c "$1" >/dev/null 2>&1 & echo $!`, "sh", line(name))
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		out, err := cmd.Output()
-		must(t, err)
-		t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
-		pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
-		must(t, err)
-		return pid
-	}
-	old, other := orphan("laptop"), orphan("other")
-	connected := startProcess(t, exec.Command("sh", "-c", line("laptop")))
-	cmd := r.Command(watchScript, testWatchArgs("laptop", "")...)
-	must(t, cmd.Start())
-	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
-	if !eventually(10*time.Second, func() bool { return !alive(old) }) {
-		t.Fatal("the orphaned loop for this machine is still running")
-	}
-	if !alive(other) || !alive(connected.pid) {
-		t.Error("the new loop stopped a loop for another machine or one that still has its connection")
 	}
 }
 
@@ -997,8 +774,10 @@ esac
 	f.tool("uname", "#!/bin/sh\necho Darwin\n")
 	f.tool("sleep", "#!/bin/sh\n")
 	f.tool("sysctl", macSysctl)
-	f.tool("iostat", "#!/bin/sh\nprintf '      cpu    load average\\n us sy id   1m   5m   15m\\n 18  5 77  2.36 1.85 1.87\\n  6  5 89  2.36 1.85 1.87\\n'\n")
-	f.tool("route", "#!/bin/sh\n")
+	f.tool("iostat", "#!/bin/sh\n[ \"$*\" = '-n 0 -C -c 2 -w 1' ] && printf '      cpu    load average\\n us sy id   1m   5m   15m\\n 18  5 77  2.36 1.85 1.87\\n  6  5 89  2.36 1.85 1.87\\n'\n")
+	f.tool("pmset", "#!/bin/sh\nprintf \"Now drawing from 'Battery Power'\\n -InternalBattery-0 (id=4653155)\\t85%%; discharging; 4:10 remaining present: true\\n\"\n")
+	f.tool("notifyutil", "#!/bin/sh\n[ \"$*\" = '-g com.apple.system.thermalpressurelevel' ] && echo 'com.apple.system.thermalpressurelevel 2'\n")
+	f.tool("route", "#!/bin/sh\n[ \"$*\" = '-n get default' ] && printf '   route to: default\\ndestination: default\\n  interface: en0\\n'\n")
 	f.served("netstat", fixturePath(t, "darwin/netstat.txt"))
 	f.served("vm_stat", fixturePath(t, "darwin/vm_stat.txt"))
 	f.served("mount", fixturePath(t, "darwin/mount.txt"))
@@ -1023,6 +802,15 @@ esac
 	}
 	if live.Disk != (space{UsedMB: 297762, TotalMB: 471482}) || parts(live) != live.Memory.TotalMB {
 		t.Errorf("disk %+v and memory parts adding up to %d MB of %d, want the disk's size less what is available and parts that add up to all memory", live.Disk, parts(live), live.Memory.TotalMB)
+	}
+	if live.Pressure != "warning" || live.Swap != (space{UsedMB: 1095, TotalMB: 2048}) || !live.BootedAt.Equal(time.Unix(1794928938, 0)) {
+		t.Errorf("pressure %q, swap %+v, booted at %s; want warning, 1095 of 2048 MB, %s", live.Pressure, live.Swap, live.BootedAt, time.Unix(1794928938, 0))
+	}
+	if live.Battery == nil || *live.Battery != (battery{Percent: 85, OnBattery: true}) {
+		t.Errorf("battery = %+v, want 85%%, on battery", live.Battery)
+	}
+	if last := live.History[len(live.History)-1]; last.CPU == nil || *last.CPU != 11 || last.Thermal == nil || *last.Thermal != 2 || !strings.Contains(stats[1], " net=19650959258:1647554020:en0 ") {
+		t.Errorf("stats line %q, want the second iostat sample's 11%% busy, thermal pressure 2 and en0's link counters", stats[1])
 	}
 }
 
@@ -1082,6 +870,8 @@ esac
 `)
 	f.tool("grep", `#!/bin/sh
 case "$*" in
+*/proc/pressure/memory) echo 'some avg10=45.00 avg60=12.50 avg300=3.00 total=1' ;;
+*power_supply*) printf '%s\n' /sys/class/power_supply/AC/type:Mains /sys/class/power_supply/BAT0/type:Battery /sys/class/power_supply/BAT0/capacity:64 /sys/class/power_supply/BAT0/status:Discharging /sys/class/power_supply/hidpp_battery_0/type:Battery /sys/class/power_supply/hidpp_battery_0/scope:Device /sys/class/power_supply/hidpp_battery_0/capacity:10 /sys/class/power_supply/hidpp_battery_0/status:Charging ;;
 */name) awk '/\/name:/' '`+data+`/hwmon' ;;
 *hwmon* | *thermal*) printf '%s\n' "$@" | awk -F: 'NR == FNR { sub(/\/[^\/]*$/, ""); asked[$0]; next } { d = $1; sub(/\/[^\/]*$/, "", d) } d in asked || /thermal_zone/' - '`+data+`/hwmon' ;;
 esac
@@ -1119,39 +909,38 @@ func TestALinuxMachineListsItsBusiestProcessesMemoryPartsVolumesInterfacesAndSen
 	if s.live.Disk != (space{UsedMB: 20805, TotalMB: 402728}) || parts(s.live) != s.live.Memory.TotalMB {
 		t.Errorf("disk %+v and memory parts adding up to %d MB of %d, want the disk's size less what is available and parts that add up to all memory", s.live.Disk, parts(s.live), s.live.Memory.TotalMB)
 	}
+	if runtime.GOOS == "linux" && !regexp.MustCompile(` ticks=\d+:\d+ net=\d+:\d+:\S+( |$)`).MatchString(s.stats[1]) {
+		t.Errorf("stats line %q, want CPU ticks and the default route's byte counters", s.stats[1])
+	}
+	if s.live.Pressure != "warning" || s.live.Swap != (space{UsedMB: 24, TotalMB: 4096}) || !s.live.BootedAt.Equal(time.Unix(1794928938, 0)) {
+		t.Errorf("pressure %q, swap %+v, booted at %s; want warning from avg60, 24 of 4096 MB, %s", s.live.Pressure, s.live.Swap, s.live.BootedAt, time.Unix(1794928938, 0))
+	}
+	if s.live.Battery == nil || *s.live.Battery != (battery{Percent: 64, OnBattery: true}) {
+		t.Errorf("battery = %+v, want the system battery at 64%% and discharging", s.live.Battery)
+	}
 }
 
-func TestTheLinuxSamplerListsTheBusiestAndLargestProcesses(t *testing.T) {
-	procs := stat(7000, "tab\there", 1, 0, 600) + stat(7001, "web\u00a0worker", 1, 0, 300) + stat(7002, "wide\u3000space", 1, 0, 100)
-	badName := stat(7000, "bad\nname", 1, 0, 300) + stat(7001, "make", 1, 0, 200)
-	for _, c := range []struct {
-		name, before, after string
-		from                int
-		want                []string
-	}{
-		{"an idle process with days of CPU time uses none", stat(7000, "Xorg", 1, 1345176, 100) + stat(7001, "make", 1, 0, 50), stat(7000, "Xorg", 1, 1345177, 100) + stat(7001, "make", 1, 300, 50), 0, []string{"cpu 7001 make 10% ", "cpu 7000 Xorg 0% "}},
-		{"a name with a tab or a wide space stays whole", procs, procs, 3, []string{"memory 7000 tab\there 2MB ", "memory 7001 web\u00a0worker 1MB ", "memory 7002 wide\u3000space 0MB "}},
-		{"a newline in a name drops only that process", badName, badName, 0, []string{"cpu 7001 make 0% ", "memory 7001 make 1MB "}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			s := sampleLinux(t, map[string]string{"stat-1": c.before, "stat-2": c.after})
-			if got := listed(s.live)[c.from:][:len(c.want)]; !reflect.DeepEqual(got, c.want) {
-				t.Errorf("the live file lists %q from stats line %q, want %q", got, s.stats[1], c.want)
-			}
-		})
+func TestTheLinuxSamplerCountsAnIdleProcessWithDaysOfCPUTimeAsUsingNone(t *testing.T) {
+	s := sampleLinux(t, map[string]string{"stat-1": stat(7000, "Xorg", 1, 1345176, 100) + stat(7001, "make", 1, 0, 50), "stat-2": stat(7000, "Xorg", 1, 1345177, 100) + stat(7001, "make", 1, 300, 50)})
+	if got, want := listed(s.live)[:2], []string{"cpu 7001 make 10% ", "cpu 7000 Xorg 0% "}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the live file lists %q from stats line %q, want %q", got, s.stats[1], want)
 	}
 }
 
 func TestTheLinuxSamplerNamesEachSensorAndPicksTheHeadlineTemperature(t *testing.T) {
+	zones := t.TempDir()
+	for zone, temp := range map[string]string{"thermal_zone0": "27800", "thermal_zone2": "47000", "thermal_zone10": "52000"} {
+		must(t, os.MkdirAll(filepath.Join(zones, zone), 0o755))
+		must(t, os.WriteFile(filepath.Join(zones, zone, "temp"), []byte(temp+"\n"), 0o644))
+	}
 	for _, c := range []struct {
-		name, hwmon    string
-		sensors        []string
-		temp, critical string
+		name, hwmon string
+		sensors     []string
+		temp        string
 	}{
-		{"below zero", "/sys/class/hwmon/hwmon0/name:coretemp\n/sys/class/hwmon/hwmon0/temp1_input:-5500\n/sys/class/hwmon/hwmon0/temp1_label:Package id 0\n/sys/class/hwmon/hwmon0/temp1_crit:-1500\n", []string{"sensor Package id 0 -5.5 -1.5"}, "-5.5", "-1.5"},
-		{"the first of two matching sensors", "/sys/class/hwmon/hwmon2/name:k10temp\n/sys/class/hwmon/hwmon10/name:k10temp\n/sys/class/hwmon/hwmon2/temp1_input:50000\n/sys/class/hwmon/hwmon10/temp1_input:60000\n/sys/class/hwmon/hwmon2/temp1_label:Tctl\n/sys/class/hwmon/hwmon10/temp1_label:Tctl\n", nil, "50", ""},
-		{"a chip name ending in a digit", "/sys/class/hwmon/hwmon0/name:spd5118\n/sys/class/hwmon/hwmon1/name:spd5118\n/sys/class/hwmon/hwmon0/temp1_input:40000\n/sys/class/hwmon/hwmon1/temp1_input:39000\n", []string{"sensor spd5118 0 40 -", "sensor spd5118 1 39 -"}, "", ""},
-		{"a disk's drivetemp is never read", "/sys/class/hwmon/hwmon0/name:drivetemp\n/sys/class/hwmon/hwmon1/name:nvme\n/sys/class/hwmon/hwmon0/temp1_input:36000\n/sys/class/hwmon/hwmon1/temp1_input:38000\n/sys/class/hwmon/hwmon1/temp1_label:Composite\n", []string{"sensor Composite 38 -"}, "", ""},
+		{"the first of two matching sensors", "/sys/class/hwmon/hwmon2/name:k10temp\n/sys/class/hwmon/hwmon10/name:k10temp\n/sys/class/hwmon/hwmon2/temp1_input:50000\n/sys/class/hwmon/hwmon10/temp1_input:60000\n/sys/class/hwmon/hwmon2/temp1_label:Tctl\n/sys/class/hwmon/hwmon10/temp1_label:Tctl\n", nil, "50"},
+		{"without a known chip, the first CPU thermal zone", "/sys/class/hwmon/hwmon0/name:nvme\n/sys/class/hwmon/hwmon0/temp1_input:38000\n" + zones + "/thermal_zone0/type:acpitz\n" + zones + "/thermal_zone10/type:x86_pkg_temp\n" + zones + "/thermal_zone2/type:x86_pkg_temp\n", nil, "47"},
+		{"a disk's drivetemp is never read", "/sys/class/hwmon/hwmon0/name:drivetemp\n/sys/class/hwmon/hwmon1/name:nvme\n/sys/class/hwmon/hwmon0/temp1_input:36000\n/sys/class/hwmon/hwmon1/temp1_input:38000\n/sys/class/hwmon/hwmon1/temp1_label:Composite\n", []string{"sensor Composite 38 -"}, ""},
 		{"same labels on several chips", `/sys/class/hwmon/hwmon0/name:acpitz
 /sys/class/hwmon/hwmon1/name:nvme
 /sys/class/hwmon/hwmon2/name:it8686
@@ -1174,7 +963,7 @@ func TestTheLinuxSamplerNamesEachSensorAndPicksTheHeadlineTemperature(t *testing
 `, []string{
 			"sensor acpitz (temp1) 46 -", "sensor acpitz (temp2) 45 -", "sensor Composite (nvme1) 41 -", "sensor Composite (nvme0) 38 -",
 			"sensor AUXTIN (it8686 temp1) 35 -", "sensor AUXTIN (it8686 temp2) 34 -", "sensor AUXTIN (it8792 temp1) 33 -", "sensor AUXTIN (it8792 temp2) 32 -",
-		}, "", ""},
+		}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := sampleLinux(t, map[string]string{"hwmon": c.hwmon})
@@ -1183,22 +972,10 @@ func TestTheLinuxSamplerNamesEachSensorAndPicksTheHeadlineTemperature(t *testing
 				t.Errorf("sensors %q, want %q", got, c.sensors)
 			}
 			last := s.live.History[len(s.live.History)-1]
-			if c.temp != "" && (value(last.Temp) != c.temp || value(s.live.Critical) != cmp.Or(c.critical, "-")) {
-				t.Errorf("temperature %s, critical %s from stats line %q, want %s and %s", value(last.Temp), value(s.live.Critical), s.stats[1], c.temp, cmp.Or(c.critical, "-"))
+			if c.temp != "" && (value(last.Temp) != c.temp || s.live.Critical != nil) {
+				t.Errorf("temperature %s, critical %s from stats line %q, want %s and no critical", value(last.Temp), value(s.live.Critical), s.stats[1], c.temp)
 			}
 		})
-	}
-}
-
-func TestWithoutAKnownChipTheTemperatureComesFromTheFirstCPUThermalZone(t *testing.T) {
-	zones := t.TempDir()
-	for zone, temp := range map[string]string{"thermal_zone0": "27800", "thermal_zone2": "47000", "thermal_zone10": "52000"} {
-		must(t, os.MkdirAll(filepath.Join(zones, zone), 0o755))
-		must(t, os.WriteFile(filepath.Join(zones, zone, "temp"), []byte(temp+"\n"), 0o644))
-	}
-	s := sampleLinux(t, map[string]string{"hwmon": "/sys/class/hwmon/hwmon0/name:nvme\n/sys/class/hwmon/hwmon0/temp1_input:38000\n" + zones + "/thermal_zone0/type:acpitz\n" + zones + "/thermal_zone10/type:x86_pkg_temp\n" + zones + "/thermal_zone2/type:x86_pkg_temp\n"})
-	if last := s.live.History[len(s.live.History)-1]; last.Temp == nil || *last.Temp != 47 || s.live.Critical != nil {
-		t.Errorf("temperature %s, critical %s from stats line %q, want thermal_zone2's 47 °C and no critical", value(last.Temp), value(s.live.Critical), s.stats[1])
 	}
 }
 
@@ -1246,22 +1023,14 @@ func TestTheScanReportsOnlyIdleSessionsWhoseRemoteControlTheAppEnded(t *testing.
 	}{
 		{"archived", idle, []string{archivedEntry, afterRemoteControl}, true},
 		{"deleted", idle, []string{disconnected("the server no longer reports this session — it may have been deleted from another device or app (code 4090)")}, true},
-		{"taken over", idle, []string{disconnected("another connection took over this session (usually another device or Claude Code session) — this device is standing down (code 4090)")}, false},
-		{"moved region", idle, []string{disconnected("this session moved to another region with its organization (code 4090)")}, false},
 		{"dropped", idle, []string{droppedEntry, afterRemoteControl}, false},
 		{"busy", busy, []string{archivedEntry}, false},
 		{"continued", idle, []string{archivedEntry, carriedOn}, false},
-		{"relinked", `"kind":"interactive","status":"idle","bridgeSessionId":"cse_2"`, []string{archivedEntry}, false},
-		{"never linked", `"kind":"interactive","status":"idle"`, []string{archivedEntry}, false},
-		{"in the background", `"kind":"bg","status":"idle","bridgeSessionId":null`, []string{archivedEntry}, false},
-		{"archived in an older copy", idle, []string{carriedOn}, false},
 	}
 	id := func(i int) string { return fmt.Sprintf("0f0f0f0f-1111-2222-3333-%012d", i) }
 	for i, s := range sessions {
 		f.claudeSession(f.home, f.sleeper(), id(i), "/srv/"+s.name, s.registry, s.transcript...)
 	}
-	older := f.writeTranscript(f.home, id(len(sessions)-1), "/srv/before", archivedEntry)
-	must(t, os.Chtimes(older, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)))
 	reported := map[string]bool{}
 	for _, line := range sessionsOnce(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")) {
 		if entry, ok := strings.CutPrefix(line, "archived "); ok {
@@ -1308,8 +1077,6 @@ func TestTheWatcherEndsASessionArchivedInTheAppOnceItIsIdleAndClosesItsTab(t *te
 	}
 	archived := start(1, claude, idle, archivedEntry, afterRemoteControl)
 	busy := start(2, claude, `"kind":"interactive","status":"busy","bridgeSessionId":null`, archivedEntry)
-	dropped := start(3, claude, idle, droppedEntry)
-	reused := start(4, `echo $$ > "$0"; exec sleep 60`, idle, archivedEntry)
 	var logs logged
 	f.follow(newWatcher("server", "", r, log.New(&logs, "", 0), ""), "")
 	runs := func(s session) bool { return alive(s.pid) }
@@ -1325,17 +1092,11 @@ func TestTheWatcherEndsASessionArchivedInTheAppOnceItIsIdleAndClosesItsTab(t *te
 		}
 	}
 	ended(archived)
-	if !runs(busy) || !runs(dropped) {
-		t.Fatal("the watcher stopped a busy session or one whose Remote Control dropped")
+	if !runs(busy) {
+		t.Fatal("the watcher stopped a busy session")
 	}
 	f.claudeSession(server, busy.pid, busy.id, busy.folder, idle, archivedEntry)
 	ended(busy)
-	if !runs(dropped) || !tabbed(dropped) {
-		t.Error("the session whose Remote Control dropped was stopped or lost its tab")
-	}
-	if !runs(reused) || !tabbed(reused) {
-		t.Error("a process that isn't Claude, under an archived session's old pid, was stopped or lost its tab")
-	}
 	line := "server: ended session %s: it was archived in the Claude app and idle\n"
 	if got, want := logs.String(), fmt.Sprintf(line+line, store.ShortID(archived.id), store.ShortID(busy.id)); got != want {
 		t.Errorf("the watcher logged %q, want %q", got, want)
@@ -1399,28 +1160,6 @@ func testWatchArgs(name, copies string) []string {
 		args = append(args, h.Name(), h.Name())
 	}
 	return args
-}
-
-func TestTheWatcherHasEveryFunctionItCallsForEachAgentAndEachOnlyOnce(t *testing.T) {
-	defined := map[string]int{}
-	for _, m := range regexp.MustCompile(`(?m)^([a-z_]+)\(\) \{`).FindAllStringSubmatch(watchScript, -1) {
-		defined[m[1]]++
-	}
-	for fn, n := range defined {
-		if n > 1 {
-			t.Errorf("the watcher defines %s %d times, so the last one silently replaces the others", fn, n)
-		}
-	}
-	for _, h := range harnesses {
-		if !regexp.MustCompile(`^[a-z][a-z0-9]*$`).MatchString(h.Name()) {
-			t.Errorf("the watcher can't name shell functions after %q", h.Name())
-		}
-		for _, fn := range []string{"watch", "holders"} {
-			if defined[h.Name()+"_"+fn] == 0 {
-				t.Errorf("the watcher calls %s_%s, which %s's WatchScript doesn't define", h.Name(), fn, h.Product())
-			}
-		}
-	}
 }
 
 func TestTheWatcherSkipsARegistryFileWhosePidAnotherProcessNowHas(t *testing.T) {

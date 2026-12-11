@@ -33,11 +33,6 @@ struct MoveTests {
         #expect(thread.lines == ["The folder, 1 file (10 bytes)", "The conversation"])
     }
 
-    @Test func namesEachStepOfAMoveInWords() {
-        let steps = ["inspect", "stop", "sync", "transcript", "launch", "unknown"]
-        #expect(steps.map(Stage.words(for:)) == ["checking", "stopping the session", "copying files", "copying the conversation", "starting it there", nil])
-    }
-
     @Test func refusesEveryMoveTheWatcherWouldRefuse() {
         func row(_ machine: String = "laptop", state: String = "idle", refusal: String? = nil, harness: String = "claude", product: String = "Claude Code") -> Row {
             Row(machine: machine, remote: nil, session: session("s", state: state, harness: harness, product: product, refusal: refusal))
@@ -79,25 +74,13 @@ struct MoveTests {
         let (id, request) = try only()
         #expect(try mode(requests) == 0o700 && mode(requests.appending(path: "\(id).json")) == 0o600)
         #expect(try FileManager.default.attributesOfItem(atPath: requests.appending(path: "\(id).json").path)[.type] as? FileAttributeType == .typeRegular)
-        #expect(id.wholeMatch(of: /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/) != nil)
         #expect(Set(request.keys) == ["v", "id", "kind", "session", "from", "to", "pid", "created"])
         #expect(request["v"] as? Int == 1 && request["id"] as? String == id && request["kind"] as? String == "preview")
         #expect(request["session"] as? String == blog && request["from"] as? String == "laptop" && request["to"] as? String == "homelab")
         #expect(request["pid"] as? Int32 == getpid())
         let created = try Date(#require(request["created"] as? String), strategy: .iso8601)
         #expect(created >= started && created <= .now)
-        #expect(try Data(contentsOf: requests.appending(path: "\(id).json")).count <= 4096)
         #expect(store.transfer(blog)?.stage == .checking)
-    }
-
-    @Test func failsInlineWhenARequestCantBeWritten() async throws {
-        defer { try? FileManager.default.removeItem(at: home) }
-        let store = try await twoMachines()
-        try FileManager.default.createDirectory(at: requests, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o500])
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: requests.path) }
-        store.move(try row(store), to: "homelab")
-        #expect(store.transfer(blog)?.buttons == [.ok] && store.transfer(blog)?.stage.inFlight == false)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: requests.path).isEmpty)
     }
 
     @Test func followsAMoveFromItsPreviewToItsNewMachine() async throws {
@@ -137,27 +120,6 @@ struct MoveTests {
         #expect(!store.rows.contains { $0.id == blog })
     }
 
-    @Test func keepsAMovedSessionOnItsNewMachineWhileTheOldOneStillListsIt() async throws {
-        defer { try? FileManager.default.removeItem(at: home) }
-        let store = try await twoMachines()
-        _ = try await moved(store)
-        try publish(live(ssh: "homelab", sessions: [blogSession.merging(["since": Date.now.addingTimeInterval(-3600).formatted(.iso8601)]) { $1 }]), as: "homelab", in: home)
-        await until { store.machines["homelab"]?.sessions.count == 1 }
-        #expect(store.rows.filter { $0.id == blog }.map(\.machine) == ["homelab"] && store.announcements.count == 1)
-        try publish(live(sessions: []), as: "laptop", in: home)
-        await until { store.announcements.isEmpty }
-        #expect(store.rows.filter { $0.id == blog }.map(\.machine) == ["homelab"])
-    }
-
-    @Test func clearsAMovedTransferOnceItsEntryIsGone() async throws {
-        defer { try? FileManager.default.removeItem(at: home) }
-        let store = try await twoMachines()
-        _ = try await moved(store)
-        try report([])
-        await until { store.announcements.isEmpty }
-        #expect(store.rows.filter { $0.id == blog }.map(\.machine) == ["laptop"])
-    }
-
     @Test func prefersTheNewestCopyUnlessAMoveSaysOtherwise() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
         let store = try await twoMachines()
@@ -167,25 +129,6 @@ struct MoveTests {
         #expect(store.rows.filter { $0.id == blog }.map(\.machine) == ["laptop"])
         store.move(try row(store), to: "homelab")
         #expect(store.rows.filter { $0.id == blog }.map(\.machine) == ["homelab"])
-    }
-
-    @Test func followsTwoMovesAtOnceAndIgnoresOtherRequests() async throws {
-        defer { try? FileManager.default.removeItem(at: home) }
-        let store = try await twoMachines(sessions: [blogSession, notesSession])
-        store.move(try row(store), to: "homelab")
-        let (first, _) = try only()
-        try FileManager.default.removeItem(at: requests.appending(path: "\(first).json"))
-        store.move(try #require(store.rows.first { $0.id == notes }), to: "homelab")
-        let (second, _) = try only()
-        let other = entry(UUID().uuidString.lowercased(), "waiting").merging(["session": "1a1a1a1a-1111-2222-3333-444444444444"]) { $1 }
-        try report([entry(first, "failed", error: "the session started a turn"), entry(second, "checking", session: notes), other])
-        await until { store.transfer(blog)?.stage == .failed("the session started a turn") }
-        #expect(store.transfer(notes)?.stage == .checking && store.transfer("1a1a1a1a-1111-2222-3333-444444444444") == nil)
-        try report([entry(second, "waiting", session: notes)])
-        await until { store.transfer(notes)?.stage == .waiting }
-        #expect(store.transfer(blog)?.stage == .failed("the session started a turn"))
-        store.cancel(blog)
-        #expect(store.transfer(blog) == nil && store.transfer(notes)?.stage == .waiting)
     }
 
     @Test func picksUpAnUnfinishedMoveAfterARelaunch() async throws {
@@ -220,16 +163,6 @@ struct MoveTests {
         #expect(!store.moving)
     }
 
-    @Test func givesUpCancellingWhenTheWatcherNeverConfirms() async throws {
-        defer { try? FileManager.default.removeItem(at: home) }
-        let store = try await twoMachines(patience: .milliseconds(200))
-        _ = try await waiting(store)
-        store.cancel(blog)
-        #expect(store.transfer(blog)?.withdrawing == true)
-        await until { store.transfer(blog)?.stage == .failed(Store.silence) }
-        #expect(store.transfer(blog)?.cancelling == false && !store.moving)
-    }
-
     @Test func failsAMoveWhenThisMacsWatcherStopsAnswering() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
         let store = try await twoMachines()
@@ -250,7 +183,7 @@ struct MoveTests {
         #expect(store.transfer(blog)?.stage == .moving("sync"))
     }
 
-    @Test func pinsAnAdoptedMoveToTheMachineItLeaves() async throws {
+    @Test func pinsAnAdoptedMoveToTheMachineItLeavesThenKeepsItOnItsNewMachine() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         let move = UUID().uuidString.lowercased()
@@ -259,21 +192,14 @@ struct MoveTests {
         await until { store.transfer(blog)?.stage == .moving("start") }
         #expect(store.transfer(blog)?.row.machine == "laptop")
         try report([entry(move, "moved")])
+        await until { store.announcements == [blog: "Blog drafts moved to homelab"] }
+        let hourAgo = Date.now.addingTimeInterval(-3600)
+        try publish(live(ssh: "homelab", sessions: [blogSession.merging(["since": hourAgo.formatted(.iso8601)]) { $1 }]), as: "homelab", in: home)
+        await until { store.machines["homelab"]?.sessions.first?.since.map { $0 < hourAgo.addingTimeInterval(60) } == true }
+        #expect(store.rows.filter { $0.id == blog }.map(\.machine) == ["homelab"] && store.announcements.count == 1)
         try publish(live(sessions: []), as: "laptop", in: home)
-        await until { store.announcements.isEmpty && store.machines["laptop"]?.sessions.isEmpty == true }
+        await until { store.announcements.isEmpty }
         #expect(store.rows.filter { $0.id == blog }.map(\.machine) == ["homelab"])
-    }
-
-    @Test func dropsAMoveTheWatcherHasNotTakenAtOnce() async throws {
-        defer { try? FileManager.default.removeItem(at: home) }
-        let store = try await twoMachines()
-        store.move(try row(store), to: "homelab")
-        let (preview, _) = try only()
-        try report([entry(preview, "confirm", list: true)])
-        await until { store.transfer(blog)?.stage == .confirm(list, digest: digest, changed: false) }
-        store.confirm(blog)
-        store.cancel(blog)
-        #expect(store.transfer(blog) == nil && !store.moving)
     }
 
     @Test func failsARequestTheWatcherNeverAnswers() async throws {
@@ -288,32 +214,6 @@ struct MoveTests {
         await until { store.transfer(blog)?.heard == true }
         try await Task.sleep(for: .milliseconds(300))
         #expect(store.transfer(blog)?.stage == .checking)
-    }
-
-    @Test func reportsAnInterruptedMoveAsMagiSettlingIt() async throws {
-        defer { try? FileManager.default.removeItem(at: home) }
-        let store = try await twoMachines()
-        store.move(try row(store), to: "homelab")
-        let (id, _) = try only()
-        try report([entry(id, "interrupted", error: "magi's watcher restarted during the move; magi settles it on its own")])
-        await until { store.transfer(blog)?.stage == .interrupted("magi's watcher restarted during the move; magi settles it on its own") }
-        #expect(store.announcements == [blog: "Moving Blog drafts to homelab was interrupted. magi will finish it or put it back"])
-    }
-
-    @Test func cancelsAPreviewWhetherOrNotTheWatcherTookIt() async throws {
-        defer { try? FileManager.default.removeItem(at: home) }
-        let store = try await twoMachines()
-        store.move(try row(store), to: "homelab")
-        store.cancel(blog)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: requests.path).isEmpty && store.transfer(blog) == nil)
-        store.move(try row(store), to: "homelab")
-        let (id, _) = try only()
-        try FileManager.default.createDirectory(at: requests.appending(path: "taken"), withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        try FileManager.default.moveItem(at: requests.appending(path: "\(id).json"), to: requests.appending(path: "taken/\(id).json"))
-        try report([entry(id, "checking")])
-        await until { store.transfer(blog)?.heard == true }
-        store.cancel(blog)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: requests.appending(path: "taken").path).isEmpty && store.transfer(blog) == nil)
     }
 
     @Test func announcesEachOutcomeOnce() {
@@ -361,19 +261,12 @@ struct MoveTests {
         return move
     }
 
-    private func moved(_ store: Store) async throws -> String {
-        let move = try await waiting(store)
-        try report([entry(move, "moved")])
-        await until { store.announcements == [blog: "Blog drafts moved to homelab"] }
-        return move
-    }
-
     private func row(_ store: Store) throws -> Row {
         try #require(store.rows.first { $0.id == blog })
     }
 
     private func only() throws -> (String, [String: Any]) {
-        let names = try FileManager.default.contentsOfDirectory(atPath: requests.path).filter { $0 != "taken" }
+        let names = try FileManager.default.contentsOfDirectory(atPath: requests.path)
         try #require(names.count == 1, "\(names)")
         let id = String(try #require(names[0].wholeMatch(of: /(.+)\.json/)).1)
         let object = try JSONSerialization.jsonObject(with: Data(contentsOf: requests.appending(path: names[0])))

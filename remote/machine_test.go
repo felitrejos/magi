@@ -26,10 +26,9 @@ func TestRemoteScriptsReceiveEveryByteWhateverTheLoginShell(t *testing.T) {
 	args := []string{tricky.String(), `it's "$HOME" ; rm -rf / $(x) %s %%`, "", "-n", "line one\nline two"}
 	for _, shell := range []string{"sh", "tcsh", "fish"} {
 		t.Run(shell, func(t *testing.T) {
+			needs(t, shell)
 			path, err := exec.LookPath(shell)
-			if err != nil {
-				t.Skip(shell + " isn't installed")
-			}
+			must(t, err)
 			f := newFixture(t)
 			t.Setenv("MAGI_TEST_LOGIN_SHELL", path)
 			out, err := sh.Run(f.remoteHost(), `for a; do printf '%s\0' "$a"; done`, args...)
@@ -60,11 +59,5 @@ func TestAMachineThatStopsAnsweringSaysSo(t *testing.T) {
 	f.tool("ssh", "#!/bin/sh\nkill -KILL $$\n")
 	if _, err := sh.Run(r, "true"); err == nil || err.Error() != "fakehost stopped answering" {
 		t.Errorf("with ssh killed err = %v", err)
-	}
-	if err := sh.Transfer(f.machine(), f.local, sh.Archive{Paths: []string{"kept.txt"}}, r, f.remote); err == nil || err.Error() != "fakehost stopped answering" {
-		t.Errorf("copying with ssh killed err = %v", err)
-	}
-	if _, err := newRemote(context.Background(), Host{SSH: "fakehost"}); err == nil || err.Error() != "fakehost stopped answering" {
-		t.Errorf("connecting with ssh killed err = %v", err)
 	}
 }

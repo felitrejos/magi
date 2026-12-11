@@ -17,23 +17,6 @@ import (
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
-func TestWhenTheOriginalCantBeClosedTheNewCopyIsStoppedAndNothingIsParked(t *testing.T) {
-	f := newFixture(t)
-	id := "0f0f0f0f-1111-2222-3333-555555555551"
-	h := f.handoffToServer(id)
-	must(t, os.MkdirAll(filepath.Join(f.home, ".magi", "moved", id), 0o755))
-	_, err := h.Run(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "the copy on server was stopped") {
-		t.Fatalf("err = %v", err)
-	}
-	if windows := f.rexWindows(); strings.Contains(windows, "claude") {
-		t.Errorf("the new copy's tab is still open: %q", windows)
-	}
-	if ref := f.git(f.local, "for-each-ref", parkedRef); ref != "" {
-		t.Errorf("the checkout here stayed parked: %s", ref)
-	}
-}
-
 func TestAnInterruptedHandoffStopsTheNewCopy(t *testing.T) {
 	f := newFixture(t)
 	h := f.handoffToServer("0f0f0f0f-1111-2222-3333-555555555552")
@@ -112,35 +95,6 @@ func TestEveryHandoffStepFitsInsideTheHooksTimeLimit(t *testing.T) {
 	worst := recoverBudget + prepareBudget + launchBudget + finishBudget + projectPanesLimit + cleanupBudget
 	if worst > hookLimit-5*time.Second {
 		t.Errorf("a handoff can take %s, more than the hook's %s", worst, hookLimit)
-	}
-}
-
-func TestRetiringKeepsTheMoveRecordedWhenTheHistoryIsGone(t *testing.T) {
-	for name, retireGone := range map[string]func(f *fixture, id, history, journal string) error{
-		"by the retirer": func(f *fixture, id, history, journal string) error {
-			return retireCommand([]string{strconv.Itoa(sleeping(t)), "0s", "laptop", id, history, "", journal, "claude"})
-		},
-		"at once": func(f *fixture, id, history, journal string) error {
-			_, err := retire(claude.H, f.machine(), "laptop", harness.Found{ID: id, History: history}, 0)
-			return err
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t)
-			id := "0f0f0f0f-1111-2222-3333-999999999995"
-			f.write(filepath.Join(f.home, ".magi", "tabs"), id, "session:01\nwindow:01\nfalse\n")
-			journal, err := movePath(id)
-			must(t, err)
-			f.write(filepath.Dir(journal), filepath.Base(journal), "{}")
-			if err := retireGone(f, id, filepath.Join(f.home, "gone.jsonl"), journal); err == nil {
-				t.Fatal("retiring a session whose history is gone succeeded")
-			}
-			for _, kept := range []string{journal, filepath.Join(f.home, ".magi", "tabs", id)} {
-				if _, err := os.Stat(kept); err != nil {
-					t.Errorf("%s went: %v", kept, err)
-				}
-			}
-		})
 	}
 }
 

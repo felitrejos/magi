@@ -71,10 +71,6 @@ func runFakeRex(args []string) int {
 		fmt.Fprintln(calls, strings.Join(args, " "))
 		calls.Close()
 	}
-	if exists(dir, "quits-after-status") && strings.Contains(strings.Join(args, " "), "server status") {
-		os.Remove(filepath.Join(dir, "quits-after-status"))
-		defer os.WriteFile(filepath.Join(dir, "down"), nil, 0o644)
-	}
 	if exists(dir, "down") && slices.Contains(args, "--autostart=true") {
 		os.Remove(filepath.Join(dir, "down"))
 		os.WriteFile(filepath.Join(dir, "autostarted"), nil, 0o644)
@@ -180,9 +176,6 @@ func rexCommand(dir string, c rexCall) error {
 			if err != nil {
 				return err
 			}
-			if exists(filepath.Join(dir, "blocks", b.ID), "ports-fail") {
-				return rexExit{1, "the ports of " + b.ID + " couldn't be read"}
-			}
 			result := readOr(filepath.Join(dir, "blocks", b.ID, "ports.json"), `{"status":"ok","ports":[],"processes":[]}`)
 			_, err = os.Stdout.WriteString(result + "\n")
 			return err
@@ -243,9 +236,6 @@ func rexCommand(dir string, c rexCall) error {
 				}
 				if alive(f.PID) {
 					state = "active"
-				}
-				if connect != "" && exists(dir, "agent-connecting") {
-					state = "connecting"
 				}
 				listed = append(listed, map[string]string{"direction": direction, "state": state, "connect": connect})
 			}

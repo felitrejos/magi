@@ -281,13 +281,17 @@ func inRexPane(t *testing.T, block string) int {
 	return startProcess(t, cmd).pid
 }
 
-func needsSQLite(t *testing.T) {
+func needs(t testing.TB, tools ...string) {
 	t.Helper()
-	if _, err := exec.LookPath("sqlite3"); err != nil {
-		if _, err := exec.LookPath("python3"); err != nil {
-			t.Skip("this machine has neither sqlite3 nor python3 to read agy's state with")
+	for _, tool := range tools {
+		if _, err := exec.LookPath(tool); err == nil {
+			return
 		}
 	}
+	if os.Getenv("CI") != "" {
+		t.Fatalf("CI must have %s installed", strings.Join(tools, " or "))
+	}
+	t.Skip(strings.Join(tools, " or ") + " isn't installed")
 }
 
 func (f *fixture) agyConversation(folder, id, cwd, block, status string, step int) {
@@ -379,13 +383,6 @@ func (f *fixture) codexThread(home, id, cwd string, held bool) string {
 	return filepath.Join(dir, "rollout-2026-12-06T23-41-43-"+id+".jsonl")
 }
 
-func (f *fixture) codexSubagent(home, id, cwd string) string {
-	f.t.Helper()
-	rollout := f.codexThread(home, id, cwd, false)
-	f.write(filepath.Dir(rollout), filepath.Base(rollout), strings.Replace(f.read(filepath.Dir(rollout), filepath.Base(rollout)), `"thread_source":"user"`, `"thread_source":"subagent"`, 1))
-	return rollout
-}
-
 func (f *fixture) codexDaemon(home, id string) {
 	f.t.Helper()
 	daemon := exec.Command(f.fakeCodex(), "app-server", "--managed-daemon", id)
@@ -419,24 +416,7 @@ func (f *fixture) codexInItsOwnProcess(home, id, block string, underShell bool, 
 	return proc
 }
 
-const (
-	codexTurnComplete = `{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}` + "\n"
-	codexTurnAborted  = `{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t1","reason":"interrupted"}}` + "\n"
-	codexNextTurn     = `{"timestamp":"2026-12-06T22:42:30.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}` + "\n"
-)
-
-func (f *fixture) codexQuits(home, id string) {
-	f.t.Helper()
-	daemons := filepath.Join(home, ".codex", "fake-daemons")
-	pid, err := strconv.Atoi(f.read(daemons, id))
-	if err != nil {
-		f.t.Fatalf("no daemon holds thread %s: %v", id, err)
-	}
-	syscall.Kill(pid, syscall.SIGTERM)
-	if !eventually(10*time.Second, func() bool { return f.read(daemons, id) == "<missing>" }) {
-		f.t.Fatalf("Codex's daemon didn't let go of thread %s", id)
-	}
-}
+const codexTurnComplete = `{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}` + "\n"
 
 func (f *fixture) codexTurnEnded(rollout string) {
 	f.codexAppends(rollout, codexTurnComplete)

@@ -94,9 +94,6 @@ func (c fakeCodex) lockPath(id string) string {
 }
 
 func (c fakeCodex) daemonVersion() error {
-	if exists(c.dir, "fake-daemon-fails") {
-		return errors.New("Error: timed out probing app-server control socket")
-	}
 	version, err := os.ReadFile(filepath.Join(c.dir, "fake-daemon-version"))
 	if err != nil {
 		daemons, _ := os.ReadDir(filepath.Join(c.dir, "fake-daemons"))
@@ -105,12 +102,8 @@ func (c fakeCodex) daemonVersion() error {
 		}
 		version = []byte(os.Getenv("MAGI_FAKE_CODEX_VERSION"))
 	}
-	managed, err := os.ReadFile(filepath.Join(c.dir, "fake-managed-version"))
-	if err != nil {
-		managed = version
-	}
 	fmt.Fprintln(os.Stderr, "WARNING: failed to clean up stale arg0 temp dirs")
-	return json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "running", "appServerVersion": string(version) + "-alpha.2", "managedCodexVersion": string(managed)})
+	return json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "running", "appServerVersion": string(version) + "-alpha.2", "managedCodexVersion": string(version)})
 }
 
 func (c fakeCodex) daemonPath(id string) string {
@@ -173,14 +166,6 @@ func (c fakeCodex) inItsOwnProcess(id string) error {
 		return err
 	}
 	defer mcp.Process.Kill()
-	if exists(c.dir, "editor") {
-		editor := exec.Command("sleep", "600")
-		editor.Stdin = os.Stdin
-		if err := editor.Start(); err != nil {
-			return err
-		}
-		defer editor.Process.Kill()
-	}
 	if err := os.WriteFile(filepath.Join(c.dir, "fake-tuis", id), nil, 0o644); err != nil {
 		return err
 	}
@@ -189,62 +174,14 @@ func (c fakeCodex) inItsOwnProcess(id string) error {
 	for pressed, quit := 0, false; !quit; time.Sleep(20 * time.Millisecond) {
 		data, _ := os.ReadFile(keys)
 		for n := strings.Count(string(data), "ctrl+c\n"); pressed < n && !quit; pressed++ {
-			first := pressed == 0
-			if first && exists(c.dir, "turn-on-quit") {
-				if err := c.appendToRollout(id, fakeStarted+fakeAborted); err != nil {
-					return err
-				}
-				quit = true
-				continue
-			}
-			if first && exists(c.dir, "turn-on-press") {
-				if err := c.appendToRollout(id, fakeStarted); err != nil {
-					return err
-				}
-			}
-			rollout, err := os.ReadFile(c.rollout("sessions", id))
-			if err != nil {
-				return err
-			}
-			switch {
-			case exists(c.dir, "ignores-ctrl-c"):
-			case midTurn(rollout):
-				if err := c.appendToRollout(id, fakeAborted); err != nil {
-					return err
-				}
-			case draft:
+			if draft {
 				draft = false
-			default:
+			} else {
 				quit = true
-			}
-			if first && exists(c.dir, "turn-after-press") {
-				if err := c.appendToRollout(id, fakeStarted); err != nil {
-					return err
-				}
-			}
-			if other, err := os.ReadFile(filepath.Join(c.dir, "opens-after-press")); first && err == nil {
-				lock, err := c.hold(strings.TrimSpace(string(other)))
-				if err != nil {
-					return err
-				}
-				defer lock.Close()
-			}
-			if first && exists(c.dir, "front-after-press") {
-				if err := os.WriteFile(filepath.Join(rex, "foreground", block), []byte("1"), 0o644); err != nil {
-					return err
-				}
 			}
 		}
 	}
-	if !exists(c.dir, "slow-exit") {
-		return lock.Close()
-	}
-	time.Sleep(300 * time.Millisecond)
-	if err := lock.Close(); err != nil {
-		return err
-	}
-	time.Sleep(500 * time.Millisecond)
-	return nil
+	return lock.Close()
 }
 
 func (c fakeCodex) untilGone(signals <-chan os.Signal) {
@@ -263,16 +200,6 @@ func (c fakeCodex) untilGone(signals <-chan os.Signal) {
 func midTurn(rollout []byte) bool {
 	events := fakeTurnEvent.FindAllSubmatch(rollout, -1)
 	return len(events) > 0 && string(events[len(events)-1][1]) == "task_started"
-}
-
-func (c fakeCodex) appendToRollout(id, lines string) error {
-	f, err := os.OpenFile(c.rollout("sessions", id), os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_, err = f.WriteString(lines)
-	return err
 }
 
 func (c fakeCodex) daemon(args []string) error {
@@ -342,9 +269,6 @@ func (c fakeCodex) archive(id string, own bool) error {
 	if path == "" {
 		return fmt.Errorf("no thread %s", id)
 	}
-	if exists(c.dir, "archive-refused") {
-		return errors.New("failed to archive session")
-	}
 	if c.held(id) {
 		if err := c.unload(id, path, own); err != nil {
 			return err
@@ -396,10 +320,6 @@ func (c fakeCodex) unload(id, path string, own bool) error {
 var rolloutDay = regexp.MustCompile(`^rollout-(\d+)-(\d+)-(\d+)T`)
 
 func (c fakeCodex) unarchive(id string) error {
-	if exists(c.dir, "unarchive-fails") {
-		os.Remove(filepath.Join(c.dir, "unarchive-fails"))
-		return errors.New("failed to unarchive session")
-	}
 	path := c.rollout("archived_sessions", id)
 	if path == "" {
 		return fmt.Errorf("no archived thread %s", id)
@@ -475,9 +395,6 @@ func (c fakeCodex) answer(req fakeRequest, line []byte) (any, error) {
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			return nil, err
 		}
-		if exists(c.dir, "thread-read-fails") {
-			return nil, errors.New("failed to read thread: the state database is locked")
-		}
 		path := cmp.Or(c.rollout("sessions", params.ThreadID), c.rollout("archived_sessions", params.ThreadID))
 		if path == "" {
 			return nil, fmt.Errorf("thread not loaded: %s", params.ThreadID)
@@ -493,9 +410,6 @@ func (c fakeCodex) answer(req fakeRequest, line []byte) (any, error) {
 		}
 		if strings.TrimSpace(params.Name) == "" {
 			return nil, errors.New("thread name must not be empty")
-		}
-		if exists(c.dir, "thread-name-fails") {
-			return nil, errors.New("failed to update thread metadata: the state database is locked")
 		}
 		if c.rollout("sessions", params.ThreadID) == "" {
 			return nil, fmt.Errorf("thread not found: %s", params.ThreadID)
@@ -621,8 +535,6 @@ func (c fakeCodex) plugin(args []string) error {
 			}
 		}
 		return nil
-	case "marketplace remove magi":
-		return os.Remove(marketplace)
 	case "add magi@magi":
 		for _, dir := range installed {
 			if err := os.RemoveAll(dir); err != nil {
@@ -634,8 +546,6 @@ func (c fakeCodex) plugin(args []string) error {
 			return err
 		}
 		return os.WriteFile(filepath.Join(bin, "magi"), []byte("#!/bin/sh\necho magi ${MAGI_VERSION:-9.9.9}\n"), 0o755)
-	case "remove magi@magi":
-		return os.RemoveAll(cache)
 	}
 	return fmt.Errorf("the fake codex doesn't run plugin %s", command)
 }

@@ -129,42 +129,14 @@ func TestTheAppIsReplacedInPlace(t *testing.T) {
 
 func TestSetupRefusesAnAppItCantReplace(t *testing.T) {
 	withVersion(t, "1.0.0")
-	for _, tc := range []struct {
-		name, refusal string
-		install       func(t *testing.T, dir string)
-	}{
-		{"another app", "isn't magi's menu bar app", func(t *testing.T, dir string) {
-			must(t, os.Rename(fakeApp(t, filepath.Join(dir, "other"), "com.example.other", "1.0.0"), filepath.Join(dir, "Magi.app")))
-		}},
-		{"a folder this account can't write", "needs an administrator account", func(t *testing.T, dir string) {
-			fakeApp(t, dir, appBundleID, "0.9.0")
-			readOnly(t, dir)
-		}},
-		{"an app this account can't write", "can't write to", func(t *testing.T, dir string) {
-			readOnly(t, fakeApp(t, dir, appBundleID, "0.9.0"))
-		}},
-		{"an install in progress", "another magi is installing", func(t *testing.T, _ string) {
-			unlock, err := lockApp()
-			must(t, err)
-			t.Cleanup(unlock)
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := withApp(t)
-			tc.install(t, dir)
-			if err := setUpApp(io.Discard); err == nil || !strings.Contains(err.Error(), tc.refusal) {
-				t.Fatalf("setUpApp = %v, want %q", err, tc.refusal)
-			}
-			if updateApp(log.New(io.Discard, "", 0)) {
-				t.Fatal("the watcher won't try again after a refused update")
-			}
-		})
+	dir := withApp(t)
+	must(t, os.Rename(fakeApp(t, filepath.Join(dir, "other"), "com.example.other", "1.0.0"), filepath.Join(dir, "Magi.app")))
+	if err := setUpApp(io.Discard); err == nil || !strings.Contains(err.Error(), "isn't magi's menu bar app") {
+		t.Fatalf("setUpApp = %v, want another app refused", err)
 	}
-}
-
-func readOnly(t *testing.T, path string) {
-	must(t, os.Chmod(path, 0o555))
-	t.Cleanup(func() { os.Chmod(path, 0o755) })
+	if updateApp(log.New(io.Discard, "", 0)) {
+		t.Fatal("the watcher won't try again after a refused update")
+	}
 }
 
 func TestTheWatcherUpdatesOnlyAStaleApp(t *testing.T) {

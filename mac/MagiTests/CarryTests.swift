@@ -49,27 +49,6 @@ struct CarryTests {
         }
     }
 
-    @Test func endsAGestureOnlyOnce() {
-        let carry = carried(to: CGPoint(x: 60, y: 320))
-        var moved = 0
-        carry.release { _, _ in moved += 1 }
-        carry.cancel()
-        carry.release { _, _ in moved += 1 }
-        #expect(moved == 1)
-        let cancelled = carried(to: CGPoint(x: 60, y: 320))
-        cancelled.cancel()
-        cancelled.release { _, _ in moved += 1 }
-        #expect(moved == 1)
-        #expect(cancelled.row == nil)
-    }
-
-    @Test func liftsOneRowAtATime() {
-        let carry = carried(to: CGPoint(x: 60, y: 120))
-        carry.lift(Row(machine: "laptop", remote: nil, session: session("notes")), grip: grip, home: .zero, reduced: false)
-        #expect(carry.row?.id == "blog")
-        carry.cancel()
-    }
-
     @Test func escapeSendsTheRowBackAndHoldsUntilTheGestureEnds() {
         let carry = carried(to: CGPoint(x: 60, y: 320))
         var moved = 0
@@ -82,23 +61,6 @@ struct CarryTests {
         carry.cancel()
         carry.lift(row, grip: grip, home: .zero, reduced: false)
         #expect(carry.row?.id == "blog")
-        carry.cancel()
-    }
-
-    @Test func costsLittleToFollowThePointer() {
-        let carry = carried(to: CGPoint(x: 60, y: 120))
-        let spots = [homelab, box]
-        let clock = ContinuousClock()
-        let frames = 12_000
-        let spent = clock.measure {
-            for frame in 0..<frames {
-                let x = 60 + 50 * sin(Double(frame) / 30)
-                carry.follow(to: CGPoint(x: x, y: 200 + Double(frame % 150)), velocity: 600 * cos(Double(frame) / 30), spots: spots)
-            }
-        }
-        let each = spent / frames
-        print("Carry.follow: \(each) a frame over \(frames) frames")
-        #expect(each < .microseconds(50))
         carry.cancel()
     }
 

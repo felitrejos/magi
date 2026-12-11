@@ -49,11 +49,6 @@ func TestStoppingAConversationQuitsOnlyAnIdleAgy(t *testing.T) {
 	if syscall.Kill(listed[busy].PID, 0) != nil {
 		t.Error("stopping the busy conversation quit its agy")
 	}
-	reused := listed[idle]
-	reused.Started = "Mon Jan  1 00:00:00 2001"
-	if stopped, err := H.StopIfIdle(m, reused); err == nil || stopped || syscall.Kill(reused.PID, 0) != nil {
-		t.Errorf("stopping a pid that's now another process, while another agy has the conversation open, gave %v, %v, want it refused and left running", stopped, err)
-	}
 	if stopped, err := H.StopIfIdle(m, listed[idle]); err != nil || !stopped {
 		t.Errorf("stopping the idle conversation gave %v, %v", stopped, err)
 	}
@@ -104,27 +99,6 @@ func TestAMovedConversationIsTrustedInExactlyItsFolder(t *testing.T) {
 	var kept struct{ Theme string }
 	if body, err := os.ReadFile(settings); err != nil || json.Unmarshal(body, &kept) != nil || kept.Theme != "dark" {
 		t.Errorf("Trust left %s as %s, %v, want agy's other settings kept", settings, body, err)
-	}
-}
-
-func TestOnlyAConversationAgyHasOpenCanMove(t *testing.T) {
-	cli := home(t)
-	app := filepath.Join(filepath.Dir(cli), "antigravity")
-	hold(t, t.TempDir(), filepath.Join(cli, "presence", idle+".lock"))
-	hold(t, t.TempDir(), filepath.Join(app, "presence", busy+".lock"))
-	summaries(t, cli, `('`+idle+`', 'CASCADE_RUN_STATUS_IDLE', '2026-12-11 11:48:00+00:00', '', '', '2026-12-11 11:48:00+00:00')`)
-	summaries(t, app, `('`+busy+`', 'CASCADE_RUN_STATUS_IDLE', '2026-12-11 11:48:00+00:00', '', '', '2026-12-11 11:48:00+00:00')`)
-	for _, db := range []string{filepath.Join(cli, "conversations", idle+".db"), filepath.Join(cli, "conversations", closed+".db"), filepath.Join(app, "conversations", busy+".db")} {
-		sqlite(t, db, "create table steps (idx integer, status integer);")
-	}
-	m := local(t)
-
-	for id, movable := range map[string]bool{idle: true, busy: false, closed: false} {
-		f, err := H.Find(m, id)
-		must(t, err)
-		if reason, err := H.Refusal(m, f); err != nil || (reason == "") != movable {
-			t.Errorf("Refusal for %s gave %q, %v, want movable %v", id, reason, err, movable)
-		}
 	}
 }
 

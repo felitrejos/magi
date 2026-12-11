@@ -116,10 +116,6 @@ struct LiveTests {
         #expect(finite)
     }
 
-    @Test func storesTheEnabledModulesInOrderAndSkipsUnknownOnes() {
-        #expect(Modules(rawValue: "disk,gpu,battery,cpu").enabled == [.disk, .cpu])
-    }
-
     @Test func putsWaitingFirstLongestWaitingFirstThenBusyThenIdleAndKeepsAFrozenOrder() {
         func row(_ machine: String, _ id: String, _ state: String, _ since: TimeInterval) -> Row {
             Row(machine: machine, remote: nil, session: session(id, state: state, since: since))

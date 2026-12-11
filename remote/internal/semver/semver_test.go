@@ -2,7 +2,7 @@ package semver
 
 import "testing"
 
-func TestAVersionIsReadFromTheStartOfTheText(t *testing.T) {
+func TestAVersionIsReadFromTheStartOfTheTextAndOnlyAnOlderReleaseIsOlder(t *testing.T) {
 	for text, want := range map[string]Version{"2.1.300 (Claude Code)": {2, 1, 300}, "0.174.0": {0, 174, 0}} {
 		if got, ok := Parse(text); !ok || got != want {
 			t.Errorf("Parse(%q) = %v, %v, want %v", text, got, ok, want)
@@ -13,9 +13,6 @@ func TestAVersionIsReadFromTheStartOfTheText(t *testing.T) {
 			t.Errorf("Parse(%q) = %v, want no version", text, got)
 		}
 	}
-}
-
-func TestOnlyAnOlderReleaseIsOlder(t *testing.T) {
 	for _, c := range []struct {
 		installed, current string
 		want               bool

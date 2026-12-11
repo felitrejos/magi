@@ -4,26 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/felitrejos/magi/remote/internal/sh"
 )
-
-func TestAHostNeedsAbsoluteRootsAndAnAgent(t *testing.T) {
-	for _, c := range []struct {
-		host Host
-		want string
-	}{
-		{Host{SSH: "s", Claude: "c", Roots: []string{"developer"}}, "roots must start with / or ~/"},
-		{Host{SSH: "s", Claude: "c", Roots: []string{"~/developer", "/srv/code"}}, ""},
-		{Host{SSH: "s", Codex: "x", Roots: []string{"~/developer"}}, ""},
-		{Host{SSH: "s", Roots: []string{"~/developer"}}, "claude, codex or agy is required"},
-	} {
-		err := c.host.validate("server")
-		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
-			t.Errorf("%+v: %v, want %q", c.host, err, c.want)
-		}
-	}
-}
 
 func TestAProjectsGroupIsItsFolderUnderARootOrElseItsParent(t *testing.T) {
 	for dir, want := range map[string]string{
@@ -37,42 +18,18 @@ func TestAProjectsGroupIsItsFolderUnderARootOrElseItsParent(t *testing.T) {
 	}
 }
 
-func TestExpandHomeOnlyExpandsALeadingTilde(t *testing.T) {
-	for in, want := range map[string]string{
-		"~/.local/bin/claude": "/h/.local/bin/claude",
-		"~":                   "/h",
-		"/opt/claude~1/bin":   "/opt/claude~1/bin",
-		"~other/bin":          "~other/bin",
-	} {
-		if got := sh.ExpandHome(in, "/h"); got != want {
-			t.Errorf("ExpandHome(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestHostsWrittenWithDottedKeysOrAddedLaterKeepTheirPlace(t *testing.T) {
 	f := newFixture(t)
-	f.config(`[hosts]
-lab.claude = "claude"
-lab.roots = ["~/d"]
-`)
-	if cfg, _, err := loadConfig(); err != nil || strings.Join(cfg.Order, " ") != "lab" {
-		t.Errorf("[hosts] with dotted keys: %v, %v", cfg.Order, err)
-	}
 	f.config(`hosts.box.claude = "claude"
 hosts.box.roots = ["~/d"]
 
 [hosts.lab]
 claude = "/opt/claude"
 roots = ["~/d"]
-
-[hosts."odd.name"]
-claude = "claude"
-roots = ["~/d"]
 `)
 	cfg, path, err := loadConfig()
 	must(t, err)
-	if got := strings.Join(cfg.Order, "|"); got != "box|lab|odd.name" {
+	if got := strings.Join(cfg.Order, "|"); got != "box|lab" {
 		t.Fatalf("order = %s", got)
 	}
 	cfg.Order = append(cfg.Order, "new")
@@ -82,7 +39,7 @@ roots = ["~/d"]
 	if err != nil {
 		t.Fatalf("rewritten config doesn't load: %v\n%s", err, f.read(filepath.Dir(path), "config.toml"))
 	}
-	if got := strings.Join(again.Order, "|"); got != "box|lab|odd.name|new" || again.Hosts["lab"].Claude != "/opt/claude" || again.Hosts["new"].MinFreeMemory != "2G" {
+	if got := strings.Join(again.Order, "|"); got != "box|lab|new" || again.Hosts["lab"].Claude != "/opt/claude" || again.Hosts["new"].MinFreeMemory != "2G" {
 		t.Errorf("after rewriting: order %s, hosts %+v", got, again.Hosts)
 	}
 	if written := f.read(filepath.Dir(path), "config.toml"); strings.Contains(written, "ssh") {

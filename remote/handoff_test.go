@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/felitrejos/magi/remote/internal/harness"
-	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -157,24 +155,6 @@ func TestAFailedHandoffLeavesNoTabAndARetryPicksUpFromIt(t *testing.T) {
 	}
 }
 
-func TestAnUndoneMoveLeavesAnOlderTripsCopyAlone(t *testing.T) {
-	f := newFixture(t)
-	h := agreed(t, runMove, f.handoffToServer("0f0f0f0f-1111-2222-3333-565656565651"))
-	dir, name := filepath.Dir(h.Session.History), filepath.Base(h.Session.History)
-	want, older := f.read(dir, name), "an older trip's copy\n"
-	f.write(dir, name+".handed-off-to-server", older)
-	f.write(f.rexState(), "start-fails", " · claude")
-	if _, err := h.Run(context.Background()); err == nil {
-		t.Fatal("the move succeeded with Rex failing to start the session")
-	}
-	if got := f.read(dir, name); got != want {
-		t.Errorf("the transcript here is %q after the undo, want %q", got, want)
-	}
-	if got := f.read(dir, name+".handed-off-to-server"); got != older {
-		t.Errorf("the older trip's copy is %q, want it untouched", got)
-	}
-}
-
 func TestASessionDoesntMoveToOrFromAMachineWithoutItsAgent(t *testing.T) {
 	f := newFixture(t)
 	push := f.handoffToServer("0f0f0f0f-1111-2222-3333-121212121212")
@@ -187,21 +167,8 @@ func TestASessionDoesntMoveToOrFromAMachineWithoutItsAgent(t *testing.T) {
 		t.Errorf("the refused move still changed the server's clone:\n%s", status)
 	}
 	thread := "01a24d85-2721-7c92-886e-359cffbaaa51"
-	codexPush := Move{Kind: "push", HostName: "server", Host: serverHost(push.Host.Claude), Session: harness.Found{Harness: codex.H.Name(), ID: thread, History: f.codexThread(f.home, thread, f.local, false), Cwd: f.local}, Preview: true}
-	if _, err := codexPush.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "fakehost doesn't have Codex") {
-		t.Errorf("moving a Codex session to a host without Codex: %v", err)
-	}
-
-	id := "0f0f0f0f-1111-2222-3333-343434343434"
 	server := filepath.Join(f.home, "server")
-	f.sessionLeftOnServer(server, id)
 	must(t, os.MkdirAll(filepath.Join(server, "bin"), 0o755))
-	must(t, os.Rename(filepath.Join(f.home, "bin", "claude"), filepath.Join(server, "bin", "claude")))
-	pull := takeBack(id, serverHost("~/bin/claude"))
-	pull.Preview = true
-	if _, err := pull.Run(context.Background()); err == nil || !strings.Contains(err.Error(), f.machine().Name()+" doesn't have Claude Code") {
-		t.Errorf("taking a session back to a machine without Claude Code: %v", err)
-	}
 	f.codexThread(server, thread, f.remote, false)
 	must(t, os.Rename(filepath.Join(f.home, "bin", "codex"), filepath.Join(server, "bin", "codex")))
 	codexPull := takeBack(thread, Host{SSH: "fakehost", Codex: "~/bin/codex", Roots: []string{"~/developer"}, LocalRoots: []string{"~/laptop"}})

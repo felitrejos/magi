@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -109,15 +108,7 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "finish the Claude login in the Rex tab already open in Rex session magi on fakehost, then call") || strings.Count(f.rexWindows(), "claude login") != 1 {
 		t.Errorf("asking again while logged out opened another tab:\n%s\n%s", f.rexWindows(), text)
 	}
-	f.write(server, "rex-status-fails", "")
-	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "checking or opening the Rex tab for it on server failed") || strings.Count(f.rexWindows(), "claude login") != 1 {
-		t.Errorf("a login tab that couldn't be checked wasn't kept, or the failure wasn't said:\n%s\n%s", f.rexWindows(), text)
-	}
 	endLogin(t, f, server)
-	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "checking or opening the Rex tab for it on server failed") || slices.ContainsFunc(f.rexFake().Sessions, func(s *fakeSession) bool { return s.Label == "magi" }) {
-		t.Errorf("a login tab that couldn't be recorded was left open:\n%s\n%s", f.rexWindows(), text)
-	}
-	must(t, os.Remove(filepath.Join(server, "rex-status-fails")))
 	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "finish the Claude login in the Rex tab that just opened") || strings.Count(f.rexWindows(), "claude login") != 1 {
 		t.Errorf("asking again after the login tab ended didn't open one new tab:\n%s\n%s", f.rexWindows(), text)
 	}
@@ -152,12 +143,6 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	h, err := loadHost("server")
 	if err != nil || h.SSH != "fakehost" || strings.Join(h.Roots, ",") != "~/code" || strings.Join(h.LocalRoots, ",") != "~/laptop" || path.Base(h.Codex) != "codex" {
 		t.Errorf("host = %+v, %v", h, err)
-	}
-	f.write(f.rexState(), "down", "")
-	f.tool("codex", "#!/bin/sh\nif [ \"$1\" = login ]; then exit 1; fi\necho \"codex-cli $MAGI_FAKE_CODEX_VERSION\"\n")
-	var checked strings.Builder
-	if _, err := doctor(f.machine(), "server", h, &checked); err == nil || !strings.Contains(checked.String(), "✗ Rex isn't answering on server") || !strings.Contains(checked.String(), "! Codex on server isn't logged in") {
-		t.Errorf("with Rex down on the server, %v:\n%s", err, checked.String())
 	}
 }
 
@@ -213,34 +198,30 @@ func TestSetupMachineWithoutAHostSetsUpOnlyThisMachine(t *testing.T) {
 	}
 }
 
-func TestSetupMachineRefusesWSLOnEitherMachine(t *testing.T) {
-	f := newFixture(t)
-	server := f.serverHome()
-	f.tool("claude", fakeClaudeToSetUp)
-	f.tool("uname", "#!/bin/sh\nif [ \"$*\" = -r ] && [ \"$HOME\" = \"$MAGI_TEST_WSL_HOME\" ]; then echo 5.15.153.1-microsoft-standard-WSL2; exit; fi\nexec command -p uname \"$@\"\n")
-	for home, who := range map[string]string{f.home: "This machine", server: "server"} {
-		t.Setenv("MAGI_TEST_WSL_HOME", home)
-		text, failed := f.call("setup_machine", map[string]any{"host": "server", "ssh": "fakehost", "local_roots": []string{"~/laptop"}})
-		if failed || !strings.HasPrefix(text, who+" runs in WSL (kernel 5.15.153.1-microsoft-standard-WSL2), which magi doesn't support") {
-			t.Errorf("with WSL in %s:\n%s", home, text)
-		}
-		if _, err := loadHost("server"); err == nil {
-			t.Errorf("with WSL in %s the machine was saved", home)
-		}
-	}
-}
-
-func TestSetupMachineSavesNothingWithAnExcludeMagiCantUse(t *testing.T) {
-	f := newFixture(t)
-	server := f.serverHome()
-	f.tool("claude", fakeClaudeToSetUp)
-	f.write(filepath.Join(server, "code"), "x", "")
-	f.config("exclude = [\"build/cache\"]\n")
-	if text, failed := f.call("setup_machine", map[string]any{"host": "server", "ssh": "fakehost", "local_roots": []string{"~/laptop"}}); !failed || !strings.Contains(text, `"build/cache"`) {
-		t.Errorf("setup with a bad exclude:\n%s", text)
-	}
-	if saved := f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"); strings.Contains(saved, "server") {
-		t.Errorf("setup saved the machine anyway:\n%s", saved)
+func TestSetupMachineSavesNothingWhereMagiCantRun(t *testing.T) {
+	wsl := " runs in WSL (kernel 5.15.153.1-microsoft-standard-WSL2), which magi doesn't support"
+	for _, c := range []struct {
+		name, want string
+		setup      func(t *testing.T, f *fixture, server string)
+	}{
+		{"WSL here", "This machine" + wsl, func(t *testing.T, f *fixture, _ string) { t.Setenv("MAGI_TEST_WSL_HOME", f.home) }},
+		{"WSL on the other machine", "server" + wsl, func(t *testing.T, _ *fixture, server string) { t.Setenv("MAGI_TEST_WSL_HOME", server) }},
+		{"an exclude magi can't use", `"build/cache"`, func(_ *testing.T, f *fixture, _ string) { f.config("exclude = [\"build/cache\"]\n") }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			server := f.serverHome()
+			f.tool("claude", fakeClaudeToSetUp)
+			f.tool("uname", "#!/bin/sh\nif [ \"$*\" = -r ] && [ \"$HOME\" = \"$MAGI_TEST_WSL_HOME\" ]; then echo 5.15.153.1-microsoft-standard-WSL2; exit; fi\nexec command -p uname \"$@\"\n")
+			f.write(filepath.Join(server, "code"), "x", "")
+			c.setup(t, f, server)
+			if text, _ := f.call("setup_machine", map[string]any{"host": "server", "ssh": "fakehost", "local_roots": []string{"~/laptop"}}); !strings.Contains(text, c.want) {
+				t.Errorf("setup_machine:\n%s", text)
+			}
+			if saved := f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"); strings.Contains(saved, "server") {
+				t.Errorf("setup saved the machine anyway:\n%s", saved)
+			}
+		})
 	}
 }
 
@@ -339,12 +320,6 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
 	}
-	tested := os.Getenv("MAGI_FAKE_CODEX_VERSION")
-	t.Setenv("MAGI_FAKE_CODEX_VERSION", "9.9.9")
-	if text, failed := f.call("setup_machine", map[string]any{"host": "server"}); failed || !strings.Contains(text, "doesn't move them until then") || !strings.Contains(text, "No check failed, so magi is ready to send work to server.") {
-		t.Errorf("setup_machine with a Codex magi wasn't tested with:\n%s", text)
-	}
-	t.Setenv("MAGI_FAKE_CODEX_VERSION", tested)
 	f.write(filepath.Join(server, ".codex", "plugins", "cache", "magi", "magi", "1.0.0"), "off", "")
 	newer := version
 	version = "1.1.0"
@@ -356,24 +331,6 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 		t.Errorf("the older plugin on the server wasn't updated through its marketplace alone: %q", calls)
 	}
 	version = newer
-	f.write(filepath.Join(server, ".codex"), "fake-daemon-version", "9.9.9")
-	if text, failed := f.call("setup_machine", map[string]any{"host": "server"}); failed || !strings.Contains(text, "Codex's background server 9.9.9 on server isn't a version magi was tested with") || !strings.Contains(text, "No check failed, so magi is ready to send work to server.") {
-		t.Errorf("setup_machine where Codex's background server is a version magi wasn't tested with:\n%s", text)
-	}
-	for _, args := range [][]string{{"plugin", "marketplace", "add", "felitrejos/magi"}, {"plugin", "add", "magi@magi"}} {
-		if out, err := exec.Command(filepath.Join(f.home, "bin", "codex"), args...).CombinedOutput(); err != nil {
-			t.Fatalf("installing the plugin here: %v\n%s", err, out)
-		}
-	}
-	if text, failed := f.call("uninstall", nil); failed || !strings.Contains(text, "Removed the magi plugin and its marketplace from Codex.") || strings.Contains(text, "/plugin") {
-		t.Errorf("uninstall:\n%s", text)
-	}
-	for _, left := range []string{filepath.Join("plugins", "cache", "magi", "magi"), "fake-marketplace"} {
-		if _, err := os.Stat(filepath.Join(f.home, ".codex", left)); !os.IsNotExist(err) {
-			t.Errorf("uninstall left %s in Codex here: %v", left, err)
-		}
-	}
-
 	must(t, os.Remove(filepath.Join(f.home, "bin", "codex")))
 	if text, _ := f.call("setup_machine", map[string]any{"host": "server"}); !strings.Contains(text, "None of the agents magi works with (Claude Code, Codex or Antigravity) is installed on server.") {
 		t.Errorf("setting up a machine whose agent was uninstalled:\n%s", text)

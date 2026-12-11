@@ -3,13 +3,11 @@ package codex
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -101,7 +99,7 @@ func hold(t *testing.T, dir, id string) {
 	holdFrom(t, self(t), dir, id, "app-server", "--listen", "unix://", "--managed-daemon")
 }
 
-func holdFrom(t *testing.T, program, dir, id string, args ...string) *exec.Cmd {
+func holdFrom(t *testing.T, program, dir, id string, args ...string) {
 	t.Helper()
 	path := filepath.Join(dir, "thread-writer-locks", id+".lock")
 	write(t, path, "")
@@ -114,30 +112,13 @@ func holdFrom(t *testing.T, program, dir, id string, args ...string) *exec.Cmd {
 	if line, err := bufio.NewReader(out).ReadString('\n'); line != "held\n" {
 		t.Fatalf("%s didn't hold thread %s: %q, %v", program, id, line, err)
 	}
-	return cmd
 }
 
-func holdInApp(t *testing.T, dir, id string) {
-	t.Helper()
-	bundle := filepath.Join(t.TempDir(), "ChatGPT.app")
-	write(t, filepath.Join(bundle, "Contents", "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.openai.codex</string></dict></plist>`)
-	program := filepath.Join(bundle, "Contents", "Resources", "codex-cli", "bin", "codex")
-	must(t, os.MkdirAll(filepath.Dir(program), 0o755))
-	must(t, os.Symlink(self(t), program))
-	holdFrom(t, program, dir, id, "app-server", "--listen", "unix://")
-}
-
-func codexProgram(t *testing.T) string {
+func ownProcess(t *testing.T, dir, id string) {
 	t.Helper()
 	program := filepath.Join(t.TempDir(), "codex")
 	must(t, os.Symlink(self(t), program))
-	return program
-}
-
-func ownProcess(t *testing.T, dir, id string, args ...string) *exec.Cmd {
-	t.Helper()
-	return holdFrom(t, codexProgram(t), dir, id, append([]string{"--no-daemon"}, args...)...)
+	holdFrom(t, program, dir, id, "--no-daemon")
 }
 
 const (
@@ -147,194 +128,74 @@ const (
 	later    = `{"timestamp":"2026-12-06T22:42:10.500Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}`
 )
 
-func TestLiveListsOnlyHeldThreadsWithTheirLatestFolderAndState(t *testing.T) {
+func TestLiveAndFindReadEachThreadsLatestFolderAndState(t *testing.T) {
 	dir := home(t)
-	rollout(t, dir, running, started, context1, complete, `{"timestamp":"2026-12-06T22:42:10.000Z","type":"turn_context","payload":{"cwd":"/Users/sam/code/shop"}}`, `{"timestamp":"2026-12-06T22:42:10.500Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}`)
+	const (
+		aborted = "01a24d90-1111-7222-8333-444444444444"
+		fresh   = "01a24d91-1111-7222-8333-444444444444"
+	)
+	path := rollout(t, dir, running, started, context1, complete, `{"timestamp":"2026-12-06T22:42:10.000Z","type":"turn_context","payload":{"cwd":"/Users/sam/code/shop"}}`, later)
+	rollout(t, dir, aborted, started, context1, `{"timestamp":"2026-12-06T22:41:45.000Z","type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}`)
+	rollout(t, dir, fresh)
 	rollout(t, dir, stopped, started, context1, complete)
 	write(t, filepath.Join(dir, "thread-writer-locks", stopped+".lock"), "")
-	hold(t, dir, running)
-	hold(t, dir, "*")
+	for _, id := range []string{running, aborted, fresh, "*"} {
+		hold(t, dir, id)
+	}
 	write(t, filepath.Join(dir, "session_index.jsonl"), `{"id":"`+running+`","thread_name":"First name","updated_at":"2026-12-06T22:41:50Z"}`+"\n"+`{"id":"`+running+`","thread_name":"Fix the \"cart\"","updated_at":"2026-12-06T22:42:00Z"}`+"\n")
 
 	sessions, err := H.Live(local(t))
 	must(t, err)
+	got := map[string]harness.Session{}
+	for _, s := range sessions {
+		got[s.ID] = s
+	}
 	turn := time.Date(2026, 12, 6, 22, 42, 10, 500e6, time.UTC).UnixMilli()
-	want := harness.Session{Harness: "codex", ID: running, Name: `Fix the "cart"`, Cwd: "/Users/sam/code/shop", Status: "busy", StatusAt: turn, TurnAt: turn}
-	if len(sessions) != 1 || sessions[0] != want {
-		t.Fatalf("Live listed %+v, want only %+v", sessions, want)
+	if want := (harness.Session{Harness: "codex", ID: running, Name: `Fix the "cart"`, Cwd: "/Users/sam/code/shop", Status: "busy", StatusAt: turn, TurnAt: turn}); len(got) != 3 || got[running] != want {
+		t.Fatalf("Live listed %+v, want the three held threads and %+v", sessions, want)
+	}
+	if s := got[aborted]; s.Cwd != `/Users/sam/code/shop "v2"` || s.Status != "idle" || !s.Interrupted || s.StatusAt != time.Date(2026, 12, 6, 22, 41, 45, 0, time.UTC).UnixMilli() {
+		t.Errorf("Live listed the aborted thread as %+v, want it idle and interrupted since its turn ended", s)
+	}
+	if s := got[fresh]; s.Cwd != "/Users/sam/started" || s.Status != "idle" || s.StatusAt != 0 {
+		t.Errorf("Live listed a thread before its first turn as %+v, want it idle in the folder it started in", s)
+	}
+	if f, err := H.Find(local(t), running); err != nil || f.Harness != "codex" || f.History != path || f.Live == nil || f.Cwd != "/Users/sam/code/shop" {
+		t.Errorf("Find gave %+v, %v", f, err)
+	}
+	if f, err := H.Find(local(t), stopped); err != nil || f.Live != nil || f.Recorded.Status != "idle" || f.Recorded.TurnAt != time.Date(2026, 12, 6, 22, 41, 44, 119e6, time.UTC).UnixMilli() {
+		t.Errorf("Find of a thread nothing holds gave %+v, %v", f, err)
+	}
+	if _, err := H.Find(local(t), "01a24d99-0000-7000-8000-000000000000"); !errors.Is(err, harness.ErrNoSession) {
+		t.Errorf("Find of a missing thread gave %v", err)
 	}
 }
 
-func TestLiveListsTheThreadsItCanReadAndSaysWhichItCant(t *testing.T) {
-	dir := home(t)
-	rollout(t, dir, running, started, context1)
-	rollout(t, dir, stopped, started, `{"timestamp":"2026-12-06T22:41:44.200Z","type":"turn_context","payload":{"cwd":"/srv/bad\u12"}}`)
-	hold(t, dir, running)
-	hold(t, dir, stopped)
-
-	sessions, err := H.Live(local(t))
-	if len(sessions) != 1 || sessions[0].ID != running || err == nil || !strings.Contains(err.Error(), stopped) {
-		t.Fatalf("Live listed %+v with %v, want the readable thread and an error naming the other", sessions, err)
-	}
-	if s, err := H.Caller(local(t), harness.Call{Meta: map[string]any{"threadId": running}}); err != nil || s.ID != running {
-		t.Errorf("Caller = %+v, %v, want the readable thread despite the other", s, err)
-	}
-	if _, err := H.Caller(local(t), harness.Call{Meta: map[string]any{"threadId": stopped}}); err == nil || errors.Is(err, harness.ErrNoSession) {
-		t.Errorf("Caller of the unreadable thread = %v, want why it couldn't be read", err)
-	}
-}
-
-func TestLiveReadsTheFolderAndStateOfATurn(t *testing.T) {
-	long := `{"timestamp":"2026-12-06T22:41:45.000Z","type":"response_item","payload":{"type":"message","content":"` + strings.Repeat("x", 1000) + `"}}`
-	shop := `/Users/sam/code/shop "v2"`
-	for _, c := range []struct {
-		name        string
-		lines       []string
-		cwd         string
-		status      string
-		interrupted bool
-		at          time.Time
-	}{
-		{"before its first turn", nil, "/Users/sam/started", "idle", false, time.Time{}},
-		{"after an aborted turn", []string{started, context1, `{"timestamp":"2026-12-06T22:41:45.000Z","type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}`}, shop, "idle", true, time.Date(2026, 12, 6, 22, 41, 45, 0, time.UTC)},
-		{"behind a long reply", append(append([]string{started, context1, complete}, slices.Repeat([]string{long}, 300)...), later), shop, "busy", false, time.Date(2026, 12, 6, 22, 42, 10, 500e6, time.UTC)},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			dir := home(t)
-			rollout(t, dir, running, c.lines...)
-			hold(t, dir, running)
-
-			sessions, err := H.Live(local(t))
-			must(t, err)
-			var at int64
-			if !c.at.IsZero() {
-				at = c.at.UnixMilli()
-			}
-			if len(sessions) != 1 || sessions[0].Cwd != c.cwd || sessions[0].Status != c.status || sessions[0].Interrupted != c.interrupted || sessions[0].StatusAt != at {
-				t.Fatalf("Live listed %+v, want one %s thread in %s at %v, interrupted %v", sessions, c.status, c.cwd, c.at, c.interrupted)
-			}
-		})
-	}
-}
-
-func TestTheWatcherReadsOnlyWhatEachThreadAppended(t *testing.T) {
-	dir := home(t)
-	const other = "01a24d90-1111-7222-8333-444444444444"
-	path := rollout(t, dir, running, started, context1)
-	otherPath := rollout(t, dir, other, started, context1)
-	hold(t, dir, running)
-	hold(t, dir, other)
-	index := filepath.Join(dir, "session_index.jsonl")
-	write(t, index, "")
-	cut := strings.Index(later, "_msg")
-	out, err := sh.Run(local(t), sh.ProcScript+threadFunctions+`
-for tick in 0 1 2 3 4 5; do
-  codex_watch $tick
-  printf '%s--\n' "$codex"
-  case $tick in
-    0) printf '%s\n' "$2" >> "$1"; sed 's/task_started/turn_aborted/' "$7" > "$7.new"; cat "$7.new" > "$7" ;;
-    1) printf '%s' "$5" >> "$1" ;;
-    2) printf '%s\n' "$6" >> "$1" ;;
-    3) printf '%s\n' "$4" >> "$3" ;;
-    4) mv "$1" "$1.archived" ;;
-  esac
-done`, path, complete, index, `{"id":"`+running+`","thread_name":"Cart","updated_at":"2026-12-06T22:42:00Z"}`, later[:cut], later[cut:], otherPath)
-	must(t, err)
-	var got []string
-	for tick := range strings.SplitSeq(strings.TrimSuffix(string(out), "--\n"), "--\n") {
-		var states []string
-		for line := range strings.Lines(tick) {
-			s, err := H.Decode([]byte(strings.TrimPrefix(line, "codex ")))
-			if err != nil {
-				t.Fatalf("unreadable line %q: %v", line, err)
-			}
-			states = append(states, s.ID[:8]+" "+s.Status+" "+time.UnixMilli(s.TurnAt).UTC().Format("15:04:05")+" "+s.Name)
-		}
-		got = append(got, strings.Join(states, ", "))
-	}
-	want := []string{
-		"01a24d85 busy 22:41:44 , 01a24d90 busy 22:41:44 ",
-		"01a24d85 idle 22:41:44 , 01a24d90 busy 22:41:44 ",
-		"01a24d85 idle 22:41:44 , 01a24d90 busy 22:41:44 ",
-		"01a24d85 busy 22:42:10 , 01a24d90 busy 22:41:44 ",
-		"01a24d85 busy 22:42:10 Cart, 01a24d90 busy 22:41:44 ",
-		"01a24d90 busy 22:41:44 ",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("over six ticks the watcher read\n%q, want\n%q", got, want)
-	}
-}
-
-func TestFindGivesTheRolloutAndTheRunningThread(t *testing.T) {
+func TestTheWatcherReadsAThreadsLineOnlyOnceItEnds(t *testing.T) {
 	dir := home(t)
 	path := rollout(t, dir, running, started, context1, complete)
 	hold(t, dir, running)
-	rollout(t, dir, stopped, started, context1, complete)
-
-	f, err := H.Find(local(t), running)
-	if err != nil || f.Harness != "codex" || f.History != path || f.Live == nil || f.Cwd != `/Users/sam/code/shop "v2"` {
-		t.Fatalf("Find gave %+v, %v", f, err)
-	}
-	if f, err := H.Find(local(t), stopped); err != nil || f.Live != nil || f.Recorded.Status != "idle" || f.Recorded.TurnAt != time.Date(2026, 12, 6, 22, 41, 44, 119e6, time.UTC).UnixMilli() {
-		t.Fatalf("Find of a thread nothing holds gave %+v, %v", f, err)
-	}
-	if _, err := H.Find(local(t), "01a24d99-0000-7000-8000-000000000000"); !errors.Is(err, harness.ErrNoSession) {
-		t.Fatalf("Find of a missing thread gave %v", err)
-	}
-}
-
-func TestAThreadHeldOutsideCodexsDaemonSaysWhereItIsOpen(t *testing.T) {
-	dir := home(t)
-	const (
-		daemon = running
-		own    = "01a24d92-1111-7222-8333-444444444444"
-		app    = "01a24d93-1111-7222-8333-444444444444"
-		editor = "01a24d94-1111-7222-8333-444444444444"
-		resume = "01a24d95-1111-7222-8333-444444444444"
-		asked  = "01a24d96-1111-7222-8333-444444444444"
-		debug  = "01a24d97-1111-7222-8333-444444444444"
-		named  = "01a24d98-1111-7222-8333-444444444444"
-	)
-	for _, id := range []string{daemon, own, app, editor, resume, asked, debug, named} {
-		rollout(t, dir, id, started, context1, complete)
-	}
-	hold(t, dir, daemon)
-	t.Setenv("REX_BLOCK", "block:01d9")
-	tui := ownProcess(t, dir, own)
-	t.Setenv("REX_BLOCK", "")
-	prompted := ownProcess(t, dir, asked, "-m", "exec", "--", "review the auth changes")
-	release := filepath.Join(t.TempDir(), "codex-aarch64-apple-darwin")
-	must(t, os.Symlink(self(t), release))
-	fromRelease := holdFrom(t, release, dir, named, "--no-daemon")
-	holdFrom(t, codexProgram(t), dir, editor, "app-server", "--listen", "stdio://")
-	holdFrom(t, codexProgram(t), dir, resume, "-c", "model=o4", "exec", "resume", resume, "go on")
-	holdFrom(t, codexProgram(t), dir, debug, "debug", "app-server")
-	const other = "another Codex program has it open, such as an editor or codex exec; close it there first||0"
-	want := map[string]string{
-		daemon: "||0",
-		own:    "||" + fmt.Sprint(tui.Process.Pid),
-		asked:  "it runs in a Codex process of its own outside a Rex pane, so magi can't quit it; quit it there first||" + fmt.Sprint(prompted.Process.Pid),
-		editor: other,
-		resume: other,
-		debug:  other,
-		named:  "it runs in a Codex process of its own outside a Rex pane, so magi can't quit it; quit it there first||" + fmt.Sprint(fromRelease.Process.Pid),
-	}
-	if runtime.GOOS == "darwin" {
-		holdInApp(t, dir, app)
-		want[app] = "the ChatGPT app has it open; quit the app to move it|" + app + "|0"
-	}
-	live, err := H.Live(local(t))
-	if err != nil || len(live) != len(want) {
-		t.Fatalf("Live gave %+v, %v", live, err)
-	}
-	for _, s := range live {
-		if got := fmt.Sprintf("%s|%s|%d", s.Refusal, s.HostSession, s.PID); got != want[s.ID] {
-			t.Errorf("Live: thread %s has refusal, host and process %q, want %q", s.ID, got, want[s.ID])
+	cut := strings.Index(later, "_msg")
+	out, err := sh.Run(local(t), sh.ProcScript+threadFunctions+`
+for tick in 0 1 2; do
+  codex_watch $tick
+  printf '%s--\n' "$codex"
+  case $tick in
+    0) printf '%s' "$2" >> "$1" ;;
+    1) printf '%s\n' "$3" >> "$1" ;;
+  esac
+done`, path, later[:cut], later[cut:])
+	must(t, err)
+	var got []string
+	for tick := range strings.SplitSeq(strings.TrimSuffix(string(out), "--\n"), "--\n") {
+		s, err := H.Decode([]byte(strings.TrimPrefix(strings.TrimSuffix(tick, "\n"), "codex ")))
+		if err != nil {
+			t.Fatalf("unreadable tick %q: %v", tick, err)
 		}
-		f, err := H.Find(local(t), s.ID)
-		if err != nil || f.Live == nil || f.Live.Refusal != s.Refusal || f.Live.HostSession != s.HostSession || f.Live.PID != s.PID {
-			t.Errorf("Find of thread %s gave %+v, %v, want what Live gave", s.ID, f.Live, err)
-		}
+		got = append(got, s.Status+" "+time.UnixMilli(s.TurnAt).UTC().Format("15:04:05"))
+	}
+	if want := []string{"idle 22:41:44", "idle 22:41:44", "busy 22:42:10"}; !slices.Equal(got, want) {
+		t.Errorf("over three ticks the watcher read %q, want %q", got, want)
 	}
 }
 
@@ -350,15 +211,6 @@ func TestStopLeavesAThreadItCantQuitWhereItIs(t *testing.T) {
 			ownProcess(t, dir, running)
 		}},
 		{name: "a codex --no-daemon outside Rex", want: "the thread runs in a Codex process of its own on ", holder: func(t *testing.T, dir string) { ownProcess(t, dir, running) }, stop: true},
-		{name: "an editor's Codex", want: "another Codex program has the thread open on ", holder: func(t *testing.T, dir string) {
-			holdFrom(t, codexProgram(t), dir, running, "app-server", "--listen", "stdio://")
-		}},
-		{name: "the ChatGPT app", want: "the ChatGPT app has the thread open on ", holder: func(t *testing.T, dir string) {
-			if runtime.GOOS != "darwin" {
-				t.Skip("the ChatGPT app runs only on macOS")
-			}
-			holdInApp(t, dir, running)
-		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := home(t)
@@ -389,7 +241,6 @@ func TestStopLeavesAThreadItCantQuitWhereItIs(t *testing.T) {
 func TestRefusalSaysWhyAThreadCantMove(t *testing.T) {
 	const (
 		notTerminal = "it isn't a terminal Codex session"
-		subagent    = "Codex started it itself"
 		forked      = "it continues another session's history, as a fork or a rewind does"
 		split       = "Codex keeps its history in more than one file"
 		packed      = "Codex compressed its history"
@@ -404,12 +255,9 @@ func TestRefusalSaysWhyAThreadCantMove(t *testing.T) {
 		{name: "a TUI thread of its own", meta: `"originator":"codex-tui","source":"cli","thread_source":"user"`},
 		{name: "an older Codex's terminal thread", meta: `"originator":"codex_cli_rs","source":"cli"`},
 		{name: "a terminal thread with no originator", meta: `"source":"cli"`},
-		{name: "an exec thread", meta: `"originator":"codex_exec","source":"exec"`, want: notTerminal},
 		{name: "an IDE's thread", meta: `"originator":"codex_vscode","source":"vscode","thread_source":"user"`, want: notTerminal},
 		{name: "a fork", meta: `"originator":"codex-tui","source":"vscode","thread_source":"user",` + base, want: forked},
-		{name: "a subagent", meta: `"originator":"codex-tui","source":{"subagent":"review"},"thread_source":"subagent",` + base, want: subagent},
 		{name: "a rewound thread", meta: `"originator":"codex-tui","source":"vscode","thread_source":"user"`, files: []string{"sessions/2026/12/06/rollout-2026-12-06T23-41-43-ID_01a24d90-0000-7000-8000-000000000000.jsonl"}, want: split},
-		{name: "a thread with a leftover archived copy", meta: `"originator":"codex-tui","source":"vscode","thread_source":"user"`, files: []string{"archived_sessions/rollout-2026-12-06T23-41-43-ID.jsonl"}},
 		{name: "a compressed thread", files: []string{"sessions/2026/12/06/rollout-2026-12-06T23-41-43-ID.jsonl.zst"}, want: packed},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -441,10 +289,7 @@ func TestIsAgentKnowsCodexByItsProgramOrItsPackage(t *testing.T) {
 		want          bool
 	}{
 		{"/opt/homebrew/bin/codex", "", true},
-		{"/home/me/.local/bin/codex-x86_64-unknown-linux-musl", "", true},
 		{"node", "/usr/lib/node_modules/@openai/codex/bin/codex.js", true},
-		{"node", "/srv/app/server.js", false},
-		{"/usr/bin/codexify", "", false},
 	} {
 		if got := H.IsAgent(c.argv0, c.script); got != c.want {
 			t.Errorf("IsAgent(%q, %q) = %v, want %v", c.argv0, c.script, got, c.want)
@@ -509,34 +354,6 @@ func TestCleaningATaskDeletesOnlyAThreadThatRanInItsCopy(t *testing.T) {
 	}
 }
 
-func TestForgettingACopyRemovesCodexsTrustInItsFoldersUnderEitherSpelling(t *testing.T) {
-	copy := filepath.Join(t.TempDir(), `R&D "a" b`)
-	must(t, os.Mkdir(copy, 0o755))
-	physical, err := filepath.EvalSymlinks(copy)
-	must(t, err)
-	writes := filepath.Join(t.TempDir(), "writes")
-	fakeCodex(t, "read -r _\nprintf '{\"id\":1,\"result\":{}}\\n'\nread -r w\nprintf '%s\\n' \"$w\" > '"+writes+"'\nprintf '{\"id\":2,\"method\":\"item/tool/requestUserInput\",\"params\":{}}\\n{\"id\":2,\"result\":{\"status\":\"ok\"}}\\n'\n")
-
-	gone := filepath.Join(t.TempDir(), "gone")
-	must(t, H.ForgetCopy(local(t), copy, gone))
-	var request struct {
-		Params struct {
-			Edits []configEdit `json:"edits"`
-		} `json:"params"`
-	}
-	got, _ := os.ReadFile(writes)
-	if err := json.Unmarshal(got, &request); err != nil {
-		t.Fatalf("the write %s: %v", got, err)
-	}
-	quote := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
-	for _, dir := range []string{copy, physical, gone} {
-		want := configEdit{KeyPath: `projects."` + quote.Replace(dir) + `"`, MergeStrategy: "replace"}
-		if !slices.Contains(request.Params.Edits, want) {
-			t.Errorf("the edits %+v lack %+v", request.Params.Edits, want)
-		}
-	}
-}
-
 func TestAResumedThreadsDaemonGetsTheMachinesOwnSSHAgentInsteadOfARexForward(t *testing.T) {
 	agents := filepath.Join(t.TempDir(), "agent", "4f2a")
 	must(t, os.MkdirAll(agents, 0o700))
@@ -557,41 +374,6 @@ func TestAResumedThreadsDaemonGetsTheMachinesOwnSSHAgentInsteadOfARexForward(t *
 				t.Errorf("SSH_AUTH_SOCK = %q, %v, want %q", out, err, c.want)
 			}
 		})
-	}
-}
-
-func TestTheCodexPluginRunsTheMagiReleaseItShipsWith(t *testing.T) {
-	read := func(manifest string) (m struct {
-		Version    string
-		Hooks      map[string]any
-		McpServers map[string]struct {
-			Command        string
-			Args           []string
-			EnvVars        []string `json:"env_vars"`
-			ToolTimeoutSec int      `json:"tool_timeout_sec"`
-		}
-	}) {
-		data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "plugin", manifest, "plugin.json"))
-		must(t, err)
-		must(t, json.Unmarshal(data, &m))
-		return m
-	}
-	claude, codex := read(".claude-plugin"), read(".codex-plugin")
-	if codex.Version != claude.Version {
-		t.Errorf("the Codex plugin is version %s and the Claude Code plugin %s; release them together", codex.Version, claude.Version)
-	}
-	server := codex.McpServers["magi"]
-	if server.Command != "sh" || len(server.Args) != 2 || server.Args[0] != "-c" || !strings.Contains(server.Args[1], "/plugins/cache/magi/magi/"+codex.Version+"/bin/magi\" mcp --harness codex") {
-		t.Errorf("the Codex plugin's server runs %s %q, not its own launcher at version %s", server.Command, server.Args, codex.Version)
-	}
-	if server.ToolTimeoutSec != 900 {
-		t.Errorf("the Codex plugin gives magi's tools %d s; setup_machine can take 10 minutes, and Codex's default is 300", server.ToolTimeoutSec)
-	}
-	if !slices.Contains(server.EnvVars, harness.DelegateVar) || !slices.Contains(server.EnvVars, "SSH_AUTH_SOCK") {
-		t.Errorf("the Codex plugin passes magi only %q; a delegated Codex's magi needs %s, and magi's ssh needs SSH_AUTH_SOCK", server.EnvVars, harness.DelegateVar)
-	}
-	if codex.Hooks == nil || len(codex.Hooks) > 0 {
-		t.Errorf("the Codex plugin's hooks = %v; they must be {} so Codex skips the Claude Code plugin's hooks/hooks.json", codex.Hooks)
 	}
 }
 

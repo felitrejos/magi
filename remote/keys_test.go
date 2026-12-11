@@ -24,7 +24,7 @@ func readsAsWritten[T any](t *testing.T, path string) {
 	}
 }
 
-func TestTheLiveFileUsesTheKeysTheAppReads(t *testing.T) {
+func TestTheLiveMovesAndMachinesFilesUseTheKeysTheAppReads(t *testing.T) {
 	paths, err := filepath.Glob("../mac/MagiTests/Fixtures/live/*.json")
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("the app's live fixtures are missing: %v", err)
@@ -32,12 +32,6 @@ func TestTheLiveFileUsesTheKeysTheAppReads(t *testing.T) {
 	for _, path := range paths {
 		readsAsWritten[liveMachine](t, path)
 	}
-}
-
-func TestTheMovesFileUsesTheKeysTheAppReads(t *testing.T) {
 	readsAsWritten[appMoves](t, "../mac/MagiTests/Fixtures/moves.json")
-}
-
-func TestTheMachinesFileUsesTheKeysTheAppReads(t *testing.T) {
 	readsAsWritten[appMachines](t, "../mac/MagiTests/Fixtures/machines.json")
 }

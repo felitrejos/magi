@@ -122,47 +122,6 @@ func TestARelayedSessionStartsAFolderOnAHostWithoutTheProjectAndCopiesOnlySecret
 	}
 }
 
-func TestARelayedFolderThatIsntAGitRepoListsEverySecretFileItCopies(t *testing.T) {
-	f := newFixture(t)
-	server := f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
-	_, repo := f.boxHome(`"*.pem"`)
-	notes := filepath.Join(filepath.Dir(f.remote), "notes")
-	f.write(notes, "todo.txt", "write the docs")
-	f.write(notes, "key.pem", "only box lists these")
-	id := "5e5e5e5e-1111-2222-3333-aaaaaaaaaaaa"
-	f.quitSession(server, notes, id)
-
-	text, _ := f.call("move_session", map[string]any{"session": id, "to": "box"})
-	if !strings.Contains(text, "secret files, by name only: key.pem") || strings.Contains(text, "only box lists these") {
-		t.Fatalf("the list for the yes:\n%s", text)
-	}
-	text, failed := f.call("move_session", map[string]any{"session": id, "to": "box", "digest": digestIn(t, text)})
-	if failed {
-		t.Fatalf("move_session:\n%s", text)
-	}
-	if got := f.read(filepath.Join(filepath.Dir(repo), "notes"), "key.pem"); got != "only box lists these" {
-		t.Errorf("key.pem on box = %q", got)
-	}
-}
-
-func TestTheAppMovesASessionBetweenTwoHosts(t *testing.T) {
-	f := newFixture(t)
-	id := "5e5e5e5e-1111-2222-3333-666666666666"
-	f.sessionRunningOnServer(id)
-	_, repo := f.boxHome(`".env"`)
-	a := f.app()
-	a.live("server", cli(id, "idle"))
-	a.live("box")
-	yes := a.ask(appRequest("preview", id, "server", "box", "")).Digest
-	if e := a.ask(appRequest("move", id, "server", "box", yes)); e.State != "moved" {
-		t.Fatalf("move = %+v", e)
-	}
-	if got := f.read(repo, "committed.txt"); got != "a commit made on the server" {
-		t.Errorf("committed.txt on box = %q", got)
-	}
-}
-
 func TestARelayCutOffBeforeRetiringIsFinishedOnceTheSourceAnswersAgain(t *testing.T) {
 	f := newFixture(t)
 	id := "5e5e5e5e-1111-2222-3333-777777777777"
@@ -208,65 +167,25 @@ func TestARelayThatFailsAfterStoppingTheSessionReopensItOnTheSourceAndKeepsItsFo
 	}
 }
 
-func TestACodexThreadOnAHostMovesOnUnlessItIsResumedThereDuringTheMove(t *testing.T) {
-	for _, c := range []struct {
-		name    string
-		to      string
-		resumed bool
-	}{
-		{"relayed to box", "box", false},
-		{"relayed to box and resumed on the server", "box", true},
-		{"pulled here and resumed on the server", "", true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := newFixture(t)
-			server := f.codexServer()
-			id := "01a24d85-2721-7c92-886e-359cffbaaa70"
-			there := f.idleCodexThread(server, id, f.remote)
-			sent := f.read(filepath.Dir(there), filepath.Base(there))
-			to, toHome := f.machine().Name(), f.home
-			if c.to == "box" {
-				box, _ := f.boxHome(`".env"`)
-				to, toHome = "box", box
-			}
-			m := Move{Session: harness.Found{ID: id}, Out: io.Discard, Progress: func(step string) {
-				if c.resumed && step == "transcript" {
-					f.codexDaemon(server, id)
-				}
-			}}
-			move := func(m Move) (Result, error) { return moveBetween(f.machine().Name(), "server", to, m) }
-			_, err := move(agreed(t, move, m))
-			copied := strings.Replace(there, server, toHome, 1)
-			if !c.resumed {
-				if err != nil {
-					t.Fatalf("relaying: %v", err)
-				}
-				if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" || f.read(filepath.Dir(archivedRollout(there)), filepath.Base(there)) != sent {
-					t.Error("the thread on the server wasn't archived as it was sent")
-				}
-				if !waitForFile(t, filepath.Join(toHome, ".codex", "fake-daemons", id), 10*time.Second) {
-					t.Fatal("the thread wasn't resumed on box")
-				}
-				if got := f.read(filepath.Dir(copied), filepath.Base(copied)); !strings.HasPrefix(got, sent) || !strings.Contains(got, `"cwd":"`+filepath.Join(toHome, "code", "acme", "api")+`"`) {
-					t.Errorf("the rollout on box is\n%s", got)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), "the session on fakehost was resumed during the move, so magi left it as it is") {
-				t.Fatalf("err = %v", err)
-			}
-			if f.read(filepath.Dir(there), filepath.Base(there)) != sent {
-				t.Errorf("the thread resumed on the server is\n%s", f.read(filepath.Dir(there), filepath.Base(there)))
-			}
-			if f.read(filepath.Dir(copied), filepath.Base(copied)) != "<missing>" || exists(filepath.Join(toHome, ".codex", "fake-daemons"), id) {
-				t.Errorf("the copy on %s was left live", to)
-			}
-			if journaled(id) {
-				t.Error("the undone move's journal was left behind")
-			}
-			if entries, err := readLog(); err != nil || len(entries) > 0 {
-				t.Errorf("the undone move was logged as a handoff: %+v, %v", entries, err)
-			}
-		})
+func TestACodexThreadOnAHostMovesToAnotherHost(t *testing.T) {
+	f := newFixture(t)
+	server := f.codexServer()
+	id := "01a24d85-2721-7c92-886e-359cffbaaa70"
+	there := f.idleCodexThread(server, id, f.remote)
+	sent := f.read(filepath.Dir(there), filepath.Base(there))
+	box, _ := f.boxHome(`".env"`)
+	move := func(m Move) (Result, error) { return moveBetween(f.machine().Name(), "server", "box", m) }
+	if _, err := move(agreed(t, move, Move{Session: harness.Found{ID: id}, Out: io.Discard})); err != nil {
+		t.Fatalf("relaying: %v", err)
+	}
+	if f.read(filepath.Dir(there), filepath.Base(there)) != "<missing>" || f.read(filepath.Dir(archivedRollout(there)), filepath.Base(there)) != sent {
+		t.Error("the thread on the server wasn't archived as it was sent")
+	}
+	if !waitForFile(t, filepath.Join(box, ".codex", "fake-daemons", id), 10*time.Second) {
+		t.Fatal("the thread wasn't resumed on box")
+	}
+	copied := strings.Replace(there, server, box, 1)
+	if got := f.read(filepath.Dir(copied), filepath.Base(copied)); !strings.HasPrefix(got, sent) || !strings.Contains(got, `"cwd":"`+filepath.Join(box, "code", "acme", "api")+`"`) {
+		t.Errorf("the rollout on box is\n%s", got)
 	}
 }

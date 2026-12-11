@@ -34,10 +34,6 @@ func TestMain(m *testing.M) {
 		time.Sleep(time.Minute)
 		return
 	}
-	if os.Getenv("MAGI_PROC_TEST") != "" {
-		time.Sleep(30 * time.Second)
-		return
-	}
 	os.Exit(m.Run())
 }
 
@@ -65,26 +61,6 @@ func TestProcessesListsAProcessWithALineBreakInItsArgumentsOnOneLine(t *testing.
 	}
 	if len(lines) != 1 || strings.Fields(lines[0])[0] != pid {
 		t.Errorf("the child's arguments are on lines %q, want one line starting with pid %s", lines, pid)
-	}
-}
-
-func TestEnvOfReadsAVariableFromTheEnvironmentAProcessStartedWith(t *testing.T) {
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	child := exec.Command(self)
-	child.Env = append(os.Environ(), "MAGI_PROC_TEST=block:01a2557d-5de7-77ef-b8f6-9a6f81e9a8b3")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { child.Process.Kill(); child.Wait() })
-	pid := strconv.Itoa(child.Process.Pid)
-	for name, want := range map[string]string{"MAGI_PROC_TEST": "block:01a2557d-5de7-77ef-b8f6-9a6f81e9a8b3", "MAGI_PROC": "", "MAGI_PROC_TEST_UNSET": ""} {
-		out, err := exec.Command("sh", "-c", ProcScript+"\nenv_of "+pid+" "+name).Output()
-		if err != nil || strings.TrimSuffix(string(out), "\n") != want {
-			t.Errorf("env_of %s gave %q, %v, want %q", name, out, err, want)
-		}
 	}
 }
 

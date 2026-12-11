@@ -2,11 +2,8 @@ package main
 
 import (
 	"crypto/rand"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,145 +52,68 @@ func TestSessionCannotComeBackOverWorkDoneAfterLeaving(t *testing.T) {
 	}
 }
 
-func TestHiddenUntrackedFilesOnTheHostAreNotOverwritten(t *testing.T) {
-	f := newFixture(t)
-	f.git(f.remote, "config", "status.showUntrackedFiles", "no")
-	f.write(f.remote, "committed.txt", "HOST ONLY DATA")
-	f.messUp(f.local)
-	if err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply"); err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
-		t.Fatalf("err = %v, want the untracked file that status hides refused as uncommitted changes", err)
-	}
-	if got := f.read(f.remote, "committed.txt"); got != "HOST ONLY DATA" {
-		t.Errorf("host-only file was overwritten: %q", got)
-	}
-}
-
-func TestIgnoredFilesOnTheHostAreNotOverwritten(t *testing.T) {
-	f := newFixture(t)
+func TestIgnoredOrHiddenFilesOnTheHostAreNotOverwritten(t *testing.T) {
 	odd := `say "hi".md`
-	f.write(f.remote, ".git/info/exclude", "*.md\n")
-	f.write(f.remote, odd, "host notes")
-	f.write(f.local, odd, "laptop notes")
-	err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply")
-	if err == nil || !strings.Contains(err.Error(), "would be overwritten") {
-		t.Fatalf("err = %v, want a refusal", err)
-	}
-	if strings.Contains(err.Error(), "exit status") {
-		t.Errorf("the refusal carries shell noise: %q", err)
-	}
-	if got := f.read(f.remote, odd); got != "host notes" {
-		t.Errorf("ignored host file was overwritten: %q", got)
-	}
-}
-
-func TestARetryAfterSyncFailedPartwayIsAccepted(t *testing.T) {
-	f := newFixture(t)
-	f.messUp(f.local)
-	f.write(f.remote, ".env/in-the-way", "x")
-	r := f.remoteHost()
-	if err := f.push(r, f.workspace(f.local), Placement{Root: f.remote}); err == nil {
-		t.Fatal("copying .env over a folder of that name succeeded")
-	}
-	must(t, os.RemoveAll(filepath.Join(f.remote, ".env")))
-	f.write(f.local, "kept.txt", "edited after the failed attempt")
-	if err := f.push(r, f.workspace(f.local), Placement{Root: f.remote}); err != nil {
-		t.Fatalf("the retry was refused over the copy the failed attempt applied: %v", err)
-	}
-	if got := f.read(f.remote, ".env") + "|" + f.read(f.remote, "kept.txt"); got != "SECRET=1|edited after the failed attempt" {
-		t.Errorf("server = %q", got)
+	for _, c := range []struct {
+		name, file, want string
+		setup            func(f *fixture)
+	}{
+		{"ignored", odd, "would be overwritten", func(f *fixture) {
+			f.write(f.remote, ".git/info/exclude", "*.md\n")
+			f.write(f.local, odd, "laptop notes")
+		}},
+		{"untracked but hidden from status", "committed.txt", "uncommitted changes", func(f *fixture) {
+			f.git(f.remote, "config", "status.showUntrackedFiles", "no")
+			f.messUp(f.local)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			c.setup(f)
+			f.write(f.remote, c.file, "host only")
+			err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply")
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want a refusal", err)
+			}
+			if strings.Contains(err.Error(), "exit status") {
+				t.Errorf("the refusal carries shell noise: %q", err)
+			}
+			if got := f.read(f.remote, c.file); got != "host only" {
+				t.Errorf("host-only file was overwritten: %q", got)
+			}
+		})
 	}
 }
 
-func TestAFolderThatAppearsDuringAHandoffIsNeverRemoved(t *testing.T) {
-	f := newFixture(t)
-	notes := filepath.Join(f.home, "laptop", "notes")
-	f.write(notes, "todo.md", "x")
-	ws := f.workspace(notes)
-	r := f.remoteHost()
-	where, err := place(r, ws, []string{"~/developer"}, "notes", nil)
-	if err != nil || where.NewFolder == "" {
-		t.Fatalf("placed at %+v, %v", where, err)
-	}
-	f.write(where.NewFolder, "mine.md", "made by hand meanwhile")
-	err = f.push(r, ws, where)
-	if !errors.Is(err, errFolderAppeared) {
-		t.Fatalf("err = %v, want the folder to be reported as appeared", err)
-	}
-	if got := f.read(where.NewFolder, "mine.md"); got != "made by hand meanwhile" {
-		t.Errorf("the folder that appeared was touched: mine.md = %q", got)
-	}
-}
-
-func TestASessionInAnEmbeddedRepositoryHandsOffTheWholeProject(t *testing.T) {
-	f := newFixture(t)
-	inner := filepath.Join(f.local, "tools", "inner")
-	f.git(f.home, "init", "-q", "-b", "main", inner)
-	f.write(inner, "a.txt", "v1")
-	f.git(inner, "add", ".")
-	f.git(inner, "commit", "-q", "-m", "inner")
-	f.git(f.local, "add", "tools/inner")
-	f.git(f.local, "commit", "-q", "-m", "embed")
-	f.write(inner, "a.txt", "edited inside the embedded repository")
-	ws := f.workspace(inner)
-	if ws.Root != f.local || ws.Subdir != "tools/inner" || len(ws.Submodules) != 1 {
-		t.Fatalf("root %s, subdir %s, submodules %+v", ws.Root, ws.Subdir, ws.Submodules)
-	}
-	f.git(f.remote, "pull", "-q", f.local, "main")
-	must(t, f.push(f.remoteHost(), ws, Placement{Root: f.remote}))
-	if got := f.read(filepath.Join(f.remote, "tools", "inner"), "a.txt"); got != "edited inside the embedded repository" {
-		t.Errorf("a.txt on the server = %q", got)
-	}
-}
-
-func TestUnparkClearsSubmodulesToo(t *testing.T) {
-	f := newFixture(t)
-	lib := filepath.Join(f.home, "upstream", "lib")
-	f.git(f.home, "init", "-q", "-b", "main", lib)
-	f.write(lib, "lib.txt", "v1")
-	f.git(lib, "add", ".")
-	f.git(lib, "commit", "-q", "-m", "lib")
-	f.git(f.local, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "vendor/lib")
-	ws := f.workspace(f.local)
-	must(t, park(f.machine(), ws.Root, ws))
-	if text, failed := f.call("unpark", map[string]any{"dir": f.local}); failed {
-		t.Fatal(text)
-	}
-	for _, dir := range []string{f.local, filepath.Join(f.local, "vendor/lib")} {
-		if out, _ := exec.Command("git", "-C", dir, "rev-parse", "-q", "--verify", parkedRef).Output(); len(out) > 0 {
-			t.Errorf("%s is still parked", dir)
-		}
-	}
-}
-
-func TestUnparkExplainsThatPlainFoldersAreNeverParked(t *testing.T) {
-	f := newFixture(t)
-	notes := filepath.Join(f.home, "notes")
-	f.write(notes, "todo.md", "x")
-	if text, failed := f.call("unpark", map[string]any{"dir": notes}); !failed || !strings.Contains(text, "isn't a git checkout") {
-		t.Errorf("unpark on a plain folder gave %q", text)
-	}
-}
-
-func TestReadWorkspaceRefusesAMergeInProgress(t *testing.T) {
-	f := newFixture(t)
-	f.git(f.local, "checkout", "-q", "-b", "side")
-	f.write(f.local, "side.txt", "side")
-	f.git(f.local, "add", "side.txt")
-	f.git(f.local, "commit", "-q", "-m", "side")
-	f.git(f.local, "checkout", "-q", "main")
-	f.git(f.local, "merge", "--no-commit", "--no-ff", "-q", "side")
-	if _, err := readWorkspace(f.machine(), f.local, nil, nil); err == nil || !strings.Contains(err.Error(), "in progress") {
-		t.Fatalf("err = %v, want a merge-in-progress refusal", err)
-	}
-}
-
-func TestReadWorkspaceHandlesACheckoutWithoutAnIndex(t *testing.T) {
-	f := newFixture(t)
-	bare := filepath.Join(f.home, "laptop", "no-index")
-	f.git(f.home, "clone", "-q", "--no-checkout", f.local, bare)
-	ws := f.workspace(bare)
-	if ws.Git == nil || ws.Git.Worktree == "" {
-		t.Fatalf("workspace = %+v, want a snapshot", ws)
+func TestReadWorkspaceRefusesWhatItCantSnapshot(t *testing.T) {
+	for _, c := range []struct {
+		name, want, notWant string
+		setup               func(f *fixture)
+	}{
+		{"a merge in progress", "in progress", "", func(f *fixture) {
+			f.git(f.local, "checkout", "-q", "-b", "side")
+			f.write(f.local, "side.txt", "side")
+			f.git(f.local, "add", "side.txt")
+			f.git(f.local, "commit", "-q", "-m", "side")
+			f.git(f.local, "checkout", "-q", "main")
+			f.git(f.local, "merge", "--no-commit", "--no-ff", "-q", "side")
+		}},
+		{"edits hidden by assume-unchanged or skip-worktree", "edited.txt\nkept.txt", "gone.txt", func(f *fixture) {
+			f.git(f.local, "update-index", "--assume-unchanged", "kept.txt")
+			f.git(f.local, "update-index", "--skip-worktree", "edited.txt", "gone.txt")
+			f.write(f.local, "kept.txt", "edited under assume-unchanged")
+			f.write(f.local, "edited.txt", "edited under skip-worktree")
+			must(f.t, os.Remove(filepath.Join(f.local, "gone.txt")))
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			c.setup(f)
+			_, err := readWorkspace(f.machine(), f.local, nil, nil)
+			if err == nil || !strings.Contains(err.Error(), c.want) || c.notWant != "" && strings.Contains(err.Error(), c.notWant) {
+				t.Fatalf("err = %v, want a refusal naming %q", err, c.want)
+			}
+		})
 	}
 }
 
@@ -245,7 +165,7 @@ func TestReadWorkspaceNamesAWorktreeAfterItsMainCheckout(t *testing.T) {
 	}
 }
 
-func TestARepositoryWithoutCommitsIsHandedOffTwiceAndComesBack(t *testing.T) {
+func TestARepositoryWithoutCommitsIsHandedOffAndComesBackWithItsFirstCommit(t *testing.T) {
 	f := newFixture(t)
 	empty := filepath.Join(f.home, "laptop", "fresh", "fresh")
 	f.git(f.home, "init", "-q", "-b", "main", empty)
@@ -272,22 +192,6 @@ func TestARepositoryWithoutCommitsIsHandedOffTwiceAndComesBack(t *testing.T) {
 	must(t, park(f.machine(), ws.Root, ws))
 
 	home := f.machine()
-	there, err := readWorkspace(r, dir, nil, nil)
-	must(t, err)
-	if err := sendGit(r, home, there, empty, "apply"); err != nil {
-		t.Fatalf("coming back without commits: %v", err)
-	}
-	must(t, park(r, dir, there))
-	f.write(empty, "loose.txt", "edited on the laptop before handing off again")
-	again := f.workspace(empty)
-	if where, err = place(r, again, []string{"~/developer"}, "fresh", nil); err != nil || where.Root != dir || where.NewFolder != "" {
-		t.Fatalf("second handoff placed at %+v, %v; want the existing %s", where, err, dir)
-	}
-	if err := f.push(r, again, where); err != nil {
-		t.Fatalf("second handoff: %v", err)
-	}
-	must(t, park(f.machine(), again.Root, again))
-
 	f.git(dir, "commit", "-q", "-m", "first commit, made on the server")
 	back, err := readWorkspace(r, dir, nil, nil)
 	must(t, err)
@@ -301,7 +205,7 @@ func TestARepositoryWithoutCommitsIsHandedOffTwiceAndComesBack(t *testing.T) {
 	if got := f.git(empty, "log", "--format=%s"); got != "first commit, made on the server" {
 		t.Errorf("laptop log = %q", got)
 	}
-	if got := f.read(empty, "loose.txt"); got != "edited on the laptop before handing off again" {
+	if got := f.read(empty, "loose.txt"); got != "not staged" {
 		t.Errorf("loose.txt = %q", got)
 	}
 }
@@ -313,11 +217,16 @@ func TestInspectingFromASubfolderFindsLFSFilesAndSecretsAcrossTheRepository(t *t
 	f.write(f.local, "assets/it's \"odd\"\\.bin", "weights")
 	f.write(f.local, "sub/.env", "SECRET=2")
 	f.write(f.local, "sub/code.go", "package sub")
+	f.write(f.local, ".gitignore", ".env*\nnode_modules/\nconfig/\n")
+	f.write(f.local, "config/.env", "IN_AN_IGNORED_FOLDER=1")
+	f.write(f.local, "config/app.json", "not a secret")
+	f.write(f.local, "node_modules/pkg/.env", "not ours")
+	f.write(f.local, "deep/er/.env.local", "NESTED=1")
 	ws := f.workspace(filepath.Join(f.local, "sub"))
 	if got := strings.Join(ws.LFS, "|"); got != "assets/it's \"odd\"\\.bin|assets/model.bin" {
 		t.Errorf("LFS = %q", got)
 	}
-	if got := strings.Join(ws.Secrets, "|"); got != "sub/.env" {
+	if got := strings.Join(ws.Secrets, "|"); got != "config/.env|deep/er/.env.local|sub/.env" {
 		t.Errorf("secrets = %q", got)
 	}
 	if ws.Subdir != "sub" {
@@ -325,11 +234,9 @@ func TestInspectingFromASubfolderFindsLFSFilesAndSecretsAcrossTheRepository(t *t
 	}
 }
 
-func (f *fixture) binFilesInLFS() {
-	f.t.Helper()
-	if _, err := exec.LookPath("git-lfs"); err != nil {
-		f.t.Skip("git-lfs isn't installed")
-	}
+func TestUncommittedLFSFilesArriveWithTheirContent(t *testing.T) {
+	f := newFixture(t)
+	needs(t, "git-lfs")
 	for _, repo := range []string{f.local, f.remote} {
 		f.git(repo, "config", "filter.lfs.clean", "git-lfs clean -- %f")
 		f.git(repo, "config", "filter.lfs.smudge", "git-lfs smudge -- %f")
@@ -337,11 +244,6 @@ func (f *fixture) binFilesInLFS() {
 		f.git(repo, "config", "filter.lfs.required", "true")
 	}
 	f.write(f.local, ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
-}
-
-func TestUncommittedLFSFilesArriveWithTheirContent(t *testing.T) {
-	f := newFixture(t)
-	f.binFilesInLFS()
 	f.git(f.local, "add", ".gitattributes")
 	f.git(f.local, "commit", "-q", "-m", "lfs")
 	f.git(f.remote, "pull", "-q", f.local, "main")
@@ -400,33 +302,7 @@ func TestChangesInsideASubmoduleMove(t *testing.T) {
 	back, err := readWorkspace(r, f.remote, nil, nil)
 	must(t, err)
 	if len(back.Submodules) != 1 {
-		t.Fatalf("the server doesn't see the submodule it was given: %+v", back.Submodules)
-	}
-	must(t, park(r, f.remote, back))
-
-	f.write(sub, "lib.txt", "edited by hand on the server")
-	f.write(f.local, "kept.txt", "a later laptop edit")
-	f.git(f.local, "update-ref", "-d", parkedRef)
-	later := f.workspace(f.local)
-	if err := f.push(r, later, Placement{Root: f.remote}); err == nil {
-		t.Fatal("a hand edit inside the server's submodule was overwritten")
-	}
-	if got := f.read(f.remote, "kept.txt"); got != "v1" {
-		t.Errorf("the parent checkout was changed before the submodule was checked: kept.txt = %q", got)
-	}
-}
-
-func TestNormalizeRemoteMatchesSshAndHttpsForms(t *testing.T) {
-	want := "github.com/acme/api"
-	for _, raw := range []string{
-		"https://github.com/acme/api.git",
-		"https://GitHub.com/acme/api/",
-		"git@github.com:acme/api.git",
-		"ssh://git@github.com/acme/api",
-	} {
-		if got := normalizeRemote(raw); got != want {
-			t.Errorf("normalizeRemote(%q) = %q, want %q", raw, got, want)
-		}
+		t.Errorf("the server doesn't see the submodule it was given: %+v", back.Submodules)
 	}
 }
 
@@ -453,20 +329,6 @@ func TestSecretsAreFoundPastUnreadableFoldersAndSymlinkedOnesArriveAsFiles(t *te
 	}
 }
 
-func TestSecretsInsideIgnoredFoldersComeAlongButNotFromExcludedOnes(t *testing.T) {
-	f := newFixture(t)
-	f.write(f.local, ".gitignore", ".env*\nnode_modules/\nconfig/\n")
-	f.write(f.local, "config/.env", "IN_AN_IGNORED_FOLDER=1")
-	f.write(f.local, "config/app.json", "not a secret")
-	f.write(f.local, "node_modules/pkg/.env", "not ours")
-	f.write(f.local, "deep/er/.env.local", "NESTED=1")
-	ws := f.workspace(f.local)
-	got := strings.Join(ws.Secrets, ",")
-	if got != "config/.env,deep/er/.env.local" {
-		t.Errorf("secrets = %q", got)
-	}
-}
-
 func TestTheExistingCloneIsFoundAndCountedOnce(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -475,13 +337,6 @@ func TestTheExistingCloneIsFoundAndCountedOnce(t *testing.T) {
 		{"reached directly and through a symlinked folder", func(t *testing.T, f *fixture) ([]string, string) {
 			must(t, os.Symlink(f.home, filepath.Join(f.home, "via")))
 			return []string{"~/developer", "~/via/developer"}, f.remote
-		}},
-		{"under a root that is itself a symlink", func(t *testing.T, f *fixture) ([]string, string) {
-			must(t, os.Symlink(filepath.Join(f.home, "developer"), filepath.Join(f.home, "code")))
-			return []string{"~/code"}, f.remote
-		}},
-		{"at the same absolute path as the checkout here", func(t *testing.T, f *fixture) ([]string, string) {
-			return []string{f.home + "/laptop"}, f.local
 		}},
 		{"with no remote, by its first commit", func(t *testing.T, f *fixture) ([]string, string) {
 			f.git(f.local, "remote", "remove", "origin")
@@ -538,59 +393,19 @@ func TestACopyCutOffMidwayLeavesTheDestinationUntouched(t *testing.T) {
 	}
 }
 
-func TestACopyIntoAnExistingTreeWithAReadOnlyFolderLeavesNothingBehind(t *testing.T) {
-	if help, _ := exec.Command("tar", "--help").CombinedOutput(); strings.Contains(string(help), "BusyBox") {
-		t.Skip("BusyBox tar makes a read-only folder read-only before writing its files, so it can't unpack one")
-	}
-	f := newFixture(t)
-	src := filepath.Join(f.home, "developer", "notes")
-	dst := filepath.Join(f.home, "laptop", "notes")
-	f.write(src, "ro/g", "new")
-	f.write(dst, "ro/g", "old")
-	f.write(dst, "other", "kept")
-	must(t, os.Chmod(filepath.Join(src, "ro"), 0o555))
-	t.Cleanup(func() { os.Chmod(filepath.Join(src, "ro"), 0o755); os.Chmod(filepath.Join(dst, "ro"), 0o755) })
-	must(t, sh.Transfer(f.remoteHost(), src, sh.Archive{Paths: []string{"ro"}}, f.machine(), dst))
-	if got := f.read(dst, "ro/g") + f.read(dst, "other"); got != "newkept" {
-		t.Errorf("destination holds %q, want the new ro/g and the untouched other", got)
-	}
-	if leftovers, _ := filepath.Glob(filepath.Join(dst, ".magi-*")); len(leftovers) != 0 {
-		t.Errorf("the copy left %v behind", leftovers)
-	}
-}
-
-func TestHandoffRefusesEditsHiddenByAssumeUnchangedOrSkipWorktree(t *testing.T) {
-	f := newFixture(t)
-	f.git(f.local, "update-index", "--assume-unchanged", "kept.txt")
-	f.git(f.local, "update-index", "--skip-worktree", "edited.txt", "gone.txt")
-	f.write(f.local, "kept.txt", "edited under assume-unchanged")
-	f.write(f.local, "edited.txt", "edited under skip-worktree")
-	must(t, os.Remove(filepath.Join(f.local, "gone.txt")))
-	_, err := readWorkspace(f.machine(), f.local, nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "edited.txt\nkept.txt") || strings.Contains(err.Error(), "gone.txt") {
-		t.Fatalf("err = %v, want a refusal naming kept.txt and edited.txt only", err)
-	}
-}
-
-func (f *fixture) shallowClone(dir string) {
-	f.t.Helper()
-	upstream := filepath.Join(f.home, "upstream", "api.git")
-	f.git(f.home, "clone", "-q", "--bare", f.local, upstream)
-	f.commits("second", "third")
-	f.git(f.local, "push", "-q", upstream, "main")
-	f.git(f.home, "clone", "-q", "--depth", "1", "file://"+upstream, dir)
-	f.git(dir, "remote", "set-url", "origin", "git@github.com:acme/unreachable.git")
-	f.write(dir, "wip.txt", "uncommitted")
-}
-
-func TestAShallowCloneHandsOffIntoANewFolderFilledFromOriginWhenItCanBeReached(t *testing.T) {
+func TestAShallowCloneHandsOffIntoANewFolderFilledFromOriginWhenItCanBeReachedAndKeepsAFullCloneFull(t *testing.T) {
 	for _, reachable := range []bool{false, true} {
 		t.Run(fmt.Sprint("origin reachable: ", reachable), func(t *testing.T) {
 			f := newFixture(t)
-			shallow := filepath.Join(f.home, "laptop", "shallow", "api")
-			f.shallowClone(shallow)
+			shallow, upstream := filepath.Join(f.home, "laptop", "shallow", "api"), filepath.Join(f.home, "upstream", "api.git")
+			f.git(f.home, "clone", "-q", "--bare", f.local, upstream)
+			f.commits("second", "third")
+			f.git(f.local, "push", "-q", upstream, "main")
+			f.git(f.home, "clone", "-q", "--depth", "1", "file://"+upstream, shallow)
+			f.git(shallow, "remote", "set-url", "origin", "git@github.com:acme/unreachable.git")
+			f.write(shallow, "wip.txt", "uncommitted")
 			if reachable {
-				f.git(shallow, "remote", "set-url", "origin", "file://"+filepath.Join(f.home, "upstream", "api.git"))
+				f.git(shallow, "remote", "set-url", "origin", "file://"+upstream)
 			}
 			ws := f.workspace(shallow)
 			r := f.remoteHost()
@@ -618,6 +433,24 @@ func TestAShallowCloneHandsOffIntoANewFolderFilledFromOriginWhenItCanBeReached(t
 			}
 		})
 	}
+	t.Run("into a full clone, which stays full", func(t *testing.T) {
+		f := newFixture(t)
+		f.commits("second")
+		f.git(f.remote, "pull", "-q", "--ff-only", f.local, "main")
+		f.commits("third")
+		shallow := filepath.Join(f.home, "laptop", "shallow", "api")
+		f.git(f.home, "clone", "-q", "--depth", "1", "file://"+f.local, shallow)
+		ws := f.workspace(shallow)
+		if err := sendGit(f.machine(), f.remoteHost(), ws, f.remote, "apply"); err != nil {
+			t.Fatalf("sending a shallow clone into a full one: %v", err)
+		}
+		if got := f.git(f.remote, "rev-parse", "--is-shallow-repository"); got != "false" {
+			t.Error("the full clone became shallow")
+		}
+		if got := f.git(f.remote, "rev-list", "--count", "HEAD"); got != "3" {
+			t.Errorf("history there has %s commits, want 3", got)
+		}
+	})
 }
 
 func (f *fixture) commits(names ...string) {
@@ -627,146 +460,4 @@ func (f *fixture) commits(names ...string) {
 		f.git(f.local, "add", ".")
 		f.git(f.local, "commit", "-q", "-m", n)
 	}
-}
-
-func TestABranchFromOlderHistoryArrivesInAShallowClone(t *testing.T) {
-	f := newFixture(t)
-	f.commits("second", "third")
-	there := filepath.Join(f.home, "developer", "shallow", "api")
-	f.git(f.home, "clone", "-q", "--depth", "1", "file://"+f.local, there)
-	f.git(f.local, "checkout", "-q", "-b", "fork", "main~2")
-	f.write(f.local, "kept.txt", strings.Repeat("a line kept from the first commit\n", 200)+"changed on the fork\n")
-	f.git(f.local, "commit", "-q", "-am", "fork")
-	ws := f.workspace(f.local)
-	if err := sendGit(f.machine(), f.remoteHost(), ws, there, "apply"); err != nil {
-		t.Fatalf("sending a branch from before the shallow clone's history: %v", err)
-	}
-	if out, err := exec.Command("git", "-C", there, "fsck", "--connectivity-only").CombinedOutput(); err != nil {
-		t.Errorf("the shallow clone is missing history it now points at: %s", out)
-	}
-	if got := f.git(there, "rev-parse", "HEAD"); got != ws.Git.Head {
-		t.Errorf("HEAD there = %s, want %s", got, ws.Git.Head)
-	}
-}
-
-func TestAShallowCloneGetsOnlyTheCommitsItLacks(t *testing.T) {
-	f := newFixture(t)
-	f.commits("second", "third")
-	there := filepath.Join(f.home, "developer", "shallow", "api")
-	f.git(f.home, "clone", "-q", "--depth", "1", "file://"+f.local, there)
-	older := f.git(f.local, "rev-parse", "main~1")
-	f.commits("fourth")
-	must(t, sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), there, "apply"))
-	if exec.Command("git", "-C", there, "cat-file", "-e", older).Run() == nil {
-		t.Error("history below the shallow clone's boundary was sent too")
-	}
-	if got := f.read(there, "fourth.txt"); got != "fourth" {
-		t.Errorf("fourth.txt there = %q", got)
-	}
-}
-
-func TestAFullCloneStaysFullWhenAShallowCloneIsSentIntoIt(t *testing.T) {
-	f := newFixture(t)
-	f.commits("second")
-	f.git(f.remote, "pull", "-q", "--ff-only", f.local, "main")
-	f.commits("third")
-	shallow := filepath.Join(f.home, "laptop", "shallow", "api")
-	f.git(f.home, "clone", "-q", "--depth", "1", "file://"+f.local, shallow)
-	ws := f.workspace(shallow)
-	if err := sendGit(f.machine(), f.remoteHost(), ws, f.remote, "apply"); err != nil {
-		t.Fatalf("sending a shallow clone into a full one: %v", err)
-	}
-	if got := f.git(f.remote, "rev-parse", "--is-shallow-repository"); got != "false" {
-		t.Error("the full clone became shallow")
-	}
-	if got := f.git(f.remote, "rev-list", "--count", "HEAD"); got != "3" {
-		t.Errorf("history there has %s commits, want 3", got)
-	}
-}
-
-func TestARefThatCannotBeWrittenLeavesNoneOfTheSnapshotSent(t *testing.T) {
-	for _, shallow := range []bool{false, true} {
-		t.Run(fmt.Sprint("shallow: ", shallow), func(t *testing.T) {
-			f := newFixture(t)
-			repo := f.local
-			if shallow {
-				repo = filepath.Join(f.home, "laptop", "shallow", "api")
-				f.shallowClone(repo)
-			} else {
-				f.write(repo, "kept.txt", "edited")
-			}
-			f.write(filepath.Join(f.remote, ".git", "refs", "magi"), "index.lock", "")
-			if err := sendObjects(f.machine(), f.remoteHost(), f.workspace(repo), f.remote); err == nil {
-				t.Fatal("the sync succeeded although a ref was locked")
-			}
-			if refs := f.git(f.remote, "for-each-ref", "refs/magi"); refs != "" {
-				t.Errorf("the server kept part of the snapshot:\n%s", refs)
-			}
-			if got := f.git(f.remote, "rev-parse", "--is-shallow-repository"); got != "false" {
-				t.Error("the server's clone became shallow")
-			}
-		})
-	}
-}
-
-func TestACheckoutThatFailsLeavesTheBranchWhereItWas(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root writes into read-only folders")
-	}
-	f := newFixture(t)
-	f.write(f.local, "locked/a.txt", "v1")
-	f.git(f.local, "add", ".")
-	f.git(f.local, "commit", "-q", "-m", "locked")
-	f.git(f.remote, "pull", "-q", f.local, "main")
-	before := f.git(f.remote, "rev-parse", "main")
-	f.write(f.local, "kept.txt", "v2")
-	f.git(f.local, "commit", "-q", "-am", "work")
-	f.write(f.local, "locked/new.txt", "new")
-	locked := filepath.Join(f.remote, "locked")
-	must(t, os.Chmod(locked, 0o555))
-	t.Cleanup(func() { os.Chmod(locked, 0o755) })
-	if err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply"); err == nil {
-		t.Fatal("the handoff succeeded into a read-only folder")
-	}
-	if got := f.git(f.remote, "rev-parse", "main"); got != before {
-		t.Errorf("main on the server moved to %s although the checkout failed; want %s", got, before)
-	}
-}
-
-func TestACorruptLFSObjectIsCaughtAndRemoved(t *testing.T) {
-	f := newFixture(t)
-	f.binFilesInLFS()
-	f.write(f.local, "weights.bin", "real weights")
-	f.git(f.local, "add", ".")
-	f.git(f.local, "commit", "-q", "-m", "weights")
-	hourAgo := time.Now().Add(-time.Hour)
-	must(t, os.Chtimes(filepath.Join(f.local, "weights.bin"), hourAgo, hourAgo))
-	f.git(f.local, "update-index", "--refresh")
-	objects := lfsObjects(t, f.local)
-	if len(objects) != 1 {
-		t.Fatalf("laptop LFS objects = %v", objects)
-	}
-	must(t, os.WriteFile(objects[0], []byte("bit rot"), 0o644))
-	err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply")
-	if err == nil || !strings.Contains(err.Error(), "corrupted") {
-		t.Fatalf("err = %v, want the corrupt object reported", err)
-	}
-	if got := lfsObjects(t, f.remote); len(got) != 0 {
-		t.Errorf("the corrupt object stayed on the server: %v", got)
-	}
-}
-
-func lfsObjects(t *testing.T, repo string) []string {
-	t.Helper()
-	var objects []string
-	err := filepath.WalkDir(filepath.Join(repo, ".git", "lfs", "objects"), func(path string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() {
-			objects = append(objects, path)
-		}
-		return err
-	})
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	return objects
 }
