@@ -685,7 +685,7 @@ func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
 			f.write(f.rexState(), "start-fails", "api · codex")
 		}, progress: func(f *fixture, rollout string, step string) {
 			if step == "stop" {
-				f.write(filepath.Join(f.home, "tui"), "codex", "#!/bin/sh\ntrap 'sleep 3; exit' TERM\nwhile :; do sleep 0.1; done\n")
+				f.write(filepath.Join(f.home, "tui"), "codex", "#!/bin/sh\ntrap 'sleep 0.5; exit' TERM\nwhile :; do sleep 0.1; done\n")
 				os.Chmod(filepath.Join(f.home, "tui", "codex"), 0o755)
 				startProcess(f.t, exec.Command(filepath.Join(f.home, "tui", "codex"), "resume", id, "-C", f.local, "go on"))
 			}

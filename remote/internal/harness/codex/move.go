@@ -21,7 +21,7 @@ var (
 	moveFunctions string
 	//go:embed scripts/resume.sh
 	resumeScript string
-	moves        = "PATH=" + sh.ProgramPath + "\n" + sh.ProcScript + threadFunctions + moveFunctions + "codex_rex_missing=" + strconv.Itoa(sh.RexNotFound) + `
+	moveScript   = "PATH=" + sh.ProgramPath + "\n" + sh.ProcScript + threadFunctions + moveFunctions + "codex_rex_missing=" + strconv.Itoa(sh.RexNotFound) + `
 op=$1
 shift
 case $op in
@@ -42,6 +42,15 @@ root) codex_root "$1" ;;
 server-version) codex_server_version "$1" ;;
 esac`
 )
+
+// Patience is how many seconds magi waits for Codex to react when it
+// quits a thread: to let go of the thread after Ctrl-C, to exit, or to
+// archive it. Tests shorten it.
+var Patience = 5
+
+func moves() string {
+	return "codex_patience=" + strconv.Itoa(Patience) + "\n" + moveScript
+}
 
 const (
 	exitInApp           = 11
@@ -91,7 +100,7 @@ var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
 // are none when no daemon runs there. Codex can't say which version a
 // stopped daemon would start as without starting it.
 func (Harness) ServerVersions(m sh.Machine) ([]string, error) {
-	out, err := sh.Run(m, moves, "server-version", program(m))
+	out, err := sh.Run(m, moves(), "server-version", program(m))
 	out = bytes.TrimSpace(out)
 	if err != nil || len(out) == 0 {
 		return nil, err
@@ -115,7 +124,7 @@ func (Harness) ServerVersions(m sh.Machine) ([]string, error) {
 // RunningThere reports whether a process on m holds thread id, or a
 // codex resume of it is still starting there.
 func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
-	_, err := sh.Run(m, moves, "running", id)
+	_, err := sh.Run(m, moves(), "running", id)
 	if sh.ExitCode(err) == sh.ExitBusy {
 		return true, nil
 	}
@@ -148,7 +157,7 @@ func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
 // turn began, it then ends the codex resume processes that showed the
 // thread.
 func (Harness) StopIfIdle(m sh.Machine, s harness.Session) (stopped bool, err error) {
-	out, err := sh.Run(m, moves, "stop", program(m), s.ID)
+	out, err := sh.Run(m, moves(), "stop", program(m), s.ID)
 	switch sh.ExitCode(err) {
 	case sh.ExitBusy:
 		return false, harness.ErrBusy
@@ -178,7 +187,7 @@ func (Harness) Stop(m sh.Machine, sessions []harness.Session) error {
 	for _, s := range sessions {
 		args = append(args, s.ID, strconv.Itoa(s.PID))
 	}
-	_, err := sh.Run(m, moves, args...)
+	_, err := sh.Run(m, moves(), args...)
 	if sh.ExitCode(err) == sh.ExitBusy {
 		return fmt.Errorf("a subagent of the Codex process that runs the thread on %s is in a turn, which quitting that Codex would stop", m.Name())
 	}
@@ -189,7 +198,7 @@ func (Harness) Stop(m sh.Machine, sessions []harness.Session) error {
 // hold a thread itself, so it only shows the thread from Codex's daemon. A
 // codex --no-daemon that runs the thread is left to Stop.
 func (Harness) StopAll(m sh.Machine, id string) error {
-	_, err := sh.Run(m, moves, "stopall", id)
+	_, err := sh.Run(m, moves(), "stopall", id)
 	return err
 }
 
@@ -198,7 +207,7 @@ func (Harness) StopAll(m sh.Machine, id string) error {
 // rollout on from doesn't extend byte for byte, since Codex keeps an index
 // of where each turn starts in the file.
 func (Harness) HistoryPath(from, to sh.Machine, f harness.Found, _ string) (string, error) {
-	out, err := sh.Run(to, moves, "copy-of", f.History)
+	out, err := sh.Run(to, moves(), "copy-of", f.History)
 	if sh.ExitCode(err) == exitCompressed {
 		return "", fmt.Errorf("the copy of the session on %s is one Codex compressed, which magi can't add to", to.Name())
 	}
@@ -217,7 +226,7 @@ func extends(from, to sh.Machine, f harness.Found, theirs string) error {
 	if len(fields) != 2 {
 		return fmt.Errorf("unexpected checksum %q from %s", theirs, to.Name())
 	}
-	ours, err := sh.Run(from, moves, "prefix", f.History, fields[1])
+	ours, err := sh.Run(from, moves(), "prefix", f.History, fields[1])
 	if err != nil {
 		return err
 	}
@@ -239,7 +248,7 @@ func (Harness) CopyHistory(from sh.Machine, f *harness.Found, _ string, to sh.Ma
 	if err != nil {
 		return "", err
 	}
-	out, err := sh.Run(to, moves, "check", f.ID, f.History, recorded)
+	out, err := sh.Run(to, moves(), "check", f.ID, f.History, recorded)
 	if sh.ExitCode(err) == sh.ExitBusy {
 		return "", startedRunning(f.ID, to)
 	}
@@ -250,10 +259,10 @@ func (Harness) CopyHistory(from sh.Machine, f *harness.Found, _ string, to sh.Ma
 	if err := extends(from, to, *f, theirs); err != nil {
 		return "", err
 	}
-	receive := to.Command(moves, "receive", program(to), f.ID, target)
+	receive := to.Command(moves(), "receive", program(to), f.ID, target)
 	var received bytes.Buffer
 	receive.Stdout = &received
-	err = sh.Pipe("rollout", from, from.Command(moves, "send", f.History), to, receive)
+	err = sh.Pipe("rollout", from, from.Command(moves(), "send", f.History), to, receive)
 	if sh.ExitCode(err) == sh.ExitBusy {
 		return "", startedRunning(f.ID, to)
 	}
@@ -299,7 +308,7 @@ func (Harness) Resume(m sh.Machine, id, _, dir, prompt string) []string {
 // ends.
 func (Harness) WaitStarted(m sh.Machine, id string, _ time.Time) (string, error) {
 	for {
-		_, err := sh.Run(m, moves, "held", id)
+		_, err := sh.Run(m, moves(), "held", id)
 		switch {
 		case sh.ExitCode(err) == sh.ExitBusy:
 			return "", nil
@@ -343,7 +352,7 @@ func (Harness) Trusted(m sh.Machine, dir string) (bool, error) {
 }
 
 func trustRoot(m sh.Machine, dir string) (string, error) {
-	out, err := sh.Run(m, moves, "root", dir)
+	out, err := sh.Run(m, moves(), "root", dir)
 	return strings.TrimSuffix(string(out), "\n"), err
 }
 
@@ -379,7 +388,7 @@ func (Harness) Trust(m sh.Machine, dir string) error {
 // was copied was resumed during the move: Retire refuses with
 // [harness.ErrResumed], leaving it to the user.
 func (Harness) Retire(m sh.Machine, f harness.Found, _ string) error {
-	_, err := sh.Run(m, moves, "retire", program(m), f.ID, f.History, strconv.FormatInt(f.Copied, 10))
+	_, err := sh.Run(m, moves(), "retire", program(m), f.ID, f.History, strconv.FormatInt(f.Copied, 10))
 	if sh.ExitCode(err) == exitResumed {
 		return fmt.Errorf("the session on %s was %w, so magi left it as it is", m.Name(), harness.ErrResumed)
 	}
@@ -389,7 +398,7 @@ func (Harness) Retire(m sh.Machine, f harness.Found, _ string) error {
 // Unretire unarchives f's thread through Codex's daemon on m when m has
 // only an archived copy, so a Codex still showing the thread resumes it.
 func (Harness) Unretire(m sh.Machine, f harness.Found, _ string) error {
-	_, err := sh.Run(m, moves, "unretire", program(m), f.ID, f.History)
+	_, err := sh.Run(m, moves(), "unretire", program(m), f.ID, f.History)
 	return err
 }
 
@@ -407,7 +416,7 @@ func (Harness) RetiredAs(f harness.Found, _ string) string {
 // m, in its sessions or archived_sessions folder, leaving out magi's own
 // handoff prompt. A missing rollout has none.
 func (Harness) Turns(m sh.Machine, history string) (int, error) {
-	out, err := sh.Run(m, moves, "turns", history, harness.HandoffMarker)
+	out, err := sh.Run(m, moves(), "turns", history, harness.HandoffMarker)
 	if err != nil {
 		return 0, err
 	}

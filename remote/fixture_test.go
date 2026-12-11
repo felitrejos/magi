@@ -22,6 +22,7 @@ import (
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -791,6 +792,7 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	retireDelay, turnEndPoll = 0, 50*time.Millisecond
+	codex.Patience = 1
 	forwardSubscribing, forwardRecheck = 200*time.Millisecond, 300*time.Millisecond
 	if os.Getenv("MAGI_TEST_EVENTS_ONLY") != "" {
 		forwardSubscribing, forwardRecheck = time.Hour, time.Hour

@@ -239,11 +239,11 @@ func (c fakeCodex) inItsOwnProcess(id string) error {
 	if !exists(c.dir, "slow-exit") {
 		return lock.Close()
 	}
-	time.Sleep(time.Second)
+	time.Sleep(300 * time.Millisecond)
 	if err := lock.Close(); err != nil {
 		return err
 	}
-	time.Sleep(3 * time.Second)
+	time.Sleep(500 * time.Millisecond)
 	return nil
 }
 

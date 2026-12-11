@@ -4,7 +4,7 @@ codex_resuming() {
 }
 codex_end_tuis() {
   for codex_pid in $(codex_resuming "$1"); do kill -TERM "$codex_pid" 2>/dev/null; done
-  codex_wait 5 codex_shown "$1"
+  codex_wait "${codex_patience-}" codex_shown "$1"
 }
 codex_shown() {
   [ -n "$(codex_resuming "$1")" ]
@@ -131,9 +131,9 @@ codex_quit() {
     echo ctrl+c >> "$codex_mark" || exit
     codex_rex "$1" "$2" block send-key -b "$3" ctrl+c || break
     codex_pressed=$((codex_pressed + 1))
-    codex_wait 5 codex_holds "$1" "$2"
+    codex_wait "${codex_patience-}" codex_holds "$1" "$2"
   done
-  if [ "$codex_pressed" -gt 0 ]; then codex_wait 5 codex_alive "$1"; fi
+  if [ "$codex_pressed" -gt 0 ]; then codex_wait "${codex_patience-}" codex_alive "$1"; fi
 }
 codex_stop() {
   codex_settled "$2"
@@ -155,7 +155,7 @@ codex_stop() {
   fi
   codex_why=$("$1" archive "$2" 2>&1 > /dev/null) || codex_failed=1
   if [ -n "${codex_failed-}" ]; then
-    codex_wait 10 codex_taken "$2"
+    codex_wait $((${codex_patience-} * 2)) codex_taken "$2"
     if codex_taken "$2"; then
       printf '%s\n' "$codex_why" >&2
       exit 16
