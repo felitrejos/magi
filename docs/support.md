@@ -20,19 +20,24 @@ API revision 24 or newer (preview.25 or newer) on every machine, your
 laptop included, and Claude Code needs its claude.ai login. A session
 moves only between machines that have its agent. magi accepts
 the Claude Code versions in `remote/tested.json`, from the oldest
-supported to the newest the nightly passed with, and the same for Codex.
-The nightly has no Codex login, so it raises the Codex range on the
-contract tests that need no model. They cover magi's Codex plugin, how
-Codex starts magi, and how magi finds, archives, unarchives and names a
-thread and carries its project's trust, not a delegate or a thread in
-Codex's terminal UI.
+supported to the newest the nightly passed with, and the same for Codex
+and Antigravity. The nightly has no Codex login, so it raises the Codex
+range on the contract tests that need no model. They cover magi's Codex
+plugin, how Codex starts magi, and how magi finds, archives, unarchives
+and names a thread and carries its project's trust, not a delegate or a
+thread in Codex's terminal UI. It has no Antigravity login either, so
+the Antigravity range rests on two such tests: magi's queries run
+against the summary database a logged-out `agy` creates, and `agy`
+installs magi's plugin and finds its MCP server and skill and no hooks.
+They don't cover a conversation's own database, whether agy holds its
+lock while a conversation is open, a delegate or a move.
 `TestCodexDelegateNamesItsThreadAndContinuesIt`
 needs one and runs by hand with a logged-in Codex (`go test -tags
 contract -run TestCodexDelegate` in `remote/`), and
 `TestAntigravityDelegateNamesItsConversationAndContinuesIt` the same way
 with a logged-in `agy` (`-run TestAntigravityDelegate`).
-`setup_machine` warns about a Codex outside that range without refusing
-it.
+`setup_machine` warns about a Codex or Antigravity outside its range
+without refusing it.
 
 The menu bar app needs macOS 26 or later, on Apple silicon or Intel. It
 is built and tested on macOS 27, and hasn't run on macOS 26. It opens a

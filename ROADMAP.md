@@ -2,8 +2,8 @@
 
 ## Direction
 
-- **Move a session, send work.** For Claude Code and Codex now, other
-  coding agents [later](#later).
+- **Move a session, send work.** For Claude Code, Codex and
+  Antigravity.
 - **Ask, don't type.** After you install the plugin, you ask your agent.
 - **Reliable before new.** A handoff should be boring.
 - **Suggest, don't act.** magi never moves or starts anything by itself.
@@ -16,11 +16,6 @@
 - No CI job moves a session between two real machines.
 
 [Known limits](docs/support.md#known-limits) has the rest.
-
-## Later
-
-- **Antigravity CLI.** Move its sessions, send it work, and show them
-  in the menu bar app.
 
 ## Not planned
 

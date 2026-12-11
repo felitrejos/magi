@@ -18,18 +18,25 @@ defaults:
 
 jobs:
   versions:
-    name: Find the newest Claude Code and Codex
+    name: Find the newest Claude Code, Codex and Antigravity
     runs-on: ubuntu-latest
     outputs:
       claude: ${{ steps.find.outputs.claude }}
       codex: ${{ steps.find.outputs.codex }}
+      agy: ${{ steps.find.outputs.agy }}
+      agy_url: ${{ steps.find.outputs.agy_url }}
+      agy_sha512: ${{ steps.find.outputs.agy_sha512 }}
     steps:
       - id: find
         run: |
           claude=$(curl -fsSL https://downloads.claude.ai/claude-code-releases/latest)
           codex=$(npm view @openai/codex version)
-          echo "claude=$claude" >> "$GITHUB_OUTPUT"
-          echo "codex=$codex" >> "$GITHUB_OUTPUT"
+          agy=$(curl -fsSL https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json)
+          {
+            echo "claude=$claude"
+            echo "codex=$codex"
+            jq -er '"agy=\(.version // error("no version"))", "agy_url=\(.url // error("no url"))", "agy_sha512=\(.sha512 // error("no sha512"))"' <<< "$agy"
+          } >> "$GITHUB_OUTPUT"
 
   contract:
     name: Contract tests on ${{ matrix.os }}
@@ -42,6 +49,9 @@ jobs:
     env:
       CLAUDE_VERSION: ${{ needs.versions.outputs.claude }}
       CODEX_VERSION: ${{ needs.versions.outputs.codex }}
+      AGY_VERSION: ${{ needs.versions.outputs.agy }}
+      AGY_URL: ${{ needs.versions.outputs.agy_url }}
+      AGY_SHA512: ${{ needs.versions.outputs.agy_sha512 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,6 +75,14 @@ jobs:
         run: |
           npm install -g --prefix "$HOME/.local" "@openai/codex@$CODEX_VERSION"
           codex --version
+      - name: Install Antigravity
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/agy.tar.gz" "$AGY_URL"
+          echo "$AGY_SHA512  $RUNNER_TEMP/agy.tar.gz" | sha512sum -c -
+          tar -xzf "$RUNNER_TEMP/agy.tar.gz" -C "$RUNNER_TEMP" antigravity
+          install -m 755 "$RUNNER_TEMP/antigravity" "$HOME/.local/bin/agy"
+          test "$(agy --version)" = "$AGY_VERSION"
       - name: Install Rex
         if: runner.os == 'Linux'
         run: |
@@ -76,7 +94,7 @@ jobs:
         run: |
           unset OPENAI_API_KEY CODEX_API_KEY
           skip=
-          if [ "$RUNNER_OS" = macOS ]; then skip='-skip=^TestContract(Rex|Codex)'; fi
+          if [ "$RUNNER_OS" = macOS ]; then skip='-skip=^TestContract(Rex|Codex|Agy)'; fi
           go test -count=1 -tags contract -run '^TestContract' $skip -v ./... | tee "$RUNNER_TEMP/contract.log"
           ! grep -q -- '--- SKIP' "$RUNNER_TEMP/contract.log"
 
@@ -93,13 +111,14 @@ jobs:
         env:
           CLAUDE_VERSION: ${{ needs.versions.outputs.claude }}
           CODEX_VERSION: ${{ needs.versions.outputs.codex }}
+          AGY_VERSION: ${{ needs.versions.outputs.agy }}
         run: |
-          jq --arg c "$CLAUDE_VERSION" --arg x "$CODEX_VERSION" '.claude.max |= ([., $c] | max_by(split(".") | map(tonumber))) | .codex.max |= ([., $x] | max_by(split(".") | map(tonumber)))' remote/tested.json > "$RUNNER_TEMP/tested.json"
+          jq --arg c "$CLAUDE_VERSION" --arg x "$CODEX_VERSION" --arg a "$AGY_VERSION" 'def raise($v): [., $v] | max_by(split(".") | map(tonumber)); .claude.max |= raise($c) | .codex.max |= raise($x) | .agy.max |= raise($a)' remote/tested.json > "$RUNNER_TEMP/tested.json"
           mv "$RUNNER_TEMP/tested.json" remote/tested.json
           if git diff --quiet; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -q -m "Nightly: contract tests pass with claude $CLAUDE_VERSION and codex $CODEX_VERSION" remote/tested.json
+          git commit -q -m "Nightly: contract tests pass with claude $CLAUDE_VERSION, codex $CODEX_VERSION and agy $AGY_VERSION" remote/tested.json
           git pull -q --rebase origin main
           git push -q origin HEAD:main
 
@@ -116,20 +135,21 @@ jobs:
           GH_REPO: ${{ github.repository }}
           CLAUDE_VERSION: ${{ needs.versions.outputs.claude }}
           CODEX_VERSION: ${{ needs.versions.outputs.codex }}
+          AGY_VERSION: ${{ needs.versions.outputs.agy }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           CONTRACT: ${{ needs.contract.result }}
         run: |
           if [ "$CONTRACT" = failure ]; then
-            title="Nightly fails with Claude Code $CLAUDE_VERSION and Codex $CODEX_VERSION"
+            title="Nightly fails with Claude Code $CLAUDE_VERSION, Codex $CODEX_VERSION and Antigravity $AGY_VERSION"
             body="The contract tests failed: $RUN
 
           remote/tested.json keeps its old max until a nightly passes. If this version can't be made to work, add it to broken in remote/tested.json by hand."
           elif [ "$CONTRACT" = success ]; then
-            title="Nightly couldn't raise the tested versions to Claude Code $CLAUDE_VERSION and Codex $CODEX_VERSION"
+            title="Nightly couldn't raise the tested versions to Claude Code $CLAUDE_VERSION, Codex $CODEX_VERSION and Antigravity $AGY_VERSION"
             body="The contract tests passed, but committing the new max to main failed: $RUN"
           else
-            title="Nightly couldn't find the newest Claude Code and Codex"
-            body="Finding the newest Claude Code or Codex failed, so no contract tests ran: $RUN"
+            title="Nightly couldn't find the newest Claude Code, Codex or Antigravity"
+            body="Finding the newest Claude Code, Codex or Antigravity failed, so no contract tests ran: $RUN"
           fi
           issue=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq "map(select(.title == \"$title\")) | first | .number // empty")
           if [ -n "$issue" ]; then

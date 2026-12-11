@@ -760,22 +760,25 @@ rename, readable only by you.
 
 ## Tested versions and the nightly
 
-- Before a move, magi runs `claude --version` or `codex --version`, for
-  the session's agent, on both machines and refuses a version that is
+- Before a move, magi runs `claude --version`, `codex --version` or
+  `agy --version`, for the session's agent, on both machines and refuses a version that is
   older than it supports, known to fail, or newer than the newest its
   tests passed with. Where Codex's background server runs, magi also
   checks its version and the version it would restart into, with
   `codex app-server daemon version`, which starts no server. A stopped
   server isn't checked, and the move may start it.
-  `setup_machine` also runs `codex --version` where Codex is installed,
-  and only warns about a version outside its range.
+  `setup_machine` also runs `codex --version` and `agy --version` where
+  Codex and Antigravity are installed, and only warns about a version
+  outside its range.
 - The list is `remote/tested.json` on `main`. magi downloads it over HTTPS
   when its copy in `~/.magi` is more than an hour old.
 - Someone who could change the list could block your moves or let an
   untested version through, and nothing else. magi runs nothing from it.
 - A nightly GitHub Actions workflow runs the contract tests with the
-  newest Claude Code on GitHub's runners and raises the newest tested
-  version on `main` when they pass. [docs/support.md](docs/support.md)
+  newest Claude Code, Codex and Antigravity on GitHub's runners and
+  raises the newest tested versions on `main` when they pass. It
+  downloads Antigravity from the address Google's installer reads and
+  checks the SHA-512 its manifest gives. [docs/support.md](docs/support.md)
   says what it tests.
 - The nightly uses the repository secret `CLAUDE_CODE_OAUTH_TOKEN` to run
   Claude Code turns on the project's account. The test jobs can only read

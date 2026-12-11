@@ -5,21 +5,22 @@
 <h1 align="center">magi</h1>
 
 <p align="center">
-  <b>Move a live Claude Code or Codex session to another machine and back, and see every session from your menu bar.</b>
+  <b>Move a live Claude Code, Codex or Antigravity session to another machine and back, and see every session from your menu bar.</b>
 </p>
 
 <p align="center">
   <img src="assets/handoff.gif" alt="A Claude Code session on a Mac runs a small server on localhost:3000. The user types hand this off to my homelab. When the turn ends, the session moves to the homelab with the server's uncommitted edit, and the Mac's localhost:3000 now answers from the homelab. Told to hand this back to the Mac, the session returns." width="820">
 </p>
 
-magi works inside Claude Code and Codex. You ask your agent, and there
+magi works inside Claude Code, Codex and Antigravity. You ask your agent, and there
 are no magi commands to type. Your machines are your
 [Rex](https://superlogical.com/rex) hosts, between macOS and Linux.
 Rex runs the tabs, forwards the ports and opens sessions. magi's copies and git travel over your own SSH.
 
 ## The handoff
 
-Say **"hand this off to my homelab"** in Claude Code or Codex. When the
+Say **"hand this off to my homelab"** in Claude Code, Codex or
+Antigravity. When the
 turn ends, the session moves there with its conversation, its branch
 and your uncommitted work. It keeps going in a Rex tab on the homelab,
 in the Rex session of its project group. Say **"hand this back to my
@@ -27,18 +28,19 @@ Mac"** and it returns. You can also move a session from the menu bar
 app, or ask another session to move it.
 
 magi moves the sessions you start in a terminal: `claude` for Claude
-Code, `codex` for Codex. Start Claude Code in a Rex pane with
-`claude --remote-control`, and you can also continue it in the Claude
-app and on your phone. Codex has no such link. Sessions in the Claude
-desktop app, under `claude rc` or in the ChatGPT app stay where they
-are: the menu bar app lists and opens them, but doesn't move them.
+Code, `codex` for Codex, `agy` for Antigravity. Start Claude Code in a
+Rex pane with `claude --remote-control`, and you can also continue it
+in the Claude app and on your phone. Codex and Antigravity have no such
+link. Sessions in the Claude desktop app, under `claude rc`, in the
+ChatGPT app or in the Antigravity app stay where they are: the menu bar
+app lists and opens them, but doesn't move them.
 
 The agent asks first when secret files, untracked files or 50 MB or more
 would go. Nothing that is running moves, and a handoff that fails leaves
 the session running where it was.
 
 You can also ask your agent to run a command, or a background Claude
-Code or Codex, on another machine. It proposes a machine, waits for
+Code, Codex or Antigravity, on another machine. It proposes a machine, waits for
 your yes, and brings the changes back into your working tree.
 
 ## The menu bar app
@@ -54,7 +56,7 @@ On a Mac with macOS 26 or later, magi adds a menu bar app.
   waiting on you first. Click one to open it where it runs. With more
   than one machine, a row's grey line starts with its machine's icon, in
   colour when another machine has the same icon, then its agent's mark
-  when your machines run both Claude Code and Codex.
+  when your machines run more than one agent.
 - **Notifications.** You get one when a session starts waiting on you. A
   click on it opens that session.
 - **Monitor.** Click a machine for its CPU, memory, temperature and disk
@@ -84,11 +86,18 @@ codex plugin marketplace add felitrejos/magi
 codex plugin add magi@magi
 ```
 
+For Antigravity, in a terminal:
+
+```sh
+agy plugin install https://github.com/felitrejos/magi/tree/main/plugin
+```
+
 Then say **"set up magi with my homelab"**. Your agent says what it
 will install and waits for your yes.
 
-Each machine needs Rex, Claude Code or Codex, git 2.31 or newer, `curl`
-and `tar`, and your laptop needs SSH to it without a password prompt.
+Each machine needs Rex, Claude Code, Codex or Antigravity, git 2.31 or
+newer, `curl` and `tar`, and your laptop needs SSH to it without a
+password prompt.
 Setup installs Rex on Linux; on a Mac you install it yourself.
 
 ## More
