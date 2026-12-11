@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1104,7 +1105,7 @@ func TestACodexThreadHandsItselfOffOnceTheTurnThatArmedItLastEnds(t *testing.T) 
 	}
 }
 
-func TestACodexHandoffIsDroppedWhenItsTurnIsInterruptedOrAnotherStarts(t *testing.T) {
+func TestACodexMoveIsDroppedWhenItsTurnIsInterruptedOrAnotherStarts(t *testing.T) {
 	nextTurnEnded := `{"timestamp":"2026-12-06T22:42:40.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t2"}}` + "\n"
 	for _, c := range []struct {
 		name, then string
@@ -1116,7 +1117,7 @@ func TestACodexHandoffIsDroppedWhenItsTurnIsInterruptedOrAnotherStarts(t *testin
 		{name: "interrupted", then: codexTurnAborted, want: "its turn was interrupted before magi could move it"},
 		{name: "quit mid-turn", quit: true, want: "its turn was interrupted before magi could move it"},
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run("handoff/"+c.name, func(t *testing.T) {
 			f := newFixture(t)
 			f.serverHome()
 			f.codexHost()
@@ -1135,24 +1136,23 @@ func TestACodexHandoffIsDroppedWhenItsTurnIsInterruptedOrAnotherStarts(t *testin
 				t.Errorf("magi acted on the thread:\n%s", calls)
 			}
 		})
-	}
-}
-
-func TestACodexHandoffWhoseTurnWasOvertakenRightBeforeTheStopStaysHere(t *testing.T) {
-	f := newFixture(t)
-	f.serverHome()
-	f.codexHost()
-	f.clone(f.remote)
-	id := "01a24d85-2721-7c92-886e-359cffbaaa5e"
-	rollout := f.codexThread(f.home, id, f.local, true)
-	f.codexAppends(rollout, codexTurnComplete+codexNextTurn+`{"timestamp":"2026-12-06T22:42:40.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t2"}}`+"\n")
-	armedTurn := time.Date(2026, 12, 6, 22, 41, 44, 119e6, time.UTC).UnixMilli()
-	_, err := pushHere(agreed(t, pushHere, Move{HostName: "server", Session: harness.Found{ID: id}, Since: armedTurn, Out: io.Discard}))
-	if !errors.Is(err, errNewTurn) {
-		t.Errorf("err = %v, want %v", err, errNewTurn)
-	}
-	if calls := f.codexCalls(f.home); calls != "" {
-		t.Errorf("magi acted on the thread:\n%s", calls)
+		t.Run("taking back/"+c.name, func(t *testing.T) {
+			f, id, server, rollout := askedToTakeACodexThreadBack(t)
+			f.codexAppends(rollout, c.then)
+			if c.quit {
+				f.codexQuits(server, id)
+			}
+			t.Setenv("HOME", f.home)
+			var logged strings.Builder
+			take("server", f.remoteHost(), id, log.New(&logged, "", 0))
+			if got := logged.String(); !strings.Contains(got, c.want) {
+				t.Errorf("taking the thread back logged:\n%s", got)
+			}
+			wanted := filepath.Join(server, ".magi", "wanted")
+			if f.read(wanted, id+".json") != "<missing>" || f.codexCalls(server) != "" {
+				t.Errorf("the request is still there (%s) or magi acted on the thread on the server:\n%s", f.read(wanted, id+".json"), f.codexCalls(server))
+			}
+		})
 	}
 }
 
@@ -1253,22 +1253,6 @@ func TestACodexHandoffMovesAThreadQuitAfterTheTurnThatArmedIt(t *testing.T) {
 	}
 }
 
-func TestACodexHandoffThatLosesTheRaceToANewTurnSaysSo(t *testing.T) {
-	newFixture(t)
-	id := "01a24d85-2721-7c92-886e-359cffbaaa59"
-	h, err := newArmedHandoff(id, "A")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.finish(armed{Host: "server"}, busySession(id)); err != nil {
-		t.Fatal(err)
-	}
-	entries, err := readLog()
-	if err != nil || len(entries) != 1 || entries[0].Kind != "failed" || !strings.Contains(entries[0].Note, startedTurnInGap) {
-		t.Errorf("logged %+v (%v), want why the session stayed", entries, err)
-	}
-}
-
 func TestSettlingAReplacedHandoffLeavesTheNewerOneArmed(t *testing.T) {
 	newFixture(t)
 	id := "01a24d85-2721-7c92-886e-359cffbaaa56"
@@ -1287,5 +1271,39 @@ func TestSettlingAReplacedHandoffLeavesTheNewerOneArmed(t *testing.T) {
 	}
 	if err := newer.settle(); err != nil || newer.ours() == nil {
 		t.Errorf("the newer handoff wasn't settled: %v", err)
+	}
+}
+
+func TestACodexHandoffWhoseTurnWasOvertakenRightBeforeTheStopStaysHere(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.codexHost()
+	f.clone(f.remote)
+	id := "01a24d85-2721-7c92-886e-359cffbaaa5e"
+	rollout := f.codexThread(f.home, id, f.local, true)
+	f.codexAppends(rollout, codexTurnComplete+codexNextTurn+`{"timestamp":"2026-12-06T22:42:40.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t2"}}`+"\n")
+	armedTurn := time.Date(2026, 12, 6, 22, 41, 44, 119e6, time.UTC).UnixMilli()
+	_, err := pushHere(agreed(t, pushHere, Move{HostName: "server", Session: harness.Found{ID: id}, Since: armedTurn, Out: io.Discard}))
+	if !errors.Is(err, errNewTurn) {
+		t.Errorf("err = %v, want %v", err, errNewTurn)
+	}
+	if calls := f.codexCalls(f.home); calls != "" {
+		t.Errorf("magi acted on the thread:\n%s", calls)
+	}
+}
+
+func TestACodexHandoffThatLosesTheRaceToANewTurnSaysSo(t *testing.T) {
+	newFixture(t)
+	id := "01a24d85-2721-7c92-886e-359cffbaaa59"
+	h, err := newArmedHandoff(id, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.finish(armed{Host: "server"}, busySession(id)); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := readLog()
+	if err != nil || len(entries) != 1 || entries[0].Kind != "failed" || !strings.Contains(entries[0].Note, startedTurnInGap) {
+		t.Errorf("logged %+v (%v), want why the session stayed", entries, err)
 	}
 }

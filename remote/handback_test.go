@@ -340,38 +340,6 @@ func TestACodexThreadAsksToBeTakenBackInsteadOfAnEarlierHandoff(t *testing.T) {
 	}
 }
 
-func TestTakingBackACodexThreadIsDroppedWhenItsTurnIsInterruptedOrAnotherStarts(t *testing.T) {
-	nextTurnEnded := `{"timestamp":"2026-12-06T22:42:40.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t2"}}` + "\n"
-	for _, c := range []struct {
-		name, then string
-		quit       bool
-		want       string
-	}{
-		{name: "another turn", then: codexTurnComplete + codexNextTurn, want: "a new turn started before magi could move it"},
-		{name: "another turn that already ended", then: codexTurnComplete + codexNextTurn + nextTurnEnded, want: "a new turn started before magi could move it"},
-		{name: "interrupted", then: codexTurnAborted, want: "its turn was interrupted before magi could move it"},
-		{name: "quit mid-turn", quit: true, want: "its turn was interrupted before magi could move it"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f, id, server, rollout := askedToTakeACodexThreadBack(t)
-			f.codexAppends(rollout, c.then)
-			if c.quit {
-				f.codexQuits(server, id)
-			}
-			t.Setenv("HOME", f.home)
-			var logged strings.Builder
-			take("server", f.remoteHost(), id, log.New(&logged, "", 0))
-			if got := logged.String(); !strings.Contains(got, c.want) {
-				t.Errorf("taking the thread back logged:\n%s", got)
-			}
-			wanted := filepath.Join(server, ".magi", "wanted")
-			if f.read(wanted, id+".json") != "<missing>" || f.codexCalls(server) != "" {
-				t.Errorf("the request is still there (%s) or magi acted on the thread on the server:\n%s", f.read(wanted, id+".json"), f.codexCalls(server))
-			}
-		})
-	}
-}
-
 func TestTakingBackACodexThreadThatRunsInItsOwnProcessQuitsItThereOrTriesAgainOnlyWhenThatCouldHelp(t *testing.T) {
 	for _, c := range []struct {
 		name, front, want string

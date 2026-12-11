@@ -470,7 +470,7 @@ func stopAtTurnEnd(mover harness.Mover, r sh.Machine, s harness.Found, since int
 			}
 		}
 		if since != 0 {
-			f, err := findSession(r, s.ID)
+			f, err := mover.Find(r, s.ID)
 			if err != nil {
 				return false, err
 			}
