@@ -30,7 +30,7 @@ jobs:
       - id: find
         run: |
           claude=$(curl -fsSL https://downloads.claude.ai/claude-code-releases/latest)
-          codex=$(npm view @openai/codex version)
+          codex=$(npm view @openai/codex time --json | jq -er --arg cutoff "$(date -u -d '1 hour ago' +%FT%TZ)" '[to_entries[] | select((.key | test("^[0-9]+\\.[0-9]+\\.[0-9]+-linux-x64$")) and .value < $cutoff) | .key | rtrimstr("-linux-x64")] | max_by(split(".") | map(tonumber)) // error("no Codex release has had its Linux package out for an hour")')
           agy=$(curl -fsSL https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json)
           {
             echo "claude=$claude"

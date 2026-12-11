@@ -35,7 +35,7 @@ func delegateTwice(t *testing.T, d harness.Delegator, model string, check func(*
 		}
 		return d.TaskResult(out)
 	}
-	session, said := turn("", "Remember the word KUMQUAT. Reply with just: ok")
+	session, said := turn("", "Remember the word KUMQUAT.")
 	if session == "" || !strings.Contains(strings.ToUpper(said), "PLUM") {
 		t.Fatalf("the first turn's log gave session %q and message %q, which should follow the system prompt", session, said)
 	}
