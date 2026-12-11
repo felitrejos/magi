@@ -1348,3 +1348,14 @@ func TestTheWatcherHasEveryFunctionItCallsForEachAgentAndEachOnlyOnce(t *testing
 		}
 	}
 }
+
+func TestTheWatcherSkipsARegistryFileWhosePidAnotherProcessNowHas(t *testing.T) {
+	f := newFixture(t)
+	live, stale := sleeping(t), sleeping(t)
+	f.register(f.home, live, `"sessionId":"0f0f0f0f-1111-2222-3333-555555555561","cwd":"/srv","status":"idle"`)
+	f.register(f.home, stale, `"sessionId":"0f0f0f0f-1111-2222-3333-555555555562","cwd":"/srv","status":"idle","procStart":"Mon Jan  1 00:00:00 2001"`)
+	heard := strings.Join(sessionsOnce(t, f.machine(), newWatcher("here", "", nil, log.New(io.Discard, "", 0), "")), "\n")
+	if !strings.Contains(heard, "555555555561") || strings.Contains(heard, "555555555562") {
+		t.Errorf("the watcher heard\n%s\nwant the live session and not the one whose pid another process now has", heard)
+	}
+}

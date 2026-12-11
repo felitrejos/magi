@@ -742,12 +742,12 @@ func TestMain(m *testing.M) {
 		time.Sleep(time.Minute)
 		os.Exit(0)
 	}
+	retireDelay, turnEndPoll = 0, 50*time.Millisecond
+	codex.Patience = 1
 	if len(os.Args) > 1 && (os.Args[1] == "retire" || os.Args[1] == "handoff") {
 		main()
 		os.Exit(0)
 	}
-	retireDelay, turnEndPoll = 0, 50*time.Millisecond
-	codex.Patience = 1
 	forwardSubscribing, forwardRecheck = 200*time.Millisecond, 300*time.Millisecond
 	if os.Getenv("MAGI_TEST_EVENTS_ONLY") != "" {
 		forwardSubscribing, forwardRecheck = time.Hour, time.Hour

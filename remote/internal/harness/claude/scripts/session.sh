@@ -12,11 +12,9 @@ registry() {
     registry_pid=${registry_file##*/}
     if [ -f "$registry_file" ]; then set -- "$@" "${registry_pid%.json}"; fi
   done
-  for registry_pid in $(alive "$@"); do
-    registry_entry=
+  for registry_pid in $(claude_registered "$@"); do
     IFS= read -r registry_entry < "$HOME/.claude/sessions/$registry_pid.json"
-    registry_start=$(printf '%s\n' "$registry_entry" | sed -n 's/.*"procStart":"\{0,1\}\([^",}]*\).*/\1/p')
-    if [ -n "$registry_entry" ] && same "$registry_pid" "$registry_start"; then printf '%s\n' "$registry_entry"; fi
+    printf '%s\n' "$registry_entry"
   done
 }
 

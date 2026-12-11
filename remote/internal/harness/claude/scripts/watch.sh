@@ -8,7 +8,7 @@ claude_watch() {
     if kill -0 "$claude_pid" 2>/dev/null; then set -- "$@" "$claude_pid"; fi
   done
   if [ "$*" != "${claude_listed-}" ] || [ $((claude_tick % 15)) -eq 0 ]; then
-    claude_listed=$* claude_living=$(alive "$@")
+    claude_listed=$* claude_living=$(claude_registered "$@")
   fi
   claude_pids=
   for claude_pid in $claude_living; do
