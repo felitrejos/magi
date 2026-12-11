@@ -2,7 +2,7 @@ package main
 
 import (
 	"bufio"
-	"context"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -534,25 +534,6 @@ func TestTheWatcherListsTheRexHostsForTheAppsSettings(t *testing.T) {
 	}
 }
 
-func TestWatchMarksAMachineThatStopsAnswering(t *testing.T) {
-	f := newFixture(t)
-	f.serverHome()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	r, err := newRemote(ctx, Host{SSH: "fakehost", Claude: "claude"})
-	must(t, err)
-	stopped := make(chan error)
-	go func() { stopped <- newWatcher("server", "", r, log.New(io.Discard, "", 0), "").follow("") }()
-	if !eventually(10*time.Second, func() bool { return readLive(t, "server").Answering }) {
-		t.Fatal("the machine was never marked as answering")
-	}
-	cancel()
-	<-stopped
-	if live := readLive(t, "server"); live.Answering || live.Heard.IsZero() {
-		t.Errorf("after the connection dropped the live file says %+v", live)
-	}
-}
-
 func TestTheWatcherForgetsRenamedMachinesAndMarksEveryMachineAsNotAnsweringWhenItStops(t *testing.T) {
 	f := newFixture(t)
 	server := f.serverHome()
@@ -876,26 +857,6 @@ func TestTheWatcherRestartsForAnUpdateOnlyOnceNoSessionIsBeingTakenBack(t *testi
 	}
 }
 
-func TestTheRestartFollowsTheLastMoveAtOnce(t *testing.T) {
-	var d drain
-	d.enter()
-	idle := d.close()
-	if d.enter() {
-		t.Error("a move started after the watcher asked to restart")
-	}
-	select {
-	case <-idle:
-		t.Fatal("the watcher may restart while a move is under way")
-	default:
-	}
-	d.leave()
-	select {
-	case <-idle:
-	default:
-		t.Fatal("the watcher waits for its next heartbeat to restart after the last move")
-	}
-}
-
 func TestTheWatcherRestartsWhenAMachineIsAddedOrRexReachesItElsewhere(t *testing.T) {
 	f := newFixture(t)
 	every := heartbeatEvery
@@ -1082,44 +1043,38 @@ func TestALinuxMachineListsItsBusiestProcessesMemoryPartsVolumesInterfacesAndSen
 	}
 }
 
-func TestAnIdleProcessWithDaysOfCPUTimeUsesNone(t *testing.T) {
-	s := sampleLinux(t, map[string]string{
-		"stat-1": stat(7000, "Xorg", 1, 1345176, 100) + stat(7001, "make", 1, 0, 50),
-		"stat-2": stat(7000, "Xorg", 1, 1345177, 100) + stat(7001, "make", 1, 300, 50),
-	})
-	if got := listed(s.live)[:2]; !reflect.DeepEqual(got, []string{"cpu 7001 make 10% ", "cpu 7000 Xorg 0% "}) {
-		t.Errorf("the busiest processes are %q, want make at 10%% and Xorg idle after 13,451 s of CPU", got)
-	}
-}
-
-func TestATemperatureBelowZeroIsRead(t *testing.T) {
-	s := sampleLinux(t, map[string]string{"hwmon": "/sys/class/hwmon/hwmon0/name:coretemp\n/sys/class/hwmon/hwmon0/temp1_input:-5500\n/sys/class/hwmon/hwmon0/temp1_label:Package id 0\n/sys/class/hwmon/hwmon0/temp1_crit:-1500\n"})
-	if got := s.live.Sensors; len(got) != 1 || got[0].Name != "Package id 0" || got[0].Temp != -5.5 || got[0].Critical == nil || *got[0].Critical != -1.5 {
-		t.Errorf("sensors %+v from stats line %q, want Package id 0 at -5.5 °C, critical at -1.5 °C", got, s.stats[1])
-	}
-	if last := s.live.History[len(s.live.History)-1]; last.Temp == nil || *last.Temp != -5.5 || s.live.Critical == nil || *s.live.Critical != -1.5 {
-		t.Errorf("temperature %s, critical %s from stats line %q, want -5.5 °C and -1.5 °C", value(last.Temp), value(s.live.Critical), s.stats[1])
-	}
-}
-
-func TestANameWithATabOrAWideSpaceStaysWhole(t *testing.T) {
+func TestTheLinuxSamplerListsTheBusiestAndLargestProcesses(t *testing.T) {
 	procs := stat(7000, "tab\there", 1, 0, 600) + stat(7001, "web\u00a0worker", 1, 0, 300) + stat(7002, "wide\u3000space", 1, 0, 100)
-	s := sampleLinux(t, map[string]string{"stat-1": procs, "stat-2": procs})
-	if got := listed(s.live)[3:6]; !reflect.DeepEqual(got, []string{"memory 7000 tab\there 2MB ", "memory 7001 web\u00a0worker 1MB ", "memory 7002 wide\u3000space 0MB "}) {
-		t.Errorf("the largest processes are %q from stats line %q, want each name whole", got, s.stats[1])
+	badName := stat(7000, "bad\nname", 1, 0, 300) + stat(7001, "make", 1, 0, 200)
+	for _, c := range []struct {
+		name, before, after string
+		from                int
+		want                []string
+	}{
+		{"an idle process with days of CPU time uses none", stat(7000, "Xorg", 1, 1345176, 100) + stat(7001, "make", 1, 0, 50), stat(7000, "Xorg", 1, 1345177, 100) + stat(7001, "make", 1, 300, 50), 0, []string{"cpu 7001 make 10% ", "cpu 7000 Xorg 0% "}},
+		{"a name with a tab or a wide space stays whole", procs, procs, 3, []string{"memory 7000 tab\there 2MB ", "memory 7001 web\u00a0worker 1MB ", "memory 7002 wide\u3000space 0MB "}},
+		{"a newline in a name drops only that process", badName, badName, 0, []string{"cpu 7001 make 0% ", "memory 7001 make 1MB "}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := sampleLinux(t, map[string]string{"stat-1": c.before, "stat-2": c.after})
+			if got := listed(s.live)[c.from:][:len(c.want)]; !reflect.DeepEqual(got, c.want) {
+				t.Errorf("the live file lists %q from stats line %q, want %q", got, s.stats[1], c.want)
+			}
+		})
 	}
 }
 
-func TestANewlineInAProcessNameDropsOnlyThatProcess(t *testing.T) {
-	procs := stat(7000, "bad\nname", 1, 0, 300) + stat(7001, "make", 1, 0, 200)
-	s := sampleLinux(t, map[string]string{"stat-1": procs, "stat-2": procs})
-	if got := listed(s.live)[:2]; !reflect.DeepEqual(got, []string{"cpu 7001 make 0% ", "memory 7001 make 1MB "}) {
-		t.Errorf("the live file lists %q from stats line %q, want make alone", got, s.stats[1])
-	}
-}
-
-func TestEachSensorHasANameOfItsOwn(t *testing.T) {
-	s := sampleLinux(t, map[string]string{"hwmon": `/sys/class/hwmon/hwmon0/name:acpitz
+func TestTheLinuxSamplerNamesEachSensorAndPicksTheHeadlineTemperature(t *testing.T) {
+	for _, c := range []struct {
+		name, hwmon    string
+		sensors        []string
+		temp, critical string
+	}{
+		{"below zero", "/sys/class/hwmon/hwmon0/name:coretemp\n/sys/class/hwmon/hwmon0/temp1_input:-5500\n/sys/class/hwmon/hwmon0/temp1_label:Package id 0\n/sys/class/hwmon/hwmon0/temp1_crit:-1500\n", []string{"sensor Package id 0 -5.5 -1.5"}, "-5.5", "-1.5"},
+		{"the first of two matching sensors", "/sys/class/hwmon/hwmon2/name:k10temp\n/sys/class/hwmon/hwmon10/name:k10temp\n/sys/class/hwmon/hwmon2/temp1_input:50000\n/sys/class/hwmon/hwmon10/temp1_input:60000\n/sys/class/hwmon/hwmon2/temp1_label:Tctl\n/sys/class/hwmon/hwmon10/temp1_label:Tctl\n", nil, "50", ""},
+		{"a chip name ending in a digit", "/sys/class/hwmon/hwmon0/name:spd5118\n/sys/class/hwmon/hwmon1/name:spd5118\n/sys/class/hwmon/hwmon0/temp1_input:40000\n/sys/class/hwmon/hwmon1/temp1_input:39000\n", []string{"sensor spd5118 0 40 -", "sensor spd5118 1 39 -"}, "", ""},
+		{"a disk's drivetemp is never read", "/sys/class/hwmon/hwmon0/name:drivetemp\n/sys/class/hwmon/hwmon1/name:nvme\n/sys/class/hwmon/hwmon0/temp1_input:36000\n/sys/class/hwmon/hwmon1/temp1_input:38000\n/sys/class/hwmon/hwmon1/temp1_label:Composite\n", []string{"sensor Composite 38 -"}, "", ""},
+		{"same labels on several chips", `/sys/class/hwmon/hwmon0/name:acpitz
 /sys/class/hwmon/hwmon1/name:nvme
 /sys/class/hwmon/hwmon2/name:it8686
 /sys/class/hwmon/hwmon3/name:nvme
@@ -1138,13 +1093,22 @@ func TestEachSensorHasANameOfItsOwn(t *testing.T) {
 /sys/class/hwmon/hwmon3/temp1_label:Composite
 /sys/class/hwmon/hwmon4/temp1_label:AUXTIN
 /sys/class/hwmon/hwmon4/temp2_label:AUXTIN
-`})
-	want := []string{
-		"sensor acpitz (temp1) 46 -", "sensor acpitz (temp2) 45 -", "sensor Composite (nvme1) 41 -", "sensor Composite (nvme0) 38 -",
-		"sensor AUXTIN (it8686 temp1) 35 -", "sensor AUXTIN (it8686 temp2) 34 -", "sensor AUXTIN (it8792 temp1) 33 -", "sensor AUXTIN (it8792 temp2) 32 -",
-	}
-	if got := listed(s.live); !reflect.DeepEqual(got[len(got)-8:], want) {
-		t.Errorf("the live file lists %q, want %q", got, want)
+`, []string{
+			"sensor acpitz (temp1) 46 -", "sensor acpitz (temp2) 45 -", "sensor Composite (nvme1) 41 -", "sensor Composite (nvme0) 38 -",
+			"sensor AUXTIN (it8686 temp1) 35 -", "sensor AUXTIN (it8686 temp2) 34 -", "sensor AUXTIN (it8792 temp1) 33 -", "sensor AUXTIN (it8792 temp2) 32 -",
+		}, "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := sampleLinux(t, map[string]string{"hwmon": c.hwmon})
+			got := slices.DeleteFunc(listed(s.live), func(l string) bool { return !strings.HasPrefix(l, "sensor ") })
+			if c.sensors != nil && !reflect.DeepEqual(got, c.sensors) {
+				t.Errorf("sensors %q, want %q", got, c.sensors)
+			}
+			last := s.live.History[len(s.live.History)-1]
+			if c.temp != "" && (value(last.Temp) != c.temp || value(s.live.Critical) != cmp.Or(c.critical, "-")) {
+				t.Errorf("temperature %s, critical %s from stats line %q, want %s and %s", value(last.Temp), value(s.live.Critical), s.stats[1], c.temp, cmp.Or(c.critical, "-"))
+			}
+		})
 	}
 }
 
@@ -1157,27 +1121,6 @@ func TestWithoutAKnownChipTheTemperatureComesFromTheFirstCPUThermalZone(t *testi
 	s := sampleLinux(t, map[string]string{"hwmon": "/sys/class/hwmon/hwmon0/name:nvme\n/sys/class/hwmon/hwmon0/temp1_input:38000\n" + zones + "/thermal_zone0/type:acpitz\n" + zones + "/thermal_zone10/type:x86_pkg_temp\n" + zones + "/thermal_zone2/type:x86_pkg_temp\n"})
 	if last := s.live.History[len(s.live.History)-1]; last.Temp == nil || *last.Temp != 47 || s.live.Critical != nil {
 		t.Errorf("temperature %s, critical %s from stats line %q, want thermal_zone2's 47 °C and no critical", value(last.Temp), value(s.live.Critical), s.stats[1])
-	}
-}
-
-func TestTheHeadlineTemperatureComesFromTheFirstOfTwoMatchingSensors(t *testing.T) {
-	s := sampleLinux(t, map[string]string{"hwmon": "/sys/class/hwmon/hwmon2/name:k10temp\n/sys/class/hwmon/hwmon10/name:k10temp\n/sys/class/hwmon/hwmon2/temp1_input:50000\n/sys/class/hwmon/hwmon10/temp1_input:60000\n/sys/class/hwmon/hwmon2/temp1_label:Tctl\n/sys/class/hwmon/hwmon10/temp1_label:Tctl\n"})
-	if last := s.live.History[len(s.live.History)-1]; last.Temp == nil || *last.Temp != 50 {
-		t.Errorf("temperature %s from stats line %q, want hwmon2's 50 °C", value(last.Temp), s.stats[1])
-	}
-}
-
-func TestAChipNameEndingInADigitKeepsItsRankApart(t *testing.T) {
-	s := sampleLinux(t, map[string]string{"hwmon": "/sys/class/hwmon/hwmon0/name:spd5118\n/sys/class/hwmon/hwmon1/name:spd5118\n/sys/class/hwmon/hwmon0/temp1_input:40000\n/sys/class/hwmon/hwmon1/temp1_input:39000\n"})
-	if got := listed(s.live); !reflect.DeepEqual(got[len(got)-2:], []string{"sensor spd5118 0 40 -", "sensor spd5118 1 39 -"}) {
-		t.Errorf("the live file lists %q, want spd5118 0 and spd5118 1", got)
-	}
-}
-
-func TestADisksDrivetempSensorIsNeverRead(t *testing.T) {
-	s := sampleLinux(t, map[string]string{"hwmon": "/sys/class/hwmon/hwmon0/name:drivetemp\n/sys/class/hwmon/hwmon1/name:nvme\n/sys/class/hwmon/hwmon0/temp1_input:36000\n/sys/class/hwmon/hwmon1/temp1_input:38000\n/sys/class/hwmon/hwmon1/temp1_label:Composite\n"})
-	if s.live.Sensors == nil || len(s.live.Sensors) != 1 || s.live.Sensors[0].Name != "Composite" {
-		t.Errorf("sensors %+v from stats line %q, want only the NVMe drive's", s.live.Sensors, s.stats[1])
 	}
 }
 

@@ -442,50 +442,39 @@ func TestCodexThreadsStartedTogetherShowAndMatchApart(t *testing.T) {
 	}
 }
 
-func TestASessionThatEndsHasEndedEvenWhenAnotherAgentCantBeRead(t *testing.T) {
-	f := newFixture(t)
-	id := "0f0f0f0f-1111-2222-3333-dddddddddddd"
-	proc, _ := f.localSession(id, "busy")
-	f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa49", `/srv/bad\u12`, true)
-	done := make(chan string, 1)
-	go func() {
-		text, err := waitSession("0f0f0f0f", 50*time.Millisecond)
-		done <- text + fmt.Sprint(err)
-	}()
-	time.Sleep(time.Second)
-	must(t, syscall.Kill(proc.pid, syscall.SIGKILL))
-	<-proc.exited
-	select {
-	case got := <-done:
-		if want := "api (0f0f0f0f) on " + f.machine().Name() + " ended.<nil>"; got != want {
-			t.Errorf("wait = %q, want %q", got, want)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the wait didn't return once the session ended")
-	}
-}
-
-func TestWaitingOnASessionReturnsOnceItIsntBusy(t *testing.T) {
-	f := newFixture(t)
-	id := "0f0f0f0f-1111-2222-3333-dddddddddddd"
-	proc, _ := f.localSession(id, "busy")
-	done := make(chan string, 1)
-	go func() {
-		text, err := waitSession("0f0f0f0f", 50*time.Millisecond)
-		done <- text + fmt.Sprint(err)
-	}()
-	select {
-	case got := <-done:
-		t.Fatalf("the wait returned while the session was busy: %s", got)
-	case <-time.After(300 * time.Millisecond):
-	}
-	f.register(f.home, proc.pid, `"entrypoint":"cli","sessionId":"`+id+`","cwd":"`+f.local+`","startedAt":1,"status":"idle"`)
-	select {
-	case got := <-done:
-		if want := "api (0f0f0f0f) on " + f.machine().Name() + " is idle.<nil>"; got != want {
-			t.Errorf("wait = %q, want %q", got, want)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the wait didn't return once the session was idle")
+func TestWaitingOnASessionReturnsOnceItIsntBusyOrHasEnded(t *testing.T) {
+	for _, ends := range []bool{false, true} {
+		t.Run(map[bool]string{false: "idle", true: "ended"}[ends], func(t *testing.T) {
+			f := newFixture(t)
+			id := "0f0f0f0f-1111-2222-3333-dddddddddddd"
+			proc, _ := f.localSession(id, "busy")
+			f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa49", `/srv/bad\u12`, true)
+			done := make(chan string, 1)
+			go func() {
+				text, err := waitSession("0f0f0f0f", 50*time.Millisecond)
+				done <- text + fmt.Sprint(err)
+			}()
+			select {
+			case got := <-done:
+				t.Fatalf("the wait returned while the session was busy, though another agent's sessions can't be read: %s", got)
+			case <-time.After(300 * time.Millisecond):
+			}
+			want := "api (0f0f0f0f) on " + f.machine().Name() + " is idle.<nil>"
+			if ends {
+				must(t, syscall.Kill(proc.pid, syscall.SIGKILL))
+				<-proc.exited
+				want = "api (0f0f0f0f) on " + f.machine().Name() + " ended.<nil>"
+			} else {
+				f.register(f.home, proc.pid, `"entrypoint":"cli","sessionId":"`+id+`","cwd":"`+f.local+`","startedAt":1,"status":"idle"`)
+			}
+			select {
+			case got := <-done:
+				if got != want {
+					t.Errorf("wait = %q, want %q", got, want)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the wait didn't return")
+			}
+		})
 	}
 }

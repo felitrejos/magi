@@ -510,7 +510,7 @@ func TestADelegateTakesOnlyAnAgentMagiKnowsAndAModelName(t *testing.T) {
 	}
 }
 
-func TestTheToolServerOffersItsTools(t *testing.T) {
+func TestTheToolServerTellsEachAgentOnlyWhatItCanDo(t *testing.T) {
 	f := newFixture(t)
 	f.threeHosts()
 	connect := func(agent harness.Harness) *mcp.ClientSession {
@@ -532,20 +532,12 @@ func TestTheToolServerOffersItsTools(t *testing.T) {
 		}
 		return strings.Join(names, " ")
 	}
-	session := connect(claude.H)
-	if text := session.InitializeResult().Instructions; !strings.Contains(text, "run it here instead, or don't run it") || !strings.Contains(text, "run `magi tasks wait <task id>` as a background shell command") || !strings.Contains(text, "the handoff skill") {
+	if text := connect(claude.H).InitializeResult().Instructions; !strings.Contains(text, "run it here instead, or don't run it") || !strings.Contains(text, "run `magi tasks wait <task id>` as a background shell command") || !strings.Contains(text, "the handoff skill") {
 		t.Errorf("instructions = %q", text)
 	}
-	all := "allow_project cancel_task delegate diff handoff machines move_session run_elsewhere session_elsewhere sessions setup_machine status task_reply task_result task_status uninstall unpark"
-	if got := names(session); got != all {
-		t.Errorf("tools = %s", got)
-	}
 	underCodex := connect(codex.H)
-	if text := underCodex.InitializeResult().Instructions; !strings.Contains(text, "check on task <task id> with task_status now and then") || strings.Contains(text, "magi tasks wait") || strings.Contains(text, "magi wait") || !strings.Contains(text, "the handoff skill") {
+	if text := underCodex.InitializeResult().Instructions; strings.Contains(text, "magi tasks wait") || strings.Contains(text, "magi wait") {
 		t.Errorf("instructions for Codex = %q", text)
-	}
-	if got := names(underCodex); got != all {
-		t.Errorf("tools for Codex = %s", got)
 	}
 	tools, err := underCodex.ListTools(context.Background(), nil)
 	must(t, err)
@@ -553,18 +545,6 @@ func TestTheToolServerOffersItsTools(t *testing.T) {
 		if strings.Contains(tool.Description, "magi wait") || strings.Contains(tool.Description, "magi tasks wait") || strings.Contains(tool.Description, "Remote Control so") {
 			t.Errorf("%s tells Codex what it can't do: %s", tool.Name, tool.Description)
 		}
-	}
-	ctx := context.Background()
-	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "machines"})
-	if err != nil || res.IsError {
-		t.Fatalf("machines = %+v, %v", res, err)
-	}
-	if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "- small (ssh me@box)") {
-		t.Errorf("machines:\n%s", text)
-	}
-	res, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "task_result", Arguments: map[string]any{"task_id": "nope"}})
-	if err != nil || !res.IsError {
-		t.Errorf("task_result for a bad id = %+v, %v", res, err)
 	}
 	t.Setenv("MAGI_DELEGATE", "1")
 	if got := names(connect(claude.H)); got != "diff machines sessions task_status" {

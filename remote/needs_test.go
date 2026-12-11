@@ -12,90 +12,46 @@ func machineFor(name, os, arch string, cpu float64, tools ...string) fleetMachin
 	return fleetMachine{Name: name, OS: os, Arch: arch, Load: cpu * 8, Cores: 8, Tools: tools}
 }
 
-func TestALinuxBuildGoesToTheLinuxMachineBeforeAContainerOnTheMac(t *testing.T) {
-	homelab := machineFor("homelab", "Ubuntu 26.04", "x86_64", 0.6, "cargo")
+func TestPlacesRankTheMachinesThatCanRunTheWork(t *testing.T) {
+	linux := func(name string, cpu float64, tools ...string) *fleetMachine {
+		m := machineFor(name, "Ubuntu 26.04", "x86_64", cpu, tools...)
+		return &m
+	}
+	mac := func(cpu float64, tools ...string) *fleetMachine {
+		m := machineFor("mac", "macOS 27.2", "aarch64", cpu, tools...)
+		return &m
+	}
 	studio := machineFor("studio", "macOS 27.2", "aarch64", 0.1, "docker")
-	mac := machineFor("mac", "macOS 27.2", "aarch64", 0.05, "docker", "cargo")
-	view := fleetView{
-		Machines: []machineInfo{{Name: "homelab", Fleet: &homelab}, {Name: "studio", Fleet: &studio}},
-		Here:     &mac,
-	}
-	needs := needsInput{OS: "linux", Arch: "amd64"}
-	places := view.places(needs)
-	if len(places) != 3 || places[0].name != "homelab" || !places[0].native {
-		t.Fatalf("a native Linux machine comes first, however busy: %v", places)
-	}
-	if places[1].name != "mac" || places[2].name != "studio" {
-		t.Fatalf("then containers, lightest first: %v", places)
-	}
-	text := describePlaces(view, needs)
-	if !strings.Contains(text, "Suggested: homelab, natively (Ubuntu 26.04 x86_64)") {
-		t.Fatal(text)
-	}
-}
-
-func TestWorkThatNeedsTheMacStaysOnAMacAndAMissingToolRulesAMachineOut(t *testing.T) {
-	homelab := machineFor("homelab", "Ubuntu 26.04", "x86_64", 0.0, "docker")
-	mac := machineFor("mac", "macOS 27.2", "aarch64", 0.9, "xcodebuild")
-	view := fleetView{Machines: []machineInfo{{Name: "homelab", Fleet: &homelab}}, Here: &mac}
-	places := view.places(needsInput{OS: "macos", Tools: []string{"xcodebuild"}})
-	if len(places) != 1 || !places[0].here {
-		t.Fatalf("only this Mac can build with Xcode, and no container can stand in: %v", places)
-	}
-	if text := describePlaces(view, needsInput{Tools: []string{"nvidia-smi"}}); !strings.Contains(text, "No machine can run") {
-		t.Fatal(text)
-	}
-}
-
-func TestAMachineWithoutRoomOrOutOfReachIsNotOffered(t *testing.T) {
-	homelab := machineFor("homelab", "Ubuntu 26.04", "x86_64", 0.0)
-	nas := machineFor("nas", "Ubuntu 26.04", "x86_64", 0.0)
-	view := fleetView{Machines: []machineInfo{
-		{Name: "homelab", Fleet: &homelab, NoRoom: "2 tasks already"},
-		{Name: "nas", Fleet: &nas, Reachable: errors.New("connection timed out")},
-	}}
-	if places := view.places(needsInput{OS: "linux"}); len(places) != 0 {
-		t.Fatalf("%v", places)
-	}
-}
-
-func TestAToolMagiDoesntCheckForRulesNoMachineOut(t *testing.T) {
-	homelab := machineFor("homelab", "Ubuntu 26.04", "x86_64", 0.2, "node")
-	view := fleetView{Machines: []machineInfo{{Name: "homelab", Fleet: &homelab}}}
-	needs := needsInput{OS: "linux", Tools: []string{"node", "pnpm"}}
-	if places := view.places(needs); len(places) != 1 || !places[0].native {
-		t.Fatalf("%v", places)
-	}
-	if text := describePlaces(view, needs); !strings.Contains(text, "pnpm isn't checked, so it isn't counted") || strings.Contains(text, "No machine can run") {
-		t.Fatal(text)
-	}
-}
-
-func TestAMachineMagiDoesntReportIsRankedFromWhatSSHFound(t *testing.T) {
-	homelab := parsePlatform("homelab", "Ubuntu 26.04.1 LTS\nx86_64\npython3 make docker \n")
-	if homelab.OS != "Ubuntu 26.04.1 LTS" || homelab.Arch != "x86_64" || strings.Join(homelab.Tools, ",") != "python3,make,docker" {
-		t.Fatalf("%+v", homelab)
-	}
-	mac := machineFor("mac", "macOS 27.2", "arm64", 0.1, "docker", "python3")
-	view := fleetView{Machines: []machineInfo{{Name: "homelab", Fleet: homelab}}, Here: &mac}
-	needs := needsInput{OS: "linux", Tools: []string{"python3"}}
-	places := view.places(needs)
-	if len(places) != 2 || places[0].name != "homelab" || !places[0].native {
-		t.Fatalf("the Linux machine still comes first when only SSH could say what it is: %v", places)
-	}
-	text := describePlaces(view, needs)
-	if !strings.Contains(text, "homelab: natively (Ubuntu 26.04.1 LTS x86_64), load unknown") {
-		t.Fatal(text)
-	}
-}
-
-func TestAMachineWithKnownLoadComesBeforeOneWithUnknownLoad(t *testing.T) {
-	known := machineFor("studio", "Ubuntu 26.04", "x86_64", 0.4)
-	unknown := parsePlatform("homelab", "Ubuntu 26.04\nx86_64\n\n")
-	view := fleetView{Machines: []machineInfo{{Name: "homelab", Fleet: unknown}, {Name: "studio", Fleet: &known}}}
-	places := view.places(needsInput{OS: "linux"})
-	if len(places) != 2 || places[0].name != "studio" {
-		t.Fatalf("%v", places)
+	for _, c := range []struct {
+		name     string
+		machines []machineInfo
+		here     *fleetMachine
+		needs    needsInput
+		order    string
+		text     string
+	}{
+		{"a native Linux machine however busy, then containers lightest first", []machineInfo{{Name: "homelab", Fleet: linux("homelab", 0.6, "cargo")}, {Name: "studio", Fleet: &studio}}, mac(0.05, "docker", "cargo"), needsInput{OS: "linux", Arch: "amd64"}, "homelab mac studio", "Suggested: homelab, natively (Ubuntu 26.04 x86_64)"},
+		{"work that needs the Mac stays on a Mac", []machineInfo{{Name: "homelab", Fleet: linux("homelab", 0, "docker")}}, mac(0.9, "xcodebuild"), needsInput{OS: "macos", Tools: []string{"xcodebuild"}}, "mac", ""},
+		{"a missing tool rules a machine out", []machineInfo{{Name: "homelab", Fleet: linux("homelab", 0, "docker")}}, mac(0.9, "xcodebuild"), needsInput{Tools: []string{"nvidia-smi"}}, "", "No machine can run"},
+		{"no room or out of reach", []machineInfo{{Name: "homelab", Fleet: linux("homelab", 0), NoRoom: "2 tasks already"}, {Name: "nas", Fleet: linux("nas", 0), Reachable: errors.New("connection timed out")}}, nil, needsInput{OS: "linux"}, "", ""},
+		{"a tool magi doesn't check for rules no machine out", []machineInfo{{Name: "homelab", Fleet: linux("homelab", 0.2, "node")}}, nil, needsInput{OS: "linux", Tools: []string{"node", "pnpm"}}, "homelab", "pnpm isn't checked, so it isn't counted"},
+		{"a machine only SSH could read is still ranked", []machineInfo{{Name: "homelab", Fleet: parsePlatform("homelab", "Ubuntu 26.04.1 LTS\nx86_64\npython3 make docker \n")}}, mac(0.1, "docker", "python3"), needsInput{OS: "linux", Tools: []string{"python3"}}, "homelab mac", "homelab: natively (Ubuntu 26.04.1 LTS x86_64), load unknown"},
+		{"a known load before an unknown one", []machineInfo{{Name: "homelab", Fleet: parsePlatform("homelab", "Ubuntu 26.04\nx86_64\n\n")}, {Name: "studio", Fleet: linux("studio", 0.4)}}, nil, needsInput{OS: "linux"}, "studio homelab", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			view := fleetView{Machines: c.machines, Here: c.here}
+			var order []string
+			for _, p := range view.places(c.needs) {
+				order = append(order, p.name)
+			}
+			if got := strings.Join(order, " "); got != c.order {
+				t.Errorf("places = %q, want %q", got, c.order)
+			}
+			text := describePlaces(view, c.needs)
+			if !strings.Contains(text, c.text) || c.order != "" && strings.Contains(text, "No machine can run") {
+				t.Errorf("described as:\n%s\nwant %q", text, c.text)
+			}
+		})
 	}
 }
 

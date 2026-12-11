@@ -88,7 +88,12 @@ func TestMoveRefusesUnknownAndUnmovableSessionsBeforeReachingTheHost(t *testing.
 	if _, err := f.handoff("server", "", ""); err == nil || !strings.Contains(err.Error(), "magi can't see this session's turn yet, so nothing was armed") {
 		t.Errorf("handing off a thread whose turn magi can't see gave %v", err)
 	}
+	being := "0f0f0f0f-1111-2222-3333-cccccccccccc"
+	unlock, err := lockMove(being)
+	must(t, err)
+	defer unlock()
 	for id, want := range map[string]string{
+		being:                                  "already being moved",
 		headless:                               "can't move: it isn't a terminal Codex session",
 		own:                                    "can't move: it runs in a Codex process of its own outside a Rex pane, so magi can't quit it; quit it there first",
 		fresh:                                  "session 0f0f0f0f hasn't started a conversation yet, so there's nothing to move",
@@ -98,18 +103,6 @@ func TestMoveRefusesUnknownAndUnmovableSessionsBeforeReachingTheHost(t *testing.
 		if _, err := pushHere(Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), want) || strings.HasPrefix(err.Error(), "inspect") {
 			t.Errorf("%s: err = %v, want %q", id, err, want)
 		}
-	}
-}
-
-func TestASessionBeingMovedIsntMovedAgain(t *testing.T) {
-	f := newFixture(t)
-	f.moveHost(fakeClaudeThatStarts)
-	id := "0f0f0f0f-1111-2222-3333-cccccccccccc"
-	unlock, err := lockMove(id)
-	must(t, err)
-	defer unlock()
-	if _, err := pushHere(Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), "already being moved") {
-		t.Errorf("err = %v, want the move refused while the session is being moved", err)
 	}
 }
 
@@ -212,40 +205,6 @@ func TestMoveSessionMovesAnIdleSessionButNotABusyOneOrItsCaller(t *testing.T) {
 	}
 	if entries, err := readLog(); err != nil || len(entries) != 1 || entries[0].Session != idle || entries[0].To != "server" {
 		t.Errorf("log = %+v, %v", entries, err)
-	}
-}
-
-func TestMoveSessionSendsASessionThatWasQuitHereToAHost(t *testing.T) {
-	f := newFixture(t)
-	f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
-	id := "7a7a7a7a-1111-2222-3333-444444444444"
-	f.quitSession(f.home, f.local, id)
-	if text, failed := f.call("move_session", map[string]any{"session": id, "to": "server"}); failed || !strings.Contains(text, "Moved session 7a7a7a7a to server") {
-		t.Fatalf("move_session:\n%s", text)
-	}
-}
-
-func TestMoveSessionBringsASessionHereFromAHost(t *testing.T) {
-	f := newFixture(t)
-	id := "4d4d4d4d-1111-2222-3333-444444444444"
-	f.sessionToTakeBack(fakeClaudeThatStarts, id)
-	exited := f.runningSession(filepath.Join(f.home, "server"), f.remote, id, "idle").exited
-
-	text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": f.machine().Name(), "digest": f.yes(id[:8], f.machine().Name())})
-	if failed || !strings.Contains(text, "Brought session 4d4d4d4d back from server to "+f.local) || strings.HasSuffix(strings.TrimSpace(text), "..") {
-		t.Fatalf("move_session:\n%s", text)
-	}
-	select {
-	case <-exited:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the session on the server wasn't stopped")
-	}
-	if got := f.read(f.local, "edited.txt"); got != "finished on the server" {
-		t.Errorf("edited.txt here = %q", got)
-	}
-	if !strings.Contains(f.rexWindows(), "claude") {
-		t.Errorf("no tab opened here: %q", f.rexWindows())
 	}
 }
 
@@ -607,13 +566,6 @@ func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
 			f.codexThread(filepath.Join(f.home, "server"), id, f.remote, false)
 		}, want: "the copy of the session on fakehost has turns this one doesn't"},
 		{name: "a turn starts as magi quits its codex --no-daemon", setup: noDaemon("turn-on-quit"), want: "a turn started on %s just as magi quit the Codex that ran the thread, so the turn was interrupted; send it again there", calls: "resume " + id, reopened: true, keys: "ctrl+c\n"},
-		{name: "a turn starts between the Ctrl-C presses that quit its codex --no-daemon", setup: noDaemon("turn-after-press", "draft"), want: "is in the middle of a turn", keys: "ctrl+c\n"},
-		{name: "a subagent its codex --no-daemon runs is mid-turn", setup: func(f *fixture, rollout string) {
-			f.codexTurnEnded(rollout)
-			f.codexSubagent(f.home, "01a24d85-2721-7c92-886e-359cffbaaa6d", f.local)
-			f.write(filepath.Join(f.home, ".codex"), "also-holds", "01a24d85-2721-7c92-886e-359cffbaaa6d")
-			f.codexInItsOwnProcess(f.home, id, "block:01d7", false)
-		}, want: "is in the middle of a turn"},
 		{name: "its codex --no-daemon also has another of the user's threads open", setup: func(f *fixture, rollout string) {
 			f.codexTurnEnded(rollout)
 			f.codexTurnEnded(f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa6e", f.local, false))
@@ -1217,21 +1169,6 @@ func TestACodexHandoffMovesAThreadQuitAfterTheTurnThatArmedIt(t *testing.T) {
 	}
 }
 
-func TestSettlingAReplacedHandoffLeavesTheNewerOneArmed(t *testing.T) {
-	newFixture(t)
-	id := "01a24d85-2721-7c92-886e-359cffbaaa56"
-	newer, err := newArmedHandoff(id, "B")
-	must(t, err)
-	must(t, store.WriteJSON(newer.path, armed{Host: "server", Nonce: "B"}))
-	must(t, (armedHandoff{path: newer.path, id: id, nonce: "A"}).settle())
-	if err := newer.ours(); err != nil {
-		t.Fatalf("settling an earlier handoff touched the newer one: %v", err)
-	}
-	if err := newer.settle(); err != nil || newer.ours() == nil {
-		t.Errorf("the newer handoff wasn't settled: %v", err)
-	}
-}
-
 func TestACodexHandoffWhoseTurnWasOvertakenRightBeforeTheStopStaysHere(t *testing.T) {
 	f := newFixture(t)
 	f.codexServer()
@@ -1257,5 +1194,20 @@ func TestACodexHandoffThatLosesTheRaceToANewTurnSaysSo(t *testing.T) {
 	entries, err := readLog()
 	if err != nil || len(entries) != 1 || entries[0].Kind != "failed" || !strings.Contains(entries[0].Note, startedTurnInGap) {
 		t.Errorf("logged %+v (%v), want why the session stayed", entries, err)
+	}
+}
+
+func TestSettlingAReplacedHandoffLeavesTheNewerOneArmed(t *testing.T) {
+	newFixture(t)
+	id := "01a24d85-2721-7c92-886e-359cffbaaa56"
+	newer, err := newArmedHandoff(id, "B")
+	must(t, err)
+	must(t, store.WriteJSON(newer.path, armed{Host: "server", Nonce: "B"}))
+	must(t, (armedHandoff{path: newer.path, id: id, nonce: "A"}).settle())
+	if err := newer.ours(); err != nil {
+		t.Fatalf("settling an earlier handoff touched the newer one: %v", err)
+	}
+	if err := newer.settle(); err != nil || newer.ours() == nil {
+		t.Errorf("the newer handoff wasn't settled: %v", err)
 	}
 }

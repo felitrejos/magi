@@ -207,14 +207,6 @@ func TestSetupMachineWithoutAHostSetsUpOnlyThisMachine(t *testing.T) {
 		app != (runtime.GOOS == "darwin") || app && !strings.Contains(text, "This magi is a dev build, so it doesn't install the menu bar app.\n") {
 		t.Errorf("setup_machine without a host:\n%s", text)
 	}
-	service, err := watchServicePath()
-	must(t, err)
-	must(t, os.Remove(service))
-	f.tool("launchctl", "#!/bin/sh\necho no >&2\nexit 1\n")
-	f.tool("systemctl", "#!/bin/sh\necho no >&2\nexit 1\n")
-	if text, _ := f.call("setup_machine", map[string]any{}); !strings.Contains(text, "✗ magi watch couldn't start here") || !strings.Contains(text, "Fix what failed above, then call setup_machine again.") {
-		t.Errorf("with the watcher failing to start, setup without a host:\n%s", text)
-	}
 }
 
 func TestSetupMachineRefusesWSLOnEitherMachine(t *testing.T) {

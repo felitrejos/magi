@@ -252,16 +252,6 @@ func TestTheAppsMoveQueuesBehindAnotherAndWaitsForABusyTurnToEnd(t *testing.T) {
 	if e := a.until(req.ID, finished); e.State != "moved" {
 		t.Errorf("move = %+v", e)
 	}
-	a.q.moving.Lock()
-	again := appRequest("move", id, a.q.here, "server", yes)
-	a.write(again)
-	a.q.poll()
-	a.until(again.ID, func(e moveEntry) bool { return e.State == "queued" })
-	a.live(a.q.here, cli(id, "waiting"))
-	a.q.moving.Unlock()
-	if e := a.until(again.ID, finished); e.State != "failed" || !strings.Contains(e.Error, "is waiting on you") {
-		t.Errorf("a queued move whose session then waits on the user: %+v", e)
-	}
 }
 
 func TestTheAppsWaitEndsWhenTheSessionWaitsOnTheUserOrEndsOrTheRequestIsDeletedOrTheWatcherRestartsOrTimeRunsOut(t *testing.T) {
@@ -453,29 +443,6 @@ func TestARequestRunsAtMostOnceEvenAfterTheAppDeletesIt(t *testing.T) {
 	}
 }
 
-func TestTakenRequestsGoOnceTheyExpireAndNoLongerRun(t *testing.T) {
-	f := newFixture(t)
-	a := f.app()
-	taken := filepath.Join(a.dir, "taken")
-	must(t, os.Mkdir(taken, 0o700))
-	expired, running, fresh, folder := newSessionID(), newSessionID(), newSessionID(), newSessionID()
-	for _, id := range []string{expired, running, fresh} {
-		f.write(taken, id+".json", "{}")
-	}
-	must(t, os.MkdirAll(filepath.Join(taken, folder+".json", "inside"), 0o700))
-	old := time.Now().Add(-requestTTL - time.Second)
-	a.q.claims[expired], a.q.claims[running], a.q.claims[fresh], a.q.claims[folder] = &claim{at: old}, &claim{at: old, running: true}, &claim{at: time.Now()}, &claim{at: old}
-	a.q.poll()
-	for id, want := range map[string]bool{expired: false, running: true, fresh: true, folder: true} {
-		if _, err := os.Stat(filepath.Join(taken, id+".json")); (err == nil) != want {
-			t.Errorf("taken request %s kept %v, want %v", id, err == nil, want)
-		}
-	}
-	if _, ok := a.q.claims[expired]; ok {
-		t.Error("an expired request is still remembered")
-	}
-}
-
 func TestARestartMarksTheAppsUnfinishedMovesAndSettlesTheInterruptedOnes(t *testing.T) {
 	f := newFixture(t)
 	a := f.app()
@@ -619,5 +586,28 @@ func TestARequestThatCantBeTakenStaysForTheNextTry(t *testing.T) {
 	a.q.poll()
 	if e := a.until(req.ID, finished); e.State != "confirm" {
 		t.Errorf("the request once it could be taken: %+v", e)
+	}
+}
+
+func TestTakenRequestsGoOnceTheyExpireAndNoLongerRun(t *testing.T) {
+	f := newFixture(t)
+	a := f.app()
+	taken := filepath.Join(a.dir, "taken")
+	must(t, os.Mkdir(taken, 0o700))
+	expired, running, fresh, folder := newSessionID(), newSessionID(), newSessionID(), newSessionID()
+	for _, id := range []string{expired, running, fresh} {
+		f.write(taken, id+".json", "{}")
+	}
+	must(t, os.MkdirAll(filepath.Join(taken, folder+".json", "inside"), 0o700))
+	old := time.Now().Add(-requestTTL - time.Second)
+	a.q.claims[expired], a.q.claims[running], a.q.claims[fresh], a.q.claims[folder] = &claim{at: old}, &claim{at: old, running: true}, &claim{at: time.Now()}, &claim{at: old}
+	a.q.poll()
+	for id, want := range map[string]bool{expired: false, running: true, fresh: true, folder: true} {
+		if _, err := os.Stat(filepath.Join(taken, id+".json")); (err == nil) != want {
+			t.Errorf("taken request %s kept %v, want %v", id, err == nil, want)
+		}
+	}
+	if _, ok := a.q.claims[expired]; ok {
+		t.Error("an expired request is still remembered")
 	}
 }

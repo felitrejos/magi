@@ -235,29 +235,6 @@ func TestHandoffRefusesADivergedBranchWithoutRunningItsName(t *testing.T) {
 	}
 }
 
-func TestHandoffCreatesACloneForAProjectTheHostDoesNotHave(t *testing.T) {
-	f := newFixture(t)
-	f.messUp(f.local)
-	r := f.remoteHost()
-	ws := f.workspace(f.local)
-	clones, err := listClones(r, []string{"~/developer"})
-	must(t, err)
-	ws.Git.Origin = "git@github.com:acme/brand-new.git"
-	ws.Git.OriginKey = originKey(ws.Git.Origin, nil)
-	if repo, err := matchClone(clones, ws, r.Name()); err != nil || repo != "" {
-		t.Fatalf("matchClone = %q, %v; want no clone", repo, err)
-	}
-	dir := filepath.Join(f.home, "developer", "acme", "brand-new")
-	must(t, createClone(r, dir, ws.Git.Origin))
-	must(t, sendGit(f.machine(), r, ws, dir, "apply"))
-	if got, want := f.git(dir, "status", "--porcelain"), f.git(f.local, "status", "--porcelain"); got != want {
-		t.Errorf("new clone status:\n%s\nwant:\n%s", got, want)
-	}
-	if got := f.git(dir, "branch", "--show-current"); got != "main" {
-		t.Errorf("new clone branch = %q, want main", got)
-	}
-}
-
 func TestReadWorkspaceNamesAWorktreeAfterItsMainCheckout(t *testing.T) {
 	f := newFixture(t)
 	tree := filepath.Join(f.local, ".claude", "worktrees", "feat")

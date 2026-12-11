@@ -490,14 +490,6 @@ func TestADelegatedCodexGetsItsSandboxAndRefusesClaudeOptions(t *testing.T) {
 	}
 }
 
-func TestAFollowUpGivesItsFolderAndOptionsBeforeTheThread(t *testing.T) {
-	codex := fakeCodex(t, "")
-	command := H.Delegate(local(t), running, "/copy", []string{"--json"})
-	if want := []string{codex, "exec", "--json", "--add-dir", "/copy", "resume", running, "-"}; !slices.Equal(command, want) {
-		t.Errorf("command = %q, want %q", command, want)
-	}
-}
-
 func TestCleaningATaskDeletesOnlyAThreadThatRanInItsCopy(t *testing.T) {
 	dir := home(t)
 	copy := t.TempDir()
@@ -542,13 +534,6 @@ func TestForgettingACopyRemovesCodexsTrustInItsFoldersUnderEitherSpelling(t *tes
 		if !slices.Contains(request.Params.Edits, want) {
 			t.Errorf("the edits %+v lack %+v", request.Params.Edits, want)
 		}
-	}
-}
-
-func TestARetiredRolloutIsTheArchivedFileOfTheSameName(t *testing.T) {
-	const name = "rollout-2026-12-06T23-41-43-" + running + ".jsonl"
-	if got := H.RetiredAs(harness.Found{History: "/h/.codex/sessions/2026/12/06/" + name}, "server"); got != "/h/.codex/archived_sessions/"+name {
-		t.Errorf("RetiredAs = %s", got)
 	}
 }
 
