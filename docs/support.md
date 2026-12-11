@@ -154,6 +154,12 @@ network, and before the lists. It hasn't been measured since.
   and one Codex started itself, such as a subagent. A thread the ChatGPT
   app, an editor or `codex exec` has open moves only once it's closed
   there.
+- magi moves an Antigravity conversation only while agy has it open in a
+  terminal, since agy doesn't record which folder a conversation last
+  ran in. It doesn't move a conversation in the Antigravity desktop app,
+  which magi can't quit. Rex has no resume rule for agy, so a moved
+  conversation doesn't come back after Rex restarts: run
+  `agy --conversation <id>` in its folder there.
 - Codex's terminal UI runs threads in a background server it shares
   between windows, so nothing tells magi which terminal shows a thread,
   unless magi opened that tab when it moved the thread. A click on such

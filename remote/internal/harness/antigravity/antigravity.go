@@ -36,6 +36,7 @@ var (
 live) agy_live ;;
 find) agy_one "$2" ;;
 folders) agy_sql "$agy_cli/conversation_summaries.db" "select workspace_uris from conversation_summaries where conversation_id = '$2'" ;;
+recorded) agy_sql "$agy_cli/conversation_summaries.db" "select status, last_user_input_time from conversation_summaries where conversation_id = '$2'" ;;
 esac`
 )
 
@@ -62,7 +63,8 @@ func (Harness) Product() string { return "Antigravity" }
 // modification time of a summary database, a held conversation's database
 // or their write-ahead logs changes. It adds the pid of each agy process
 // that has a conversation open to $roots. agy_places places each
-// conversation the desktop app has open in that app.
+// conversation the desktop app has open in that app, and agy_holders
+// prints the processes that have a conversation open in agy.
 func (Harness) WatchScript() string { return functions }
 
 // Traits returns agy's traits: setup checks agy's login with agy login
@@ -78,7 +80,8 @@ func (Harness) IsAgent(argv0, _ string) bool {
 
 // Decode reads one line agy_live printed: the conversation id, the pid of
 // the agy process that has it open, its state, when that last changed,
-// that process's start time and folder, the folders the desktop app
+// when the user last sent it a prompt, which starts its latest turn, that
+// process's start time and folder, the folders the desktop app
 // records for a conversation it has open, a JSON list of URLs, and the
 // conversation's title, separated by tabs. The pid is 0, and the start
 // time and process folder empty, for the desktop app's conversations,
@@ -87,20 +90,20 @@ func (Harness) IsAgent(argv0, _ string) bool {
 // machine with neither sqlite3 nor Python to read it with, and the time is
 // unset while agy records none, as during a headless turn.
 func (Harness) Decode(line []byte) (harness.Session, error) {
-	fields := strings.SplitN(strings.TrimSuffix(string(line), "\n"), "\t", 8)
-	if len(fields) != 8 {
-		return harness.Session{}, fmt.Errorf("want 8 fields, got %d", len(fields))
+	fields := strings.SplitN(strings.TrimSuffix(string(line), "\n"), "\t", 9)
+	if len(fields) != 9 {
+		return harness.Session{}, fmt.Errorf("want 9 fields, got %d", len(fields))
 	}
 	pid, err := strconv.Atoi(fields[1])
 	if err != nil {
 		return harness.Session{}, err
 	}
-	s := harness.Session{Harness: name, ID: fields[0], Name: fields[7], PID: pid, Status: fields[2], Started: fields[4], Cwd: fields[5]}
-	if at, err := time.Parse("2006-01-02 15:04:05.999999999-07:00", fields[3]); err == nil && at.Unix() > 0 {
-		s.StatusAt = at.UnixMilli()
+	s := harness.Session{Harness: name, ID: fields[0], Name: fields[8], PID: pid, Status: fields[2], StatusAt: unixMilli(fields[3]), TurnAt: unixMilli(fields[4]), Started: fields[5], Cwd: fields[6]}
+	if pid == 0 {
+		s.Refusal = "the Antigravity app has it open, and magi can't quit the app's conversations"
 	}
-	if fields[6] != "" {
-		folders, err := localFolders(fields[6])
+	if fields[7] != "" {
+		folders, err := localFolders(fields[7])
 		if err != nil {
 			return harness.Session{}, err
 		}
@@ -109,6 +112,18 @@ func (Harness) Decode(line []byte) (harness.Session, error) {
 		}
 	}
 	return s, nil
+}
+
+func timestamp(text string) (time.Time, bool) {
+	at, err := time.Parse("2006-01-02 15:04:05.999999999-07:00", strings.TrimSpace(text))
+	return at, err == nil && at.Unix() > 0
+}
+
+func unixMilli(text string) int64 {
+	if at, ok := timestamp(text); ok {
+		return at.UnixMilli()
+	}
+	return 0
 }
 
 func localFolders(uris string) ([]string, error) {
@@ -146,7 +161,8 @@ func (h Harness) Live(m sh.Machine) ([]harness.Session, error) {
 }
 
 // Find finds conversation id's database on m, the CLI's or the desktop
-// app's, and whether agy or the app has it open.
+// app's, and whether agy or the app has it open, which is also the state
+// it records.
 func (h Harness) Find(m sh.Machine, id string) (harness.Found, error) {
 	f := harness.Found{Harness: name, ID: id}
 	out, err := sh.Run(m, script, "find", id)
@@ -163,7 +179,11 @@ func (h Harness) Find(m sh.Machine, id string) (harness.Found, error) {
 		if err != nil {
 			return f, fmt.Errorf("unreadable Antigravity conversation %s on %s: %w", id, m.Name(), err)
 		}
-		f.Live, f.Cwd = &s, s.Cwd
+		f.Live, f.Cwd, f.Recorded = &s, s.Cwd, s
+		return f, nil
 	}
-	return f, nil
+	out, err = sh.Run(m, script, "recorded", id)
+	status, turn, _ := strings.Cut(strings.TrimSpace(string(out)), "|")
+	f.Recorded = harness.Session{Harness: name, ID: id, Status: map[string]string{"CASCADE_RUN_STATUS_RUNNING": "busy", "CASCADE_RUN_STATUS_IDLE": "idle"}[status], TurnAt: unixMilli(turn)}
+	return f, err
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-var _ harness.Client = H
+var _ harness.Harness = H
 
 // Caller is the conversation named in the call's
 // _meta["antigravity.google/root_conversation_id"], which agy sets on

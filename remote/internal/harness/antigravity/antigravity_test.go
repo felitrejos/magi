@@ -57,13 +57,10 @@ func TestLiveReadsEachOpenConversationsStateFromAgysFiles(t *testing.T) {
 		pids[id] = hold(t, cwd, filepath.Join(dir, "presence", id+".lock"))
 	}
 	write(t, filepath.Join(dir, "presence", closed+".lock"), "")
-	sqlite(t, filepath.Join(dir, "conversation_summaries.db"), `
-		create table conversation_summaries (conversation_id text primary key, status text, last_modified_time datetime, workspace_uris text not null default '', title text not null default '');
-		insert into conversation_summaries values
-			('`+busy+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:46:45.6467+00:00', '', ''),
-			('`+waiting+`', 'CASCADE_RUN_STATUS_RUNNING', '0001-01-01 00:00:00+00:00', '', ''),
-			('`+idle+`', 'CASCADE_RUN_STATUS_IDLE', '2026-12-11 11:48:00+00:00', '', ''),
-			('`+closed+`', 'CASCADE_RUN_STATUS_IDLE', '2026-12-11 11:49:00+00:00', '', '');`)
+	summaries(t, dir, `('`+busy+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:46:45.6467+00:00', '', '', '2026-12-11 11:46:40+00:00'),
+		('`+waiting+`', 'CASCADE_RUN_STATUS_RUNNING', '0001-01-01 00:00:00+00:00', '', '', '0001-01-01 00:00:00+00:00'),
+		('`+idle+`', 'CASCADE_RUN_STATUS_IDLE', '2026-12-11 11:48:00+00:00', '', '', '2026-12-11 11:47:00+00:00'),
+		('`+closed+`', 'CASCADE_RUN_STATUS_IDLE', '2026-12-11 11:49:00+00:00', '', '', '2026-12-11 11:49:00+00:00')`)
 	for id, step := range map[string]int{busy: 3, waiting: 9, idle: 9, closed: 3} {
 		sqlite(t, filepath.Join(dir, "conversations", id+".db"), fmt.Sprintf("create table steps (idx integer, status integer); insert into steps values (0, 3), (1, %d);", step))
 	}
@@ -88,8 +85,11 @@ func TestLiveReadsEachOpenConversationsStateFromAgysFiles(t *testing.T) {
 	if at := got[busy].StatusAt; at != time.Date(2026, 12, 11, 11, 46, 45, 646700000, time.UTC).UnixMilli() {
 		t.Errorf("the busy conversation's state changed at %d", at)
 	}
-	if at := got[waiting].StatusAt; at != 0 {
-		t.Errorf("a conversation agy gave no time to reads as changed at %d", at)
+	if at := got[busy].TurnAt; at != time.Date(2026, 12, 11, 11, 46, 40, 0, time.UTC).UnixMilli() {
+		t.Errorf("the busy conversation's turn started at %d", at)
+	}
+	if at, turn := got[waiting].StatusAt, got[waiting].TurnAt; at != 0 || turn != 0 {
+		t.Errorf("a conversation agy gave no times to reads as changed at %d, in a turn from %d", at, turn)
 	}
 }
 
@@ -97,11 +97,8 @@ func TestTheAntigravityAppsConversationsReadTheirFolderFromAgysSummary(t *testin
 	cli := home(t)
 	app := filepath.Join(filepath.Dir(cli), "antigravity")
 	hold(t, t.TempDir(), filepath.Join(app, "presence", busy+".lock"), filepath.Join(app, "presence", waiting+".lock"))
-	sqlite(t, filepath.Join(app, "conversation_summaries.db"), `
-		create table conversation_summaries (conversation_id text primary key, status text, last_modified_time datetime, workspace_uris text not null default '', title text not null default '');
-		insert into conversation_summaries values
-			('`+busy+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:46:45+00:00', '["file:///Users/me/my%20proj","file:///Users/me/other"]', 'Fix the login | page' || char(9) || 'now' || char(10) || 'please'),
-			('`+waiting+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:47:00+00:00', '["vscode-remote://ssh-remote%2Bbox/home/me/p"]', '');`)
+	summaries(t, app, `('`+busy+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:46:45+00:00', '["file:///Users/me/my%20proj","file:///Users/me/other"]', 'Fix the login | page' || char(9) || 'now' || char(10) || 'please', '2026-12-11 11:46:45+00:00'),
+		('`+waiting+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:47:00+00:00', '["vscode-remote://ssh-remote%2Bbox/home/me/p"]', '', '2026-12-11 11:47:00+00:00')`)
 	for id, step := range map[string]int{busy: 3, waiting: 9} {
 		sqlite(t, filepath.Join(app, "conversations", id+".db"), fmt.Sprintf("create table steps (idx integer, status integer); insert into steps values (0, %d);", step))
 	}
@@ -126,21 +123,20 @@ func TestFindTellsAnOpenConversationFromAClosedOne(t *testing.T) {
 	dir := home(t)
 	pid := hold(t, t.TempDir(), filepath.Join(dir, "presence", busy+".lock"))
 	write(t, filepath.Join(dir, "presence", closed+".lock"), "")
-	sqlite(t, filepath.Join(dir, "conversation_summaries.db"), `
-		create table conversation_summaries (conversation_id text primary key, status text, last_modified_time datetime, workspace_uris text not null default '', title text not null default '');
-		insert into conversation_summaries values ('`+busy+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:46:45+00:00', '', '');`)
+	summaries(t, dir, `('`+busy+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:46:45+00:00', '', '', '2026-12-11 11:46:45+00:00'),
+		('`+closed+`', 'CASCADE_RUN_STATUS_RUNNING', '2026-12-11 11:50:00+00:00', '', '', '2026-12-11 11:49:00+00:00')`)
 	for _, id := range []string{busy, closed} {
 		sqlite(t, filepath.Join(dir, "conversations", id+".db"), "create table steps (idx integer, status integer);")
 	}
 	m := local(t)
 
 	open, err := H.Find(m, busy)
-	if err != nil || open.History != filepath.Join(dir, "conversations", busy+".db") || open.Live == nil || open.Live.PID != pid || open.Live.Status != "busy" {
+	if err != nil || open.History != filepath.Join(dir, "conversations", busy+".db") || open.Live == nil || open.Live.PID != pid || open.Live.Status != "busy" || open.Recorded.TurnAt != open.Live.TurnAt {
 		t.Errorf("the open conversation gave %+v, %v", open, err)
 	}
 	shut, err := H.Find(m, closed)
-	if err != nil || shut.History == "" || shut.Live != nil {
-		t.Errorf("the closed conversation gave %+v, %v", shut, err)
+	if err != nil || shut.History == "" || shut.Live != nil || shut.Recorded.Status != "busy" || shut.Recorded.TurnAt != time.Date(2026, 12, 11, 11, 49, 0, 0, time.UTC).UnixMilli() {
+		t.Errorf("the closed conversation gave %+v, %v, want the turn agy records it in", shut, err)
 	}
 	if _, err := H.Find(m, idle); !errors.Is(err, harness.ErrNoSession) {
 		t.Errorf("a conversation agy doesn't have gave %v", err)
@@ -193,7 +189,9 @@ func hold(t *testing.T, cwd string, locks ...string) int {
 	}
 	self, err := os.Executable()
 	must(t, err)
-	cmd := exec.Command(self)
+	agy := filepath.Join(t.TempDir(), "agy")
+	must(t, os.Symlink(self, agy))
+	cmd := exec.Command(agy)
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), "MAGI_TEST_HOLDS="+strings.Join(locks, string(filepath.ListSeparator)))
 	out, err := cmd.StdoutPipe()

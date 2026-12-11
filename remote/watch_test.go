@@ -520,10 +520,10 @@ func TestTheWatcherListsAnAntigravityConversationWithItsStateAndPlace(t *testing
 					got = &s
 				}
 			}
-			if got == nil || got.Harness != "agy" || got.Product != "Antigravity" || got.State != "waiting" || got.Refusal != "magi doesn't move Antigravity sessions yet" {
-				t.Fatalf("the Antigravity conversation reads as %+v", got)
-			}
 			inCLI := folder == "antigravity-cli"
+			if got == nil || got.Harness != "agy" || got.Product != "Antigravity" || got.State != "waiting" || (got.Refusal == "") != inCLI {
+				t.Fatalf("the Antigravity conversation reads as %+v, want only the app's refused", got)
+			}
 			if inCLI && (got.Folder != cwd || got.Rex == nil || got.Rex.Block != block) {
 				t.Errorf("agy's conversation reads as %+v, want it in %s and Rex", got, cwd)
 			}

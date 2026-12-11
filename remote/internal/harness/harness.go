@@ -162,6 +162,28 @@ func LiveCaller(m sh.Machine, a Agent, isCaller func(Session) bool, which string
 	return Session{}, fmt.Errorf("%w: %s isn't running on %s", ErrNoSession, which, m.Name())
 }
 
+// HandedOffTo is history with ".handed-off-to-" and host after it, where an
+// agent sets a session's history file aside once the session moved to
+// host.
+func HandedOffTo(history, host string) string {
+	return history + ".handed-off-to-" + host
+}
+
+// SetAside renames history on m to [HandedOffTo] host, so the agent no
+// longer finds the session there. Setting it aside twice is harmless.
+func SetAside(m sh.Machine, history, host string) error {
+	_, err := sh.Run(m, `[ ! -e "$1" ] || mv -- "$1" "$2" || [ ! -e "$1" ]`, history, HandedOffTo(history, host))
+	return err
+}
+
+// TakeBack renames history on m back from [HandedOffTo] host when history
+// itself is missing, so a copy set aside on an earlier trip never replaces
+// a newer one.
+func TakeBack(m sh.Machine, history, host string) error {
+	_, err := sh.Run(m, `[ -e "$1" ] || [ ! -e "$2" ] || mv -- "$2" "$1"`, history, HandedOffTo(history, host))
+	return err
+}
+
 // An Agent is one coding agent whose sessions magi shows. An Agent may
 // also implement [Mover], [Delegator] and [Client]; magi refuses what it
 // doesn't implement.

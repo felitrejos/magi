@@ -5,6 +5,8 @@ import _ "embed"
 var (
 	//go:embed scripts/transfer.sh
 	transferScript string
+	//go:embed scripts/edit.sh
+	editScript string
 	// ProcScript defines the shell functions that look at processes on
 	// any machine: started, alive, living, same, args_of, env_of,
 	// rex_block, pgid_of, children_of, stdin_of, resumers, processes,

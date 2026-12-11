@@ -225,7 +225,7 @@ project group replace each other's.
 - **Trusting a task's copy.** A session `session_elsewhere` starts in
   agy asks you to trust its copy of the project, and agy saves your
   answer in `trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json`,
-  keyed by the copy's folder. magi doesn't edit that file, so the answer
+  keyed by the copy's folder. magi doesn't remove it, so the answer
   stays after the copy is gone.
 
 ## What a move copies
@@ -286,6 +286,22 @@ Codex where the thread leaves, magi writes a `trust_level = "trusted"`
 entry for its copy in Codex's `config.toml` where it arrives. A moved
 Codex thread never gets this machine's SSH agent, since Codex runs it in
 a background server shared with other threads.
+
+An Antigravity conversation moves as its database,
+`~/.gemini/antigravity-cli/conversations/<id>.db`, with the write-ahead
+log agy left beside it, if any, and its folder under `brain`. agy keeps
+no project memory. Where it leaves, once the turn is over, magi sends
+TERM to the agy that has it open, after checking that agy records it as
+idle and that the process is still the one it listed, and renames the
+database with `.handed-off-to-<machine>` after it, so agy neither lists
+nor resumes that copy. Where it arrives, magi removes the write-ahead log
+and shared-memory files an earlier copy left there, then resumes it with
+`agy --conversation`. If the move fails after that, magi sends TERM to
+each `agy --conversation <id>` there and puts the copy where it left back
+as it was.
+If agy trusts the folder the conversation leaves, magi adds the copy's
+folder to `trustedWorkspaces` in agy's `settings.json` where it arrives,
+leaving the rest of the file as it was.
 
 ## When Claude asks you first
 

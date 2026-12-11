@@ -209,10 +209,20 @@ func installClients(b *strings.Builder, m sh.Machine, where string) bool {
 	return ok
 }
 
+func rexAgents(m sh.Machine) ([]harness.Mover, error) {
+	known, err := sh.Rex{Machine: m}.Agents()
+	return slices.DeleteFunc(agentsOn[harness.Mover](m), func(h harness.Mover) bool { return !slices.Contains(known, h.Name()) }), err
+}
+
 func setUpRex(b *strings.Builder, m sh.Machine, where string) bool {
+	agents, err := rexAgents(m)
+	if err != nil {
+		failLine(b, "magi couldn't ask Rex on "+where+" which agents it knows", err.Error())
+		return false
+	}
 	var set []string
 	ok := true
-	for _, h := range agentsOn[harness.Mover](m) {
+	for _, h := range agents {
 		if err := (sh.Rex{Machine: m}).SetUpSkill(h.Name()); err != nil {
 			failLine(b, "Rex's skill and hook for "+h.Product()+" weren't set up on "+where, err.Error())
 			ok = false
@@ -514,7 +524,14 @@ func (c *checks) resume(m sh.Machine, where string, api int) {
 		c.warn("magi can't check that Rex on "+where+" resumes sessions after it restarts", fmt.Sprintf("that needs Rex API revision %d or newer there", resumeRevision))
 		return
 	}
-	for _, h := range agentsOn[harness.Mover](m) {
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	agents, err := rexAgents(m.With(ctx))
+	cancel()
+	if err != nil {
+		c.warn("couldn't ask Rex on "+where+" which agents it knows", err.Error())
+		return
+	}
+	for _, h := range agents {
 		ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 		rule, err := sh.Rex{Machine: m.With(ctx)}.Resumes(h.Name())
 		cancel()

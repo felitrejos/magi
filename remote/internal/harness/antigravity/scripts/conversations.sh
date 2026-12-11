@@ -41,8 +41,8 @@ agy_line() {
   IFS=$agy_sep read -r agy_id agy_dir agy_pid agy_started agy_cwd <<EOT
 $1
 EOT
-  IFS='|' read -r agy_run agy_at agy_workspaces agy_title <<EOT
-$(agy_sql "$agy_dir/conversation_summaries.db" "select status, last_modified_time, workspace_uris, replace(replace(replace(title, char(9), ' '), char(10), ' '), char(13), ' ') from conversation_summaries where conversation_id = '$agy_id'")
+  IFS='|' read -r agy_run agy_at agy_turn agy_workspaces agy_title <<EOT
+$(agy_sql "$agy_dir/conversation_summaries.db" "select status, last_modified_time, last_user_input_time, workspace_uris, replace(replace(replace(title, char(9), ' '), char(10), ' '), char(13), ' ') from conversation_summaries where conversation_id = '$agy_id'")
 EOT
   case $agy_run in
     CASCADE_RUN_STATUS_RUNNING)
@@ -50,10 +50,10 @@ EOT
       if [ "$(agy_sql "$agy_dir/conversations/$agy_id.db" 'select count(*) from steps where status = 9')" -gt 0 ] 2>/dev/null; then agy_status=waiting; fi
       ;;
     ?*) agy_status=idle ;;
-    *) agy_status='' agy_at='' agy_workspaces='' agy_title='' ;;
+    *) agy_status='' agy_at='' agy_turn='' agy_workspaces='' agy_title='' ;;
   esac
   if [ "$agy_dir" = "$agy_cli" ]; then agy_workspaces=''; fi
-  printf '%s\n' "$agy_id$agy_tab$agy_pid$agy_tab$agy_status$agy_tab$agy_at$agy_tab$agy_started$agy_tab$agy_cwd$agy_tab$agy_workspaces$agy_tab$agy_title"
+  printf '%s\n' "$agy_id$agy_tab$agy_pid$agy_tab$agy_status$agy_tab$agy_at$agy_tab$agy_turn$agy_tab$agy_started$agy_tab$agy_cwd$agy_tab$agy_workspaces$agy_tab$agy_title"
 }
 agy_lines() {
   printf '%s\n' "$agy_known" | while IFS= read -r agy_held; do
@@ -106,4 +106,7 @@ agy_one() {
       return
     fi
   done
+}
+agy_holders() {
+  lock_holders "$agy_cli/presence" | awk -v id="$1" '$1 == id { print $2 }'
 }

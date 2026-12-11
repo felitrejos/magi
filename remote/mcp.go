@@ -261,9 +261,6 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 		Name:        "handoff",
 		Description: `Hand this session itself off to another machine: magi moves it there once this turn ends, with its conversation and its working tree, and closes this copy. Follow the handoff skill: stop background work first and pass what was running as note. The result's first line says what happened. "Armed", or "Asked" when another machine takes this session back, means the move starts when this turn ends: end the turn now with one short line and no more tool calls. "Not armed" means the copy needs the user's yes first: show the user what goes, and after their yes call again with the digest it gives. Handing off is the user's call: only when the user asked to move this session.`,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in handoffInput) (string, error) {
-		if _, err := agentAs[harness.Mover](agent.Name()); err != nil {
-			return "", err
-		}
 		self, err := callerOf(req).session(ctx)
 		if err != nil {
 			return "", err

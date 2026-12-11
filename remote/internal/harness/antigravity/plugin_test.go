@@ -94,9 +94,7 @@ func TestTheCallerIsTheConversationTheUserSees(t *testing.T) {
 	cwd, err := filepath.EvalSymlinks(t.TempDir())
 	must(t, err)
 	hold(t, cwd, filepath.Join(dir, "presence", idle+".lock"))
-	sqlite(t, filepath.Join(dir, "conversation_summaries.db"), `
-		create table conversation_summaries (conversation_id text primary key, status text, last_modified_time datetime, workspace_uris text not null default '', title text not null default '');
-		insert into conversation_summaries values ('`+idle+`', 'CASCADE_RUN_STATUS_IDLE', '2026-12-11 11:48:00+00:00', '', '');`)
+	summaries(t, dir, `('`+idle+`', 'CASCADE_RUN_STATUS_IDLE', '2026-12-11 11:48:00+00:00', '', '', '2026-12-11 11:48:00+00:00')`)
 	sqlite(t, filepath.Join(dir, "conversations", idle+".db"), "create table steps (idx integer, status integer); insert into steps values (0, 3);")
 	const root = "antigravity.google/root_conversation_id"
 	call := harness.Call{Meta: map[string]any{"antigravity.google/conversation_id": busy, root: idle}}

@@ -272,24 +272,20 @@ func (Harness) IsAgent(argv0, script string) bool {
 	return path.Base(argv0) == name || strings.Contains(script, "/@anthropic-ai/claude-code/")
 }
 
-// Retire renames f's transcript to [Harness.RetiredAs], so claude --resume
-// no longer finds it.
-func (h Harness) Retire(m sh.Machine, f harness.Found, host string) error {
-	_, err := sh.Run(m, `[ ! -e "$1" ] || mv -- "$1" "$2" || [ ! -e "$1" ]`, f.History, h.RetiredAs(f, host))
-	return err
+// Retire sets f's transcript aside with [harness.SetAside], so claude
+// --resume no longer finds it.
+func (Harness) Retire(m sh.Machine, f harness.Found, host string) error {
+	return harness.SetAside(m, f.History, host)
 }
 
-// Unretire renames f's transcript back from [Harness.RetiredAs] when the
-// transcript itself is missing, so a copy set aside on an earlier trip
-// never replaces a newer one.
-func (h Harness) Unretire(m sh.Machine, f harness.Found, host string) error {
-	_, err := sh.Run(m, `[ -e "$1" ] || [ ! -e "$2" ] || mv -- "$2" "$1"`, f.History, h.RetiredAs(f, host))
-	return err
+// Unretire brings f's transcript back with [harness.TakeBack].
+func (Harness) Unretire(m sh.Machine, f harness.Found, host string) error {
+	return harness.TakeBack(m, f.History, host)
 }
 
-// RetiredAs is f's transcript with ".handed-off-to-" and host after it.
+// RetiredAs is where Retire keeps f's transcript: [harness.HandedOffTo].
 func (Harness) RetiredAs(f harness.Found, host string) string {
-	return f.History + ".handed-off-to-" + host
+	return harness.HandedOffTo(f.History, host)
 }
 
 // Turns counts the user's prompts in transcript, leaving out tool results,

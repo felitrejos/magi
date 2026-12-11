@@ -351,6 +351,24 @@ func (x Rex) Install(dest, label string) error {
 	return err
 }
 
+// Agents are the agents Rex knows, such as "claude" and "codex": the ones
+// it sets up its skill and hook for.
+func (x Rex) Agents() ([]string, error) {
+	var status struct {
+		Harnesses []struct {
+			ID string `json:"id"`
+		} `json:"harnesses"`
+	}
+	if err := x.json(&status, "--autostart=false", "skill", "status", "--json"); err != nil {
+		return nil, err
+	}
+	agents := make([]string, len(status.Harnesses))
+	for i, h := range status.Harnesses {
+		agents[i] = h.ID
+	}
+	return agents, nil
+}
+
 // SetUpSkill installs Rex's skill and hook for agent, such as "claude" or
 // "codex".
 func (x Rex) SetUpSkill(agent string) error {
