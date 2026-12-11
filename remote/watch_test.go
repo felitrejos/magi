@@ -626,10 +626,9 @@ func TestTheWatcherForgetsRenamedMachinesAndMarksEveryMachineAsNotAnsweringWhenI
 func TestTheLiveFileSaysHowToOpenASession(t *testing.T) {
 	f := newFixture(t)
 	server := f.serverHome()
-	pid := sleeping(t)
+	pid := inRexPane(t, "block:01a2")
 	id := "0f0f0f0f-1111-2222-3333-555555555559"
 	f.register(server, pid, `"sessionId":"`+id+`","cwd":"/srv/api","status":"idle","bridgeSessionId":"session_42"`)
-	f.write(filepath.Join(server, ".magi", "rex"), fmt.Sprint(pid), id+" block:01a2\n")
 	f.follow(newWatcher("server", "me@server", f.remoteHost(), log.New(io.Discard, "", 0), ""), "")
 	var live liveMachine
 	if !eventually(10*time.Second, func() bool { live = readLive(t, "server"); return len(live.Sessions) == 1 }) {
@@ -736,7 +735,7 @@ esac
 	}
 }
 
-func TestASessionInRexSaysTheBlockItsHookRecorded(t *testing.T) {
+func TestASessionSaysTheRexBlockItsProcessRunsIn(t *testing.T) {
 	for _, remote := range []bool{false, true} {
 		t.Run(fmt.Sprint("remote=", remote), func(t *testing.T) {
 			f := newFixture(t)
@@ -744,12 +743,10 @@ func TestASessionInRexSaysTheBlockItsHookRecorded(t *testing.T) {
 			if remote {
 				home, m = f.serverHome(), f.remoteHost()
 			}
-			inRex, reused := f.sleeper(), f.sleeper()
-			for pid, id := range map[int]string{inRex: "0f0f0f0f-1111-2222-3333-555555555562", reused: "0f0f0f0f-1111-2222-3333-555555555563"} {
+			inRex, outside := inRexPane(t, "block:01a2"), inRexPane(t, "")
+			for pid, id := range map[int]string{inRex: "0f0f0f0f-1111-2222-3333-555555555562", outside: "0f0f0f0f-1111-2222-3333-555555555563"} {
 				f.register(home, pid, `"sessionId":"`+id+`","cwd":"/srv","status":"idle"`)
 			}
-			f.write(filepath.Join(home, ".magi", "rex"), fmt.Sprint(inRex), "0f0f0f0f-1111-2222-3333-555555555562 block:01a2\n")
-			f.write(filepath.Join(home, ".magi", "rex"), fmt.Sprint(reused), "0f0f0f0f-1111-2222-3333-999999999999 block:01b2\n")
 			w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
 			sessionsOnce(t, m, w)
 			got := map[string]string{}
@@ -826,29 +823,6 @@ func TestACodexThreadInItsOwnProcessSaysTheRexBlockThatProcessRunsIn(t *testing.
 	}
 	if calls := f.read(f.rexState(), "calls"); calls != "<missing>" {
 		t.Errorf("the watcher asked rex %q", calls)
-	}
-}
-
-func TestTheSessionStartHookRecordsTheRexBlockASessionRunsInWithoutAskingRex(t *testing.T) {
-	f := newFixture(t)
-	id := "0f0f0f0f-1111-2222-3333-555555555564"
-	records := filepath.Join(f.home, ".magi", "rex")
-	t.Setenv("CLAUDE_PID", "4242")
-	hook := func(block string) error {
-		t.Setenv("REX_BLOCK", block)
-		return startHook(strings.NewReader(`{"session_id":"` + id + `","source":"startup"}`))
-	}
-	if err := hook("block:01a2"); err != nil || f.read(records, "4242") != id+" block:01a2\n" {
-		t.Errorf("in Rex the hook recorded %q, %v", f.read(records, "4242"), err)
-	}
-	if err := hook(""); err != nil || f.read(records, "4242") != "<missing>" {
-		t.Errorf("outside Rex the hook gave %v and kept %q", err, f.read(records, "4242"))
-	}
-	if err := hook(""); err != nil {
-		t.Errorf("with nothing recorded, the hook outside Rex gave %v", err)
-	}
-	if calls := f.read(f.rexState(), "calls"); calls != "<missing>" {
-		t.Errorf("the hook asked rex %q", calls)
 	}
 }
 
@@ -1502,7 +1476,7 @@ func TestTheWatcherHasEveryFunctionItCallsForEachAgentAndEachOnlyOnce(t *testing
 		if !regexp.MustCompile(`^[a-z][a-z0-9]*$`).MatchString(h.Name()) {
 			t.Errorf("the watcher can't name shell functions after %q", h.Name())
 		}
-		required := []string{"watch", "places"}
+		required := []string{"watch"}
 		if _, ok := h.(harness.Mover); ok {
 			required = append(required, "holders")
 		}

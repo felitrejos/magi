@@ -38,15 +38,6 @@ claude_report() {
     case $claude_entry in claude\ *) if claude_archived "${claude_entry#claude }"; then printf 'archived %s\n' "${claude_entry#claude }"; fi ;; esac
   done
 }
-claude_places() {
-  for claude_pid in $claude_pids; do
-    [ -f "$HOME/.magi/rex/$claude_pid" ] || continue
-    read -r claude_id claude_block < "$HOME/.magi/rex/$claude_pid"
-    claude_entry=
-    IFS= read -r claude_entry < "$HOME/.claude/sessions/$claude_pid.json"
-    case $claude_entry in *"\"sessionId\":\"$claude_id\""*) printf 'place %s rex %s\n' "$claude_pid" "$claude_block" ;; esac
-  done
-}
 claude_extra() {
   case $live in *'"status":"waiting"'*) live="${live}waiting $("${claude_program-}" agents --json | tr -d '\n')
 " ;; esac

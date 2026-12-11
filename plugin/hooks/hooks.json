@@ -1,17 +1,6 @@
 {
-  "description": "Records the Rex block a session runs in, runs an armed magi handoff once the turn has ended, and refuses input in a session that has moved",
+  "description": "Runs an armed magi handoff once the turn has ended, and refuses input in a session that has moved",
   "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/magi\" hook start",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
     "Stop": [
       {
         "hooks": [

@@ -52,8 +52,7 @@ var programPattern = regexp.MustCompile(`^codex(-(x86_64|aarch64)-.*)?$`)
 // running threads every 15 ticks and reads only what changed in between.
 // It keeps $codex_known, a line for each running thread with its id, what
 // holds it (daemon, app, other, tui, or tui-outside-rex for a TUI outside a
-// Rex pane), that holder's pid or 0, its Rex block or "-", and its
-// rollout, which codex_places reads. codex_watch adds the pids of the Codex
+// Rex pane), that holder's pid or 0, and its rollout. codex_watch adds the pids of the Codex
 // TUIs that run their own thread, as codex --no-daemon does, to $roots.
 func (Harness) WatchScript() string { return threadFunctions }
 

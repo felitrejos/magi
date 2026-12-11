@@ -67,6 +67,11 @@ env_of() {
   fi | awk -v name="$2=" 'index($0, name) == 1 { print substr($0, length(name) + 1); exit }'
 }
 
+rex_block() {
+  rex_block=$(env_of "$1" REX_BLOCK)
+  case ${rex_block#block:} in "$rex_block" | '' | *[!0-9a-f-]*) ;; *) printf '%s\n' "$rex_block" ;; esac
+}
+
 resumers() {
   processes | resumers_program=$1 resumers_needle=$2 awk '{
     program = $2

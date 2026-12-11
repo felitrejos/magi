@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -87,26 +86,6 @@ func stopHook(in io.Reader, out io.Writer) error {
 	return json.NewEncoder(out).Encode(map[string]string{
 		"systemMessage": res.Report() + " With Remote Control it's in every Claude app on your account. This copy is closing.",
 	})
-}
-
-func startHook(in io.Reader) error {
-	var input hookInput
-	if err := json.NewDecoder(in).Decode(&input); err != nil {
-		return err
-	}
-	pid, err := strconv.Atoi(os.Getenv("CLAUDE_PID"))
-	if err != nil {
-		return errors.New("CLAUDE_PID is not set, so magi can't record which Rex block this session runs in")
-	}
-	path, err := store.Dir(filepath.Join("rex", strconv.Itoa(pid)))
-	if err != nil {
-		return err
-	}
-	block := os.Getenv("REX_BLOCK")
-	if block == "" {
-		return ignoreMissing(os.Remove(path))
-	}
-	return store.WriteAtomic(path, []byte(input.SessionID+" "+block+"\n"))
 }
 
 func ignoreMissing(err error) error {

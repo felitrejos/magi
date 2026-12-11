@@ -26,6 +26,10 @@ escape='function escape(s, out, c) {
 }'
 quote='function quote(s) { gsub(/\047/, "\047\\\047\047", s); return "\047" s "\047" }'
 places() {
+  for places_pid in $1; do
+    places_block=$(rex_block "$places_pid")
+    if [ -n "$places_block" ]; then printf 'place %s rex %s\n' "$places_pid" "$places_block"; fi
+  done
   if [ "$os" = Darwin ]; then
     seen=$(ps -A -o pid= -o ppid= -o tty=)
   else

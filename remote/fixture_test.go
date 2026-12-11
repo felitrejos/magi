@@ -298,6 +298,17 @@ func sleeping(t *testing.T) int {
 	return startProcess(t, exec.Command("sleep", "60")).pid
 }
 
+func inRexPane(t *testing.T, block string) int {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(self)
+	cmd.Env = append(os.Environ(), "MAGI_TEST_SLEEP=1", "REX_BLOCK="+block)
+	return startProcess(t, cmd).pid
+}
+
 func running(t *testing.T, name string, args ...string) sessionProc {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
@@ -786,6 +797,10 @@ func TestMain(m *testing.M) {
 	}
 	if filepath.Base(os.Args[0]) == "codex" {
 		os.Exit(runFakeCodex(os.Args[1:]))
+	}
+	if os.Getenv("MAGI_TEST_SLEEP") != "" {
+		time.Sleep(time.Minute)
+		os.Exit(0)
 	}
 	if len(os.Args) > 1 && (os.Args[1] == "retire" || os.Args[1] == "handoff") {
 		main()

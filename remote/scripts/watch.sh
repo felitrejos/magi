@@ -41,7 +41,7 @@ while :; do
   if [ "$live" != "$registry" ] || [ $((tick % 15)) -eq 0 ]; then
     for agent in $agents; do if command -v "${agent}_report" >/dev/null; then "${agent}_report"; fi; done
     found=$(
-      for agent in $agents; do "${agent}_places"; done
+      for agent in $agents; do if command -v "${agent}_places" >/dev/null; then "${agent}_places"; fi; done
       places "$roots"
     )
     if [ "$live$found" != "$registry$placed" ]; then

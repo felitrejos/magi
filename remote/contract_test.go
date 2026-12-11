@@ -193,8 +193,8 @@ echo "$CLAUDE_PID" >> HOOKS/pids
 if [ "$(grep -c . HOOKS/pids)" = 1 ]; then echo '{"decision":"block","reason":"Now reply with just the word STOPPED."}'; fi
 `,
 		"UserPromptSubmit": "cat > HOOKS/prompt.json\n",
-		"SessionStart":     "cat > HOOKS/start.json\necho \"$CLAUDE_PID\" > HOOKS/start-pid\n",
 	})
+	t.Setenv("REX_BLOCK", "block:01c1")
 	server := filepath.Join(hooks, "mcp.sh")
 	if err := os.WriteFile(server, []byte("#!/bin/sh\necho \"$PPID\" > "+filepath.Join(hooks, "mcp-parent")+"\n"), 0o700); err != nil {
 		t.Fatal(err)
@@ -202,6 +202,13 @@ if [ "$(grep -c . HOOKS/pids)" = 1 ]; then echo '{"decision":"block","reason":"N
 	servers, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"recorder": map[string]any{"command": server}}})
 	cmd, out := startClaude(t, dir, "--settings", settings, "--mcp-config", string(servers), "--allowedTools", "Bash(sleep:*)", "--",
 		"Start the shell command 'sleep 20' as a background task (run_in_background true), then without waiting reply with just: started")
+	local, err := sh.NewLocal(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if block, err := sh.Run(local, sh.ProcScript+`rex_block "$1"`, strconv.Itoa(cmd.Process.Pid)); err != nil || string(block) != "block:01c1\n" {
+		t.Errorf("the Rex block read from claude's environment = %q, %v, want block:01c1", block, err)
+	}
 	res := finishClaude(t, cmd, out)
 	raw, err := os.ReadFile(filepath.Join(hooks, "stop.jsonl"))
 	if err != nil {
@@ -245,12 +252,5 @@ if [ "$(grep -c . HOOKS/pids)" = 1 ]; then echo '{"decision":"block","reason":"N
 	}
 	if _, err := os.Stat(filepath.Join(hooks, "prompt.json")); err != nil {
 		t.Errorf("the UserPromptSubmit hook didn't run: %v", err)
-	}
-	var start hookInput
-	if err := store.ReadJSON(filepath.Join(hooks, "start.json"), &start); err != nil || start.SessionID != res.SessionID {
-		t.Errorf("the SessionStart hook's input = %+v, %v, want session %s", start, err, res.SessionID)
-	}
-	if pid, _ := os.ReadFile(filepath.Join(hooks, "start-pid")); strings.TrimSpace(string(pid)) != strconv.Itoa(cmd.Process.Pid) {
-		t.Errorf("CLAUDE_PID in the SessionStart hook = %q, claude ran as %d", pid, cmd.Process.Pid)
 	}
 }

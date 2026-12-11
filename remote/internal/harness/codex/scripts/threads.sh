@@ -49,8 +49,7 @@ codex_tui() {
   }'
 }
 codex_block_of() {
-  codex_block=$(env_of "$1" REX_BLOCK)
-  case ${codex_block#block:} in "$codex_block" | '' | *[!0-9a-f-]*) codex_block= ;; esac
+  codex_block=$(rex_block "$1")
 }
 codex_holder_of() {
   codex_holder=daemon codex_holder_pid=0 codex_block=
@@ -167,13 +166,13 @@ codex_find() {
   codex_locks=$(codex_held)
   codex_known=$(printf '%s\n' "$codex_locks" | cut -d ' ' -f 1 | uniq | while read -r codex_id; do
     if [ -z "$codex_id" ]; then continue; fi
-    codex_file=$(printf '%s\n' "${codex_known-}" | while read -r codex_was _ _ _ codex_path; do
+    codex_file=$(printf '%s\n' "${codex_known-}" | while read -r codex_was _ _ codex_path; do
       if [ "$codex_was" = "$codex_id" ]; then printf '%s' "$codex_path"; fi
     done)
     if [ ! -f "$codex_file" ]; then codex_file=$(codex_rollout "$codex_id"); fi
     # shellcheck disable=SC2046
     codex_holder_of $(printf '%s\n' "$codex_locks" | awk -v id="$codex_id" '$1 == id { print $2 }')
-    if [ -n "$codex_file" ]; then printf '%s %s %s %s %s\n' "$codex_id" "$codex_holder" "$codex_holder_pid" "${codex_block:--}" "$codex_file"; fi
+    if [ -n "$codex_file" ]; then printf '%s %s %s %s\n' "$codex_id" "$codex_holder" "$codex_holder_pid" "$codex_file"; fi
   done)
   # shellcheck disable=SC2034
   codex_own=$(printf '%s\n' "$codex_known" | awk '$2 ~ /^tui/ && !seen[$3]++ { printf " %s", $3 }')
@@ -182,7 +181,7 @@ codex_changed() {
   codex_now=
   if [ -n "${codex_known-}" ]; then codex_now=$(
     set -- "$codex_index"
-    while read -r _ _ _ _ codex_file; do set -- "$@" "$codex_file"; done <<EOT
+    while read -r _ _ _ codex_file; do set -- "$@" "$codex_file"; done <<EOT
 $codex_known
 EOT
     printf '%s\n' "$codex_known"
@@ -204,7 +203,7 @@ codex_scan() {
   codex_size_of "$codex_index"
   codex_renamed=
   if [ "$codex_size" != "${codex_indexed-}" ]; then codex_renamed=1 codex_indexed=$codex_size; fi
-  while read -r codex_id codex_holder codex_holder_pid _ codex_file; do
+  while read -r codex_id codex_holder codex_holder_pid codex_file; do
     codex_size_of "$codex_file"
     if [ -z "$codex_size" ]; then continue; fi
     codex_from=0
@@ -231,9 +230,6 @@ codex_watch() {
   live="$live${codex-}" roots="$roots${codex_own-}"
 }
 codex_places() {
-  printf '%s\n' "${codex_known-}" | while read -r _ codex_holder codex_pid codex_block _; do
-    if [ "$codex_holder" = tui ]; then printf 'place %s rex %s\n' "$codex_pid" "$codex_block"; fi
-  done
   printf '%s\n' "${codex_known-}" | while read -r codex_id _; do
     if [ ! -f "$HOME/.magi/tabs/$codex_id" ] || [ ! -f "$HOME/.magi/tabs/$codex_id.block" ]; then continue; fi
     { read -r codex_tab_session && read -r codex_tab_window; } < "$HOME/.magi/tabs/$codex_id"
