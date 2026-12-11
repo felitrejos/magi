@@ -3,11 +3,14 @@ package antigravity
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -256,5 +259,129 @@ func must(t testing.TB, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestADelegatedAntigravityTakesItsTaskOnStdinAsOneMessage(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	bin := t.TempDir()
+	seen := t.TempDir()
+	write(t, filepath.Join(bin, "agy"), "#!/bin/sh\ncat > '"+seen+"/stdin'\nprintf '%s\\n' \"$@\" > '"+seen+"/args'\n")
+	must(t, os.Chmod(filepath.Join(bin, "agy"), 0o755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	task := "Fix \"the\" bug in C:\\src\\a.go\n\tthen say café ✓\x01\n"
+	args, err := H.DelegateArgs(harness.Delegation{AllowedTools: []string{"command(go test)", " "}, Model: "gemini-4-hydrogen-low"}, `Work "here".`)
+	must(t, err)
+	for _, c := range []struct {
+		name, session, addDir string
+		texts, flags          []string
+	}{
+		{"a new task", "", "/srv/notes", []string{strings.TrimSuffix(task, "\n"), `Work "here". You may run these without approval: command(go test).`}, []string{"--add-dir", "/srv/notes"}},
+		{"a reply", busy, "", []string{strings.TrimSuffix(task, "\n")}, []string{"--conversation", busy}},
+	} {
+		command := H.Delegate(local(t), c.session, c.addDir, args)
+		run := exec.Command(command[0], command[1:]...)
+		run.Stdin = strings.NewReader(task)
+		if out, err := run.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v: %s", c.name, err, out)
+		}
+		stdin, err := os.ReadFile(filepath.Join(seen, "stdin"))
+		must(t, err)
+		var message struct {
+			Event   string `json:"event"`
+			Message struct {
+				Content []struct{ Type, Text string } `json:"content"`
+			} `json:"message"`
+		}
+		if lines := strings.Count(string(stdin), "\n"); lines != 1 || json.Unmarshal(stdin, &message) != nil || message.Event != "user" {
+			t.Fatalf("%s: agy read %q, want one user message", c.name, stdin)
+		}
+		var texts []string
+		for _, block := range message.Message.Content {
+			if block.Type != "text" {
+				t.Errorf("%s: a %q block", c.name, block.Type)
+			}
+			texts = append(texts, block.Text)
+		}
+		if !slices.Equal(texts, c.texts) {
+			t.Errorf("%s: agy was told %q, want %q", c.name, texts, c.texts)
+		}
+		got, err := os.ReadFile(filepath.Join(seen, "args"))
+		must(t, err)
+		want := append([]string{"--input-format", "stream-json", "--output-format", "stream-json", "--mode", "accept-edits", "--settings", `{"permissions":{"allow":["command(go test)"]}}`, "--model", "gemini-4-hydrogen-low"}, c.flags...)
+		if string(got) != strings.Join(want, "\n")+"\n" {
+			t.Errorf("%s: agy ran with %q, want %q", c.name, got, want)
+		}
+	}
+}
+
+func TestADelegatedAntigravityRefusesWhatAgyCantHonour(t *testing.T) {
+	for _, d := range []harness.Delegation{{PermissionMode: "acceptEdits"}, {PermissionMode: "dontAsk"}} {
+		if _, err := H.DelegateArgs(d, ""); err == nil {
+			t.Errorf("%+v was allowed", d)
+		}
+	}
+	if _, err := H.DelegateArgs(harness.Delegation{PermissionMode: "auto"}, ""); err != nil {
+		t.Errorf("agy's auto mode was refused: %v", err)
+	}
+}
+
+func TestATaskResultIsTheConversationAndAgysResponse(t *testing.T) {
+	started := `{"event":"init","conversation_id":"` + busy + `","init":{"cwd":"/srv/copy"}}` + "\n" + `{"event":"step_update","step_update":{"conversation_id":"` + busy + `","step_index":0,"state":"DONE","step_type":"user_input"}}` + "\n"
+	for _, c := range []struct{ name, log, session, message string }{
+		{"finished", started + `{"event":"result","result":{"conversation_id":"` + busy + `","status":"SUCCESS","response":"Fixed the test.\n","num_turns":1}}
+`, busy, "Fixed the test."},
+		{"denied", started + `{"event":"result","result":{"conversation_id":"` + busy + `","status":"SUCCESS","response":"I couldn't run the tests.","denied_actions":[{"action":"command","display_name":"Bash"},{"action":"write_file","display_name":"Edit"}]}}
+`, busy, "I couldn't run the tests.\n\nagy denied, for want of approval: command, write_file."},
+		{"denied with nothing said", started + `{"event":"result","result":{"conversation_id":"` + busy + `","status":"SUCCESS","response":"","denied_actions":[{"action":"write_file"}]}}
+`, busy, "agy denied, for want of approval: write_file."},
+		{"failed", `{"event":"result","result":{"conversation_id":"","status":"ERROR","response":"","error":"invalid model selection"}}
+`, "", "Antigravity stopped: invalid model selection"},
+		{"cut off", started, busy, ""},
+		{"setup named another conversation", `{"event":"init","conversation_id":"` + closed + `"}` + "\n" + started + `{"event":"result","result":{"conversation_id":"` + busy + `","status":"SUCCESS","response":"Done."}}
+`, busy, "Done."},
+		{"never started", "magi: setting up: npm ci\nnpm ERR! missing script\n", "", ""},
+	} {
+		if session, message := H.TaskResult([]byte(c.log)); session != c.session || message != c.message {
+			t.Errorf("%s: session %q, message %q; want %q, %q", c.name, session, message, c.session, c.message)
+		}
+	}
+}
+
+func TestCleaningATaskDeletesOnlyAConversationThatRanInItsCopy(t *testing.T) {
+	dir := home(t)
+	copy := t.TempDir()
+	physical, err := filepath.EvalSymlinks(copy)
+	must(t, err)
+	sqlite(t, filepath.Join(dir, "conversation_summaries.db"), `
+		create table conversation_summaries (conversation_id text primary key, workspace_uris text not null default '');
+		insert into conversation_summaries values
+			('`+busy+`', '["file:///Users/me/notes","`+(&url.URL{Scheme: "file", Path: physical + "/sub dir"}).String()+`"]'),
+			('`+idle+`', '["file:///Users/me/project"]');`)
+	for _, id := range []string{busy, idle} {
+		must(t, os.MkdirAll(filepath.Join(dir, "brain", id), 0o755))
+		write(t, filepath.Join(dir, "presence", id+".lock"), "")
+	}
+	bin := t.TempDir()
+	calls := filepath.Join(t.TempDir(), "calls")
+	write(t, filepath.Join(bin, "agy"), "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '"+calls+"'\n")
+	must(t, os.Chmod(filepath.Join(bin, "agy"), 0o755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	for _, id := range []string{idle, waiting, "", busy} {
+		must(t, H.CleanTask(local(t), copy, id))
+	}
+	if err := H.CleanTask(local(t), copy, "../brain"); err == nil {
+		t.Error("a session that isn't a conversation id was cleaned")
+	}
+	got, _ := os.ReadFile(calls)
+	if want := "conversations\nclean\n-y\n" + busy + "\n"; string(got) != want {
+		t.Errorf("agy ran with %q, want only %q", got, want)
+	}
+	for _, kept := range []string{"brain/" + busy, "presence/" + busy + ".lock", "brain/" + idle, "presence/" + idle + ".lock"} {
+		_, err := os.Stat(filepath.Join(dir, kept))
+		if gone := os.IsNotExist(err); gone != strings.Contains(kept, busy) {
+			t.Errorf("%s: %v, want only the task's conversation's files gone", kept, err)
+		}
 	}
 }

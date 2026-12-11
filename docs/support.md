@@ -28,7 +28,9 @@ thread and carries its project's trust, not a delegate or a thread in
 Codex's terminal UI.
 `TestCodexDelegateNamesItsThreadAndContinuesIt`
 needs one and runs by hand with a logged-in Codex (`go test -tags
-contract -run TestCodexDelegate` in `remote/`).
+contract -run TestCodexDelegate` in `remote/`), and
+`TestAntigravityDelegateNamesItsConversationAndContinuesIt` the same way
+with a logged-in `agy` (`-run TestAntigravityDelegate`).
 `setup_machine` warns about a Codex outside that range without refusing
 it.
 

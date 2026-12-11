@@ -12,12 +12,13 @@ import (
 	"testing"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/antigravity"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
-func delegateTwice(t *testing.T, d harness.Harness, model string, check func(*sh.Local, string)) (*sh.Local, string) {
+func delegateTwice(t *testing.T, d harness.Delegator, model string, check func(*sh.Local, string)) (*sh.Local, string) {
 	t.Helper()
 	dir := contractDir(t)
 	local, err := sh.NewLocal(context.Background())
@@ -96,5 +97,18 @@ func TestCodexDelegateNamesItsThreadAndContinuesIt(t *testing.T) {
 	})
 	if _, err := codex.H.Find(local, thread); !errors.Is(err, harness.ErrNoSession) {
 		t.Errorf("after CleanTask, finding thread %s gave %v", thread, err)
+	}
+}
+
+// Not named TestContract…: the nightly has no Antigravity login.
+func TestAntigravityDelegateNamesItsConversationAndContinuesIt(t *testing.T) {
+	local, err := sh.NewLocal(context.Background())
+	must(t, err)
+	if agy := local.Program("agy"); agy == "" || exec.Command(agy, "login", "--status").Run() != nil {
+		t.Skip("agy isn't installed or logged in")
+	}
+	local, conversation := delegateTwice(t, antigravity.H, "", nil)
+	if _, err := antigravity.H.Find(local, conversation); !errors.Is(err, harness.ErrNoSession) {
+		t.Errorf("after CleanTask, finding conversation %s gave %v", conversation, err)
 	}
 }

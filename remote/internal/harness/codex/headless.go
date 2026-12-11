@@ -17,7 +17,7 @@ import (
 // so DelegateArgs refuses them.
 func (Harness) DelegateArgs(d harness.Delegation, systemPrompt string) ([]string, error) {
 	if d.PermissionMode != "" || len(d.AllowedTools) > 0 {
-		return nil, errors.New("permission_mode and allowed_tools are Claude Code's; a delegated Codex runs in its workspace-write sandbox, which lets it edit its copy and run commands there without network access, and never asks for approval")
+		return nil, errors.New("permission_mode and allowed_tools don't apply to Codex: a delegated Codex runs in its workspace-write sandbox, which lets it edit its copy and run commands there without network access, and never asks for approval")
 	}
 	instructions, err := json.Marshal(systemPrompt)
 	if err != nil {

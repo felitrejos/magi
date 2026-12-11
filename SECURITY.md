@@ -678,10 +678,24 @@ rename, readable only by you.
   Codex itself talks to OpenAI with your login there. Its thread is
   deleted from that machine with `codex delete` when its copy is
   removed, and only if it ran in that copy.
+- A delegated Antigravity runs headless (`agy`) in agy's `accept-edits`
+  mode by default, where it reads and edits files in its copy, or in
+  agy's `auto` mode when the agent asks for it, which also runs commands
+  in agy's terminal sandbox and edits nothing on a machine without one.
+  The `allowed_tools` rules, such as `command(go test)`, are passed with
+  `--settings` and allow those for that run only; whatever else would
+  need approval is denied, and the result says what was. It never runs
+  with permission checks bypassed, but agy's own settings on that machine
+  still apply. magi's instructions reach agy after the task, in the same
+  message, since agy has no option for them. agy itself talks to Google
+  with your login there. Its conversation is deleted from that machine
+  with `agy conversations clean`, along with the `brain` folder and lock
+  file agy leaves beside it, when its copy is removed, and only if agy
+  records one of the conversation's folders in that copy.
 - A delegated Claude gets only the magi tools `machines`, `sessions`,
   `diff` and `task_status`. It can't send work on, move a session, set up
   a machine or approve a project. magi gives a delegated Codex none of
-  its tools.
+  its tools, and a delegated Antigravity none either.
 - A collected delegate's changes are written into your working tree and
   kept as the branch `magi/task-<id>`. If they clash with edits made
   since, nothing is applied and they stay on the branch.

@@ -35,10 +35,13 @@ var (
 	script    = sh.ProcScript + functions + `case $1 in
 live) agy_live ;;
 find) agy_one "$2" ;;
+folders) agy_sql "$agy_cli/conversation_summaries.db" "select workspace_uris from conversation_summaries where conversation_id = '$2'" ;;
 esac`
 )
 
 const name = "agy"
+
+func program(m sh.Machine) string { return m.Program(name) }
 
 // H is the Antigravity agent.
 var H Harness
@@ -94,17 +97,29 @@ func (Harness) Decode(line []byte) (harness.Session, error) {
 		s.StatusAt = at.UnixMilli()
 	}
 	if fields[6] != "" {
-		var folders []string
-		if err := json.Unmarshal([]byte(fields[6]), &folders); err != nil {
-			return harness.Session{}, fmt.Errorf("folders %q: %w", fields[6], err)
+		folders, err := localFolders(fields[6])
+		if err != nil {
+			return harness.Session{}, err
 		}
 		if len(folders) > 0 {
-			if u, err := url.Parse(folders[0]); err == nil && u.Scheme == "file" {
-				s.Cwd = u.Path
-			}
+			s.Cwd = folders[0]
 		}
 	}
 	return s, nil
+}
+
+func localFolders(uris string) ([]string, error) {
+	var listed []string
+	if err := json.Unmarshal([]byte(uris), &listed); err != nil {
+		return nil, fmt.Errorf("folders %q: %w", uris, err)
+	}
+	folders := make([]string, len(listed))
+	for i, folder := range listed {
+		if u, err := url.Parse(folder); err == nil && u.Scheme == "file" {
+			folders[i] = u.Path
+		}
+	}
+	return folders, nil
 }
 
 // Live lists the conversations agy or the desktop app has open on m, and
