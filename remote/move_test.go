@@ -115,15 +115,23 @@ func TestASessionBeingMovedIsntMovedAgain(t *testing.T) {
 	}
 }
 
-func TestAReusedPidIsNotStopped(t *testing.T) {
+func TestAReusedPidIsNotStoppedOrTakenForTheSession(t *testing.T) {
 	f := newFixture(t)
-	proc, _ := f.localSession("0f0f0f0f-1111-2222-3333-dddddddddddd", "idle")
-	s := harness.Session{ID: "0f0f0f0f-1111-2222-3333-dddddddddddd", PID: proc.pid, Started: "Mon Jan  1 00:00:00 2001"}
+	id := "0f0f0f0f-1111-2222-3333-dddddddddddd"
+	proc, _ := f.localSession(id, "idle")
+	s := harness.Session{ID: id, PID: proc.pid, Started: "Mon Jan  1 00:00:00 2001"}
 	if stopped, err := claude.H.StopIfIdle(f.machine(), s); err != nil || stopped {
 		t.Fatalf("stopped = %v, %v", stopped, err)
 	}
 	if !alive(proc.pid) {
 		t.Error("stop killed a process that only had the session's pid")
+	}
+	f.register(f.home, proc.pid, `"sessionId":"`+id+`","cwd":"`+f.local+`","status":"idle","procStart":"`+s.Started+`"`)
+	if running, err := claude.H.RunningThere(f.machine(), id); err != nil || running {
+		t.Errorf("a registry file whose pid another process now has counts as running the session: %v, %v", running, err)
+	}
+	if live, err := claude.H.Live(f.machine()); err != nil || len(live) != 0 {
+		t.Errorf("Live = %+v, %v, want no session from a stale registry file", live, err)
 	}
 }
 

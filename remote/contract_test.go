@@ -114,10 +114,10 @@ func TestContractClaudeRegistersALiveSession(t *testing.T) {
 	}
 	if live == nil {
 		cmd.Wait()
-		t.Fatalf("claude agents --json never listed a busy session in %s\n%s", dir, out)
+		t.Fatalf("no registry file listed a busy session in %s\n%s", dir, out)
 	}
 	if live.PID <= 0 || !store.SessionIDPattern.MatchString(live.ID) || live.StartedAt <= 0 {
-		t.Errorf("claude agents --json lacks what magi reads: %+v", *live)
+		t.Errorf("the registry lacks what magi reads: %+v", *live)
 	}
 	if live.Started == "" {
 		t.Errorf("the registry has no procStart for pid %d: %+v", live.PID, *live)

@@ -6,6 +6,20 @@ resuming() {
   resumers '^claude$' " --resume $1"
 }
 
+registry() {
+  set --
+  for registry_file in "$HOME"/.claude/sessions/*.json; do
+    registry_pid=${registry_file##*/}
+    if [ -f "$registry_file" ]; then set -- "$@" "${registry_pid%.json}"; fi
+  done
+  for registry_pid in $(alive "$@"); do
+    registry_entry=
+    IFS= read -r registry_entry < "$HOME/.claude/sessions/$registry_pid.json"
+    registry_start=$(printf '%s\n' "$registry_entry" | sed -n 's/.*"procStart":"\{0,1\}\([^",}]*\).*/\1/p')
+    if [ -n "$registry_entry" ] && same "$registry_pid" "$registry_start"; then printf '%s\n' "$registry_entry"; fi
+  done
+}
+
 ours() {
   kill -0 "$1" 2>/dev/null || return 1
   case $(args_of "$1") in *claude*) same "$1" "$2" ;; *) return 1 ;; esac
@@ -15,14 +29,12 @@ case $command in
   running)
     id=$1
     if [ -n "$(resuming "$id")" ]; then exit 10; fi
-    listed=$("$2" agents --json) || exit
-    case $listed in *"\"sessionId\": \"$id\""*) exit 10 ;; esac
+    case $(registry) in *"\"sessionId\":\"$id\""*) exit 10 ;; esac
     ;;
   live)
-    "$1" agents --json || exit
-    for f in "$HOME"/.claude/sessions/*.json; do
-      if [ -f "$f" ]; then printf '\0'; cat "$f"; fi
-    done
+    entries=$(registry)
+    printf '%s\n' "$entries"
+    case $entries in *'"status":"waiting"'*) printf '\0' && "$1" agents --json ;; esac
     ;;
   transcript)
     if [ ! -f "$1" ]; then
@@ -42,9 +54,7 @@ case $command in
   stop)
     pid=$1 id=$2 since=$3
     ours "$pid" "$since" || exit 0
-    listed=$("$4" agents --json) || exit
-    status=$(printf '%s\n' "$listed" | awk -v pid="$pid," '$1 == "\"pid\":" { mine = $2 == pid } mine && $1 == "\"status\":" { print $2; exit }')
-    case $status in '"busy"'* | '"waiting"'*) exit 10 ;; esac
+    case $(cat "$HOME/.claude/sessions/$pid.json" 2>/dev/null) in *'"status":"busy"'* | *'"status":"waiting"'*) exit 10 ;; esac
     end "$pid" || exit
     if [ -n "$(resuming "$id")" ]; then
       echo "another process is still running this session" >&2

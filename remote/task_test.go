@@ -479,6 +479,7 @@ func TestTheTargetRechecksItsBudgetWhenATaskStarts(t *testing.T) {
 	collectTask(first.Task.ID, true)
 	collectTask(f.task(TaskSpec{Kind: kindDelegate, Prompt: "z"}).Task.ID, true)
 
+	f.register(f.home, sleeping(t), `"sessionId":"0a0a0a0a-1111-2222-3333-444444444445","cwd":"/srv","status":"waiting"`)
 	f.tool("claude", "#!/bin/sh\nexit 3\n")
 	if _, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "w"}); err == nil || !strings.Contains(err.Error(), "couldn't count the agent sessions working on server") {
 		t.Errorf("a delegate where claude can't list its sessions = %v, want it refused", err)

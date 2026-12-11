@@ -118,8 +118,9 @@ func DecodeList(data []byte) ([]harness.Session, error) {
 	return sessions, err
 }
 
-// Live lists the sessions "claude agents --json" reports on m, completed
-// with what their registry files add, or none when m has no claude.
+// Live lists the sessions in the registry files of m's running claude
+// processes, with what a waiting session waits for from "claude agents
+// --json", or none when m has no claude.
 func (Harness) Live(m sh.Machine) ([]harness.Session, error) {
 	if program(m) == "" {
 		return nil, nil
@@ -128,23 +129,25 @@ func (Harness) Live(m sh.Machine) ([]harness.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	listed, registry, _ := bytes.Cut(out, []byte{0})
-	var records []record
-	if err := json.Unmarshal(listed, &records); err != nil {
-		return nil, fmt.Errorf("unreadable claude agents --json on %s: %w", m.Name(), err)
-	}
-	entries := map[int]record{}
-	for _, file := range sh.SplitNull(registry) {
-		var entry record
-		if json.Unmarshal([]byte(file), &entry) == nil {
-			entries[entry.PID] = entry
+	entries, listed, waiting := bytes.Cut(out, []byte{0})
+	waitingFor := map[int]string{}
+	if waiting {
+		agents, err := DecodeList(listed)
+		if err != nil {
+			return nil, fmt.Errorf("unreadable claude agents --json on %s: %w", m.Name(), err)
+		}
+		for _, s := range agents {
+			waitingFor[s.PID] = s.WaitingFor
 		}
 	}
-	sessions := make([]harness.Session, len(records))
-	for i, r := range records {
-		e := entries[r.PID]
-		r.Entrypoint, r.BridgeSessionID, r.ProcStart = e.Entrypoint, e.BridgeSessionID, e.ProcStart
-		sessions[i] = r.session()
+	var sessions []harness.Session
+	for line := range strings.Lines(string(entries)) {
+		var r record
+		if json.Unmarshal([]byte(line), &r) != nil {
+			continue
+		}
+		r.WaitingFor = waitingFor[r.PID]
+		sessions = append(sessions, r.session())
 	}
 	return sessions, nil
 }
@@ -199,21 +202,21 @@ func (Harness) Refusal(m sh.Machine, f harness.Found) (string, error) {
 }
 
 // RunningThere reports whether a claude process on m resumes session id or
-// "claude agents --json" lists it.
+// has it in its registry file.
 func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
-	_, err := sh.Run(m, script, "running", id, program(m))
+	_, err := sh.Run(m, script, "running", id)
 	if sh.ExitCode(err) == sh.ExitBusy {
 		return true, nil
 	}
 	return false, err
 }
 
-// StopIfIdle stops s's process unless "claude agents --json" says it is
-// busy or waiting, in which case it returns [harness.ErrBusy]. It reports
+// StopIfIdle stops s's process unless its registry file says it is busy
+// or waiting, in which case it returns [harness.ErrBusy]. It reports
 // whether it stopped anything: a process that has exited, or that is no
 // longer the claude process it was listed as, is left alone.
 func (Harness) StopIfIdle(m sh.Machine, s harness.Session) (stopped bool, err error) {
-	out, err := sh.Run(m, script, "stop", strconv.Itoa(s.PID), s.ID, s.Started, program(m))
+	out, err := sh.Run(m, script, "stop", strconv.Itoa(s.PID), s.ID, s.Started)
 	if sh.ExitCode(err) == sh.ExitBusy {
 		return false, harness.ErrBusy
 	}

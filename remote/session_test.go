@@ -129,33 +129,14 @@ func TestStatusListsHandoffsAndParkedCheckouts(t *testing.T) {
 	}
 }
 
-func TestSessionStateComesFromClaudeAgentsAndTheLinkFromTheRegistry(t *testing.T) {
+func TestSessionStateComesFromTheRegistryAndWhatAWaitingOneWaitsForFromClaudeAgents(t *testing.T) {
 	f := newFixture(t)
-	pid := sleeping(t)
-	f.register(f.home, pid, `"entrypoint":"cli","sessionId":"0a0a0a0a-1111-2222-3333-444444444444","cwd":"/old","status":"idle","bridgeSessionId":"cse_1","procStart":"Wed Nov 18 18:37:12 2026"`)
+	busy, waiting := sleeping(t), sleeping(t)
+	f.register(f.home, busy, `"entrypoint":"cli","sessionId":"0a0a0a0a-1111-2222-3333-444444444444","cwd":"/srv/api","startedAt":1795027035220,"name":"fix login","status":"busy","bridgeSessionId":"cse_1"`)
+	f.register(f.home, waiting, `"sessionId":"0b0b0b0b-1111-2222-3333-444444444444","cwd":"/srv/web","startedAt":1795027035221,"name":"deploy","status":"waiting"`)
 	f.tool("claude", `#!/bin/sh
 [ "$1 $2" = "agents --json" ] || exit 1
-cat <<'EOF'
-[
-  {
-    "pid": `+fmt.Sprint(pid)+`,
-    "cwd": "/srv/api",
-    "startedAt": 1795027035220,
-    "sessionId": "0a0a0a0a-1111-2222-3333-444444444444",
-    "name": "fix login",
-    "status": "busy"
-  },
-  {
-    "pid": 1,
-    "cwd": "/srv/web",
-    "startedAt": 1795027035221,
-    "sessionId": "0b0b0b0b-1111-2222-3333-444444444444",
-    "name": "deploy",
-    "status": "waiting",
-    "waitingFor": "permission"
-  }
-]
-EOF
+echo '[{"pid": `+fmt.Sprint(waiting)+`, "sessionId": "0b0b0b0b-1111-2222-3333-444444444444", "status": "waiting", "waitingFor": "permission"}]'
 `)
 	f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa49", "/srv/shop", true)
 	all, err := everySession(context.Background())
