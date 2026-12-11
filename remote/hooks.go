@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -230,6 +232,14 @@ func retireCopyHere(mover harness.Agent, local sh.Machine, host string, f harnes
 	if _, err := os.Stat(mover.RetiredAs(f, host)); err != nil {
 		return fmt.Errorf("the session's history here wasn't set aside: %w", err)
 	}
-	_, err := sh.Run(local, "PATH="+sh.ProgramPath+"\n"+retireScript, f.ID, rexBlock, journal, sh.DiscardScript)
-	return err
+	// The move is done by now, so a tab that stays open isn't worth failing it.
+	if _, err := os.Stat(filepath.Join(local.Home(), ".magi", "tabs", f.ID)); err == nil {
+		_ = closeRecordedTab(local, f.ID)
+	} else if rexBlock != "" {
+		_ = sh.Rex{Machine: local}.CloseBlock(rexBlock)
+	}
+	if err := os.Remove(journal); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }

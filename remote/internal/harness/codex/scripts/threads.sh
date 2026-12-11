@@ -216,10 +216,9 @@ codex_watch() {
 }
 codex_places() {
   printf '%s\n' "${codex_known-}" | while read -r codex_id _; do
-    if [ ! -f "$HOME/.magi/tabs/$codex_id" ] || [ ! -f "$HOME/.magi/tabs/$codex_id.block" ]; then continue; fi
-    { read -r codex_tab_session && read -r codex_tab_window; } < "$HOME/.magi/tabs/$codex_id"
-    read -r codex_block_session codex_block_window codex_block < "$HOME/.magi/tabs/$codex_id.block"
-    if [ "$codex_block_session $codex_block_window" = "$codex_tab_session $codex_tab_window" ] && [ -n "$codex_block" ]; then printf 'place %s rex %s\n' "$codex_id" "$codex_block"; fi
+    if [ ! -f "$HOME/.magi/tabs/$codex_id" ]; then continue; fi
+    { read -r _ && read -r _ && read -r _ && read -r codex_block; } < "$HOME/.magi/tabs/$codex_id" || continue
+    if [ -n "$codex_block" ]; then printf 'place %s rex %s\n' "$codex_id" "$codex_block"; fi
   done
 }
 codex_live() {

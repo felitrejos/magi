@@ -156,7 +156,7 @@ func TestRetireFindsRexInLocalBin(t *testing.T) {
 	if _, err := retire(claude.H, f.machine(), "laptop", harness.Found{ID: id, History: transcript}, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.read(f.home, "rex-called"); !strings.Contains(got, `do - --args {"op":"discard","session":"session:01","window":"window:01","created":false}`) {
+	if got := f.read(f.home, "rex-called"); !strings.Contains(got, `do - --args {"block":"","created":false,"op":"discard","session":"session:01","window":"window:01"}`) {
 		t.Errorf("rex in ~/.local/bin got %q", got)
 	}
 }

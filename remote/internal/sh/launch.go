@@ -167,6 +167,11 @@ func (x Rex) Versions(hosts []string) (map[string]string, error) {
 	return versions, err
 }
 
+func (x Rex) CloseBlock(block string) error {
+	_, err := x.run("--autostart=false", "block", "close", block)
+	return gone(err)
+}
+
 func (x Rex) Alive(r KeptTab) (bool, error) {
 	if r.Tab.Block == "" {
 		return false, nil
