@@ -4,6 +4,7 @@ import os
 enum BundleID {
     static let claude = "com.anthropic.claudefordesktop"
     static let chatGPT = "com.openai.codex"
+    static let antigravity = "com.google.antigravity"
     static let rex = "com.superlogical.rex"
     static let ghostty = "com.mitchellh.ghostty"
     static let terminal = "com.apple.Terminal"

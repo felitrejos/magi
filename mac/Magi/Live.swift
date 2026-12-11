@@ -234,12 +234,13 @@ extension JSONEncoder {
 }
 
 enum Agent: String {
-    case claude, codex
+    case claude, codex, agy
 
     var app: String {
         switch self {
         case .claude: BundleID.claude
         case .codex: BundleID.chatGPT
+        case .agy: BundleID.antigravity
         }
     }
 
@@ -255,6 +256,8 @@ enum Agent: String {
             components.scheme = "codex"
             components.host = "threads"
             components.path = "/" + session
+        case .agy:
+            return nil
         }
         return components.url
     }

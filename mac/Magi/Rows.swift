@@ -224,11 +224,11 @@ struct SessionRow: View {
     }
 
     private var accessibility: String {
-        let state = switch row.session.state {
+        let state: String? = switch row.session.state {
         case .waiting: "waiting on you"
         case .busy: "working"
         case .idle: "idle"
-        case let .other(state): state
+        case let .other(state): state.isEmpty ? nil : state
         }
         let detail = if usage, row.session.showsUsage {
             "CPU \(row.session.cpu)%, memory \(amount(megabytes: row.session.memoryMB))"
@@ -316,6 +316,7 @@ extension Agent {
         switch self {
         case .claude: .agentClaude
         case .codex: .agentOpenai
+        case .agy: .agentAntigravity
         }
     }
 }
