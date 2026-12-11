@@ -235,7 +235,7 @@ struct SessionRow: View {
         } else {
             row.elapsed(now: now).map { "for \($0)" }
         }
-        return [row.session.title, showsAgent ? row.session.agentName : nil, state, "\(row.session.folderName) on \(row.machine)", detail].compactMap(\.self).joined(separator: ", ")
+        return [row.session.title, showsAgent ? row.session.product : nil, state, "\(row.session.folderName) on \(row.machine)", detail].compactMap(\.self).joined(separator: ", ")
     }
 }
 

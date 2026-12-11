@@ -75,6 +75,6 @@ extension Waiting {
     @MainActor init(row: Row, among several: Bool) {
         let route = row.route
         let inItsApp = row.session.agent.map { route?.host == .app($0.app) } ?? false
-        self.init(title: row.session.title, machine: row.machine, folder: row.session.folderName, agent: several && !inItsApp ? row.session.agentName : nil, on: row.session.waitingOn, host: route?.host)
+        self.init(title: row.session.title, machine: row.machine, folder: row.session.folderName, agent: several && !inItsApp ? row.session.product : nil, on: row.session.waitingOn, host: route?.host)
     }
 }

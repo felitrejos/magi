@@ -91,10 +91,6 @@ struct Session: Decodable {
         Agent(rawValue: harness ?? "claude")
     }
 
-    var agentName: String? {
-        product ?? agent?.name
-    }
-
     var showsUsage: Bool {
         measured != false
     }
@@ -240,13 +236,6 @@ extension JSONEncoder {
 enum Agent: String {
     case claude, codex
 
-    var name: String {
-        switch self {
-        case .claude: "Claude Code"
-        case .codex: "Codex"
-        }
-    }
-
     var app: String {
         switch self {
         case .claude: BundleID.claude
@@ -273,6 +262,6 @@ enum Agent: String {
 
 extension Collection<Machine> {
     var runSeveralAgents: Bool {
-        Set(flatMap { ($0.agents ?? []) + $0.sessions.map { $0.harness ?? "claude" } }).count > 1
+        Set(flatMap { ($0.agents ?? []) + $0.sessions.compactMap(\.harness) }).count > 1
     }
 }

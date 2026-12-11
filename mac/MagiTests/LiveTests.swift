@@ -20,7 +20,7 @@ struct LiveTests {
         #expect(ghostty.tty == "/dev/ttys007" && ghostty.app == "com.mitchellh.ghostty")
         #expect(box.sessions[0].rex == RexBlock(block: "block:01a2") && box.sessions[0].remoteControl?.absoluteString == "https://claude.ai/code/session_01AbCdEfGhIjKlMnOpQrStUv")
         #expect(box.sessions[1].rex == RexBlock(block: "block:01c3") && laptop.agents == ["claude", "codex"])
-        #expect(box.sessions.map(\.agentName) == ["Claude Code", "Codex"] && box.sessions.map(\.showsUsage) == [true, false] && box.sessions[0].cpu == 1)
+        #expect(box.sessions.map(\.product) == ["Claude Code", "Codex"] && box.sessions.map(\.showsUsage) == [true, false] && box.sessions[0].cpu == 1)
         #expect(box.sessions.map(\.agent) == [.claude, .codex])
     }
 
@@ -40,7 +40,7 @@ struct LiveTests {
 
     @Test func readsASessionFromAnOlderWatcher() throws {
         let older = try JSONDecoder.magi.decode(Session.self, from: Data(#"{"id":"a","title":"api","folder":"/srv/api","state":"idle","cpu":3,"memoryMB":120}"#.utf8))
-        #expect(older.agentName == "Claude Code" && older.showsUsage && older.state == .idle)
+        #expect(older.agent == .claude && older.showsUsage && older.state == .idle)
     }
 
     @Test func readsAStateThisAppDoesntKnowAndSaysItAsIs() throws {
