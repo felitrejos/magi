@@ -220,9 +220,7 @@ func TestACodexThreadOnAHostMovesOnUnlessItIsResumedThereDuringTheMove(t *testin
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
-			server := f.serverHome()
-			f.codexHost()
-			f.clone(f.remote)
+			server := f.codexServer()
 			id := "01a24d85-2721-7c92-886e-359cffbaaa70"
 			there := f.idleCodexThread(server, id, f.remote)
 			sent := f.read(filepath.Dir(there), filepath.Base(there))

@@ -303,9 +303,7 @@ func TestAPulledSessionOpensTrustedLikeTheFolderItLeftAndRunsTheProjectsSetupHer
 
 func TestACodexThreadAsksToBeTakenBackInsteadOfAnEarlierHandoff(t *testing.T) {
 	f := newFixture(t)
-	server, here := f.serverHome(), f.machine().Name()
-	f.codexHost()
-	f.clone(f.remote)
+	server, here := f.codexServer(), f.machine().Name()
 	t.Setenv("HOME", server)
 	f.write(filepath.Join(server, ".magi", "watchers"), here, `{"secrets":[".env"]}`)
 	id := "01a24d85-2721-7c92-886e-359cffbaaa58"
@@ -335,9 +333,7 @@ func TestTakingBackACodexThreadThatRunsInItsOwnProcessQuitsItThereOrTriesAgainOn
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
-			server, here := f.serverHome(), f.machine().Name()
-			f.codexHost()
-			f.clone(f.remote)
+			server, here := f.codexServer(), f.machine().Name()
 			t.Setenv("HOME", server)
 			f.write(filepath.Join(server, ".magi", "watchers"), here, `{"secrets":[".env"]}`)
 			id := "01a24d85-2721-7c92-886e-359cffbaaa6a"
@@ -421,9 +417,7 @@ func TestTakingBackACodexThreadDependsOnTheRequestOnlyUntilTheStop(t *testing.T)
 func askedToTakeACodexThreadBack(t *testing.T) (f *fixture, id, server, rollout string) {
 	t.Helper()
 	f = newFixture(t)
-	server, here := f.serverHome(), f.machine().Name()
-	f.codexHost()
-	f.clone(f.remote)
+	server, here := f.codexServer(), f.machine().Name()
 	t.Setenv("HOME", server)
 	f.write(filepath.Join(server, ".magi", "watchers"), here, `{"secrets":[".env"]}`)
 	id = newSessionID()

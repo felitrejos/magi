@@ -213,9 +213,7 @@ func TestACodexMoveCutOffBeforeItsCopyIsSettledHere(t *testing.T) {
 	for i, step := range []string{"stop", "sync"} {
 		t.Run(step, func(t *testing.T) {
 			f := newFixture(t)
-			server := f.serverHome()
-			f.codexHost()
-			f.clone(f.remote)
+			server := f.codexServer()
 			id := "01a24d85-2721-7c92-886e-359cffbaaa6" + strconv.Itoa(i)
 			rollout := f.idleCodexThread(f.home, id, f.local)
 			f.cutOff(id, step, "", "move", id, "server")
@@ -232,9 +230,7 @@ func TestACodexMoveCutOffBeforeItsCopyIsSettledHere(t *testing.T) {
 
 func TestARecoveredCodexMoveArchivesASourceResumedThereWhenTheOtherCopyRuns(t *testing.T) {
 	f := newFixture(t)
-	server := f.serverHome()
-	f.codexHost()
-	f.clone(f.remote)
+	server := f.codexServer()
 	id := "01a24d85-2721-7c92-886e-359cffbaaa62"
 	rollout := f.idleCodexThread(f.home, id, f.local)
 	f.cutOff(id, "retire", "", "move", id, "server")

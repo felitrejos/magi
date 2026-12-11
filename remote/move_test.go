@@ -400,6 +400,14 @@ func TestAMoveReportKeepsTheRemoteControlLinkWhenTheTabIsShown(t *testing.T) {
 	}
 }
 
+func (f *fixture) codexServer() string {
+	f.t.Helper()
+	server := f.serverHome()
+	f.codexHost()
+	f.clone(f.remote)
+	return server
+}
+
 func (f *fixture) codexHost() {
 	f.t.Helper()
 	f.config(`local_roots = ["~/laptop"]
@@ -481,9 +489,7 @@ func archivedRollout(rollout string) string {
 
 func TestACodexThreadMovesToAHostAndBackWithItsRolloutOnlyGrowing(t *testing.T) {
 	f := newFixture(t)
-	server := f.serverHome()
-	f.codexHost()
-	f.clone(f.remote)
+	server := f.codexServer()
 	id := "01a24d85-2721-7c92-886e-359cffbaaa4a"
 	here := f.idleCodexThread(f.home, id, f.local)
 	sent := f.read(filepath.Dir(here), filepath.Base(here))
@@ -550,9 +556,7 @@ func TestACodexMoveIsRefusedUnlessCodexsDaemonThereIsTested(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
-			server := f.serverHome()
-			f.codexHost()
-			f.clone(f.remote)
+			server := f.codexServer()
 			id := "01a24d85-2721-7c92-886e-359cffbaaa4f"
 			f.idleCodexThread(f.home, id, f.local)
 			f.codexDaemon(server, "01a24d85-2721-7c92-886e-359cffbaaa50")
@@ -699,9 +703,7 @@ func TestACodexMoveThatCantGoLeavesTheThreadWhereItIs(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
-			server := f.serverHome()
-			f.codexHost()
-			f.clone(f.remote)
+			server := f.codexServer()
 			rollout := f.codexThread(f.home, id, f.local, false)
 			c.setup(f, rollout)
 			before := f.read(filepath.Dir(rollout), filepath.Base(rollout))
@@ -804,9 +806,7 @@ func TestACodexNoDaemonInARexPaneIsQuitWithCtrlCAndItsThreadMoves(t *testing.T) 
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
-			server := f.serverHome()
-			f.codexHost()
-			f.clone(f.remote)
+			server := f.codexServer()
 			id := "01a24d85-2721-7c92-886e-359cffbaaa6b"
 			here := f.codexThread(f.home, id, f.local, false)
 			f.codexTurnEnded(here)
@@ -966,9 +966,7 @@ func TestEndingTheCodexResumesOfAThreadLeavesACodexThatNowRunsAnother(t *testing
 
 func TestACodexMoveQuitsOnlyTheCodexThatHoldsTheThreadWhenAnotherHasItsLockFileOpen(t *testing.T) {
 	f := newFixture(t)
-	f.serverHome()
-	f.codexHost()
-	f.clone(f.remote)
+	f.codexServer()
 	id, peeker := "01a24d85-2721-7c92-886e-359cffbaaa7b", "01a24d85-2721-7c92-886e-359cffbaaa7c"
 	f.codexTurnEnded(f.codexThread(f.home, id, f.local, false))
 	f.codexTurnEnded(f.codexThread(f.home, peeker, f.local, false))
@@ -1055,9 +1053,7 @@ func (f *fixture) handoffSettled(id string) []logEntry {
 
 func TestACodexThreadHandsItselfOffOnceTheTurnThatArmedItLastEnds(t *testing.T) {
 	f := newFixture(t)
-	server := f.serverHome()
-	f.codexHost()
-	f.clone(f.remote)
+	server := f.codexServer()
 	id := "01a24d85-2721-7c92-886e-359cffbaaa50"
 	rollout := f.codexThread(f.home, id, f.local, true)
 	f.codexHandsOffToServer(id, "first try")
@@ -1103,9 +1099,7 @@ func TestACodexMoveIsDroppedWhenItsTurnIsInterruptedOrAnotherStarts(t *testing.T
 	} {
 		t.Run("handoff/"+c.name, func(t *testing.T) {
 			f := newFixture(t)
-			f.serverHome()
-			f.codexHost()
-			f.clone(f.remote)
+			f.codexServer()
 			id := "01a24d85-2721-7c92-886e-359cffbaaa51"
 			rollout := f.codexThread(f.home, id, f.local, true)
 			f.codexHandsOffToServer(id, "")
@@ -1142,9 +1136,7 @@ func TestACodexMoveIsDroppedWhenItsTurnIsInterruptedOrAnotherStarts(t *testing.T
 
 func TestACodexHandoffEndsQuietlyWhenTheThreadLeftThisMachineMeanwhile(t *testing.T) {
 	f := newFixture(t)
-	f.serverHome()
-	f.codexHost()
-	f.clone(f.remote)
+	f.codexServer()
 	id := "01a24d85-2721-7c92-886e-359cffbaaa52"
 	rollout := f.codexThread(f.home, id, f.local, true)
 	f.codexHandsOffToServer(id, "")
@@ -1158,9 +1150,7 @@ func TestACodexHandoffEndsQuietlyWhenTheThreadLeftThisMachineMeanwhile(t *testin
 
 func TestACodexHandoffThatFailsShowsInStatus(t *testing.T) {
 	f := newFixture(t)
-	f.serverHome()
-	f.codexHost()
-	f.clone(f.remote)
+	f.codexServer()
 	id := "01a24d85-2721-7c92-886e-359cffbaaa53"
 	rollout := f.codexThread(f.home, id, f.local, true)
 	f.write(filepath.Join(f.home, ".codex"), "archive-fails", "")
@@ -1178,9 +1168,7 @@ func TestACodexHandoffThatFailsShowsInStatus(t *testing.T) {
 
 func TestACodexHandoffWhoseListChangedAfterTheYesAsksAgainInStatus(t *testing.T) {
 	f := newFixture(t)
-	f.serverHome()
-	f.codexHost()
-	f.clone(f.remote)
+	f.codexServer()
 	id := "01a24d85-2721-7c92-886e-359cffbaaa54"
 	rollout := f.codexThread(f.home, id, f.local, true)
 	f.write(f.local, "draft.txt", "the user said yes to this")
@@ -1204,9 +1192,7 @@ func TestACodexHandoffWhoseListChangedAfterTheYesAsksAgainInStatus(t *testing.T)
 
 func TestACodexHandoffMovesAThreadQuitAfterTheTurnThatArmedIt(t *testing.T) {
 	f := newFixture(t)
-	server := f.serverHome()
-	f.codexHost()
-	f.clone(f.remote)
+	server := f.codexServer()
 	id := "01a24d85-2721-7c92-886e-359cffbaaa57"
 	rollout := f.codexThread(f.home, id, f.local, true)
 	f.codexHandsOffToServer(id, "")
@@ -1248,9 +1234,7 @@ func TestSettlingAReplacedHandoffLeavesTheNewerOneArmed(t *testing.T) {
 
 func TestACodexHandoffWhoseTurnWasOvertakenRightBeforeTheStopStaysHere(t *testing.T) {
 	f := newFixture(t)
-	f.serverHome()
-	f.codexHost()
-	f.clone(f.remote)
+	f.codexServer()
 	id := "01a24d85-2721-7c92-886e-359cffbaaa5e"
 	rollout := f.codexThread(f.home, id, f.local, true)
 	f.codexAppends(rollout, codexTurnComplete+codexNextTurn+`{"timestamp":"2026-12-06T22:42:40.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t2"}}`+"\n")
