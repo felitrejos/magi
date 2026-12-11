@@ -12,14 +12,7 @@ codex_held() {
     if [ -f "$codex_lock" ]; then set -- "$@" "$codex_lock"; fi
   done
   if [ $# -eq 0 ]; then return; fi
-  if [ -d /proc/self/fdinfo ]; then
-    { stat -c '%i %n' -- "$@"; echo; grep -r '^lock:' /proc/[0-9]*/fdinfo 2>/dev/null; } | awk '
-      !held && $0 == "" { held = 1; next }
-      !held { inode = $1; sub(/^ *[0-9]+ /, ""); file[inode] = $0; next }
-      { split($1, path, "/"); n = split($7, at, ":"); if (at[n] in file) print path[3], file[at[n]] }'
-  else
-    lsof -F pn -- "$@" 2>/dev/null | awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid, substr($0, 2) }'
-  fi | while read -r codex_pid codex_lock; do
+  lock_holders "$@" | while read -r codex_pid codex_lock; do
     codex_lock=${codex_lock##*/}
     codex_lock=${codex_lock%.lock}
     case $codex_lock in '' | *[!0-9a-f-]*) ;; *) printf '%s %s\n' "$codex_lock" "$codex_pid" ;; esac
