@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -26,19 +25,12 @@ func (h Harness) Caller(m sh.Machine, c harness.Call) (harness.Session, error) {
 	if !store.SessionIDPattern.MatchString(id) {
 		return harness.Session{}, fmt.Errorf("%w: the call names no Codex thread", harness.ErrNoSession)
 	}
-	sessions, err := h.Live(m)
-	if i := slices.IndexFunc(sessions, func(s harness.Session) bool { return s.ID == id }); i >= 0 {
-		return sessions[i], nil
-	}
-	if err != nil {
-		return harness.Session{}, err
-	}
-	return harness.Session{}, fmt.Errorf("%w: thread %s isn't running on %s", harness.ErrNoSession, id, m.Name())
+	return harness.LiveCaller(m, h, func(s harness.Session) bool { return s.ID == id }, "thread "+id)
 }
 
 // Folder is magi's own folder: Codex starts magi's MCP server in the
 // thread's folder.
-func (Harness) Folder() (string, error) {
+func (Harness) Folder(sh.Machine, harness.Call) (string, error) {
 	return os.Getwd()
 }
 

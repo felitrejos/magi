@@ -223,10 +223,11 @@ network, and before the lists. It hasn't been measured since.
   busy until its turn ends. On a Mac, a thread counts as running while
   any process has its lock file open, since macOS doesn't say who holds
   a lock.
-- A machine needs Claude Code, Codex or both, and the config keys
-  `claude` and `codex` are each optional. A delegate runs Codex only on
-  a machine where `setup_machine` found it, so a machine set up before
-  Codex was installed needs `setup_machine` again. A delegated Codex
+- A machine needs at least one of Claude Code, Codex and Antigravity,
+  and the config keys `claude`, `codex` and `agy` are each optional. A
+  delegate runs Codex only on a machine where `setup_machine` found it,
+  so a machine set up before Codex was installed needs `setup_machine`
+  again. A delegated Codex
   there has magi's read-only tools only once `setup_machine` has run
   with this release.
 - Codex upgrades magi's plugin from its marketplace on its own when it

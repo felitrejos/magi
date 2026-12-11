@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -144,6 +145,21 @@ func (d Delegation) CheckModel() error {
 		return fmt.Errorf("model %q isn't a model name", d.Model)
 	}
 	return nil
+}
+
+// LiveCaller is the first of a's sessions running on m for which isCaller
+// is true. When none is, it returns an error that wraps ErrNoSession and
+// names the session as which, or the error from [Agent.Live] when Live
+// couldn't read every session there.
+func LiveCaller(m sh.Machine, a Agent, isCaller func(Session) bool, which string) (Session, error) {
+	sessions, err := a.Live(m)
+	if i := slices.IndexFunc(sessions, isCaller); i >= 0 {
+		return sessions[i], nil
+	}
+	if err != nil {
+		return Session{}, err
+	}
+	return Session{}, fmt.Errorf("%w: %s isn't running on %s", ErrNoSession, which, m.Name())
 }
 
 // An Agent is one coding agent whose sessions magi shows. An Agent may
@@ -314,9 +330,9 @@ type Client interface {
 	// sessions there can't be read. It wraps ErrNoSession when the call
 	// doesn't say which session made it, or that session isn't running.
 	Caller(m sh.Machine, c Call) (Session, error)
-	// Folder is the project folder of the sessions this MCP server serves,
-	// for tools given no folder.
-	Folder() (string, error)
+	// Folder is the project folder of the session on m that made the call
+	// c, for tools given no folder.
+	Folder(m sh.Machine, c Call) (string, error)
 	// Start is the command that opens a new interactive session named
 	// name in the current folder, starting with prompt when it isn't "".
 	Start(m sh.Machine, name, prompt string) []string

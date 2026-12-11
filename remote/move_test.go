@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/antigravity"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/store"
@@ -87,6 +88,10 @@ func TestMoveRefusesUnknownAndUnmovableSessionsBeforeReachingTheHost(t *testing.
 	f.meta = map[string]any{"threadId": unseen}
 	if _, err := f.handoff("server", "", ""); err == nil || !strings.Contains(err.Error(), "magi can't see this session's turn yet, so nothing was armed") {
 		t.Errorf("handing off a thread whose turn magi can't see gave %v", err)
+	}
+	f.agent, f.meta = antigravity.H, map[string]any{"antigravity.google/root_conversation_id": unseen}
+	if _, err := f.handoff("server", "", ""); err == nil || !strings.Contains(err.Error(), "magi doesn't move Antigravity sessions yet") {
+		t.Errorf("handing off an Antigravity conversation gave %v", err)
 	}
 	being := "0f0f0f0f-1111-2222-3333-cccccccccccc"
 	unlock, err := lockMove(being)

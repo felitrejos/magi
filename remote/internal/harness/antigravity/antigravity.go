@@ -65,8 +65,11 @@ func (Harness) Product() string { return "Antigravity" }
 // conversation the desktop app has open in that app.
 func (Harness) WatchScript() string { return functions }
 
-// Traits returns agy's traits, none of which magi works around yet.
-func (Harness) Traits() harness.Traits { return harness.Traits{} }
+// Traits returns agy's traits: setup checks agy's login with agy login
+// --status. A conversation in the desktop app runs magi's tools in the
+// app's shared server, so magi never forwards the SSH agent it finds
+// there.
+func (Harness) Traits() harness.Traits { return harness.Traits{LoginCheck: "login --status"} }
 
 // IsAgent reports whether the process is agy.
 func (Harness) IsAgent(argv0, _ string) bool {

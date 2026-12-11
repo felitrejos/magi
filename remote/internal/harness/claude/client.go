@@ -3,7 +3,6 @@ package claude
 import (
 	"fmt"
 	"os"
-	"slices"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/sh"
@@ -14,19 +13,12 @@ var _ harness.Harness = H
 // Caller is the live session on m whose process started magi's MCP
 // server, the c.Parent of every call.
 func (h Harness) Caller(m sh.Machine, c harness.Call) (harness.Session, error) {
-	sessions, err := h.Live(m)
-	if i := slices.IndexFunc(sessions, func(s harness.Session) bool { return s.PID == c.Parent }); i >= 0 {
-		return sessions[i], nil
-	}
-	if err != nil {
-		return harness.Session{}, err
-	}
-	return harness.Session{}, fmt.Errorf("%w with process %d on %s", harness.ErrNoSession, c.Parent, m.Name())
+	return harness.LiveCaller(m, h, func(s harness.Session) bool { return s.PID == c.Parent }, fmt.Sprintf("the session with process %d", c.Parent))
 }
 
 // Folder is the project folder Claude Code gives its MCP servers in
 // CLAUDE_PROJECT_DIR, or else the one it started the server in.
-func (Harness) Folder() (string, error) {
+func (Harness) Folder(sh.Machine, harness.Call) (string, error) {
 	if dir := os.Getenv("CLAUDE_PROJECT_DIR"); dir != "" {
 		return dir, nil
 	}

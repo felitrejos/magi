@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "magi": {
+      "command": "sh",
+      "args": [
+        "${PLUGIN_ROOT}/bin/magi",
+        "mcp",
+        "--harness",
+        "agy"
+      ],
+      "timeoutSeconds": 900
+    }
+  }
+}

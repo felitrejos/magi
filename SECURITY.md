@@ -74,6 +74,15 @@ test suite passes on macOS, Ubuntu and Alpine.
   marketplace and installs or upgrades the plugin there with the
   `codex plugin` commands, as "magi inside Codex" below describes, and
   runs the plugin's launcher once.
+- Where Antigravity's `agy` is installed on the other machine, it
+  installs the plugin there with `agy plugin install` from
+  `https://github.com/felitrejos/magi/tree/v<version>/plugin`, the
+  plugin folder at the release tag of the magi that runs setup, which
+  replaces an older copy, or at `main` from a dev build when the plugin
+  isn't there yet. When you turned
+  the plugin off, it turns it on with `agy plugin enable magi`. agy asks
+  nothing before it installs, as "magi inside Antigravity" below
+  describes, and setup runs the plugin's launcher once.
 - On both machines it runs `rex skill setup --agent claude` and
   `rex skill setup --agent codex` for each agent there, which changes
   that agent's skills and hooks, so its sessions in Rex come back after
@@ -84,6 +93,7 @@ test suite passes on macOS, Ubuntu and Alpine.
   the menu bar app.
 - It reads the tool versions and the claude.ai login on both machines,
   and the Codex login with `codex login status` where Codex is
+  installed, the agy login with `agy login --status` where agy is
   installed, and asks Rex which programs it would start again after a
   restart, with `rex config check`.
 - It runs the magi plugin there to read its version, with the
@@ -96,7 +106,8 @@ test suite passes on macOS, Ubuntu and Alpine.
 
 `uninstall` removes the watcher service here and `~/.magi/bin`, removes
 magi's plugin and its marketplace from Codex here with
-`codex plugin remove` and `codex plugin marketplace remove`, and stops
+`codex plugin remove` and `codex plugin marketplace remove`, removes
+the plugin from agy here with `agy plugin uninstall magi`, and stops
 every forwarded port. When Codex can't remove them, such as when its
 config doesn't parse, uninstall does the rest and says so. It keeps
 your config, the rest of `~/.magi` and the menu bar app.
@@ -186,6 +197,36 @@ project group replace each other's.
   answer in its config, keyed by the copy's folder. magi removes the
   entries for that copy's folders, under their path as given and with
   symlinks resolved, when it collects the task, and no others.
+
+## magi inside Antigravity
+
+- **agy's plugin.** It declares one MCP server, `magi`: `sh` running the
+  plugin's own launcher with `mcp --harness agy`, with a 900-second
+  tool timeout. agy keeps its copy in `~/.gemini/config/plugins/magi`,
+  which the Antigravity desktop app loads too. It has no hooks: agy
+  reads plugin hooks only from a `hooks.json` at the plugin's root, so
+  it doesn't run the Claude Code plugin's `hooks/hooks.json`. Its
+  handoff skill is instructions agy reads, and runs nothing.
+- **Whose environment.** agy starts magi with its whole environment:
+  for a conversation in the CLI, that of the terminal agy started in;
+  for one in the desktop app, the app's, shared by every conversation
+  there. magi's own `ssh` uses the SSH agent it finds there, and magi
+  never forwards it.
+- **Which session called.** magi takes the calling conversation from the
+  `antigravity.google/root_conversation_id` agy puts in each tool call,
+  the conversation you see even when one of its subagents calls, and
+  uses it only to name the tab of work that conversation sends and to
+  know which session is the caller's own.
+- **Approvals.** agy asks before each magi tool unless your permission
+  rules there allow it. A delegated Antigravity gets only magi's
+  `machines`, `sessions`, `diff` and `task_status`, and agy denies even
+  those unless `allowed_tools` allows them, since nobody is there to
+  approve them.
+- **Trusting a task's copy.** A session `session_elsewhere` starts in
+  agy asks you to trust its copy of the project, and agy saves your
+  answer in `trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json`,
+  keyed by the copy's folder. magi doesn't edit that file, so the answer
+  stays after the copy is gone.
 
 ## What a move copies
 
@@ -695,7 +736,8 @@ rename, readable only by you.
 - A delegated Claude gets only the magi tools `machines`, `sessions`,
   `diff` and `task_status`. It can't send work on, move a session, set up
   a machine or approve a project. magi gives a delegated Codex none of
-  its tools, and a delegated Antigravity none either.
+  its tools, and a delegated Antigravity the same four as Claude, which
+  agy denies unless `allowed_tools` allows them.
 - A collected delegate's changes are written into your working tree and
   kept as the branch `magi/task-<id>`. If they clash with edits made
   since, nothing is applied and they stay on the branch.

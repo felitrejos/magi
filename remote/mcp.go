@@ -112,9 +112,13 @@ type caller struct {
 	call  harness.Call
 }
 
-func (c caller) folder(dir string) (string, error) {
+func (c caller) folder(ctx context.Context, dir string) (string, error) {
 	if dir == "" {
-		return c.agent.Folder()
+		local, err := sh.NewLocal(ctx)
+		if err != nil {
+			return "", err
+		}
+		return c.agent.Folder(local, c.call)
 	}
 	if !filepath.IsAbs(dir) {
 		return "", fmt.Errorf("dir must be an absolute path, got %q", dir)
@@ -257,6 +261,9 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 		Name:        "handoff",
 		Description: `Hand this session itself off to another machine: magi moves it there once this turn ends, with its conversation and its working tree, and closes this copy. Follow the handoff skill: stop background work first and pass what was running as note. The result's first line says what happened. "Armed", or "Asked" when another machine takes this session back, means the move starts when this turn ends: end the turn now with one short line and no more tool calls. "Not armed" means the copy needs the user's yes first: show the user what goes, and after their yes call again with the digest it gives. Handing off is the user's call: only when the user asked to move this session.`,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in handoffInput) (string, error) {
+		if _, err := agentAs[harness.Mover](agent.Name()); err != nil {
+			return "", err
+		}
 		self, err := callerOf(req).session(ctx)
 		if err != nil {
 			return "", err
@@ -309,7 +316,7 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 			return "", fmt.Errorf("command is empty")
 		}
 		from := callerOf(req)
-		dir, err := from.folder(in.Dir)
+		dir, err := from.folder(ctx, in.Dir)
 		if err != nil {
 			return "", err
 		}
@@ -333,7 +340,7 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 		if err != nil {
 			return "", err
 		}
-		dir, err := from.folder(in.Dir)
+		dir, err := from.folder(ctx, in.Dir)
 		if err != nil {
 			return "", err
 		}
@@ -346,7 +353,7 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 		Description: "Open a new interactive " + agent.Product() + " session for this project on another machine, in its own copy of this project's working tree, in a Rex tab" + startNote + ". For when the user wants to work on something in parallel on a lighter machine. This session keeps running. Only with the user's clear yes: first call machines, then say which machine and what the new session will start with, and wait. When the user quits that session, task_result brings its changes back as a branch.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in sessionInput) (string, error) {
 		from := callerOf(req)
-		dir, err := from.folder(in.Dir)
+		dir, err := from.folder(ctx, in.Dir)
 		if err != nil {
 			return "", err
 		}
@@ -404,7 +411,7 @@ func newMCPServer(agent harness.Client, parent int) *mcp.Server {
 	})
 	addTool(server, &mcp.Tool{
 		Name:        "uninstall",
-		Description: "Stop magi on this machine: stop and remove the magi watch service and remove magi's downloaded binaries in ~/.magi/bin. It also removes the magi plugin from Codex here. magi's config and records stay. The magi plugin in Claude Code is removed by the user with /plugin. Removing it is the user's call: say what it removes, and call this only after the user's clear yes.",
+		Description: "Stop magi on this machine: stop and remove the magi watch service and remove magi's downloaded binaries in ~/.magi/bin. It also removes the magi plugin from Codex and Antigravity here. magi's config and records stay. The magi plugin in Claude Code is removed by the user with /plugin. Removing it is the user's call: say what it removes, and call this only after the user's clear yes.",
 	}, func(context.Context, *mcp.CallToolRequest, struct{}) (string, error) {
 		return uninstall()
 	})

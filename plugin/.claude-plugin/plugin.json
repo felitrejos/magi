@@ -8,7 +8,7 @@
   },
   "homepage": "https://github.com/felitrejos/magi",
   "license": "MIT",
-  "icon": ".claude-plugin/icon.png",
+  "icon": "assets/icon.png",
   "mcpServers": {
     "magi": {
       "command": "${CLAUDE_PLUGIN_ROOT}/bin/magi",

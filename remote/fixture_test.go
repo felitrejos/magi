@@ -70,7 +70,7 @@ type fixture struct {
 	answer string
 	asked  []string
 	parent int
-	agent  harness.Harness
+	agent  harness.Client
 	meta   map[string]any
 	armed  []string
 }
