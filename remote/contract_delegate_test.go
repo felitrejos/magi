@@ -21,13 +21,9 @@ func delegateTwice(t *testing.T, d harness.Harness, model string, check func(*sh
 	t.Helper()
 	dir := contractDir(t)
 	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	args, err := d.DelegateArgs(harness.Delegation{Model: model}, "Answer as briefly as you can, and end every reply with the word PLUM.")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	turn := func(session, prompt string) (string, string) {
 		command := d.Delegate(local, session, "", args)
 		cmd := exec.Command(command[0], command[1:]...)
@@ -68,13 +64,9 @@ func TestCodexDelegateNamesItsThreadAndContinuesIt(t *testing.T) {
 	}
 	local, thread := delegateTwice(t, codex.H, "", func(local *sh.Local, thread string) {
 		f, err := codex.H.Find(local, thread)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		rollout, err := os.ReadFile(f.History)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		turns := 0
 		for line := range strings.Lines(string(rollout)) {
 			var item struct {

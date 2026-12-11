@@ -138,9 +138,7 @@ func TestAMacsAvailableMemoryIsItsFreeCachedAndPurgeablePages(t *testing.T) {
 	f.tool("sw_vers", "#!/bin/sh\necho 27.2\n")
 	f.tool("sysctl", macSysctl)
 	out, err := sh.Run(f.machine(), platformScript)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	m := parsePlatform("mac", string(out))
 	if m.OS != "macOS 27.2" || m.Cores != 10 || m.Load != 2.56 {
 		t.Fatalf("parsed %+v from %q", m, out)

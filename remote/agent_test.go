@@ -207,9 +207,7 @@ func TestSetupStopsForTheSSHAgentOnlyWhenRexIsTooOld(t *testing.T) {
 	f := newFixture(t)
 	server := f.serverHome()
 	f.tool("claude", fakeClaudeToSetUp)
-	if err := os.MkdirAll(filepath.Join(server, "code"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Join(server, "code"), 0o755))
 	t.Setenv("SSH_AUTH_SOCK", filepath.Join(f.home, "agent.sock"))
 	setup := map[string]any{"host": "server", "ssh": "fakehost", "local_roots": []string{"~/laptop"}, "forward_ssh_agent": true}
 	text, failed := f.call("setup_machine", setup)
@@ -253,18 +251,14 @@ func TestATaskThatFailsToStartReleasesTheSSHAgentAfterItsTimeLimit(t *testing.T)
 	f := newFixture(t)
 	f.agentHost("31")
 	shell := f.rexStart("acme", "shell", "sleep", "60")
-	if err := shareAgent(f.machine(), "server", shell.Session, "acme", "task-1"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, shareAgent(f.machine(), "server", shell.Session, "acme", "task-1"))
 	if agents := f.agentForwardsSettled(1); len(agents) != 1 {
 		t.Fatalf("agent forwards = %q, want one", agents)
 	}
 	expired, cancel := context.WithCancel(context.Background())
 	cancel()
 	local := f.machine().With(expired)
-	if err := abandonTab(local, local, sh.Tab{}, "task-1"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, abandonTab(local, local, sh.Tab{}, "task-1"))
 	if agents, windows := f.agentForwardsSettled(0), f.rexWindows(); len(agents) > 0 || strings.Contains(windows, "ssh agent") {
 		t.Errorf("after the task's time limit ran out, agent forwards = %q and windows %q, want none", agents, windows)
 	}
@@ -274,9 +268,7 @@ func TestAnSSHAgentShareThatCantAskRexDoesntAddItsUser(t *testing.T) {
 	f := newFixture(t)
 	f.agentHost("31")
 	shell := f.rexStart("acme", "shell", "sleep", "60")
-	if err := shareAgent(f.machine(), "server", shell.Session, "acme", "task-1"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, shareAgent(f.machine(), "server", shell.Session, "acme", "task-1"))
 	f.write(f.home, "rex-status-fails", "")
 	if err := shareAgent(f.machine(), "server", shell.Session, "acme", "task-2"); err == nil {
 		t.Fatal("sharing the agent with Rex here not answering succeeded")

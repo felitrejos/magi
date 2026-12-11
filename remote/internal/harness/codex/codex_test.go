@@ -49,32 +49,22 @@ func home(t *testing.T) string {
 	t.Setenv("REX_BLOCK", "")
 	t.Setenv("HOME", t.TempDir())
 	bin := filepath.Join(os.Getenv("HOME"), ".local", "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "rex"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(bin, 0o755))
+	must(t, os.WriteFile(filepath.Join(bin, "rex"), []byte("#!/bin/sh\nexit 1\n"), 0o755))
 	return dir
 }
 
 func local(t *testing.T) *sh.Local {
 	t.Helper()
 	l, err := sh.NewLocal(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return l
 }
 
 func write(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	must(t, os.WriteFile(path, []byte(content), 0o644))
 }
 
 func fakeCodex(t *testing.T, script string) string {
@@ -83,9 +73,7 @@ func fakeCodex(t *testing.T, script string) string {
 	bin := t.TempDir()
 	path := filepath.Join(bin, "codex")
 	write(t, path, "#!/bin/sh\n"+script)
-	if err := os.Chmod(path, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(path, 0o755))
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	return path
 }
@@ -104,9 +92,7 @@ func rollout(t *testing.T, dir, id string, lines ...string) string {
 func self(t *testing.T) string {
 	t.Helper()
 	program, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return program
 }
 
@@ -122,12 +108,8 @@ func holdFrom(t *testing.T, program, dir, id string, args ...string) *exec.Cmd {
 	cmd := exec.Command(program, args...)
 	cmd.Env = append(os.Environ(), "MAGI_TEST_HOLDS="+path)
 	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, cmd.Start())
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
 	if line, err := bufio.NewReader(out).ReadString('\n'); line != "held\n" {
 		t.Fatalf("%s didn't hold thread %s: %q, %v", program, id, line, err)
@@ -141,21 +123,15 @@ func holdInApp(t *testing.T, dir, id string) {
 	write(t, filepath.Join(bundle, "Contents", "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.openai.codex</string></dict></plist>`)
 	program := filepath.Join(bundle, "Contents", "Resources", "codex-cli", "bin", "codex")
-	if err := os.MkdirAll(filepath.Dir(program), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(self(t), program); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(program), 0o755))
+	must(t, os.Symlink(self(t), program))
 	holdFrom(t, program, dir, id, "app-server", "--listen", "unix://")
 }
 
 func codexProgram(t *testing.T) string {
 	t.Helper()
 	program := filepath.Join(t.TempDir(), "codex")
-	if err := os.Symlink(self(t), program); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(self(t), program))
 	return program
 }
 
@@ -181,9 +157,7 @@ func TestLiveListsOnlyHeldThreadsWithTheirLatestFolderAndState(t *testing.T) {
 	write(t, filepath.Join(dir, "session_index.jsonl"), `{"id":"`+running+`","thread_name":"First name","updated_at":"2026-12-06T22:41:50Z"}`+"\n"+`{"id":"`+running+`","thread_name":"Fix the \"cart\"","updated_at":"2026-12-06T22:42:00Z"}`+"\n")
 
 	sessions, err := H.Live(local(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	turn := time.Date(2026, 12, 6, 22, 42, 10, 500e6, time.UTC).UnixMilli()
 	want := harness.Session{Harness: "codex", ID: running, Name: `Fix the "cart"`, Cwd: "/Users/sam/code/shop", Status: "busy", StatusAt: turn, TurnAt: turn}
 	if len(sessions) != 1 || sessions[0] != want {
@@ -231,9 +205,7 @@ func TestLiveReadsTheFolderAndStateOfATurn(t *testing.T) {
 			hold(t, dir, running)
 
 			sessions, err := H.Live(local(t))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			var at int64
 			if !c.at.IsZero() {
 				at = c.at.UnixMilli()
@@ -267,9 +239,7 @@ for tick in 0 1 2 3 4 5; do
     4) mv "$1" "$1.archived" ;;
   esac
 done`, path, complete, index, `{"id":"`+running+`","thread_name":"Cart","updated_at":"2026-12-06T22:42:00Z"}`, later[:cut], later[cut:], otherPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var got []string
 	for tick := range strings.SplitSeq(strings.TrimSuffix(string(out), "--\n"), "--\n") {
 		var states []string
@@ -334,9 +304,7 @@ func TestAThreadHeldOutsideCodexsDaemonSaysWhereItIsOpen(t *testing.T) {
 	t.Setenv("REX_BLOCK", "")
 	prompted := ownProcess(t, dir, asked, "-m", "exec", "--", "review the auth changes")
 	release := filepath.Join(t.TempDir(), "codex-aarch64-apple-darwin")
-	if err := os.Symlink(self(t), release); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(self(t), release))
 	fromRelease := holdFrom(t, release, dir, named, "--no-daemon")
 	holdFrom(t, codexProgram(t), dir, editor, "app-server", "--listen", "stdio://")
 	holdFrom(t, codexProgram(t), dir, resume, "-c", "model=o4", "exec", "resume", resume, "go on")
@@ -406,9 +374,7 @@ func TestStopLeavesAThreadItCantQuitWhereItIs(t *testing.T) {
 			}
 			if c.stop {
 				sessions, err := H.Live(local(t))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				if err := H.Stop(local(t), sessions); err == nil || !strings.Contains(err.Error(), c.want) {
 					t.Errorf("Stop gave %v, want %q", err, c.want)
 				}
@@ -512,9 +478,7 @@ func TestATaskResultIsTheThreadAndItsMessageOnceTheTurnEnds(t *testing.T) {
 
 func TestADelegatedCodexGetsItsSandboxAndRefusesClaudeOptions(t *testing.T) {
 	args, err := H.DelegateArgs(harness.Delegation{Model: "gpt-5.5"}, `Say "done".`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	want := []string{"--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=false", "-c", `approval_policy="never"`, "-c", `developer_instructions="Say \"done\"."`, "--model", "gpt-5.5"}
 	if !slices.Equal(args, want) {
 		t.Errorf("args = %q\nwant %q", args, want)
@@ -538,18 +502,14 @@ func TestCleaningATaskDeletesOnlyAThreadThatRanInItsCopy(t *testing.T) {
 	dir := home(t)
 	copy := t.TempDir()
 	physical, err := filepath.EvalSymlinks(copy)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	rollout(t, dir, running, `{"timestamp":"2026-12-06T22:41:44.200Z","type":"turn_context","payload":{"turn_id":"t1","cwd":"`+physical+`"}}`)
 	rollout(t, dir, stopped)
 	calls := filepath.Join(t.TempDir(), "calls")
 	fakeCodex(t, "printf '%s\\n' \"$@\" >> '"+calls+"'\n")
 
 	for _, id := range []string{stopped, "01a24d99-0000-7000-8000-000000000000", running} {
-		if err := H.CleanTask(local(t), copy, id); err != nil {
-			t.Fatal(err)
-		}
+		must(t, H.CleanTask(local(t), copy, id))
 	}
 	got, _ := os.ReadFile(calls)
 	if want := "delete\n" + running + "\n--force\n"; string(got) != want {
@@ -559,20 +519,14 @@ func TestCleaningATaskDeletesOnlyAThreadThatRanInItsCopy(t *testing.T) {
 
 func TestForgettingACopyRemovesCodexsTrustInItsFoldersUnderEitherSpelling(t *testing.T) {
 	copy := filepath.Join(t.TempDir(), `R&D "a" b`)
-	if err := os.Mkdir(copy, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(copy, 0o755))
 	physical, err := filepath.EvalSymlinks(copy)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	writes := filepath.Join(t.TempDir(), "writes")
 	fakeCodex(t, "read -r _\nprintf '{\"id\":1,\"result\":{}}\\n'\nread -r w\nprintf '%s\\n' \"$w\" > '"+writes+"'\nprintf '{\"id\":2,\"method\":\"item/tool/requestUserInput\",\"params\":{}}\\n{\"id\":2,\"result\":{\"status\":\"ok\"}}\\n'\n")
 
 	gone := filepath.Join(t.TempDir(), "gone")
-	if err := H.ForgetCopy(local(t), copy, gone); err != nil {
-		t.Fatal(err)
-	}
+	must(t, H.ForgetCopy(local(t), copy, gone))
 	var request struct {
 		Params struct {
 			Edits []configEdit `json:"edits"`
@@ -600,9 +554,7 @@ func TestARetiredRolloutIsTheArchivedFileOfTheSameName(t *testing.T) {
 
 func TestAResumedThreadsDaemonGetsTheMachinesOwnSSHAgentInsteadOfARexForward(t *testing.T) {
 	agents := filepath.Join(t.TempDir(), "agent", "4f2a")
-	if err := os.MkdirAll(agents, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(agents, 0o700))
 	terminal := filepath.Join(agents, "t-7")
 	for _, c := range []struct {
 		name, sock, ambient, want string
@@ -612,9 +564,7 @@ func TestAResumedThreadsDaemonGetsTheMachinesOwnSSHAgentInsteadOfARexForward(t *
 		{"another agent", "/run/user/1000/ssh-agent.sock", "/elsewhere.sock", "/run/user/1000/ssh-agent.sock"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if err := os.WriteFile(filepath.Join(agents, "ambient"), []byte(c.ambient), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(filepath.Join(agents, "ambient"), []byte(c.ambient), 0o600))
 			cmd := exec.Command("sh", "-c", resumeScript, "sh", "sh", "-c", `printf %s "${SSH_AUTH_SOCK-unset}"`)
 			cmd.Env = append(os.Environ(), "SSH_AUTH_SOCK="+c.sock)
 			out, err := cmd.Output()
@@ -637,12 +587,8 @@ func TestTheCodexPluginRunsTheMagiReleaseItShipsWith(t *testing.T) {
 		}
 	}) {
 		data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "plugin", manifest, "plugin.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(data, &m); err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
+		must(t, json.Unmarshal(data, &m))
 		return m
 	}
 	claude, codex := read(".claude-plugin"), read(".codex-plugin")
@@ -661,5 +607,12 @@ func TestTheCodexPluginRunsTheMagiReleaseItShipsWith(t *testing.T) {
 	}
 	if codex.Hooks == nil || len(codex.Hooks) > 0 {
 		t.Errorf("the Codex plugin's hooks = %v; they must be {} so Codex skips the Claude Code plugin's hooks/hooks.json", codex.Hooks)
+	}
+}
+
+func must(t testing.TB, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
 	}
 }

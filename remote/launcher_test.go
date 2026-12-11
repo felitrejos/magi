@@ -19,17 +19,13 @@ echo "magi ${v#magi-}"
 func fakeRelease(t *testing.T) (dir, archive string, sum [32]byte) {
 	t.Helper()
 	dir, build := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(build, "magi"), []byte(fakeMagiBuild), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(build, "magi"), []byte(fakeMagiBuild), 0o755))
 	archive = fmt.Sprintf("magi_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH)
 	if out, err := exec.Command("tar", "-czf", filepath.Join(dir, archive), "-C", build, "magi").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, archive))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return dir, archive, sha256.Sum256(data)
 }
 
@@ -37,26 +33,16 @@ func TestThePluginFetchesAndChecksItsBinary(t *testing.T) {
 	dir := t.TempDir()
 	home := filepath.Join(dir, "home")
 	launcher, err := os.ReadFile(filepath.Join("..", "plugin", "bin", "magi"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	release, archive, sum := fakeRelease(t)
 	for _, p := range []string{filepath.Join(dir, "plugin", "bin"), filepath.Join(dir, "plugin", ".claude-plugin")} {
-		if err := os.MkdirAll(p, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(p, 0o755))
 	}
-	if err := os.WriteFile(filepath.Join(dir, "plugin", "bin", "magi"), launcher, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(dir, "plugin", "bin", "magi"), launcher, 0o755))
 	run := func(version, checksums string) (string, error) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, "plugin", ".claude-plugin", "plugin.json"), []byte(`{"name": "magi", "version": "`+version+`"}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(release, "checksums.txt"), []byte(checksums), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(dir, "plugin", ".claude-plugin", "plugin.json"), []byte(`{"name": "magi", "version": "`+version+`"}`), 0o644))
+		must(t, os.WriteFile(filepath.Join(release, "checksums.txt"), []byte(checksums), 0o644))
 		cmd := exec.Command(filepath.Join(dir, "plugin", "bin", "magi"), "version")
 		cmd.Env = append(os.Environ(), "HOME="+home, "MAGI_RELEASE_URL=file://"+release, "MAGI_VERSION=")
 		out, err := cmd.CombinedOutput()

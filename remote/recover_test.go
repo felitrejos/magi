@@ -40,9 +40,7 @@ func (f *fixture) cutOff(id, step, stdin string, args ...string) {
 	cmd.Stdin = strings.NewReader(stdin)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Start(); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, cmd.Start())
 	exited := make(chan struct{})
 	go func() { cmd.Wait(); close(exited) }()
 	path, _ := movePath(id)
@@ -83,9 +81,7 @@ func descendants(pid int) []int {
 func (f *fixture) appendTurn(path string) {
 	f.t.Helper()
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	defer file.Close()
 	if _, err := file.WriteString(`{"type":"user","message":{"content":"keep going"}}` + "\n"); err != nil {
 		f.t.Fatal(err)
@@ -112,9 +108,7 @@ func (f *fixture) status() string {
 func (f *fixture) runsOnServer(id string) bool {
 	f.t.Helper()
 	sessions, err := claude.H.Live(f.remoteHost())
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	return slices.ContainsFunc(sessions, func(s harness.Session) bool { return s.ID == id })
 }
 
@@ -195,9 +189,7 @@ func TestAMoveWhoseUndoCantReachTheHostIsSettledOnceItAnswers(t *testing.T) {
 	if _, err := pushHere(Move{HostName: "other", Session: harness.Found{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), "magi can't reach server") || !journaled(id) {
 		t.Fatalf("a move to another host went ahead: %v", err)
 	}
-	if err := os.Remove(down); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(down))
 	out := f.status()
 	if journaled(id) || strings.Contains(f.rexWindows(), "claude") || !strings.Contains(out, "the user can resume it in "+f.local) {
 		t.Errorf("once the network is back, Rex has %q:\n%s", f.rexWindows(), out)
@@ -250,9 +242,7 @@ func TestARecoveredCodexMoveArchivesASourceResumedThereWhenTheOtherCopyRuns(t *t
 	f.write(filepath.Dir(there), filepath.Base(there), f.read(filepath.Dir(there), filepath.Base(there))+`{"timestamp":"2026-12-07T10:00:00.000Z","ordinal":9,"type":"event_msg","payload":{"type":"item_completed","thread_id":"`+id+`","turn_id":"t10","item":{"type":"UserMessage","id":"u10","content":[{"type":"text","text":"one more"}]}}}`+"\n")
 	resumed := f.read(filepath.Dir(archivedRollout(rollout)), filepath.Base(rollout)) + `{"timestamp":"2026-12-07T10:00:00.000Z","type":"event_msg","payload":{"type":"user_message","message":"one more"}}` + "\n"
 	f.write(filepath.Dir(rollout), filepath.Base(rollout), resumed)
-	if err := os.Remove(archivedRollout(rollout)); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(archivedRollout(rollout)))
 	out := f.status()
 	if !strings.Contains(out, "The copy on server is the live one") || !strings.Contains(out, "The turns taken here are kept in "+archivedRollout(rollout)) {
 		t.Errorf("status:\n%s", out)
@@ -292,9 +282,7 @@ func TestAnUndoCutOffAfterThePushSetTheTranscriptAsideRestoresIt(t *testing.T) {
 	}
 	j.Undone = true
 	path, _ := movePath(id)
-	if err := store.WriteJSON(path, &j); err != nil {
-		t.Fatal(err)
-	}
+	must(t, store.WriteJSON(path, &j))
 	if out := f.status(); journaled(id) || !strings.Contains(out, "The copy here is the live one") {
 		t.Fatalf("status:\n%s", out)
 	}
@@ -314,9 +302,7 @@ func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatusUnderThisMacsCurr
 			if name != "same name" {
 				path, _ := movePath(id)
 				var j map[string]any
-				if err := store.ReadJSON(path, &j); err != nil {
-					t.Fatal(err)
-				}
+				must(t, store.ReadJSON(path, &j))
 				if j["harness"] != "claude" {
 					t.Fatalf("the move record names agent %v, want claude", j["harness"])
 				}
@@ -325,9 +311,7 @@ func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatusUnderThisMacsCurr
 				} else {
 					delete(j, "harness")
 				}
-				if err := store.WriteJSON(path, j); err != nil {
-					t.Fatal(err)
-				}
+				must(t, store.WriteJSON(path, j))
 			}
 			os.Remove(filepath.Join(f.home, ".magi", "handoffs.jsonl"))
 			out := f.status()
@@ -416,13 +400,9 @@ func TestARecoveredMoveForwardsTheSSHAgentOnlyWhenItsMoverMay(t *testing.T) {
 			if tc.keptAgent != "" {
 				path, _ := movePath(id)
 				var j moveJournal
-				if err := store.ReadJSON(path, &j); err != nil {
-					t.Fatal(err)
-				}
+				must(t, store.ReadJSON(path, &j))
 				j.KeptAgent = tc.keptAgent
-				if err := store.WriteJSON(path, j); err != nil {
-					t.Fatal(err)
-				}
+				must(t, store.WriteJSON(path, j))
 			}
 			f.answered(id)
 			f.appendTurn(f.transcript(filepath.Join(f.home, "server"), f.remote, id))

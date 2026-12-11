@@ -71,17 +71,13 @@ claude = "claude"
 roots = ["~/d"]
 `)
 	cfg, path, err := loadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got := strings.Join(cfg.Order, "|"); got != "box|lab|odd.name" {
 		t.Fatalf("order = %s", got)
 	}
 	cfg.Order = append(cfg.Order, "new")
 	cfg.Hosts["new"] = Host{SSH: "new", Claude: "claude", Roots: []string{"~/d"}, MinFreeMemory: "2G"}
-	if err := writeConfig(path, cfg); err != nil {
-		t.Fatal(err)
-	}
+	must(t, writeConfig(path, cfg))
 	again, _, err := loadConfig()
 	if err != nil {
 		t.Fatalf("rewritten config doesn't load: %v\n%s", err, f.read(filepath.Dir(path), "config.toml"))

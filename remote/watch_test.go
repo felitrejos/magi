@@ -32,9 +32,7 @@ import (
 func readLive(t *testing.T, name string) liveMachine {
 	t.Helper()
 	path, err := livePath(name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	data, _ := os.ReadFile(path)
 	var live liveMachine
 	json.Unmarshal(data, &live)
@@ -48,9 +46,7 @@ func (f *fixture) worker(script string) int {
 	done := filepath.Join(f.t.TempDir(), "done")
 	cmd := exec.Command("sh", "-c", script, "sh", done)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, cmd.Start())
 	f.t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
 	if !waitForFile(f.t, done, 30*time.Second) {
 		f.t.Fatal("the worker never finished its work")
@@ -83,12 +79,8 @@ func TestWatchStreamsWhatChanges(t *testing.T) {
 	w := newWatcher("server", "", r, log.New(io.Discard, "", 0), "")
 	cmd := r.Command(watchScript, testWatchArgs("", "")...)
 	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, cmd.Start())
 	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
 	lines := make(chan string)
 	go func() {
@@ -174,12 +166,8 @@ func heardStats(t *testing.T, m sh.Machine, w *watcher, n int, apart time.Durati
 	t.Helper()
 	cmd := m.Command(watchScript, testWatchArgs("", "")...)
 	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, cmd.Start())
 	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
 	at := time.Unix(1_800_000_000, 0)
 	var stats []string
@@ -204,9 +192,7 @@ func (f *fixture) served(name, path string) {
 func testdata(t *testing.T, name string) string {
 	t.Helper()
 	data, err := os.ReadFile(fixturePath(t, name))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return string(data)
 }
 
@@ -504,13 +490,9 @@ func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 		t.Errorf("a process outside every session reads as %+v", live.Top)
 	}
 	path, err := livePath("box")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var raw struct{ Sessions []map[string]json.RawMessage }
-	if err := store.ReadJSON(path, &raw); err != nil {
-		t.Fatal(err)
-	}
+	must(t, store.ReadJSON(path, &raw))
 	for _, s := range raw.Sessions {
 		for _, key := range []string{"id", "title", "folder", "state", "cpu", "memoryMB"} {
 			if _, ok := s[key]; !ok {
@@ -522,9 +504,7 @@ func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 
 func TestAWatcherOnAMachineWithOnlyCodexListsItsThreadsAndLogsNoError(t *testing.T) {
 	f := newFixture(t)
-	if err := os.Remove(filepath.Join(f.home, "bin", "claude")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(f.home, "bin", "claude")))
 	codexID := "01a24d85-2721-7c92-886e-359cffbaaa49"
 	f.codexThread(f.home, codexID, "/srv/shop", true)
 	var logged strings.Builder
@@ -540,17 +520,11 @@ func TestTheWatcherListsTheRexHostsForTheAppsSettings(t *testing.T) {
 	f := newFixture(t)
 	f.rexHost("studio", "https://studio.tail1.ts.net")
 	f.write(f.rexState("unreachable"), "studio", "")
-	if err := writeMachines([]string{"Server"}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, writeMachines([]string{"Server"}))
 	path, err := store.Dir("machines.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var file appMachines
-	if err := store.ReadJSON(path, &file); err != nil {
-		t.Fatal(err)
-	}
+	must(t, store.ReadJSON(path, &file))
 	want := []appMachine{{Label: "server", Reachable: true, SetUp: true, Rex: "0.1.0-preview.25"}, {Label: "studio"}}
 	if !slices.Equal(file.Machines, want) {
 		t.Errorf("machines = %+v, want %+v", file.Machines, want)
@@ -566,9 +540,7 @@ func TestWatchMarksAMachineThatStopsAnswering(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r, err := newRemote(ctx, Host{SSH: "fakehost", Claude: "claude"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	stopped := make(chan error)
 	go func() { stopped <- newWatcher("server", "", r, log.New(io.Discard, "", 0), "").follow("") }()
 	if !eventually(10*time.Second, func() bool { return readLive(t, "server").Answering }) {
@@ -594,9 +566,7 @@ func TestTheWatcherForgetsRenamedMachinesAndMarksEveryMachineAsNotAnsweringWhenI
 	cmd := exec.Command(os.Args[0])
 	cmd.Env = append(os.Environ(), "MAGI_TEST_RUN=watch")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, cmd.Start())
 	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
 	names := []string{f.machine().Name(), "server"}
 	if !eventually(15*time.Second, func() bool { return readLive(t, names[0]).Answering && readLive(t, names[1]).Answering }) {
@@ -653,12 +623,8 @@ func watchUntil(t *testing.T, m sh.Machine, w *watcher, last string) []string {
 	t.Helper()
 	cmd := m.Command(watchScript, watchArgs("", "", m)...)
 	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, cmd.Start())
 	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
 	var heard []string
 	for lines := bufio.NewScanner(stdout); lines.Scan(); {
@@ -771,12 +737,8 @@ func TestAMovedCodexThreadSaysTheRexBlockOfTheTabMagiOpenedForIt(t *testing.T) {
 	for _, id := range []string{moved, older} {
 		f.codexThread(f.home, id, "/srv/shop", true)
 	}
-	if err := recordTab(m, moved, sh.Tab{Session: "session:01", Window: "window:01", Block: "block:01c3"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := recordTab(m, older, sh.Tab{Session: "session:01", Window: "window:02", Block: "block:01c4"}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, recordTab(m, moved, sh.Tab{Session: "session:01", Window: "window:01", Block: "block:01c3"}))
+	must(t, recordTab(m, older, sh.Tab{Session: "session:01", Window: "window:02", Block: "block:01c4"}))
 	f.write(filepath.Join(f.home, ".magi", "tabs"), older, "session:01\nwindow:05\nfalse\n")
 	sessionsOnce(t, m, newWatcher("box", "", nil, log.New(io.Discard, "", 0), ""))
 	got := map[string]rex{}
@@ -838,22 +800,16 @@ func TestANewWatchLoopStopsOrphanedLoopsForItsMachine(t *testing.T) {
 		cmd := exec.Command("sh", "-c", `sh -c "$1" >/dev/null 2>&1 & echo $!`, "sh", line(name))
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		out, err := cmd.Output()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
 		pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		return pid
 	}
 	old, other := orphan("laptop"), orphan("other")
 	connected := startProcess(t, exec.Command("sh", "-c", line("laptop")))
 	cmd := r.Command(watchScript, testWatchArgs("laptop", "")...)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, cmd.Start())
 	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
 	if !eventually(10*time.Second, func() bool { return !alive(old) }) {
 		t.Fatal("the orphaned loop for this machine is still running")
@@ -869,20 +825,12 @@ func TestTheWatcherRestartsForAnUpdateOnlyOnceNoSessionIsBeingTakenBack(t *testi
 	heartbeatEvery = 10 * time.Millisecond
 	t.Cleanup(func() { heartbeatEvery = every })
 	link, err := magiLink()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, os.MkdirAll(filepath.Dir(link), 0o755))
 	for _, name := range []string{"magi-1", "magi-2"} {
-		if err := os.WriteFile(filepath.Join(filepath.Dir(link), name), nil, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(filepath.Dir(link), name), nil, 0o755))
 	}
-	if err := errors.Join(os.Remove(link), os.Symlink("magi-1", link)); err != nil {
-		t.Fatal(err)
-	}
+	must(t, errors.Join(os.Remove(link), os.Symlink("magi-1", link)))
 	t.Cleanup(func() { reopenTaking(t) })
 	taking.enter()
 	restarted, ticked := make(chan struct{}), make(chan struct{})
@@ -897,12 +845,8 @@ func TestTheWatcherRestartsForAnUpdateOnlyOnceNoSessionIsBeingTakenBack(t *testi
 		once.Do(func() { close(ticked) })
 	})
 	<-ticked
-	if err := os.Remove(link); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("magi-2", link); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(link))
+	must(t, os.Symlink("magi-2", link))
 	if !eventually(5*time.Second, func() bool { return strings.Contains(logs.String(), "restarting once no session is being taken back") }) {
 		t.Fatal("the watcher never noticed the update")
 	}
@@ -969,9 +913,7 @@ func TestTheWatcherRestartsWhenAMachineIsAddedOrRexReachesItElsewhere(t *testing
 		{"Rex reaches it at another ssh endpoint", func() { f.rexHost("server", "ssh://me@fakehost:2222") }},
 	} {
 		cfg, _, err := loadMachines()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		reopenTaking(t)
 		restarted := make(chan struct{})
 		go heartbeat(log.New(io.Discard, "", 0), cfg.seen(), func() {
@@ -1048,9 +990,7 @@ esac
 func fixturePath(t *testing.T, name string) string {
 	t.Helper()
 	path, err := filepath.Abs(filepath.Join("testdata", name))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return path
 }
 
@@ -1211,12 +1151,8 @@ func TestEachSensorHasANameOfItsOwn(t *testing.T) {
 func TestWithoutAKnownChipTheTemperatureComesFromTheFirstCPUThermalZone(t *testing.T) {
 	zones := t.TempDir()
 	for zone, temp := range map[string]string{"thermal_zone0": "27800", "thermal_zone2": "47000", "thermal_zone10": "52000"} {
-		if err := os.MkdirAll(filepath.Join(zones, zone), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(zones, zone, "temp"), []byte(temp+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(filepath.Join(zones, zone), 0o755))
+		must(t, os.WriteFile(filepath.Join(zones, zone, "temp"), []byte(temp+"\n"), 0o644))
 	}
 	s := sampleLinux(t, map[string]string{"hwmon": "/sys/class/hwmon/hwmon0/name:nvme\n/sys/class/hwmon/hwmon0/temp1_input:38000\n" + zones + "/thermal_zone0/type:acpitz\n" + zones + "/thermal_zone10/type:x86_pkg_temp\n" + zones + "/thermal_zone2/type:x86_pkg_temp\n"})
 	if last := s.live.History[len(s.live.History)-1]; last.Temp == nil || *last.Temp != 47 || s.live.Critical != nil {
@@ -1304,9 +1240,7 @@ func TestTheScanReportsOnlyIdleSessionsWhoseRemoteControlTheAppEnded(t *testing.
 		f.claudeSession(f.home, f.sleeper(), id(i), "/srv/"+s.name, s.registry, s.transcript...)
 	}
 	older := f.writeTranscript(f.home, id(len(sessions)-1), "/srv/before", archivedEntry)
-	if err := os.Chtimes(older, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chtimes(older, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)))
 	reported := map[string]bool{}
 	for _, line := range sessionsOnce(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")) {
 		if entry, ok := strings.CutPrefix(line, "archived "); ok {
@@ -1341,12 +1275,8 @@ func TestTheWatcherEndsASessionArchivedInTheAppOnceItIsIdleAndClosesItsTab(t *te
 		started := filepath.Join(t.TempDir(), "pid")
 		var err error
 		s.tab, err = sh.Rex{Machine: r}.Start("work", s.folder, t.TempDir(), []string{"sh", "-c", `sh -c "$1" "$0"; sleep 60`, started, program}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := recordTab(r, s.id, s.tab); err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
+		must(t, recordTab(r, s.id, s.tab))
 		if !waitForFile(t, started, 10*time.Second) {
 			t.Fatal("the session process never started")
 		}
@@ -1396,12 +1326,8 @@ func TestAZombieSessionIsNotListed(t *testing.T) {
 	parent := exec.Command("sh", "-c", `true & echo $!; exec sleep 60`)
 	parent.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdout, err := parent.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := parent.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, parent.Start())
 	t.Cleanup(func() { syscall.Kill(-parent.Process.Pid, syscall.SIGKILL); parent.Wait() })
 	var zombie int
 	if _, err := fmt.Fscan(stdout, &zombie); err != nil {
@@ -1423,21 +1349,13 @@ func TestTheWatcherKeepsACodexHandBackRequestOnlyWhileTheThreadIsHeldAndLeavesAn
 	f.codexThread(f.home, held, f.local, true)
 	f.codexThread(f.home, quit, f.local, false)
 	for _, id := range []string{held, quit} {
-		if err := writeWanted(id, wanted{To: "laptop", Harness: "codex"}); err != nil {
-			t.Fatal(err)
-		}
+		must(t, writeWanted(id, wanted{To: "laptop", Harness: "codex"}))
 	}
-	if err := writeWanted(unknown, wanted{To: "laptop", Harness: "gemini"}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, writeWanted(unknown, wanted{To: "laptop", Harness: "gemini"}))
 	cmd := f.machine().Command(watchScript, testWatchArgs("laptop", "{}")...)
 	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, cmd.Start())
 	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
 	var heard []string
 	for s := bufio.NewScanner(stdout); s.Scan() && !strings.HasPrefix(s.Text(), "sessions"); {

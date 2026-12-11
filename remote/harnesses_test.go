@@ -10,9 +10,7 @@ import (
 
 func TestEveryAgentMagiKnowsHasAConfigKeyAndATestedRange(t *testing.T) {
 	tested, err := parseTested(builtinTested)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	programs := Host{}.programs()
 	for _, h := range harnesses {
 		if _, ok := programs[h.Name()]; !ok {

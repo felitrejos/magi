@@ -23,14 +23,10 @@ func contractHome(t *testing.T) (*sh.Local, string) {
 		t.Fatal("codex isn't installed")
 	}
 	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Setenv("HOME", dir)
 	t.Setenv("CODEX_HOME", filepath.Join(dir, ".codex"))
-	if err := os.Mkdir(filepath.Join(dir, ".codex"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(filepath.Join(dir, ".codex"), 0o755))
 	return local(t), dir
 }
 
@@ -45,9 +41,7 @@ func execThread(t *testing.T, dir, work string) (id, rollout string, turn *exec.
 		"-c", "model_provider=nowhere", "-c", "model=none", "Round the cart total")
 	turn.Dir = work
 	turn.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := turn.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, turn.Start())
 	t.Cleanup(func() { syscall.Kill(-turn.Process.Pid, syscall.SIGKILL); turn.Wait() })
 	for ctx.Err() == nil {
 		rollouts, _ := filepath.Glob(filepath.Join(dir, ".codex", "sessions", "*", "*", "*", "rollout-*.jsonl"))
@@ -68,9 +62,7 @@ func execThread(t *testing.T, dir, work string) (id, rollout string, turn *exec.
 func TestContractCodexThreadIsFoundWhileCodexHoldsItAndArchivedOnceItLetsGo(t *testing.T) {
 	m, dir := contractHome(t)
 	work := filepath.Join(dir, "shop")
-	if err := os.Mkdir(work, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(work, 0o755))
 	if path, err := recordedPath(m, "01a24d85-2721-7c92-886e-359cffbaab02"); err != nil || path != "" {
 		t.Errorf("Codex's record of a thread it never saw = %q, %v", path, err)
 	}
@@ -122,9 +114,7 @@ func TestContractCodexTrustsTheMovedCheckoutsRoot(t *testing.T) {
 	m, dir := contractHome(t)
 	from, to := filepath.Join(dir, "shop"), filepath.Join(dir, "moved", "shop")
 	for _, root := range []string{from, to} {
-		if err := os.MkdirAll(filepath.Join(root, "web"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(filepath.Join(root, "web"), 0o755))
 		if out, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
 			t.Fatalf("git init: %v: %s", err, out)
 		}
@@ -156,9 +146,7 @@ func TestContractCodexReportsNoDaemonWhereNoneRuns(t *testing.T) {
 func TestContractCodexLoadsMagisPluginWithItsSkillAndNoHooks(t *testing.T) {
 	m, dir := contractHome(t)
 	repo, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if out, err := exec.Command("codex", "plugin", "marketplace", "add", repo).CombinedOutput(); err != nil {
 		t.Fatalf("adding this checkout as Codex's magi marketplace: %v\n%s", err, out)
 	}

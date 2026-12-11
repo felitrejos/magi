@@ -20,12 +20,8 @@ func (f *fixture) sessionLeftOnServer(home, id string) string {
 	f.t.Helper()
 	f.messUp(f.local)
 	ws := f.workspace(f.local)
-	if err := f.push(f.remoteHost(), ws, Placement{Root: f.remote}); err != nil {
-		f.t.Fatal(err)
-	}
-	if err := park(f.machine(), ws.Root, ws); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, f.push(f.remoteHost(), ws, Placement{Root: f.remote}))
+	must(f.t, park(f.machine(), ws.Root, ws))
 	f.write(f.remote, "edited.txt", "finished on the server")
 	return f.quitSession(home, f.remote, id)
 }
@@ -87,34 +83,22 @@ func TestWatchTakesBackASessionTheServerAsksItTo(t *testing.T) {
 	f.tool("claude", fakeClaudeThatStarts)
 	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\nsecrets = [\".env\"]\n")
 	out := f.workspace(f.local)
-	if err := f.push(f.remoteHost(), out, Placement{Root: f.remote}); err != nil {
-		t.Fatal(err)
-	}
-	if err := park(f.machine(), out.Root, out); err != nil {
-		t.Fatal(err)
-	}
+	must(t, f.push(f.remoteHost(), out, Placement{Root: f.remote}))
+	must(t, park(f.machine(), out.Root, out))
 	f.write(f.remote, "edited.txt", "finished on the server")
 	id := "0f0f0f0f-1111-2222-3333-999999999999"
 	stale := "0f0f0f0f-1111-2222-3333-999999999998"
 	f.quitSession(f.home, f.remote, id)
 	me := f.machine().Name()
-	if err := writeWanted(id, wanted{To: me, PID: os.Getpid(), Note: "dev server on :3000"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeWanted(stale, wanted{To: me, PID: 999999}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, writeWanted(id, wanted{To: me, PID: os.Getpid(), Note: "dev server on :3000"}))
+	must(t, writeWanted(stale, wanted{To: me, PID: 999999}))
 	host, err := loadHost("server")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var logged logged
 	remote, err := newRemote(ctx, host)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	w := newWatcher("server", "", nil, log.New(&logged, "", 0), "")
 	w.m = remote
 	f.follow(w, me)
@@ -454,18 +438,12 @@ func TestSettlingARequestToBeTakenBackLeavesANewerOneAlone(t *testing.T) {
 	f := newFixture(t)
 	dir := filepath.Join(f.home, ".magi", "wanted")
 	id := "01a24d85-2721-7c92-886e-359cffbaaa5a"
-	if err := writeWanted(id, wanted{To: "laptop", Harness: "codex", Since: 1765061010000}); err != nil {
-		t.Fatal(err)
-	}
-	if err := settleRequest(f.machine(), id, 1765061000000, false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, writeWanted(id, wanted{To: "laptop", Harness: "codex", Since: 1765061010000}))
+	must(t, settleRequest(f.machine(), id, 1765061000000, false))
 	if f.read(dir, id+".json") == "<missing>" {
 		t.Fatal("settling a request for an earlier turn removed the newer one")
 	}
-	if err := settleRequest(f.machine(), id, 1765061010000, true); err != nil {
-		t.Fatal(err)
-	}
+	must(t, settleRequest(f.machine(), id, 1765061010000, true))
 	if f.read(dir, id+".json") != "<missing>" || f.read(dir, id+".refused") == "<missing>" {
 		t.Error("the request wasn't set aside as refused")
 	}

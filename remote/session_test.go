@@ -51,9 +51,7 @@ func TestTrustCarriesOverToTheOtherMachineAndKeepsEverythingElse(t *testing.T) {
 	f.write(f.home, ".claude.json", `{"numStartups":7,"projects":{"`+f.home+`/Projects":{"hasTrustDialogAccepted":true,"allowedTools":["Bash"]}}}`)
 	r := f.remoteHost()
 	local := f.remoteHost()
-	if err := carryTrust(claude.H, local, r, filepath.Join(f.home, "Projects", "api"), f.remote); err != nil {
-		t.Fatal(err)
-	}
+	must(t, carryTrust(claude.H, local, r, filepath.Join(f.home, "Projects", "api"), f.remote))
 	if trusted, err := claude.H.Trusted(r, f.remote); err != nil || !trusted {
 		t.Fatalf("trusted = %v, err = %v", trusted, err)
 	}
@@ -67,9 +65,7 @@ func TestTrustCarriesOverToTheOtherMachineAndKeepsEverythingElse(t *testing.T) {
 		t.Errorf("mode = %v, %v", info.Mode().Perm(), err)
 	}
 	untrusted := filepath.Join(f.home, "elsewhere")
-	if err := carryTrust(claude.H, local, r, untrusted, filepath.Join(f.home, "copy")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, carryTrust(claude.H, local, r, untrusted, filepath.Join(f.home, "copy")))
 	if trusted, _ := claude.H.Trusted(r, filepath.Join(f.home, "copy")); trusted {
 		t.Error("a folder not trusted here was trusted there")
 	}
@@ -101,13 +97,9 @@ func TestStopSessionStopsOnlyClaudeAndNotAnotherProgramNamingTheSession(t *testi
 
 func TestStatusListsHandoffsAndParkedCheckouts(t *testing.T) {
 	f := newFixture(t)
-	if err := appendLog(logEntry{Time: time.Now(), Kind: "push", Session: "33333333-0000-0000-0000-000000000000", From: f.machine().Name(), To: "server", FromDir: f.local, ToDir: "/e"}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, appendLog(logEntry{Time: time.Now(), Kind: "push", Session: "33333333-0000-0000-0000-000000000000", From: f.machine().Name(), To: "server", FromDir: f.local, ToDir: "/e"}))
 	ws := f.workspace(f.local)
-	if err := park(f.machine(), ws.Root, ws); err != nil {
-		t.Fatal(err)
-	}
+	must(t, park(f.machine(), ws.Root, ws))
 	wanted := filepath.Join(f.home, ".magi", "wanted")
 	f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa54", f.local, true)
 	f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa58", f.local, false)
@@ -140,9 +132,7 @@ echo '[{"pid": `+fmt.Sprint(waiting)+`, "sessionId": "0b0b0b0b-1111-2222-3333-44
 `)
 	f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa49", "/srv/shop", true)
 	all, err := everySession(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	text := describeSessions(all)
 	for _, want := range []string{
 		"  0a0a0a0a  fix login  busy  /srv/api  https://claude.ai/code/cse_1\n",
@@ -167,9 +157,7 @@ func TestFindSessionPrefersTheNewestRecordAndRejectsBadIDs(t *testing.T) {
 	f.register(f.home, older, `"entrypoint":"cli","sessionId":"`+id+`","cwd":"/stale","startedAt":100`)
 	f.register(f.home, newer, `"entrypoint":"cli","sessionId":"`+id+`","cwd":"/live","startedAt":200`)
 	s, err := findSession(f.remoteHost(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if s.Live == nil || s.Live.PID != newer || s.Cwd != "/live" {
 		t.Errorf("session = %+v, want the newest record", s)
 	}
@@ -201,12 +189,8 @@ func TestStopAtTurnEndWaitsForTheTurnAndOnlyStopsClaude(t *testing.T) {
 	if !alive(fake.pid) {
 		t.Fatal("magi stopped the session while its turn ran")
 	}
-	if err := os.WriteFile(filepath.Join(f.home, ".claude/sessions", pid+".json"), []byte(idle), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-stopped; err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(f.home, ".claude/sessions", pid+".json"), []byte(idle), 0o644))
+	must(t, <-stopped)
 	select {
 	case <-fake.exited:
 	case <-time.After(5 * time.Second):
@@ -250,9 +234,7 @@ func TestArmAsksAMachineThatWatchesToTakeTheSessionBack(t *testing.T) {
 		t.Errorf("arm to a name no watcher matches gave %v; want it to name the machines that watch", err)
 	}
 	old := time.Now().Add(-time.Minute)
-	if err := os.Chtimes(heartbeat, old, old); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chtimes(heartbeat, old, old))
 	if _, err := f.handoff("mac", "", ""); err == nil || !strings.Contains(err.Error(), "set up magi with this machine") {
 		t.Errorf("arm with only a stale watcher gave %v", err)
 	}
@@ -376,9 +358,7 @@ func TestTheStopHookHandsOffOnlyWhatTheUserSaidYesTo(t *testing.T) {
 	f.parent = proc.pid
 	f.write(f.local, "notes.txt", "untracked")
 	said, err := f.handoff("server", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := f.handoff("server", "", digestIn(t, said)); err != nil {
 		t.Fatal(err)
 	}
@@ -414,9 +394,7 @@ func TestHandoffPromptCarriesTheNoteWhatWasStillRunningAndSubagentTranscripts(t 
 	stop := `{"session_id":"s","background_tasks":[
 		{"id":"b1","type":"shell","status":"running","description":"Start the dev server","command":"pnpm dev"},
 		{"id":"a1","type":"subagent","status":"running","description":"Migrate the billing tests","agent_type":"general-purpose"}]}`
-	if err := json.Unmarshal([]byte(stop), &input); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal([]byte(stop), &input))
 	note := stillRunning("the subagent had done a.ts and b.ts", input.BackgroundTasks)
 	p := handoffPrompt(Prompt{From: "laptop", To: "server", OldDir: "/a", NewDir: "/b", Git: true, Note: note, Sidecar: "/h/.claude/projects/-b/s1"})
 	for _, want := range []string{
@@ -475,9 +453,7 @@ func TestASessionThatEndsHasEndedEvenWhenAnotherAgentCantBeRead(t *testing.T) {
 		done <- text + fmt.Sprint(err)
 	}()
 	time.Sleep(time.Second)
-	if err := syscall.Kill(proc.pid, syscall.SIGKILL); err != nil {
-		t.Fatal(err)
-	}
+	must(t, syscall.Kill(proc.pid, syscall.SIGKILL))
 	<-proc.exited
 	select {
 	case got := <-done:

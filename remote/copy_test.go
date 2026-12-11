@@ -18,9 +18,7 @@ func TestTheBlockNamesWhatGoesAndNeverASecretsValue(t *testing.T) {
 	f.write(f.local, ".env", "TOKEN=never-shown-4521")
 	f.write(f.local, projectFile, "setup = \"make\"\nservices = [\"web\", \"worker\"]\nports = [3000, 5173]\n")
 	p, err := readProject(f.local)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	list, err := describeCopy(f.machine(), "server", "", Host{Secrets: []string{".env"}}, f.workspace(f.local), true, true)
 	want := `What goes to server:
   branch main, its commits, and 1 changed file
@@ -48,9 +46,7 @@ func TestAnExcludedUntrackedFileStaysBehind(t *testing.T) {
 	f.write(f.local, "web/dist/app.js", "bundle")
 	f.write(f.local, "web/app.ts", "source")
 	ws, err := readWorkspace(f.machine(), f.local, nil, []string{"dist", "build"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got := strings.Join(ws.Untracked, " "); got != "web/app.ts" {
 		t.Errorf("untracked = %s", got)
 	}
@@ -63,9 +59,7 @@ func TestAnExcludedUntrackedFileStaysBehind(t *testing.T) {
 	if list, err := describeCopy(f.machine(), "server", "", Host{}, ws, false, true); err != nil || !strings.Contains(list.String(), "\n  left out by exclude in magi's config: build/out.o and web/dist/\n") {
 		t.Errorf("block = %v\n%s", err, list)
 	}
-	if err := park(f.machine(), f.local, ws); err != nil {
-		t.Fatal(err)
-	}
+	must(t, park(f.machine(), f.local, ws))
 	if err := checkoutAccepts(f.machine(), f.local, ws); err != nil {
 		t.Errorf("the checkout refused its own session coming back over the files exclude left here: %v", err)
 	}

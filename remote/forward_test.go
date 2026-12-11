@@ -58,9 +58,7 @@ func (f *fixture) portsChanged(session, block, status string, ports ...int) {
 func (f *fixture) portsNow(session, block string, payload map[string]any) {
 	f.t.Helper()
 	current, err := json.Marshal(payload)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	f.write(f.rexState("blocks", block), "ports.json", string(current))
 	f.reportPorts(session, block, payload)
 }
@@ -79,9 +77,7 @@ func (f *fixture) blockIn(group, label string) (string, string) {
 	f.t.Helper()
 	r := f.rexFake()
 	s, err := r.session(group)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	for _, w := range r.Windows {
 		if w.Session == s.ID && w.Label == label {
 			for _, b := range r.Blocks {
@@ -98,9 +94,7 @@ func (f *fixture) blockIn(group, label string) (string, string) {
 func freePort(t *testing.T) int {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer l.Close()
 	return l.Addr().(*net.TCPAddr).Port
 }
@@ -127,9 +121,7 @@ func (f *fixture) subscribed(scope string) {
 func listen(t *testing.T, address string) int {
 	t.Helper()
 	l, err := net.Listen("tcp", address)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() { l.Close() })
 	return l.Addr().(*net.TCPAddr).Port
 }
@@ -186,9 +178,7 @@ func TestAMovedSessionsPortsAreForwardedAsItsProgramsOpenAndCloseThem(t *testing
 	f.portsChanged(session, claude, "ok", open)
 	f.waitForForwards(forwarding)
 	f.write(f.rexState("blocks", claude), "ports-fail", "")
-	if err := (sh.Rex{Machine: f.machine()}).Split(session, claude, f.remote, [][]string{{"sleep", "60"}}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, (sh.Rex{Machine: f.machine()}).Split(session, claude, f.remote, [][]string{{"sleep", "60"}}))
 	blocks := f.rexFake().Blocks
 	pane := blocks[slices.IndexFunc(blocks, func(b *fakeBlock) bool {
 		return b.Window == blocks[slices.IndexFunc(blocks, func(c *fakeBlock) bool { return c.ID == claude })].Window && b.ID != claude
@@ -295,9 +285,7 @@ func TestTakingASessionBackClosesItsForwardsAndLeavesNoneBehind(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := startForwards(f.machine(), forwardRecord{Session: id, Project: "api", Host: "server", RexSession: session, Window: shell.Window, Ports: []int{3000}}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, startForwards(f.machine(), forwardRecord{Session: id, Project: "api", Host: "server", RexSession: session, Window: shell.Window, Ports: []int{3000}}))
 	f.waitForForwards("server "+session+" 3000:localhost:3000 active", "server "+session+" 8080:localhost:8080 orphaned")
 	f.tool("claude", fakeClaudeThatStarts)
 	if res := f.moved(takeBack(id, serverHost("claude"))); len(res.Notes) > 0 {
@@ -324,9 +312,7 @@ func TestTheWatcherReopensForwardsAsSoonAsRexSaysTheyClosedOrRexRestarted(t *tes
 	id := "0f0f0f0f-1111-2222-3333-999999999996"
 	legacy, _ := forwardPath("0f0f0f0f-1111-2222-3333-999999999997")
 	f.write(filepath.Dir(legacy), filepath.Base(legacy), `{"session":"0f0f0f0f-1111-2222-3333-999999999997","host":"server","ssh":"fakehost","ports":[4000],"pid":1,"state":"connected"}`)
-	if err := startForwards(f.machine(), forwardRecord{Session: id, Project: "api", Host: "server", RexSession: session, Window: shell.Window, Ports: []int{3000}}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, startForwards(f.machine(), forwardRecord{Session: id, Project: "api", Host: "server", RexSession: session, Window: shell.Window, Ports: []int{3000}}))
 	active := "server " + session + " 3000:localhost:3000 active"
 	f.waitForForwards(active)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -342,9 +328,7 @@ func TestTheWatcherReopensForwardsAsSoonAsRexSaysTheyClosedOrRexRestarted(t *tes
 	if !eventually(5*time.Second, func() bool { return f.read(f.rexState(), "failed-starts") != "<missing>" }) {
 		t.Fatal("the watcher didn't try to reopen the closed forward")
 	}
-	if err := os.Remove(f.rexState("start-fails")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(f.rexState("start-fails")))
 	if got := f.waitForForwards(active); !slices.Equal(got, []string{active}) || strings.Count(f.rexWindows(), "magi ports · api") != 1 {
 		t.Fatalf("after its window closed, forwards = %q and windows %q, want %q reopened once", got, f.rexWindows(), active)
 	}
@@ -360,9 +344,7 @@ func TestTheWatcherReopensForwardsAsSoonAsRexSaysTheyClosedOrRexRestarted(t *tes
 		}
 	}
 	eventually(5*time.Second, func() bool { return !f.subscribing("all") })
-	if err := os.Remove(f.rexState("down")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(f.rexState("down")))
 	if got := f.waitForForwards(active); !slices.Equal(got, []string{active}) {
 		t.Errorf("after Rex restarted, forwards = %q, want %q", got, active)
 	}
@@ -377,26 +359,18 @@ func TestAFollowerWhoseSessionEndedLeavesANewerForwardAlone(t *testing.T) {
 	f.rexStart("acme", "notes", "sleep", "60")
 	id := "0f0f0f0f-1111-2222-3333-999999999995"
 	path, err := forwardPath(id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	record := forwardRecord{Session: id, Project: "api", Host: "server", RexSession: tab.Session, Window: tab.Window, Started: time.Now().Add(-time.Minute)}
-	if err := store.WriteJSON(path, record); err != nil {
-		t.Fatal(err)
-	}
+	must(t, store.WriteJSON(path, record))
 	ended := make(chan error, 1)
 	go func() { ended <- followForwards(id) }()
 	f.subscribed(tab.Session)
 	record.Started = time.Now()
-	if err := store.WriteJSON(path, record); err != nil {
-		t.Fatal(err)
-	}
+	must(t, store.WriteJSON(path, record))
 	f.closeWindowOf(tab.Session, tab.Block)
 	select {
 	case err := <-ended:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("the follower didn't end with its session's tab")
 	}
@@ -417,9 +391,7 @@ func TestTheWatcherReopensAFollowerThatKeepsExitingAtMostOncePerRecheck(t *testi
 	t.Cleanup(func() { cancel(); <-kept })
 	f.subscribed("all")
 	f.write(filepath.Join(f.home, ".magi", "bin"), "magi", "#!/bin/sh\nexit 0\n")
-	if err := startForwards(f.machine(), forwardRecord{Session: "0f0f0f0f-1111-2222-3333-999999999994", Project: "api", Host: "server", RexSession: shell.Session, Window: shell.Window}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, startForwards(f.machine(), forwardRecord{Session: "0f0f0f0f-1111-2222-3333-999999999994", Project: "api", Host: "server", RexSession: shell.Session, Window: shell.Window}))
 	time.Sleep(forwardRecheck)
 	before := strings.Count(f.read(f.rexState(), "calls"), `"label":"ports · api"`)
 	time.Sleep(3 * forwardRecheck)
@@ -460,9 +432,7 @@ func TestAPortBusyHereWhenRexReportsItIsForwardedOnceItIsFree(t *testing.T) {
 		t.Fatal("the follower never looked at the session's ports again after it started")
 	}
 	here, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	port := here.Addr().(*net.TCPAddr).Port
 	f.reportPorts(session, claude, portsPayload("ok", port))
 	f.waitForStatus(fmt.Sprintf("localhost:%d is busy here", port))
@@ -476,13 +446,9 @@ func TestAPortBusyHereWhenRexReportsItIsForwardedOnceItIsFree(t *testing.T) {
 func TestAnEndingFollowerStopsWaitingForTheForwardsLockWhenItIsStopped(t *testing.T) {
 	f := newFixture(t)
 	path, err := store.Dir("forwards.lock")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	unlock, err := store.Lock(path, errors.New("the forwards lock is held"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer unlock()
 	stopped, cancel := context.WithCancel(context.Background())
 	cancel()

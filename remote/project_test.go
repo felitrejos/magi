@@ -48,9 +48,7 @@ func TestAllowApprovesThatFileInThatProjectOnly(t *testing.T) {
 		return err == nil
 	}
 	p, err := readProject(f.local)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if p, err := approvedProject(f.machine(), f.local); p != nil || err == nil || !strings.Contains(err.Error(), `It has setup "make".`) || !strings.Contains(err.Error(), "call allow_project with dir "+f.local+" and sha256 ") {
 		t.Fatalf("a new project file: %+v, %v", p, err)
 	}

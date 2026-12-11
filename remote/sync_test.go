@@ -43,12 +43,8 @@ func TestSessionCannotComeBackOverWorkDoneAfterLeaving(t *testing.T) {
 	f := newFixture(t)
 	f.messUp(f.local)
 	out := f.workspace(f.local)
-	if err := sendGit(f.machine(), f.remoteHost(), out, f.remote, "apply"); err != nil {
-		t.Fatal(err)
-	}
-	if err := park(f.machine(), out.Root, out); err != nil {
-		t.Fatal(err)
-	}
+	must(t, sendGit(f.machine(), f.remoteHost(), out, f.remote, "apply"))
+	must(t, park(f.machine(), out.Root, out))
 	f.write(f.local, "written-after.txt", "keep me")
 	err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.remote), f.local, "apply")
 	if err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
@@ -98,9 +94,7 @@ func TestARetryAfterSyncFailedPartwayIsAccepted(t *testing.T) {
 	if err := f.push(r, f.workspace(f.local), Placement{Root: f.remote}); err == nil {
 		t.Fatal("copying .env over a folder of that name succeeded")
 	}
-	if err := os.RemoveAll(filepath.Join(f.remote, ".env")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.RemoveAll(filepath.Join(f.remote, ".env")))
 	f.write(f.local, "kept.txt", "edited after the failed attempt")
 	if err := f.push(r, f.workspace(f.local), Placement{Root: f.remote}); err != nil {
 		t.Fatalf("the retry was refused over the copy the failed attempt applied: %v", err)
@@ -145,9 +139,7 @@ func TestASessionInAnEmbeddedRepositoryHandsOffTheWholeProject(t *testing.T) {
 		t.Fatalf("root %s, subdir %s, submodules %+v", ws.Root, ws.Subdir, ws.Submodules)
 	}
 	f.git(f.remote, "pull", "-q", f.local, "main")
-	if err := f.push(f.remoteHost(), ws, Placement{Root: f.remote}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, f.push(f.remoteHost(), ws, Placement{Root: f.remote}))
 	if got := f.read(filepath.Join(f.remote, "tools", "inner"), "a.txt"); got != "edited inside the embedded repository" {
 		t.Errorf("a.txt on the server = %q", got)
 	}
@@ -162,9 +154,7 @@ func TestUnparkClearsSubmodulesToo(t *testing.T) {
 	f.git(lib, "commit", "-q", "-m", "lib")
 	f.git(f.local, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "vendor/lib")
 	ws := f.workspace(f.local)
-	if err := park(f.machine(), ws.Root, ws); err != nil {
-		t.Fatal(err)
-	}
+	must(t, park(f.machine(), ws.Root, ws))
 	if text, failed := f.call("unpark", map[string]any{"dir": f.local}); failed {
 		t.Fatal(text)
 	}
@@ -212,15 +202,11 @@ func TestASameSizeEditMadeInTheSameSecondAsTheIndexIsInTheSnapshot(t *testing.T)
 	f.git(f.local, "config", "core.trustctime", "false")
 	edited, index := filepath.Join(f.local, "edited.txt"), filepath.Join(f.local, ".git", "index")
 	then := time.Now().Add(-time.Hour).Truncate(time.Second)
-	if err := os.Chtimes(edited, then, then); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chtimes(edited, then, then))
 	f.git(f.local, "update-index", "--refresh")
 	f.write(f.local, "edited.txt", "v2")
 	for _, path := range []string{edited, index} {
-		if err := os.Chtimes(path, then, then); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.Chtimes(path, then, then))
 	}
 	ws := f.workspace(f.local)
 	if got := f.git(f.local, "show", ws.Git.Worktree+":edited.txt"); got != "v2" || ws.Changed != 1 {
@@ -255,21 +241,15 @@ func TestHandoffCreatesACloneForAProjectTheHostDoesNotHave(t *testing.T) {
 	r := f.remoteHost()
 	ws := f.workspace(f.local)
 	clones, err := listClones(r, []string{"~/developer"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	ws.Git.Origin = "git@github.com:acme/brand-new.git"
 	ws.Git.OriginKey = originKey(ws.Git.Origin, nil)
 	if repo, err := matchClone(clones, ws, r.Name()); err != nil || repo != "" {
 		t.Fatalf("matchClone = %q, %v; want no clone", repo, err)
 	}
 	dir := filepath.Join(f.home, "developer", "acme", "brand-new")
-	if err := createClone(r, dir, ws.Git.Origin); err != nil {
-		t.Fatal(err)
-	}
-	if err := sendGit(f.machine(), r, ws, dir, "apply"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, createClone(r, dir, ws.Git.Origin))
+	must(t, sendGit(f.machine(), r, ws, dir, "apply"))
 	if got, want := f.git(dir, "status", "--porcelain"), f.git(f.local, "status", "--porcelain"); got != want {
 		t.Errorf("new clone status:\n%s\nwant:\n%s", got, want)
 	}
@@ -304,9 +284,7 @@ func TestARepositoryWithoutCommitsIsHandedOffTwiceAndComesBack(t *testing.T) {
 	if err != nil || where.NewFolder == "" {
 		t.Fatalf("first handoff: %+v, %v", where, err)
 	}
-	if err := f.push(r, ws, where); err != nil {
-		t.Fatal(err)
-	}
+	must(t, f.push(r, ws, where))
 	dir := where.Root
 	if got, want := f.git(dir, "status", "--porcelain"), f.git(empty, "status", "--porcelain"); got != want {
 		t.Errorf("status:\n%s\nwant:\n%s", got, want)
@@ -314,21 +292,15 @@ func TestARepositoryWithoutCommitsIsHandedOffTwiceAndComesBack(t *testing.T) {
 	if got := f.git(dir, "symbolic-ref", "--short", "HEAD"); got != "main" {
 		t.Errorf("branch = %q", got)
 	}
-	if err := park(f.machine(), ws.Root, ws); err != nil {
-		t.Fatal(err)
-	}
+	must(t, park(f.machine(), ws.Root, ws))
 
 	home := f.machine()
 	there, err := readWorkspace(r, dir, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if err := sendGit(r, home, there, empty, "apply"); err != nil {
 		t.Fatalf("coming back without commits: %v", err)
 	}
-	if err := park(r, dir, there); err != nil {
-		t.Fatal(err)
-	}
+	must(t, park(r, dir, there))
 	f.write(empty, "loose.txt", "edited on the laptop before handing off again")
 	again := f.workspace(empty)
 	if where, err = place(r, again, []string{"~/developer"}, "fresh", nil); err != nil || where.Root != dir || where.NewFolder != "" {
@@ -337,21 +309,15 @@ func TestARepositoryWithoutCommitsIsHandedOffTwiceAndComesBack(t *testing.T) {
 	if err := f.push(r, again, where); err != nil {
 		t.Fatalf("second handoff: %v", err)
 	}
-	if err := park(f.machine(), again.Root, again); err != nil {
-		t.Fatal(err)
-	}
+	must(t, park(f.machine(), again.Root, again))
 
 	f.git(dir, "commit", "-q", "-m", "first commit, made on the server")
 	back, err := readWorkspace(r, dir, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if where, err = place(home, back, []string{"~/laptop"}, "fresh", nil); err != nil || where.Root != empty {
 		t.Fatalf("pulling back placed at %+v, %v; want %s", where, err, empty)
 	}
-	if err := checkoutAccepts(home, where.Root, back); err != nil {
-		t.Fatal(err)
-	}
+	must(t, checkoutAccepts(home, where.Root, back))
 	if err := sendGit(r, home, back, empty, "apply"); err != nil {
 		t.Fatalf("pulling back: %v", err)
 	}
@@ -410,9 +376,7 @@ func TestUncommittedLFSFilesArriveWithTheirContent(t *testing.T) {
 	if strings.Join(ws.LFS, ",") != "model.bin" {
 		t.Fatalf("LFS = %v, want model.bin", ws.LFS)
 	}
-	if err := sendGit(f.machine(), f.remoteHost(), ws, f.remote, "apply"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, sendGit(f.machine(), f.remoteHost(), ws, f.remote, "apply"))
 	if blob := f.git(f.remote, "cat-file", "-p", ws.Git.Worktree+":model.bin"); !strings.HasPrefix(blob, "version https://git-lfs") {
 		t.Fatalf("the snapshot didn't go through the LFS filter: %q", blob)
 	}
@@ -445,9 +409,7 @@ func TestChangesInsideASubmoduleMove(t *testing.T) {
 		t.Errorf("a session started inside the submodule reads as root %s, name %s, subdir %s", inside.Root, inside.Name, inside.Subdir)
 	}
 	r := f.remoteHost()
-	if err := f.push(r, ws, Placement{Root: f.remote}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, f.push(r, ws, Placement{Root: f.remote}))
 	sub := filepath.Join(f.remote, "vendor/my lib")
 	if got := f.read(sub, "lib.txt") + "|" + f.read(sub, "new.txt"); got != "edited inside the submodule|new inside the submodule" {
 		t.Errorf("submodule on the server = %q", got)
@@ -459,15 +421,11 @@ func TestChangesInsideASubmoduleMove(t *testing.T) {
 		t.Errorf("the submodule wasn't initialized on the server: url %q", got)
 	}
 	back, err := readWorkspace(r, f.remote, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if len(back.Submodules) != 1 {
 		t.Fatalf("the server doesn't see the submodule it was given: %+v", back.Submodules)
 	}
-	if err := park(r, f.remote, back); err != nil {
-		t.Fatal(err)
-	}
+	must(t, park(r, f.remote, back))
 
 	f.write(sub, "lib.txt", "edited by hand on the server")
 	f.write(f.local, "kept.txt", "a later laptop edit")
@@ -498,17 +456,11 @@ func TestNormalizeRemoteMatchesSshAndHttpsForms(t *testing.T) {
 func TestSecretsAreFoundPastUnreadableFoldersAndSymlinkedOnesArriveAsFiles(t *testing.T) {
 	f := newFixture(t)
 	f.write(f.home, "shared/.env", "SHARED=1")
-	if err := os.Chmod(filepath.Join(f.home, "shared/.env"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(f.home, "shared/.env"), filepath.Join(f.local, ".env")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(filepath.Join(f.home, "shared/.env"), 0o600))
+	must(t, os.Symlink(filepath.Join(f.home, "shared/.env"), filepath.Join(f.local, ".env")))
 	if os.Geteuid() != 0 {
 		locked := filepath.Join(f.local, "pgdata")
-		if err := os.Mkdir(locked, 0o000); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.Mkdir(locked, 0o000))
 		t.Cleanup(func() { os.Chmod(locked, 0o755) })
 	}
 	f.write(f.local, ".gitignore", ".env*\nnode_modules/\npgdata/\n")
@@ -516,13 +468,9 @@ func TestSecretsAreFoundPastUnreadableFoldersAndSymlinkedOnesArriveAsFiles(t *te
 	if got := strings.Join(ws.Secrets, ","); got != ".env" {
 		t.Fatalf("secrets = %q", got)
 	}
-	if err := f.push(f.remoteHost(), ws, Placement{Root: f.remote}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, f.push(f.remoteHost(), ws, Placement{Root: f.remote}))
 	info, err := os.Lstat(filepath.Join(f.remote, ".env"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || f.read(f.remote, ".env") != "SHARED=1" {
 		t.Errorf(".env on the server is %s with %q, want a regular -rw------- file with SHARED=1", info.Mode(), f.read(f.remote, ".env"))
 	}
@@ -548,15 +496,11 @@ func TestTheExistingCloneIsFoundAndCountedOnce(t *testing.T) {
 		setup func(t *testing.T, f *fixture) (roots []string, want string)
 	}{
 		{"reached directly and through a symlinked folder", func(t *testing.T, f *fixture) ([]string, string) {
-			if err := os.Symlink(f.home, filepath.Join(f.home, "via")); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(f.home, filepath.Join(f.home, "via")))
 			return []string{"~/developer", "~/via/developer"}, f.remote
 		}},
 		{"under a root that is itself a symlink", func(t *testing.T, f *fixture) ([]string, string) {
-			if err := os.Symlink(filepath.Join(f.home, "developer"), filepath.Join(f.home, "code")); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(filepath.Join(f.home, "developer"), filepath.Join(f.home, "code")))
 			return []string{"~/code"}, f.remote
 		}},
 		{"at the same absolute path as the checkout here", func(t *testing.T, f *fixture) ([]string, string) {
@@ -578,9 +522,7 @@ func TestTheExistingCloneIsFoundAndCountedOnce(t *testing.T) {
 			roots, want := c.setup(t, f)
 			r := f.remoteHost()
 			clones, err := listClones(r, roots)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if got, err := matchClone(clones, f.workspace(f.local), r.Name()); err != nil || got != want {
 				t.Errorf("matchClone = %q, %v; want %s", got, err, want)
 			}
@@ -629,13 +571,9 @@ func TestACopyIntoAnExistingTreeWithAReadOnlyFolderLeavesNothingBehind(t *testin
 	f.write(src, "ro/g", "new")
 	f.write(dst, "ro/g", "old")
 	f.write(dst, "other", "kept")
-	if err := os.Chmod(filepath.Join(src, "ro"), 0o555); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(filepath.Join(src, "ro"), 0o555))
 	t.Cleanup(func() { os.Chmod(filepath.Join(src, "ro"), 0o755); os.Chmod(filepath.Join(dst, "ro"), 0o755) })
-	if err := sh.Transfer(f.remoteHost(), src, sh.Archive{Paths: []string{"ro"}}, f.machine(), dst); err != nil {
-		t.Fatal(err)
-	}
+	must(t, sh.Transfer(f.remoteHost(), src, sh.Archive{Paths: []string{"ro"}}, f.machine(), dst))
 	if got := f.read(dst, "ro/g") + f.read(dst, "other"); got != "newkept" {
 		t.Errorf("destination holds %q, want the new ro/g and the untouched other", got)
 	}
@@ -650,9 +588,7 @@ func TestHandoffRefusesEditsHiddenByAssumeUnchangedOrSkipWorktree(t *testing.T) 
 	f.git(f.local, "update-index", "--skip-worktree", "edited.txt", "gone.txt")
 	f.write(f.local, "kept.txt", "edited under assume-unchanged")
 	f.write(f.local, "edited.txt", "edited under skip-worktree")
-	if err := os.Remove(filepath.Join(f.local, "gone.txt")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(f.local, "gone.txt")))
 	_, err := readWorkspace(f.machine(), f.local, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "edited.txt\nkept.txt") || strings.Contains(err.Error(), "gone.txt") {
 		t.Fatalf("err = %v, want a refusal naming kept.txt and edited.txt only", err)
@@ -743,9 +679,7 @@ func TestAShallowCloneGetsOnlyTheCommitsItLacks(t *testing.T) {
 	f.git(f.home, "clone", "-q", "--depth", "1", "file://"+f.local, there)
 	older := f.git(f.local, "rev-parse", "main~1")
 	f.commits("fourth")
-	if err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), there, "apply"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), there, "apply"))
 	if exec.Command("git", "-C", there, "cat-file", "-e", older).Run() == nil {
 		t.Error("history below the shallow clone's boundary was sent too")
 	}
@@ -812,9 +746,7 @@ func TestACheckoutThatFailsLeavesTheBranchWhereItWas(t *testing.T) {
 	f.git(f.local, "commit", "-q", "-am", "work")
 	f.write(f.local, "locked/new.txt", "new")
 	locked := filepath.Join(f.remote, "locked")
-	if err := os.Chmod(locked, 0o555); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(locked, 0o555))
 	t.Cleanup(func() { os.Chmod(locked, 0o755) })
 	if err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply"); err == nil {
 		t.Fatal("the handoff succeeded into a read-only folder")
@@ -831,17 +763,13 @@ func TestACorruptLFSObjectIsCaughtAndRemoved(t *testing.T) {
 	f.git(f.local, "add", ".")
 	f.git(f.local, "commit", "-q", "-m", "weights")
 	hourAgo := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(filepath.Join(f.local, "weights.bin"), hourAgo, hourAgo); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chtimes(filepath.Join(f.local, "weights.bin"), hourAgo, hourAgo))
 	f.git(f.local, "update-index", "--refresh")
 	objects := lfsObjects(t, f.local)
 	if len(objects) != 1 {
 		t.Fatalf("laptop LFS objects = %v", objects)
 	}
-	if err := os.WriteFile(objects[0], []byte("bit rot"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(objects[0], []byte("bit rot"), 0o644))
 	err := sendGit(f.machine(), f.remoteHost(), f.workspace(f.local), f.remote, "apply")
 	if err == nil || !strings.Contains(err.Error(), "corrupted") {
 		t.Fatalf("err = %v, want the corrupt object reported", err)

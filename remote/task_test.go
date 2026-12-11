@@ -39,9 +39,7 @@ func (f *fixture) task(spec TaskSpec) *started {
 		spec.From = claude.H
 	}
 	s, err := startTask(context.Background(), spec)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	return s
 }
 
@@ -65,9 +63,7 @@ func (f *fixture) finishedTask(spec TaskSpec) (*started, *taskReport) {
 	s := f.task(spec)
 	f.waitForTask(s.Task.ID)
 	r, err := collectTask(s.Task.ID, false)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	return s, r
 }
 
@@ -106,9 +102,7 @@ func TestARunElsewhereTaskRunsOnACopyOfTheWorkingTreeAndReturnsItsOutput(t *test
 	f.rexStart("acme", "shell", "sleep", "60")
 
 	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	task := f.task(TaskSpec{Kind: kindRun, Command: `cat edited.txt; echo; cat .env; echo; ` + sh.Quote(git) + ` status --porcelain; ls node_modules 2>&1; exit 3`}).Task
 	if !strings.HasPrefix(task.Checkout, f.home+"/.magi/tasks/"+task.ID+"/") {
 		t.Errorf("checkout at %s", task.Checkout)
@@ -121,9 +115,7 @@ func TestARunElsewhereTaskRunsOnACopyOfTheWorkingTreeAndReturnsItsOutput(t *test
 		t.Fatalf("status = %+v", r.State)
 	}
 	r, err := collectTask(task.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	o := r.Task.Outcome
 	if o == nil || o.Exit != "exit 3" {
 		t.Fatalf("outcome = %+v", o)
@@ -168,9 +160,7 @@ func TestADelegatedTaskAppliesItsChangesHereAndKeepsThemOnABranch(t *testing.T) 
 	f.messUp(f.local)
 	staged := f.git(f.local, "diff", "--cached", "--name-status")
 	args, err := delegateArgs(claude.H, delegateInput{AllowedTools: []string{"Bash(go test:*)"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	s, r := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "tidy up", Args: args})
 	id := s.Task.ID
 	o := r.Task.Outcome
@@ -246,9 +236,7 @@ func TestChangesThatClashWithEditsMadeHereSinceAreLeftOnTheBranch(t *testing.T) 
 	f.write(f.local, "kept.txt", "mine\n")
 	f.waitForTask(s.Task.ID)
 	r, err := collectTask(s.Task.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	o := r.Task.Outcome
 	if o.Applied || !strings.Contains(o.Unapplied, "kept.txt") || o.Branch == "" {
 		t.Fatalf("outcome = %+v", o)
@@ -287,9 +275,7 @@ func TestCancellingATaskStopsItAndRemovesItsCopy(t *testing.T) {
 		t.Fatalf("collecting a running task = %+v, %v", r, err)
 	}
 	r, err = collectTask(s.Task.ID, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if r.Task.Outcome == nil || r.Task.Outcome.State != "cancelled" {
 		t.Fatalf("outcome = %+v", r.Task.Outcome)
 	}
@@ -363,9 +349,7 @@ func TestTheFirstMachineInConfigOrderWithRoomIsChosen(t *testing.T) {
 	f.threeHosts()
 	f.probesEach(map[string]string{"homelab": strings.Replace(quietLinux, "\n0\n", "\n1\n", 1)}, quietLinux)
 	picks, skipped, err := chooseHosts(context.Background(), "", claude.H)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if len(picks) != 3 || picks[0].Host != "homelab" || picks[1].Host != "small" || picks[2].Host != "gpu" || len(skipped) != 0 {
 		t.Fatalf("picks = %+v, skipped %v", picks, skipped)
 	}
@@ -418,9 +402,7 @@ func TestMachinesWhoseLoadIsUnknownAreTriedInConfigOrder(t *testing.T) {
 	f.threeHosts()
 	f.probesEach(nil, "Ubuntu 24.04\nx86_64\n\n")
 	picks, _, err := chooseHosts(context.Background(), "", claude.H)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if picks[0].Host != "homelab" || !strings.Contains(picks[0].Why, "its load is unknown") {
 		t.Errorf("picks = %+v", picks)
 	}
@@ -436,9 +418,7 @@ func TestBudgetsParseMemoryAndQuietHours(t *testing.T) {
 		t.Error("parseMemory accepted lots")
 	}
 	b, err := Host{MaxAgents: 2, MinFreeMemory: "4G", QuietHours: "22:00-07:00"}.budget()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	at := func(clock string) time.Time {
 		c, _ := time.Parse("15:04", clock)
 		return time.Date(2026, 11, 15, c.Hour(), c.Minute(), 0, 0, time.Local)
@@ -488,9 +468,7 @@ func TestTheTargetRechecksItsBudgetWhenATaskStarts(t *testing.T) {
 
 func TestADelegatedClaudeNeverBypassesPermissions(t *testing.T) {
 	args, err := delegateArgs(claude.H, delegateInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got := strings.Join(args[:8], " "); got != "-p --output-format stream-json --verbose --permission-mode acceptEdits --permission-prompts none" {
 		t.Errorf("args = %s", got)
 	}
@@ -503,9 +481,7 @@ func TestADelegatedClaudeNeverBypassesPermissions(t *testing.T) {
 		t.Error("a flag was accepted as an allowed tool")
 	}
 	allowed, err := delegateArgs(claude.H, delegateInput{AllowedTools: []string{"Bash(docker build:*)", "Bash(curl:*)"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	prompt := allowed[slices.Index(allowed, "--append-system-prompt")+1]
 	if !strings.Contains(prompt, "You may run these without approval: Bash(docker build:*), Bash(curl:*).") || !strings.Contains(prompt, "A denied command doesn't block these") {
 		t.Errorf("the delegate isn't told what it may run:\n%s", prompt)
@@ -543,17 +519,13 @@ func TestTheToolServerOffersItsTools(t *testing.T) {
 			t.Fatal(err)
 		}
 		session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(context.Background(), clientSide, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		t.Cleanup(func() { session.Close() })
 		return session
 	}
 	names := func(session *mcp.ClientSession) string {
 		tools, err := session.ListTools(context.Background(), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		var names []string
 		for _, tool := range tools.Tools {
 			names = append(names, tool.Name)
@@ -576,9 +548,7 @@ func TestTheToolServerOffersItsTools(t *testing.T) {
 		t.Errorf("tools for Codex = %s", got)
 	}
 	tools, err := underCodex.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, tool := range tools.Tools {
 		if strings.Contains(tool.Description, "magi wait") || strings.Contains(tool.Description, "magi tasks wait") || strings.Contains(tool.Description, "Remote Control so") {
 			t.Errorf("%s tells Codex what it can't do: %s", tool.Name, tool.Description)
@@ -635,9 +605,7 @@ func TestASessionTaskBringsItsChangesBackOnceTheUserQuits(t *testing.T) {
 			f.write(f.home, "quit", "")
 			f.waitForTask(s.Task.ID)
 			r, err := collectTask(s.Task.ID, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if got := f.git(f.local, "diff", "--name-only", s.Task.Base, r.Task.Outcome.Branch); got != "session.txt" {
 				t.Errorf("the branch changes %q; report:\n%s", got, describeReport(r))
 			}
@@ -661,9 +629,7 @@ func TestASecretIgnoredOnlyHereNeverReachesTheResultBranch(t *testing.T) {
 	}
 	f.waitForTask(s.Task.ID)
 	r, err := collectTask(s.Task.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got := f.git(f.local, "diff", "--name-status", s.Task.Base, r.Task.Outcome.Branch); got != "M\tkept.txt" {
 		t.Errorf("the branch changes:\n%s", got)
 	}
@@ -679,22 +645,16 @@ func TestACollectThatCannotFetchKeepsTheCopyAndACancellingRetryStillBringsTheCha
 	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "x"})
 	f.waitForTask(s.Task.ID)
 	moved := f.local + "-moved"
-	if err := os.Rename(f.local, moved); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Rename(f.local, moved))
 	if _, err := collectTask(s.Task.ID, false); err == nil || !strings.Contains(err.Error(), "was kept") {
 		t.Fatalf("collect = %v", err)
 	}
 	if _, err := os.Stat(s.Task.Checkout); err != nil {
 		t.Fatalf("the copy is gone: %v", err)
 	}
-	if err := os.Rename(moved, f.local); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Rename(moved, f.local))
 	r, err := collectTask(s.Task.ID, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if o := r.Task.Outcome; o.Branch == "" || o.State == "cancelled" {
 		t.Errorf("retry = %+v", o)
 	}
@@ -741,9 +701,7 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 	}
 	f.waitForTask(id)
 	second, err := collectTask(id, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	o := second.Task.Outcome
 	if !strings.HasPrefix(o.Message, "did: second") || second.Task.Turn != 2 {
 		t.Errorf("second turn = %+v (turn %d)", o, second.Task.Turn)
@@ -771,9 +729,7 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 	transcript := f.transcript(f.home, s.Task.RunDir, second.Task.Session)
 	f.write(filepath.Dir(transcript), filepath.Base(transcript), "{}\n")
 	closed, err := collectTask(id, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := os.Stat(filepath.Dir(transcript)); !os.IsNotExist(err) {
 		t.Errorf("closing kept the task's transcripts: %v", err)
 	}
@@ -815,9 +771,7 @@ func TestADelegatedCodexRunsAndContinuesItsThread(t *testing.T) {
 	f.taskHost()
 	f.tool("codex", fakeDelegateCodex)
 	args, err := delegateArgs(codex.H, delegateInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	s, first := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "first", Harness: "codex", Args: args})
 	id, thread := s.Task.ID, codexThread
 	if o := first.Task.Outcome; o.Message != "did: first" || first.Task.Session != thread || !o.Applied || f.read(f.local, "one.txt") != "one" {
@@ -836,9 +790,7 @@ func TestADelegatedCodexRunsAndContinuesItsThread(t *testing.T) {
 	}
 	f.waitForTask(id)
 	second, err := collectTask(id, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if o := second.Task.Outcome; o.Message != "did: second" || f.read(f.local, "two.txt") != "two" {
 		t.Errorf("second turn: %+v", o)
 	}
@@ -879,14 +831,10 @@ func TestClosingIdleCopiesReportsWhatFailedAndSkipsOneAnotherMagiHolds(t *testin
 	unreachable := &Task{ID: "0000000a", Kind: kindDelegate, Host: "gone", Outcome: &idle}
 	held := &Task{ID: "0000000b", Kind: kindDelegate, Host: "server", Outcome: &idle}
 	for _, task := range []*Task{unreachable, held} {
-		if err := task.save(); err != nil {
-			t.Fatal(err)
-		}
+		must(t, task.save())
 	}
 	unlock, err := lockTask(held.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer unlock()
 	note := sweepTasks()
 	if !strings.Contains(note, "task 0000000a") || strings.Contains(note, "0000000b") {
@@ -906,9 +854,7 @@ func TestAFollowUpLeavesATaskBranchCheckedOutHereAlone(t *testing.T) {
 	id := s.Task.ID
 	f.waitForTask(id)
 	first, err := collectTask(id, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	branch := first.Task.Outcome.Branch
 	f.git(f.local, "worktree", "add", "-q", f.local+"-review", branch)
 	before := f.git(f.local, "rev-parse", branch)
@@ -932,9 +878,7 @@ func TestADelegatedTaskKeepsItsSendersTabNameAcrossFollowUps(t *testing.T) {
 	f.register(f.home, sender, `"sessionId":"9fb6fe92","name":"fix login"`)
 	args, _ := delegateArgs(claude.H, delegateInput{})
 	from, err := caller{claude.H, harness.Call{Parent: sender}}.session(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "first", Args: args, Sender: from})
 	id := s.Task.ID
 	label := f.machine().Name() + " ← fix login"
@@ -969,9 +913,7 @@ func TestWaitingOnATaskReturnsOnceItFinishes(t *testing.T) {
 	f.taskHost()
 	s := f.task(TaskSpec{Kind: kindRun, Command: "sleep 1; echo finished"})
 	r, err := waitTask(s.Task.ID, 100*time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if r.State.State != "done" || r.State.Exit != "exit 0" || !strings.Contains(r.State.Tail, "finished") {
 		t.Fatalf("waited until %+v", r.State)
 	}
@@ -991,9 +933,7 @@ func TestRemovingACopyThatCantBeFullyDeletedSaysSo(t *testing.T) {
 	dir := filepath.Join(f.home, ".magi", "tasks", "abcdef12")
 	locked := filepath.Join(dir, "checkout", "__pycache__")
 	f.write(locked, "x.pyc", "written by root in a container")
-	if err := os.Chmod(locked, 0o500); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(locked, 0o500))
 	t.Cleanup(func() { os.Chmod(locked, 0o700) })
 	_, err := sh.Run(f.remoteHost(), taskScript, "remove", dir)
 	if err == nil || !strings.Contains(err.Error(), "couldn't be removed") {
@@ -1011,21 +951,13 @@ func TestRemovingACopyThatCantBeFullyDeletedSaysSo(t *testing.T) {
 func TestForgettingATaskRemovesEveryTurnsLog(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	dir, err := store.Dir("tasks")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, os.MkdirAll(dir, 0o700))
 	names := []string{"1a2b3c4d.json", "1a2b3c4d.log", "1a2b3c4d-2.log", "1a2b3c4d-3.log", "9f9f9f9f-2.log"}
 	for _, name := range names {
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(dir, name), nil, 0o600))
 	}
-	if err := (&Task{ID: "1a2b3c4d"}).forget(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, (&Task{ID: "1a2b3c4d"}).forget())
 	left, _ := filepath.Glob(filepath.Join(dir, "*"))
 	if len(left) != 1 || filepath.Base(left[0]) != "9f9f9f9f-2.log" {
 		t.Errorf("left %v", left)
@@ -1040,13 +972,9 @@ func TestAMachineWithOnlyCodexIsListedAndItsBudgetCountsItsBusyThreads(t *testin
 		t.Errorf("sessions with a Codex-only host:\n%s", text)
 	}
 	host, err := loadHost("server")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	remote, err := newRemote(context.Background(), host)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	next := &Task{Host: "server", Kind: kindDelegate, Dir: filepath.Join(server, ".magi", "tasks", "0e0f0a0b")}
 	f.codexThread(server, newSessionID(), filepath.Join(server, ".magi", "tasks", "0a0b0c0d", "checkout"), true)
 	if err := checkRoom(remote, host, next, "room"); err != nil {

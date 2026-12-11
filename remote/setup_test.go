@@ -45,12 +45,8 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	f := newFixture(t)
 	server := f.serverHome()
 	f.tool("claude", fakeClaudeToSetUp)
-	if err := os.MkdirAll(filepath.Join(server, "code"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(f.rexState("hosts", "server")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Join(server, "code"), 0o755))
+	must(t, os.Remove(f.rexState("hosts", "server")))
 	setup := map[string]any{"host": "server", "ssh": "fakehost", "local_roots": []string{"~/laptop"}}
 
 	for down, want := range map[string]string{"": "Network is unreachable", "Host key verification failed.\n": "doesn't know fakehost's host key"} {
@@ -59,9 +55,7 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 			t.Fatalf("with ssh failing with %q:\n%s", down, text)
 		}
 	}
-	if err := os.Remove(filepath.Join(f.home, "ssh-down")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(f.home, "ssh-down")))
 	text, failed := f.call("setup_machine", setup)
 	tested := os.Getenv("MAGI_FAKE_CODEX_VERSION")
 	for _, want := range []string{
@@ -123,34 +117,22 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "checking or opening the Rex tab for it on server failed") || slices.ContainsFunc(f.rexFake().Sessions, func(s *fakeSession) bool { return s.Label == "magi" }) {
 		t.Errorf("a login tab that couldn't be recorded was left open:\n%s\n%s", f.rexWindows(), text)
 	}
-	if err := os.Remove(filepath.Join(server, "rex-status-fails")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(server, "rex-status-fails")))
 	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "finish the Claude login in the Rex tab that just opened") || strings.Count(f.rexWindows(), "claude login") != 1 {
 		t.Errorf("asking again after the login tab ended didn't open one new tab:\n%s\n%s", f.rexWindows(), text)
 	}
-	if err := os.Rename(filepath.Join(server, "logged-out"), filepath.Join(server, "bedrock")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Rename(filepath.Join(server, "logged-out"), filepath.Join(server, "bedrock")))
 	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✗ Claude Code on server uses bedrock\n      Remote Control needs") || slices.ContainsFunc(f.rexFake().Sessions, func(s *fakeSession) bool { return s.Label == "magi" }) || f.read(filepath.Join(f.home, ".magi", "logins"), "server.json") != "<missing>" {
 		t.Errorf("with Bedrock on the server, the text is wrong, or the magi session or record setup made for the login is still there:\n%s\n%s", f.rexWindows(), text)
 	}
-	if err := os.Rename(filepath.Join(server, "bedrock"), filepath.Join(server, "api-key")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Rename(filepath.Join(server, "bedrock"), filepath.Join(server, "api-key")))
 	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✗ Claude Code on server uses api_key authentication instead of its claude.ai login\n      Remote Control needs that login") {
 		t.Errorf("with an API key on the server:\n%s", text)
 	}
-	if err := os.Remove(filepath.Join(server, "api-key")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(server, "api-key")))
 	service, err := watchServicePath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(service); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, os.Remove(service))
 	f.tool("launchctl", "#!/bin/sh\necho no >&2\nexit 1\n")
 	f.tool("systemctl", "#!/bin/sh\necho no >&2\nexit 1\n")
 	if text, failed := f.call("setup_machine", setup); failed || !strings.Contains(text, "✗ magi watch couldn't start here") || !strings.Contains(text, "✓ Rex 0.1.0-preview.25 on server answers, with API revision 31\n  ✓ Rex's resume rule for Claude Code is in force on server\n  ✓ Rex's resume rule for Codex is in force on server") || !strings.Contains(text, "✓ Rex's resume rule for Claude Code is in force on this machine") || strings.Contains(text, "No check failed") || !strings.Contains(text, "Fix what failed above, then call setup_machine again.") {
@@ -162,9 +144,7 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 		if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "! Rex on server has no resume rule for "+product+" in force\n") {
 			t.Errorf("with Rex on the server not resuming %s, setup didn't warn about it:\n%s", product, text)
 		}
-		if err := os.Remove(filepath.Join(server, off)); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.Remove(filepath.Join(server, off)))
 	}
 	if saved := f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"); strings.Contains(saved, "secrets") || strings.Contains(saved, "exclude") {
 		t.Errorf("setup froze the default secrets and exclude into the config:\n%s", saved)
@@ -186,9 +166,7 @@ func TestReinstallingTheWatcherWaitsForTheOldOneToExit(t *testing.T) {
 		t.Skip("launchd only")
 	}
 	newFixture(t)
-	if err := installWatch(io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installWatch(io.Discard))
 	t.Setenv("PATH", os.Getenv("PATH")+":/elsewhere")
 	if err := installWatch(io.Discard); err != nil {
 		t.Fatalf("reinstalling the watcher while the old one was still exiting: %v", err)
@@ -198,9 +176,7 @@ func TestReinstallingTheWatcherWaitsForTheOldOneToExit(t *testing.T) {
 func TestUninstallStopsTheWatcherAndRemovesTheBinariesOnly(t *testing.T) {
 	f := newFixture(t)
 	f.config("local_roots = [\"~/laptop\"]\n")
-	if err := installWatch(io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installWatch(io.Discard))
 	f.write(f.home, "service-calls", "")
 	f.write(filepath.Join(f.home, ".magi", "bin"), "magi-1.0.0", "binary")
 	f.write(filepath.Join(f.home, ".magi"), "handoffs.jsonl", "{}\n")
@@ -209,9 +185,7 @@ func TestUninstallStopsTheWatcherAndRemovesTheBinariesOnly(t *testing.T) {
 		t.Fatalf("uninstall, where Codex can't read its config:\n%s", text)
 	}
 	service, err := watchServicePath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, gone := range []string{service, filepath.Join(f.home, ".magi", "bin")} {
 		if _, err := os.Stat(gone); !os.IsNotExist(err) {
 			t.Errorf("%s is still there", gone)
@@ -234,12 +208,8 @@ func TestSetupMachineWithoutAHostSetsUpOnlyThisMachine(t *testing.T) {
 		t.Errorf("setup_machine without a host:\n%s", text)
 	}
 	service, err := watchServicePath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(service); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, os.Remove(service))
 	f.tool("launchctl", "#!/bin/sh\necho no >&2\nexit 1\n")
 	f.tool("systemctl", "#!/bin/sh\necho no >&2\nexit 1\n")
 	if text, _ := f.call("setup_machine", map[string]any{}); !strings.Contains(text, "✗ magi watch couldn't start here") || !strings.Contains(text, "Fix what failed above, then call setup_machine again.") {
@@ -338,12 +308,8 @@ func endLogin(t *testing.T, f *fixture, server string) {
 func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 	f := newFixture(t)
 	server := f.serverHome()
-	if err := os.Remove(filepath.Join(f.home, "bin", "claude")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(server, "code"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(f.home, "bin", "claude")))
+	must(t, os.MkdirAll(filepath.Join(server, "code"), 0o755))
 	if text, failed := f.call("setup_machine", nil); failed || !strings.Contains(text, "Set up Rex's skill and hook for Codex on this machine") || strings.Contains(text, "Claude Code") {
 		t.Errorf("setting up only this machine, with only Codex:\n%s", text)
 	}
@@ -412,9 +378,7 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 		}
 	}
 
-	if err := os.Remove(filepath.Join(f.home, "bin", "codex")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(f.home, "bin", "codex")))
 	if text, _ := f.call("setup_machine", map[string]any{"host": "server"}); !strings.Contains(text, "None of the agents magi works with (Claude Code or Codex) is installed on server.") {
 		t.Errorf("setting up a machine whose agent was uninstalled:\n%s", text)
 	}

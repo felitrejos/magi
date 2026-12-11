@@ -106,9 +106,7 @@ func TestASessionBeingMovedIsntMovedAgain(t *testing.T) {
 	f.moveHost(fakeClaudeThatStarts)
 	id := "0f0f0f0f-1111-2222-3333-cccccccccccc"
 	unlock, err := lockMove(id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer unlock()
 	if _, err := pushHere(Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), "already being moved") {
 		t.Errorf("err = %v, want the move refused while the session is being moved", err)
@@ -138,32 +136,22 @@ func TestAReusedPidIsNotStoppedOrTakenForTheSession(t *testing.T) {
 func TestASessionLeftUnreapedCountsAsStopped(t *testing.T) {
 	f := newFixture(t)
 	program := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(program, []byte("#!/bin/sh\nwhile :; do sleep 1; done\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(program, []byte("#!/bin/sh\nwhile :; do sleep 1; done\n"), 0o755))
 	parent := exec.Command("sh", "-c", `"$1" & echo $!; exec sleep 60`, "sh", program)
 	parent.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	out, err := parent.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := parent.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, parent.Start())
 	t.Cleanup(func() { syscall.Kill(-parent.Process.Pid, syscall.SIGKILL); parent.Wait() })
 	pid, err := bufio.NewReader(out).ReadString('\n')
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	pid = strings.TrimSpace(pid)
 	n, err := strconv.Atoi(pid)
 	if err != nil || !alive(n) {
 		t.Fatalf("claude %q isn't running before the stop: %v", pid, err)
 	}
 	t.Cleanup(func() { syscall.Kill(n, syscall.SIGKILL) })
-	if err := claude.H.Stop(f.machine(), []harness.Session{{PID: n}}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, claude.H.Stop(f.machine(), []harness.Session{{PID: n}}))
 	if alive(n) {
 		t.Errorf("claude %s is still running", pid)
 	}
@@ -455,9 +443,7 @@ func processArgs(t *testing.T) map[int][]string {
 		return procs
 	}
 	out, err := exec.Command("ps", "-axo", "pid=,args=").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for line := range strings.Lines(string(out)) {
 		fields := strings.Fields(line)
 		if pid, err := strconv.Atoi(fields[0]); err == nil && pid > 0 {
@@ -936,13 +922,9 @@ func TestACodexNoDaemonIsQuitWithARexThatIsOnlyInLocalBin(t *testing.T) {
 	f.codexTurnEnded(f.codexThread(f.home, id, f.local, false))
 	tui := f.codexInItsOwnProcess(f.home, id, "block:01e2", false)
 	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	f.write(filepath.Join(f.home, ".local", "bin"), ".keep", "")
-	if err := os.Symlink(self, filepath.Join(f.home, ".local", "bin", "rex")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(self, filepath.Join(f.home, ".local", "bin", "rex")))
 	t.Setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
 	if stopped, err := codex.H.StopIfIdle(f.machine(), harness.Session{ID: id, PID: tui.pid}); !stopped || err != nil {
 		t.Fatalf("stopping the thread with rex only in ~/.local/bin gave %v, %v", stopped, err)
@@ -974,9 +956,7 @@ func TestEndingTheCodexResumesOfAThreadLeavesACodexThatNowRunsAnother(t *testing
 	f.codexThread(f.home, shown, f.local, false)
 	f.codexThread(f.home, running, f.local, false)
 	proc := f.codexInItsOwnProcess(f.home, running, "", false, "resume", shown)
-	if err := codex.H.StopAll(f.machine(), shown); err != nil {
-		t.Fatal(err)
-	}
+	must(t, codex.H.StopAll(f.machine(), shown))
 	select {
 	case <-proc.exited:
 		t.Error("ending the Codex windows that resumed a thread ended one that runs another thread now")
@@ -1058,16 +1038,12 @@ func (f *fixture) codexHandsOffToServer(id, note string) {
 func (f *fixture) handoffSettled(id string) []logEntry {
 	f.t.Helper()
 	armed, err := store.SessionPath("armed", id, ".json")
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	if !eventually(20*time.Second, func() bool { _, err := os.Stat(armed); return os.IsNotExist(err) }) {
 		f.t.Fatal("the armed handoff was never settled")
 	}
 	entries, err := readLog()
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	var mine []logEntry
 	for _, e := range entries {
 		if e.Session == id {
@@ -1173,12 +1149,8 @@ func TestACodexHandoffEndsQuietlyWhenTheThreadLeftThisMachineMeanwhile(t *testin
 	rollout := f.codexThread(f.home, id, f.local, true)
 	f.codexHandsOffToServer(id, "")
 	archived := archivedRollout(rollout)
-	if err := os.MkdirAll(filepath.Dir(archived), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(rollout, archived); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(archived), 0o700))
+	must(t, os.Rename(rollout, archived))
 	if entries := f.handoffSettled(id); len(entries) > 0 {
 		t.Errorf("a thread that left on its own was logged as %+v", entries)
 	}
@@ -1239,9 +1211,7 @@ func TestACodexHandoffMovesAThreadQuitAfterTheTurnThatArmedIt(t *testing.T) {
 	rollout := f.codexThread(f.home, id, f.local, true)
 	f.codexHandsOffToServer(id, "")
 	unlock, err := lockMove(id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	f.codexTurnEnded(rollout)
 	f.codexQuits(f.home, id)
 	if !eventually(5*time.Second, func() bool { return len(handoffWaiters(id)) == 1 }) || f.read(filepath.Join(f.home, ".magi", "armed"), id+".json") == "<missing>" {
@@ -1265,15 +1235,9 @@ func TestSettlingAReplacedHandoffLeavesTheNewerOneArmed(t *testing.T) {
 	newFixture(t)
 	id := "01a24d85-2721-7c92-886e-359cffbaaa56"
 	newer, err := newArmedHandoff(id, "B")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.WriteJSON(newer.path, armed{Host: "server", Nonce: "B"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := (armedHandoff{path: newer.path, id: id, nonce: "A"}).settle(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, store.WriteJSON(newer.path, armed{Host: "server", Nonce: "B"}))
+	must(t, (armedHandoff{path: newer.path, id: id, nonce: "A"}).settle())
 	if err := newer.ours(); err != nil {
 		t.Fatalf("settling an earlier handoff touched the newer one: %v", err)
 	}
@@ -1304,12 +1268,8 @@ func TestACodexHandoffThatLosesTheRaceToANewTurnSaysSo(t *testing.T) {
 	newFixture(t)
 	id := "01a24d85-2721-7c92-886e-359cffbaaa59"
 	h, err := newArmedHandoff(id, "A")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.finish(armed{Host: "server"}, busySession(id)); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, h.finish(armed{Host: "server"}, busySession(id)))
 	entries, err := readLog()
 	if err != nil || len(entries) != 1 || entries[0].Kind != "failed" || !strings.Contains(entries[0].Note, startedTurnInGap) {
 		t.Errorf("logged %+v (%v), want why the session stayed", entries, err)

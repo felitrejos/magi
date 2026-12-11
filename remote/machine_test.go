@@ -33,9 +33,7 @@ func TestRemoteScriptsReceiveEveryByteWhateverTheLoginShell(t *testing.T) {
 			f := newFixture(t)
 			t.Setenv("MAGI_TEST_LOGIN_SHELL", path)
 			out, err := sh.Run(f.remoteHost(), `for a; do printf '%s\0' "$a"; done`, args...)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			got := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
 			if len(got) != len(args) {
 				t.Fatalf("got %d arguments, want %d", len(got), len(args))
@@ -54,9 +52,7 @@ func TestAMachineThatStopsAnsweringSaysSo(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	hung, err := newRemote(ctx, Host{SSH: "fakehost"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := sh.Run(hung, "sleep 5"); err == nil || err.Error() != "fakehost stopped answering" {
 		t.Errorf("past the deadline err = %v", err)
 	}

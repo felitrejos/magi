@@ -11,24 +11,14 @@ import (
 func readsAsWritten[T any](t *testing.T, path string) {
 	t.Helper()
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var v T
-	if err := json.Unmarshal(data, &v); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(data, &v))
 	written, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var read, wrote map[string]any
-	if err := json.Unmarshal(data, &read); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(written, &wrote); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(data, &read))
+	must(t, json.Unmarshal(written, &wrote))
 	if !reflect.DeepEqual(read, wrote) {
 		t.Errorf("%s reads\n%s\nand the watcher writes\n%s", filepath.Base(path), data, written)
 	}

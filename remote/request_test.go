@@ -32,12 +32,8 @@ func (f *fixture) app() *appFixture {
 	here := f.machine().Name()
 	logged := &strings.Builder{}
 	dir, err := store.Dir("requests")
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
+	must(f.t, os.MkdirAll(dir, 0o700))
 	a := &appFixture{fixture: f, logged: logged, dir: dir, q: &requests{here: here, machines: []string{here, "server", "box"}, logger: log.New(logged, "", 0), claims: map[string]*claim{}}}
 	a.live(here)
 	return a
@@ -245,9 +241,7 @@ func TestTheAppsMoveQueuesBehindAnotherAndWaitsForABusyTurnToEnd(t *testing.T) {
 	a.q.poll()
 	a.until(req.ID, func(e moveEntry) bool { return e.State == "queued" })
 	a.until(cancelled.ID, func(e moveEntry) bool { return e.State == "queued" })
-	if err := os.Remove(filepath.Join(a.dir, "taken", cancelled.ID+".json")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(a.dir, "taken", cancelled.ID+".json")))
 	if e := a.until(cancelled.ID, finished); e.State != "cancelled" || !stillOpen(proc.exited) {
 		t.Errorf("a queued move the app cancelled: %+v", e)
 	}
@@ -333,9 +327,7 @@ func TestTheAppCantMoveSessionsItShouldNeverSend(t *testing.T) {
 		}
 	}
 	path, _ := livePath("server")
-	if err := store.WriteJSON(path, liveMachine{Sessions: []liveEntry{cli(gone, "idle")}}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, store.WriteJSON(path, liveMachine{Sessions: []liveEntry{cli(gone, "idle")}}))
 	if e := a.ask(appRequest("preview", gone, "server", a.q.here, "")); e.State != "failed" || !strings.Contains(e.Error, "server isn't answering") {
 		t.Errorf("a session on a machine that stopped answering: %+v", e)
 	}
@@ -345,12 +337,8 @@ func TestTheAppsRequestIsCheckedBeforeAnythingRuns(t *testing.T) {
 	f := newFixture(t)
 	a := f.app()
 	ended := exec.Command("true")
-	if err := ended.Run(); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(a.dir, "taken"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, ended.Run())
+	must(t, os.Mkdir(filepath.Join(a.dir, "taken"), 0o700))
 	id := "1a1a1a1a-1111-2222-3333-cccccccccccc"
 	for name, c := range map[string]struct {
 		change func(*request)
@@ -413,9 +401,7 @@ func TestTheAppsRequestIsCheckedBeforeAnythingRuns(t *testing.T) {
 
 func (f *fixture) rewrite(path string, change func(string) string) {
 	f.t.Helper()
-	if err := os.WriteFile(path, []byte(change(f.read(filepath.Dir(path), filepath.Base(path)))), 0o600); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, os.WriteFile(path, []byte(change(f.read(filepath.Dir(path), filepath.Base(path)))), 0o600))
 }
 
 func TestRequestsInAFolderOthersCanReachOrBehindALinkAreLeftAlone(t *testing.T) {
@@ -423,12 +409,8 @@ func TestRequestsInAFolderOthersCanReachOrBehindALinkAreLeftAlone(t *testing.T) 
 	a := f.app()
 	elsewhere := filepath.Join(f.home, "elsewhere")
 	f.write(elsewhere, "1a1a1a1a-1111-2222-3333-000000000001.json", "{}")
-	if err := os.Chmod(elsewhere, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(elsewhere, filepath.Join(a.dir, "taken")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(elsewhere, 0o700))
+	must(t, os.Symlink(elsewhere, filepath.Join(a.dir, "taken")))
 	a.q.claims["1a1a1a1a-1111-2222-3333-000000000001"] = &claim{at: time.Now().Add(-time.Hour)}
 	req := appRequest("preview", "1a1a1a1a-1111-2222-3333-cccccccccccc", a.q.here, "server", "")
 	waiting := a.write(req)
@@ -436,12 +418,8 @@ func TestRequestsInAFolderOthersCanReachOrBehindALinkAreLeftAlone(t *testing.T) 
 	if _, err := os.Stat(filepath.Join(elsewhere, "1a1a1a1a-1111-2222-3333-000000000001.json")); err != nil {
 		t.Error("a file behind a link named taken was removed")
 	}
-	if err := os.Remove(filepath.Join(a.dir, "taken")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(a.dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(a.dir, "taken")))
+	must(t, os.Chmod(a.dir, 0o755))
 	a.q.poll()
 	a.q.poll()
 	if _, err := os.Stat(waiting); err != nil {
@@ -464,9 +442,7 @@ func TestARequestRunsAtMostOnceEvenAfterTheAppDeletesIt(t *testing.T) {
 	a.idleSession(id)
 	req := appRequest("preview", id, a.q.here, "server", "")
 	first := a.ask(req)
-	if err := os.Remove(filepath.Join(a.dir, "taken", req.ID+".json")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(a.dir, "taken", req.ID+".json")))
 	path := a.write(req)
 	a.q.poll()
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
@@ -481,16 +457,12 @@ func TestTakenRequestsGoOnceTheyExpireAndNoLongerRun(t *testing.T) {
 	f := newFixture(t)
 	a := f.app()
 	taken := filepath.Join(a.dir, "taken")
-	if err := os.Mkdir(taken, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(taken, 0o700))
 	expired, running, fresh, folder := newSessionID(), newSessionID(), newSessionID(), newSessionID()
 	for _, id := range []string{expired, running, fresh} {
 		f.write(taken, id+".json", "{}")
 	}
-	if err := os.MkdirAll(filepath.Join(taken, folder+".json", "inside"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Join(taken, folder+".json", "inside"), 0o700))
 	old := time.Now().Add(-requestTTL - time.Second)
 	a.q.claims[expired], a.q.claims[running], a.q.claims[fresh], a.q.claims[folder] = &claim{at: old}, &claim{at: old, running: true}, &claim{at: time.Now()}, &claim{at: old}
 	a.q.poll()
@@ -526,13 +498,9 @@ func TestARestartMarksTheAppsUnfinishedMovesAndSettlesTheInterruptedOnes(t *test
 		t.Fatal(err)
 	}
 	taken := filepath.Join(a.dir, "taken")
-	if err := os.Mkdir(taken, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(taken, 0o700))
 	f.write(taken, cutOff+".json", "{}")
-	if err := a.q.restore(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, a.q.restore())
 	if e, _ := a.entry(cutOff); e.State != "interrupted" || e.Step != "" || !strings.Contains(e.Error, "settles it on its own") || !e.Finished.IsZero() {
 		t.Errorf("a move with a journal: %+v", e)
 	}
@@ -637,9 +605,7 @@ func TestARequestThatCantBeTakenStaysForTheNextTry(t *testing.T) {
 	a.q.poll()
 	req := appRequest("preview", id, a.q.here, "server", "")
 	blocker := filepath.Join(a.dir, "taken", req.ID+".json")
-	if err := os.Mkdir(blocker, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(blocker, 0o700))
 	path := a.write(req)
 	a.q.poll()
 	a.q.poll()
@@ -649,9 +615,7 @@ func TestARequestThatCantBeTakenStaysForTheNextTry(t *testing.T) {
 	if n := strings.Count(a.logged.String(), "stays for the next try"); n != 1 {
 		t.Errorf("taking the request failed twice and was logged %d times, want once", n)
 	}
-	if err := os.Remove(blocker); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(blocker))
 	a.q.poll()
 	if e := a.until(req.ID, finished); e.State != "confirm" {
 		t.Errorf("the request once it could be taken: %+v", e)

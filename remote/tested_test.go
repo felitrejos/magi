@@ -67,9 +67,7 @@ func TestTheTestedListIsFetchedAtMostHourlyAndTheBuiltInOneServesOffline(t *test
 	}
 	path, _ := store.Dir("tested.json")
 	old := time.Now().Add(-2 * testedFresh)
-	if err := os.Chtimes(path, old, old); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chtimes(path, old, old))
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("<html>")) })
 	if got, err = loadTested(); err != nil || got["claude"].Max != "2.1.400" {
 		t.Errorf("a garbled answer replaced the cached list: %+v, %v", got, err)

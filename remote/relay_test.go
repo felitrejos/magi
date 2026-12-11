@@ -54,9 +54,7 @@ func TestMoveSessionMovesASessionFromOneHostToAnotherThroughThisMachine(t *testi
 				f.git(repo, "fetch", "-q", f.remote, "HEAD:refs/remotes/origin/pushed")
 			}
 			path, _ := forwardPath(id)
-			if err := store.WriteJSON(path, forwardRecord{Session: id, Project: "api", Host: "server", RexSession: "session:1", Window: "window:1", Ports: []int{3000}}); err != nil {
-				t.Fatal(err)
-			}
+			must(t, store.WriteJSON(path, forwardRecord{Session: id, Project: "api", Host: "server", RexSession: "session:1", Window: "window:1", Ports: []int{3000}}))
 			laptop := f.git(f.local, "status", "--porcelain") + f.read(f.local, "edited.txt")
 
 			text, failed := f.call("move_session", map[string]any{"session": id[:8], "to": "box", "digest": f.yes(id[:8], "box")})
@@ -197,9 +195,7 @@ func TestARelayThatFailsAfterStoppingTheSessionReopensItOnTheSourceAndKeepsItsFo
 	f.git(f.home, "clone", "-q", f.local, repo)
 	f.git(repo, "remote", "set-url", "origin", "git@github.com:acme/api.git")
 	path, _ := forwardPath(id)
-	if err := store.WriteJSON(path, forwardRecord{Session: id, Project: "api", Host: "server", RexSession: "session:1", Window: "window:1", Ports: []int{3000}}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, store.WriteJSON(path, forwardRecord{Session: id, Project: "api", Host: "server", RexSession: "session:1", Window: "window:1", Ports: []int{3000}}))
 	_, err := moveBetween(f.machine().Name(), "server", "box", Move{Session: harness.Found{ID: id}, Digest: f.yes(id[:8], "box"), Out: io.Discard, Progress: f.commitOnRecheck(repo)})
 	if err == nil || !strings.HasPrefix(err.Error(), "sync: ") || !strings.Contains(err.Error(), "magi reopened it on server in a Rex tab") {
 		t.Fatalf("err = %v", err)

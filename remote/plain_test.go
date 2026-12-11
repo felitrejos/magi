@@ -15,12 +15,8 @@ func TestPlainFolderStateTellsNewOwnAndForeignFoldersApart(t *testing.T) {
 	foreign := filepath.Join(f.home, "developer", "other", "notes")
 	f.write(ours, "todo.md", "x")
 	f.write(foreign, "todo.md", "y")
-	if err := registerFolder(r, ours, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := registerFolder(r, ours, nil); err != nil {
-		t.Fatal(err)
-	}
+	must(t, registerFolder(r, ours, nil))
+	must(t, registerFolder(r, ours, nil))
 	for path, want := range map[string]string{
 		ours:                                 "ours",
 		foreign:                              "foreign",
@@ -48,22 +44,14 @@ func TestPlainFoldersMirrorDeletionsAndRefuseChangedCopies(t *testing.T) {
 	if ws := f.workspace(laptop); ws.Git != nil || ws.Root != laptop || ws.Name != "notes" {
 		t.Fatalf("workspace = %+v, want a plain folder", ws)
 	}
-	if err := mirrorFolder(f.machine(), laptop, r, server, exclude); err != nil {
-		t.Fatal(err)
-	}
+	must(t, mirrorFolder(f.machine(), laptop, r, server, exclude))
 	if got := f.read(server, "node_modules/x.js"); got != "<missing>" {
 		t.Errorf("an excluded folder was copied: %q", got)
 	}
-	if err := registerFolder(r, server, exclude); err != nil {
-		t.Fatal(err)
-	}
-	if err := settle(f.machine(), Workspace{Root: laptop}, exclude); err != nil {
-		t.Fatal(err)
-	}
+	must(t, registerFolder(r, server, exclude))
+	must(t, settle(f.machine(), Workspace{Root: laptop}, exclude))
 
-	if err := os.Remove(filepath.Join(laptop, "draft.md")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(laptop, "draft.md")))
 	f.write(server, "node_modules/server-only.js", "kept")
 	folder, err := folderState(r, server)
 	if err != nil || folder.State != "ours" {
@@ -72,18 +60,14 @@ func TestPlainFoldersMirrorDeletionsAndRefuseChangedCopies(t *testing.T) {
 	if err := folderUnchanged(r, server, folder.Recorded, exclude); err != nil {
 		t.Fatalf("an untouched copy counted as changed: %v", err)
 	}
-	if err := mirrorFolder(f.machine(), laptop, r, server, exclude); err != nil {
-		t.Fatal(err)
-	}
+	must(t, mirrorFolder(f.machine(), laptop, r, server, exclude))
 	if got := f.read(server, "draft.md"); got != "<missing>" {
 		t.Errorf("a file deleted on the laptop survived on the server: %q", got)
 	}
 	if got := f.read(server, "node_modules/server-only.js"); got != "kept" {
 		t.Errorf("an excluded folder on the server was touched: %q", got)
 	}
-	if err := registerFolder(r, server, exclude); err != nil {
-		t.Fatal(err)
-	}
+	must(t, registerFolder(r, server, exclude))
 
 	f.write(server, "todo.md", "edited on the server by hand")
 	folder, _ = folderState(r, server)
@@ -112,19 +96,11 @@ func TestMirroringIntoThisMachineDeletesOnlyWhatTheSourceLacks(t *testing.T) {
 	f.write(laptop, "Zeta", "gone on the server")
 	f.write(laptop, "x\nb", "gone on the server")
 	f.write(laptop, "old/deep/file", "gone on the server")
-	if err := os.MkdirAll(filepath.Join(laptop, "empty"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("alpha", filepath.Join(laptop, "link")); err != nil {
-		t.Fatal(err)
-	}
-	if err := mirrorFolder(f.remoteHost(), server, f.machine(), laptop, nil); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Join(laptop, "empty"), 0o755))
+	must(t, os.Symlink("alpha", filepath.Join(laptop, "link")))
+	must(t, mirrorFolder(f.remoteHost(), server, f.machine(), laptop, nil))
 	entries, err := os.ReadDir(laptop)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var names []string
 	for _, e := range entries {
 		names = append(names, e.Name())
@@ -144,12 +120,8 @@ func TestARetryIntoAFolderTheFailedHandoffAlreadyFilledIsAccepted(t *testing.T) 
 	ws := f.workspace(laptop)
 	r := f.remoteHost()
 	where, err := place(r, ws, []string{"~/developer"}, "notes", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.push(r, ws, where); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, f.push(r, ws, where))
 	f.write(laptop, "todo.md", "ship it today")
 	if _, err := place(r, ws, []string{"~/developer"}, "notes", nil); err != nil {
 		t.Fatalf("the retry was refused over the files the failed attempt copied: %v", err)
@@ -162,29 +134,21 @@ func TestAFolderFingerprintNoticesChangesAndFailsOnWhatItCannotRead(t *testing.T
 	f.write(dir, "a.md", "same size")
 	m := f.machine()
 	before, err := fingerprint(m, dir, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(filepath.Join(dir, "a.md"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, os.Chmod(filepath.Join(dir, "a.md"), 0o600))
 	if after, _ := fingerprint(m, dir, nil); after == before {
 		t.Error("a mode change wasn't noticed")
 	}
 	before, _ = fingerprint(m, dir, nil)
 	f.write(dir, "a.md", "same SIZE")
-	if err := os.Chtimes(filepath.Join(dir, "a.md"), time.Now(), time.Now().Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chtimes(filepath.Join(dir, "a.md"), time.Now(), time.Now().Add(time.Hour)))
 	if after, _ := fingerprint(m, dir, nil); after == before {
 		t.Error("an edit that kept the size wasn't noticed")
 	}
 	if os.Geteuid() == 0 {
 		return
 	}
-	if err := os.Mkdir(filepath.Join(dir, "locked"), 0o000); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(filepath.Join(dir, "locked"), 0o000))
 	f.write(dir, "z.md", "x")
 	t.Cleanup(func() { os.Chmod(filepath.Join(dir, "locked"), 0o755) })
 	if _, err := fingerprint(m, dir, nil); err == nil {
