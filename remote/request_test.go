@@ -105,7 +105,7 @@ func (a *appFixture) ask(req request) moveEntry {
 }
 
 func cli(id, state string) liveEntry {
-	return liveEntry{ID: id, Title: "api", Folder: "/x", State: state, Entrypoint: "cli"}
+	return liveEntry{ID: id, Title: "api", Folder: "/x", State: state}
 }
 
 func (a *appFixture) idleSession(id string) sessionProc {
@@ -307,7 +307,7 @@ func TestTheAppCantMoveSessionsItShouldNeverSend(t *testing.T) {
 	f.moveHost(fakeClaudeThatStarts)
 	a := f.app()
 	desktop, gone := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb1", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb4"
-	a.live(a.q.here, liveEntry{ID: desktop, Title: "app", State: "idle", Entrypoint: "claude-desktop", Refusal: "it isn't a terminal claude session"})
+	a.live(a.q.here, liveEntry{ID: desktop, Title: "app", State: "idle", Refusal: "it isn't a terminal claude session"})
 	for id, want := range map[string]string{
 		desktop: "can't move: it isn't a terminal claude session",
 		gone:    "isn't running on " + a.q.here,

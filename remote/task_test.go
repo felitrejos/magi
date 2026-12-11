@@ -493,18 +493,14 @@ func TestADelegatedClaudeNeverBypassesPermissions(t *testing.T) {
 
 func TestADelegateTakesOnlyAnAgentMagiKnowsAndAModelName(t *testing.T) {
 	from := caller{agent: codex.H}
-	if _, err := from.delegator("gemini"); err == nil {
+	if _, err := from.agentNamed("gemini"); err == nil {
 		t.Error("an agent magi doesn't know was accepted")
 	}
-	if d, err := from.delegator("claude"); err != nil || d != harness.Delegator(claude.H) {
+	if d, err := from.agentNamed("claude"); err != nil || d != harness.Agent(claude.H) {
 		t.Errorf("a Codex caller naming claude got %v, %v", d, err)
 	}
 	for _, h := range harnesses {
-		d, ok := h.(harness.Delegator)
-		if !ok {
-			continue
-		}
-		if _, err := delegateArgs(d, delegateInput{Model: "--yolo"}); err == nil {
+		if _, err := delegateArgs(h, delegateInput{Model: "--yolo"}); err == nil {
 			t.Errorf("%s took a flag as its model", h.Name())
 		}
 	}
@@ -513,7 +509,7 @@ func TestADelegateTakesOnlyAnAgentMagiKnowsAndAModelName(t *testing.T) {
 func TestTheToolServerTellsEachAgentOnlyWhatItCanDo(t *testing.T) {
 	f := newFixture(t)
 	f.threeHosts()
-	connect := func(agent harness.Harness) *mcp.ClientSession {
+	connect := func(agent harness.Agent) *mcp.ClientSession {
 		serverSide, clientSide := mcp.NewInMemoryTransports()
 		if _, err := newMCPServer(agent, 0).Connect(context.Background(), serverSide, nil); err != nil {
 			t.Fatal(err)
@@ -555,7 +551,7 @@ func TestTheToolServerTellsEachAgentOnlyWhatItCanDo(t *testing.T) {
 func TestASessionTaskBringsItsChangesBackOnceTheUserQuits(t *testing.T) {
 	session := "printf '%s\\n' \"$@\" > \"$HOME/args\"\nwhile [ ! -f \"$HOME/quit\" ]; do sleep 0.1; done\nprintf done > session.txt\n"
 	for _, c := range []struct {
-		agent   harness.Harness
+		agent   harness.Agent
 		program string
 		trust   string
 		args    func(id string) string

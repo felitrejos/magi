@@ -16,7 +16,7 @@ import (
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-var _ harness.Harness = H
+var _ harness.Agent = H
 
 // Caller is the thread named in the call's _meta.threadId, which Codex
 // sets on every tool call.

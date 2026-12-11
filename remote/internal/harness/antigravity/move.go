@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
@@ -50,11 +49,7 @@ func (Harness) ServerVersions(sh.Machine) ([]string, error) { return nil, nil }
 // RunningThere reports whether a process on m has conversation id open, or
 // an agy resuming it is still starting there.
 func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
-	_, err := sh.Run(m, moveScript, "running", id)
-	if sh.ExitCode(err) == sh.ExitBusy {
-		return true, nil
-	}
-	return false, err
+	return harness.RunningThere(m, moveScript, id)
 }
 
 // StopIfIdle quits the agy that runs s, with TERM, unless agy records the
@@ -79,12 +74,7 @@ const exitTurnCut = 11
 // Stop quits each of sessions whose process is still the agy it was
 // listed as.
 func (Harness) Stop(m sh.Machine, sessions []harness.Session) error {
-	args := []string{"end"}
-	for _, s := range sessions {
-		args = append(args, strconv.Itoa(s.PID), s.Started)
-	}
-	_, err := sh.Run(m, moveScript, args...)
-	return err
+	return harness.Stop(m, moveScript, sessions)
 }
 
 // StopAll sends TERM to every agy on m that resumes conversation id, and
@@ -216,13 +206,5 @@ func (Harness) RetiredAs(f harness.Found, host string) string {
 // history on m, leaving out magi's own handoff prompt. A missing database
 // has none.
 func (Harness) Turns(m sh.Machine, history string) (int, error) {
-	out, err := sh.Run(m, moveScript, "turns", history, harness.HandoffMarker)
-	if err != nil {
-		return 0, err
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil {
-		return 0, fmt.Errorf("unexpected turn count %q from %s", out, m.Name())
-	}
-	return n, nil
+	return harness.Turns(m, moveScript, history)
 }

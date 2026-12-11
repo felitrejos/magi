@@ -187,7 +187,7 @@ func (h Host) validate(name string) error {
 	}
 	switch {
 	case !h.hasAgent():
-		return missing(agentList[harness.Agent](harness.Agent.Name, "or"))
+		return missing(agentList(harness.Agent.Name, "or"))
 	case len(h.Roots) == 0:
 		return missing("roots")
 	}

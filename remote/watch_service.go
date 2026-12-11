@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -142,7 +141,7 @@ func uninstall() (string, error) {
 		return "", err
 	}
 	var notes []string
-	for _, c := range agentsOn[harness.Client](local) {
+	for _, c := range agentsOn(local) {
 		note, err := c.Uninstall(local)
 		if err != nil {
 			note = fmt.Sprintf("Removing magi from %s failed, so the user removes it there: %s.", c.Product(), strings.TrimSuffix(flatten(err.Error()), "."))

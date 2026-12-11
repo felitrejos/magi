@@ -142,7 +142,6 @@ type liveEntry struct {
 	Since         time.Time `json:"since,omitzero"`
 	RemoteControl string    `json:"remoteControl,omitempty"`
 	HostSession   string    `json:"hostSession,omitempty"`
-	Entrypoint    string    `json:"entrypoint,omitempty"`
 	Refusal       string    `json:"refusal,omitempty"`
 	location
 	Measured   bool         `json:"measured"`
@@ -185,9 +184,6 @@ func (w *watcher) sessions() {
 		kind, rest, _ := strings.Cut(line, " ")
 		if h, err := harnessNamed(kind); err == nil {
 			if s, err := h.Decode([]byte(rest)); err == nil {
-				if _, err := agentAs[harness.Mover](kind); err != nil {
-					s.Refusal = err.Error()
-				}
 				sessions = append(sessions, s)
 				products = append(products, h.Product())
 			}
@@ -220,7 +216,7 @@ func (w *watcher) sessions() {
 	entries := []liveEntry{}
 	at := map[string]int{}
 	for i, s := range sessions {
-		e := liveEntry{Harness: s.Harness, Product: products[i], ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Entrypoint: s.Entrypoint, Refusal: s.Refusal, location: cmp.Or(places[strconv.Itoa(s.PID)], places[s.ID]), pid: s.PID}
+		e := liveEntry{Harness: s.Harness, Product: products[i], ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Refusal: s.Refusal, location: cmp.Or(places[strconv.Itoa(s.PID)], places[s.ID]), pid: s.PID}
 		if s.StatusAt > 0 {
 			e.Since = time.UnixMilli(s.StatusAt)
 		}

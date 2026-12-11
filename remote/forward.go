@@ -95,7 +95,7 @@ func openForwards(m sh.Machine, f forwardRecord) error {
 	if err != nil {
 		return err
 	}
-	_, err = sh.Rex{Machine: m}.Keep(&f.KeptTab, "magi", "ports · "+f.Project, m.Home(), []string{magi, "forwards", "follow", f.Session}, false, func() error {
+	_, err = sh.Rex{Machine: m}.Keep(&f.KeptTab, "ports · "+f.Project, []string{magi, "forwards", "follow", f.Session}, false, func() error {
 		return store.WriteJSON(f.path, f)
 	})
 	return err

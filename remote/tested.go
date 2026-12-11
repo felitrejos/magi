@@ -112,7 +112,7 @@ func (r testedRange) refuse(product, where, version string) error {
 	return nil
 }
 
-func refuseUntested(h harness.Mover, machines ...sh.Machine) error {
+func refuseUntested(h harness.Agent, machines ...sh.Machine) error {
 	tested, err := loadTested()
 	if err != nil {
 		return fmt.Errorf("reading which versions magi was tested with failed: %w", err)

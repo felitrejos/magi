@@ -124,11 +124,7 @@ func (Harness) ServerVersions(m sh.Machine) ([]string, error) {
 // RunningThere reports whether a process on m holds thread id, or a
 // codex resume of it is still starting there.
 func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
-	_, err := sh.Run(m, moves(), "running", id)
-	if sh.ExitCode(err) == sh.ExitBusy {
-		return true, nil
-	}
-	return false, err
+	return harness.RunningThere(m, moves(), id)
 }
 
 // StopIfIdle stops s unless its last turn is still running.
@@ -416,13 +412,5 @@ func (Harness) RetiredAs(f harness.Found, _ string) string {
 // m, in its sessions or archived_sessions folder, leaving out magi's own
 // handoff prompt. A missing rollout has none.
 func (Harness) Turns(m sh.Machine, history string) (int, error) {
-	out, err := sh.Run(m, moves(), "turns", history, harness.HandoffMarker)
-	if err != nil {
-		return 0, err
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil {
-		return 0, fmt.Errorf("unexpected turn count %q from %s", out, m.Name())
-	}
-	return n, nil
+	return harness.Turns(m, moves(), history)
 }

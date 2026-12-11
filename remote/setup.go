@@ -32,7 +32,7 @@ type setupInput struct {
 	ForwardSSHAgent *bool    `json:"forward_ssh_agent,omitempty" jsonschema:"true to forward this machine's SSH agent to the tasks and moved sessions magi starts on that machine, so git and ssh there can use this machine's keys; anyone using that account there can use the agent meanwhile. Only when the user asked for it. Leave out to keep what the config has"`
 }
 
-func setupMachine(in setupInput, from harness.Client) (string, error) {
+func setupMachine(in setupInput, from harness.Agent) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	local, err := sh.NewLocal(ctx)
@@ -90,7 +90,7 @@ func setupMachine(in setupInput, from harness.Client) (string, error) {
 		}
 	}
 	if !h.hasAgent() {
-		return fmt.Sprintf("None of the agents magi works with (%s) is installed on %s. Only the user can install one there and log in. Then call setup_machine again.\n", agentList[harness.Agent](harness.Agent.Product, "or"), in.Host), nil
+		return fmt.Sprintf("None of the agents magi works with (%s) is installed on %s. Only the user can install one there and log in. Then call setup_machine again.\n", agentList(harness.Agent.Product, "or"), in.Host), nil
 	}
 	if remote, err = newRemote(ctx, h); err != nil {
 		return sshFailed(h.SSH, err), nil
@@ -155,7 +155,7 @@ func setupMachine(in setupInput, from harness.Client) (string, error) {
 		fmt.Fprintf(&b, "\n%v. Fix what failed above, then call setup_machine again.\n", err)
 		return b.String(), nil
 	}
-	if slices.ContainsFunc(agentsOn[harness.Mover](local), func(a harness.Mover) bool {
+	if slices.ContainsFunc(agentsOn(local), func(a harness.Agent) bool {
 		return remote.Program(a.Name()) != "" && !unmoved[a.Name()]
 	}) {
 		fmt.Fprintf(&b, "\nNo check failed, so magi is ready to move sessions between this machine and %s.\n", in.Host)
@@ -197,7 +197,7 @@ printf '%s' "$c"`, name, known)
 
 func installClients(b *strings.Builder, m sh.Machine, where string) bool {
 	ok := true
-	for _, c := range agentsOn[harness.Client](m) {
+	for _, c := range agentsOn(m) {
 		note, err := c.Install(m, version)
 		if err != nil {
 			failLine(b, "magi wasn't set up in "+c.Product()+" on "+where, err.Error())
@@ -209,9 +209,9 @@ func installClients(b *strings.Builder, m sh.Machine, where string) bool {
 	return ok
 }
 
-func rexAgents(m sh.Machine) ([]harness.Mover, error) {
+func rexAgents(m sh.Machine) ([]harness.Agent, error) {
 	known, err := sh.Rex{Machine: m}.Agents()
-	return slices.DeleteFunc(agentsOn[harness.Mover](m), func(h harness.Mover) bool { return !slices.Contains(known, h.Name()) }), err
+	return slices.DeleteFunc(agentsOn(m), func(h harness.Agent) bool { return !slices.Contains(known, h.Name()) }), err
 }
 
 func setUpRex(b *strings.Builder, m sh.Machine, where string) bool {
@@ -233,7 +233,7 @@ func setUpRex(b *strings.Builder, m sh.Machine, where string) bool {
 	if len(set) > 0 {
 		fmt.Fprintf(b, "Set up Rex's skill and hook for %s on %s, so their sessions resume after Rex restarts.\n", strings.Join(set, " and "), where)
 	}
-	for _, h := range agentsOn[harness.Agent](m) {
+	for _, h := range agentsOn(m) {
 		if h.Traits().AsksToTrustHooks && slices.Contains(set, h.Product()) {
 			fmt.Fprintf(b, "%s on %s asks to trust Rex's hook before it first runs it, and again if Rex changes it; magi never trusts it for you.\n", h.Product(), where)
 		}
@@ -325,15 +325,8 @@ func (c *checks) tested(r testedRange, h harness.Agent, where, version string) {
 	case h.Traits().UntestedFailsSetup:
 		c.fail(err.Error(), "magi refuses to move sessions with it until then")
 	default:
-		note := "magi still shows its sessions"
-		if _, ok := h.(harness.Delegator); ok {
-			note += " and delegates to it"
-		}
-		if _, ok := h.(harness.Mover); ok {
-			note += ", but doesn't move them until then"
-			c.unmoved[h.Name()] = true
-		}
-		c.warn(h.Product()+" "+version+" on "+where+" isn't a version magi was tested with", note)
+		c.unmoved[h.Name()] = true
+		c.warn(h.Product()+" "+version+" on "+where+" isn't a version magi was tested with", "magi still shows its sessions and delegates to it, but doesn't move them until then")
 	}
 }
 
@@ -404,7 +397,7 @@ func (l *loginTab) open() string {
 		if err := store.ReadJSON(path, &rec); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		opened, err := rex.Keep(&rec, "magi", "claude login", l.m.Home(), []string{l.m.Program(claude.H.Name()), "auth", "login", "--claudeai"}, true, func() error {
+		opened, err := rex.Keep(&rec, "claude login", []string{l.m.Program(claude.H.Name()), "auth", "login", "--claudeai"}, true, func() error {
 			return store.WriteJSON(path, rec)
 		})
 		if err != nil {
@@ -455,7 +448,7 @@ func (l *loginTab) hold(fn func(path string, rex sh.Rex) error) error {
 }
 
 func (c *checks) clients(m sh.Machine, where string) {
-	for _, h := range agentsOn[harness.Client](m) {
+	for _, h := range agentsOn(m) {
 		ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 		runs, err := h.Check(m.With(ctx))
 		cancel()
@@ -547,7 +540,7 @@ func (c *checks) resume(m sh.Machine, where string, api int) {
 	}
 }
 
-func (c *checks) servers(r testedRange, h harness.Mover, m sh.Machine, where string) {
+func (c *checks) servers(r testedRange, h harness.Agent, m sh.Machine, where string) {
 	servers, err := h.ServerVersions(m)
 	if err != nil {
 		c.warn("reading the version of "+h.Product()+"'s background server on "+where+" failed", fmt.Sprintf("magi doesn't move its sessions until it can (%v)", err))
@@ -575,8 +568,8 @@ func (c *checks) agent(r testedRange, m sh.Machine, where string, h harness.Agen
 	default:
 		c.tested(r, h, where, v)
 	}
-	if mover, ok := h.(harness.Mover); ok && !c.unmoved[h.Name()] {
-		c.servers(r, mover, m.With(ctx), where)
+	if !c.unmoved[h.Name()] {
+		c.servers(r, h, m.With(ctx), where)
 	}
 	if h == claude.H {
 		status, err := c.run(m, `"$1" auth status`, program)
@@ -593,9 +586,9 @@ func doctorMachine(c *checks, versions testedVersions, m sh.Machine, name string
 	c.gitVersion(name, string(gitOut), gitErr)
 	_, err := c.run(m, "command -v tar >/dev/null")
 	c.check(err, "tar on "+name, "install tar there")
-	agents := agentsOn[harness.Agent](m)
+	agents := agentsOn(m)
 	if len(agents) == 0 {
-		c.fail("none of the agents magi works with ("+agentList[harness.Agent](harness.Agent.Product, "or")+") is installed on "+name, "only the user can install one there and log in; then call setup_machine again")
+		c.fail("none of the agents magi works with ("+agentList(harness.Agent.Product, "or")+") is installed on "+name, "only the user can install one there and log in; then call setup_machine again")
 	}
 	for _, h := range agents {
 		c.agent(versions[h.Name()], m, name, h, login)

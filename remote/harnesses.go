@@ -22,44 +22,22 @@ func harnessNamed(name string) (harness.Agent, error) {
 			return h, nil
 		}
 	}
-	return nil, fmt.Errorf("magi doesn't know the agent %q; use %s", name, agentList[harness.Agent](harness.Agent.Name, "or"))
+	return nil, fmt.Errorf("magi doesn't know the agent %q; use %s", name, agentList(harness.Agent.Name, "or"))
 }
 
-func agentList[T harness.Agent](name func(harness.Agent) string, conj string) string {
+func agentList(name func(harness.Agent) string, conj string) string {
 	var names []string
 	for _, h := range harnesses {
-		if _, ok := h.(T); ok {
-			names = append(names, name(h))
-		}
+		names = append(names, name(h))
 	}
 	return list(names, conj)
 }
 
-func agentAs[T harness.Agent](name string) (T, error) {
-	var as T
-	a, err := harnessNamed(name)
-	if err != nil {
-		return as, err
-	}
-	as, ok := a.(T)
-	if ok {
-		return as, nil
-	}
-	switch any(&as).(type) {
-	case *harness.Mover:
-		return as, fmt.Errorf("magi doesn't move %s sessions yet", a.Product())
-	case *harness.Delegator:
-		return as, fmt.Errorf("magi doesn't delegate to %s yet", a.Product())
-	default:
-		return as, fmt.Errorf("magi doesn't run in %s yet", a.Product())
-	}
-}
-
-func agentsOn[T harness.Agent](m sh.Machine) []T {
-	var on []T
+func agentsOn(m sh.Machine) []harness.Agent {
+	var on []harness.Agent
 	for _, h := range harnesses {
-		if as, ok := h.(T); ok && m.Program(h.Name()) != "" {
-			on = append(on, as)
+		if m.Program(h.Name()) != "" {
+			on = append(on, h)
 		}
 	}
 	return on

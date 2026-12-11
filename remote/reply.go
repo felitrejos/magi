@@ -12,7 +12,7 @@ import (
 )
 
 func (t *Task) delegateCommand(m sh.Machine, setup string) ([]string, error) {
-	d, err := t.delegator()
+	d, err := harnessNamed(t.agent())
 	if err != nil {
 		return nil, err
 	}
@@ -24,7 +24,7 @@ func (t *Task) delegateCommand(m sh.Machine, setup string) ([]string, error) {
 	return append(command, d.Delegate(m, t.Session, addDir, t.Args)...), nil
 }
 
-func replyTask(ctx context.Context, from harness.Client, id, message string) (*started, error) {
+func replyTask(ctx context.Context, from harness.Agent, id, message string) (*started, error) {
 	if strings.TrimSpace(message) == "" {
 		return nil, errors.New("message is empty")
 	}

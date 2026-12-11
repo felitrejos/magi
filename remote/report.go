@@ -118,7 +118,7 @@ func describeReport(r *taskReport) string {
 	fmt.Fprintf(&b, "%s\n%s.\n", head, outcomeState(o))
 	if t.Kind == kindDelegate && o.Message != "" {
 		agent := "The agent"
-		if d, err := t.delegator(); err == nil {
+		if d, err := harnessNamed(t.agent()); err == nil {
 			agent = d.Product()
 		}
 		fmt.Fprintf(&b, "%s's final message:\n%s\n", agent, strings.TrimSpace(o.Message))

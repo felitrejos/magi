@@ -23,7 +23,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
@@ -749,12 +748,12 @@ esac
 		}
 		var pid int
 		fmt.Sscanf(s.ID[len(s.ID)-12:], "%d", &pid)
-		got[pid] = fmt.Sprintf("%s|%s|%s|%s|%v|%s", s.Entrypoint, s.HostSession, s.TTY, s.App, s.Rex, s.Refusal)
+		got[pid] = fmt.Sprintf("%s|%s|%s|%v|%s", s.HostSession, s.TTY, s.App, s.Rex, s.Refusal)
 	}
 	want := map[int]string{
-		desktop: "claude-desktop|local_7cbf||com.anthropic.claudefordesktop|<nil>|it isn't a terminal claude session",
-		ghostty: "cli||/dev/ttys004|com.mitchellh.ghostty|<nil>|",
-		alone:   "cli||/dev/ttys010||<nil>|",
+		desktop: "local_7cbf||com.anthropic.claudefordesktop|<nil>|it isn't a terminal claude session",
+		ghostty: "|/dev/ttys004|com.mitchellh.ghostty|<nil>|",
+		alone:   "|/dev/ttys010||<nil>|",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("sessions run in %v, want %v", got, want)
@@ -1416,11 +1415,7 @@ func TestTheWatcherHasEveryFunctionItCallsForEachAgentAndEachOnlyOnce(t *testing
 		if !regexp.MustCompile(`^[a-z][a-z0-9]*$`).MatchString(h.Name()) {
 			t.Errorf("the watcher can't name shell functions after %q", h.Name())
 		}
-		required := []string{"watch"}
-		if _, ok := h.(harness.Mover); ok {
-			required = append(required, "holders")
-		}
-		for _, fn := range required {
+		for _, fn := range []string{"watch", "holders"} {
 			if defined[h.Name()+"_"+fn] == 0 {
 				t.Errorf("the watcher calls %s_%s, which %s's WatchScript doesn't define", h.Name(), fn, h.Product())
 			}

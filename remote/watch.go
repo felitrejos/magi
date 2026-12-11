@@ -19,7 +19,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
@@ -234,7 +233,7 @@ func newWatcher(name, ssh string, m sh.Machine, logger *log.Logger, copies strin
 func (w *watcher) follow(me string) error {
 	w.block, w.measured = nil, false
 	w.live.Agents = []string{}
-	for _, h := range agentsOn[harness.Agent](w.m) {
+	for _, h := range agentsOn(w.m) {
 		w.live.Agents = append(w.live.Agents, h.Name())
 	}
 	cmd := w.m.Command(watchScript, watchArgs(me, w.copies, w.m)...)

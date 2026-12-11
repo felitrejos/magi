@@ -14,10 +14,8 @@
 package antigravity
 
 import (
-	"bytes"
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"path"
@@ -143,21 +141,7 @@ func localFolders(uris string) ([]string, error) {
 // Live lists the conversations agy or the desktop app has open on m, and
 // an error naming any it couldn't read.
 func (h Harness) Live(m sh.Machine) ([]harness.Session, error) {
-	out, err := sh.Run(m, script, "live")
-	if err != nil {
-		return nil, err
-	}
-	var sessions []harness.Session
-	var unreadable []error
-	for line := range bytes.Lines(out) {
-		s, err := h.Decode(line)
-		if err != nil {
-			unreadable = append(unreadable, fmt.Errorf("unreadable conversation %q: %w", bytes.TrimSpace(line), err))
-			continue
-		}
-		sessions = append(sessions, s)
-	}
-	return sessions, errors.Join(unreadable...)
+	return harness.Live(m, script, h.Decode, "conversation")
 }
 
 // Find finds conversation id's database on m, the CLI's or the desktop

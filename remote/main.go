@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"os"
 
-	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -33,7 +33,7 @@ func main() {
 	case len(args) == 1 && args[0] == "mcp":
 		err = serveMCP(context.Background(), &mcp.StdioTransport{}, claude.H)
 	case len(args) == 3 && args[0] == "mcp" && args[1] == "--harness":
-		agent, unknown := agentAs[harness.Client](args[2])
+		agent, unknown := harnessNamed(args[2])
 		if unknown != nil {
 			fmt.Fprintln(os.Stderr, "magi:", unknown)
 			os.Exit(2)
@@ -52,7 +52,7 @@ func main() {
 	case len(args) == 1 && args[0] == "version":
 		fmt.Println("magi", version)
 	default:
-		fmt.Fprintln(os.Stderr, "magi runs inside "+agentList[harness.Client](harness.Agent.Product, "or")+"; ask your agent for what you need.")
+		fmt.Fprintln(os.Stderr, "magi runs inside "+agentList(harness.Agent.Product, "or")+"; ask your agent for what you need.")
 		os.Exit(2)
 	}
 	if err != nil {

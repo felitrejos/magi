@@ -326,11 +326,11 @@ struct MoveTests {
     }
 
     private var blogSession: [String: Any] {
-        ["harness": "claude", "product": "Claude Code", "id": blog, "title": "Blog drafts", "folder": "/Users/sam/code/blog", "state": "busy", "entrypoint": "cli", "cpu": 5, "memoryMB": 533]
+        ["harness": "claude", "product": "Claude Code", "id": blog, "title": "Blog drafts", "folder": "/Users/sam/code/blog", "state": "busy", "cpu": 5, "memoryMB": 533]
     }
 
     private var notesSession: [String: Any] {
-        ["id": notes, "title": "Notes", "folder": "/Users/sam/notes", "state": "idle", "entrypoint": "cli", "cpu": 0, "memoryMB": 120]
+        ["id": notes, "title": "Notes", "folder": "/Users/sam/notes", "state": "idle", "cpu": 0, "memoryMB": 120]
     }
 
     private func live(ssh: String = "", answering: Bool = true, agents: [String]? = nil, sessions: [[String: Any]]) throws -> Data {

@@ -187,7 +187,7 @@ type moveRun struct {
 	status      string
 	tab         sh.Tab
 	list        Copy
-	mover       harness.Mover
+	mover       harness.Agent
 	launchedAt  time.Time
 	stopped     bool
 	j           *moveJournal
@@ -356,7 +356,7 @@ func (r *moveRun) inspect(ctx context.Context) error {
 			return err
 		}
 	}
-	if r.mover, err = agentAs[harness.Mover](r.Session.Harness); err != nil {
+	if r.mover, err = harnessNamed(r.Session.Harness); err != nil {
 		return err
 	}
 	if err := r.refuseUnmovable(); err != nil {
@@ -461,7 +461,7 @@ func (r *moveRun) stopThere() (bool, error) {
 	return stopAtTurnEnd(r.mover, r.from.With(wait), r.Session, r.Since, r.StillWanted, r.Out)
 }
 
-func stopAtTurnEnd(mover harness.Mover, r sh.Machine, s harness.Found, since int64, stillWanted func() error, out io.Writer) (stopped bool, err error) {
+func stopAtTurnEnd(mover harness.Agent, r sh.Machine, s harness.Found, since int64, stillWanted func() error, out io.Writer) (stopped bool, err error) {
 	told := false
 	for {
 		if stillWanted != nil {
@@ -806,7 +806,7 @@ func closeRecordedTab(r sh.Machine, sessionID string) error {
 	return sh.Rex{Machine: r}.Discard(sh.Tab{Session: ids[0], Window: ids[1], SessionCreated: ids[2] == "true"})
 }
 
-func carryTrust(h harness.Mover, from, to sh.Machine, fromDir, toDir string) error {
+func carryTrust(h harness.Agent, from, to sh.Machine, fromDir, toDir string) error {
 	if trusted, err := h.Trusted(from, fromDir); err != nil || !trusted {
 		return err
 	}

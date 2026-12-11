@@ -1,4 +1,4 @@
-// Package claude is the [harness.Harness] for Claude Code.
+// Package claude is the [harness.Agent] for Claude Code.
 //
 // Claude Code lists its running sessions with "claude agents --json" and
 // keeps a registry file for each one under ~/.claude/sessions. It keeps each
@@ -73,7 +73,6 @@ func (r record) session() harness.Session {
 		WaitingFor: r.WaitingFor,
 		StatusAt:   r.StatusAt,
 		StartedAt:  r.StartedAt,
-		Entrypoint: r.Entrypoint,
 		Refusal:    refusal(r.Entrypoint),
 		PID:        r.PID,
 	}
@@ -204,11 +203,7 @@ func (Harness) Refusal(m sh.Machine, f harness.Found) (string, error) {
 // RunningThere reports whether a claude process on m resumes session id or
 // has it in its registry file.
 func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
-	_, err := sh.Run(m, script, "running", id)
-	if sh.ExitCode(err) == sh.ExitBusy {
-		return true, nil
-	}
-	return false, err
+	return harness.RunningThere(m, script, id)
 }
 
 // StopIfIdle stops s's process unless its registry file says it is busy
@@ -226,12 +221,7 @@ func (Harness) StopIfIdle(m sh.Machine, s harness.Session) (stopped bool, err er
 // Stop ends each of sessions whose process is still the claude process it
 // was listed as.
 func (Harness) Stop(m sh.Machine, sessions []harness.Session) error {
-	args := []string{"end"}
-	for _, s := range sessions {
-		args = append(args, strconv.Itoa(s.PID), s.Started)
-	}
-	_, err := sh.Run(m, script, args...)
-	return err
+	return harness.Stop(m, script, sessions)
 }
 
 // StopAll sends TERM to every claude process on m that resumes session id.
@@ -292,13 +282,5 @@ func (Harness) RetiredAs(f harness.Found, host string) string {
 // meta messages and magi's own handoff prompt. A missing transcript has
 // none.
 func (Harness) Turns(m sh.Machine, history string) (int, error) {
-	out, err := sh.Run(m, script, "turns", history, harness.HandoffMarker)
-	if err != nil {
-		return 0, err
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil {
-		return 0, fmt.Errorf("unexpected turn count %q from %s", out, m.Name())
-	}
-	return n, nil
+	return harness.Turns(m, script, history)
 }

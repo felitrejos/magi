@@ -8,7 +8,7 @@ import (
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
-var _ harness.Harness = H
+var _ harness.Agent = H
 
 // Caller is the live session on m whose process started magi's MCP
 // server, the c.Parent of every call.

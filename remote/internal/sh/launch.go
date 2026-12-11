@@ -121,7 +121,7 @@ type KeptTab struct {
 	Instance string `json:"instance"`
 }
 
-func (x Rex) Keep(r *KeptTab, group, label, dir string, command []string, focus bool, save func() error) (opened bool, err error) {
+func (x Rex) Keep(r *KeptTab, label string, command []string, focus bool, save func() error) (opened bool, err error) {
 	if up, err := x.Alive(*r); err != nil || up {
 		return false, err
 	}
@@ -132,7 +132,7 @@ func (x Rex) Keep(r *KeptTab, group, label, dir string, command []string, focus 
 	if err != nil {
 		return false, err
 	}
-	tab, err := x.start(false, group, label, dir, command, focus)
+	tab, err := x.start(false, "magi", label, x.Machine.Home(), command, focus)
 	if err != nil {
 		return false, err
 	}

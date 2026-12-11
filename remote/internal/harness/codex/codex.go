@@ -1,4 +1,4 @@
-// Package codex is the [harness.Harness] for Codex CLI.
+// Package codex is the [harness.Agent] for Codex CLI.
 //
 // Codex keeps each thread's history in a rollout file under
 // $CODEX_HOME/sessions, which defaults to ~/.codex. A thread is running
@@ -7,10 +7,8 @@
 package codex
 
 import (
-	"bytes"
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path"
 	"regexp"
@@ -156,21 +154,7 @@ func (Harness) Decode(line []byte) (harness.Session, error) {
 // Live lists the threads that a process holds on m, and an error naming
 // any it couldn't read.
 func (h Harness) Live(m sh.Machine) ([]harness.Session, error) {
-	out, err := sh.Run(m, script, "live")
-	if err != nil {
-		return nil, err
-	}
-	var sessions []harness.Session
-	var unreadable []error
-	for line := range bytes.Lines(out) {
-		s, err := h.Decode(line)
-		if err != nil {
-			unreadable = append(unreadable, fmt.Errorf("unreadable thread %q: %w", bytes.TrimSpace(line), err))
-			continue
-		}
-		sessions = append(sessions, s)
-	}
-	return sessions, errors.Join(unreadable...)
+	return harness.Live(m, script, h.Decode, "thread")
 }
 
 // Find finds thread id's rollout on m, and the folder of its latest turn.
