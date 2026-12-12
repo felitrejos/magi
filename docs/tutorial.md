@@ -12,11 +12,11 @@ to log in without a password prompt. Your Mac needs Rex, the app and its
 
 ## 1. Install and set up
 
-Run these in Claude Code on your Mac.
+Run these in a terminal on your Mac, then start Claude Code.
 
-```text
-/plugin marketplace add felitrejos/magi
-/plugin install magi@magi
+```sh
+claude plugin marketplace add felitrejos/magi --sparse .claude-plugin plugin
+claude plugin install magi@magi
 ```
 
 Then say "set up magi with my homelab". Your agent tells you what it

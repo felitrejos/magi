@@ -4,6 +4,14 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
+## Unreleased
+
+Changes:
+
+- Setup adds Claude Code's and Codex's marketplaces with only the
+  plugin's folders, so installing and updating them downloads about
+  1 MB instead of the whole repository.
+
 ## 3.0.0, 2026-12-12
 
 magi works with Antigravity as well as Claude Code and Codex.

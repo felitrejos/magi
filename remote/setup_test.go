@@ -72,7 +72,7 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "server install ssh://fakehost --label server --yes\n") || f.read(server, "rex-skill") != "claude\ncodex\n" || f.read(f.home, "rex-skill") != "claude\ncodex\n" {
 		t.Errorf("Rex wasn't installed on the server with its skill for both agents on both machines:\n%s", calls)
 	}
-	if calls := f.read(server, "claude-calls"); !strings.Contains(calls, "plugin marketplace add felitrejos/magi") || !strings.Contains(calls, "plugin install magi@magi") {
+	if calls := f.read(server, "claude-calls"); !strings.Contains(calls, "plugin marketplace add felitrejos/magi --sparse .claude-plugin plugin\n") || !strings.Contains(calls, "plugin install magi@magi") {
 		t.Errorf("claude ran on the server with %q", calls)
 	}
 	started := f.read(f.home, "service-calls")

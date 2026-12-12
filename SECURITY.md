@@ -72,7 +72,8 @@ yes.
   installs Rex for your user in `~/.local/bin` there, with no `sudo`,
   keeps its server running after you log out, and adds the machine to
   your Rex hosts. On a Mac you install Rex yourself.
-- On the other machine it adds the marketplace `felitrejos/magi`, installs
+- On the other machine it adds the marketplace `felitrejos/magi`,
+  checking out only its `.claude-plugin` and `plugin` folders, installs
   or updates the plugin with the `claude plugin` commands, and runs the
   launcher once.
 - Where Codex is installed on the other machine, it adds the same
