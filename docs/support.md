@@ -130,8 +130,6 @@ network, and before the lists. It hasn't been measured since.
 
 ## Known limits
 
-- No CI job moves a session between two real machines, and Linux to Linux
-  and Mac to Mac have never run that way.
 - The `magi` program isn't signed. The launcher's checksum comes from
   the same release as the binary.
 - The menu bar app is signed with magi's own certificate and isn't
