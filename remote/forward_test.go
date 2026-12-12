@@ -298,6 +298,10 @@ func TestTheWatcherReopensForwardsAsSoonAsRexSaysTheyClosedOrRexRestarted(t *tes
 			syscall.Kill(-b.PID, syscall.SIGKILL)
 		}
 	}
+	killed := f.rexFake().Forwards[0].PID
+	if !eventually(5*time.Second, func() bool { return !alive(killed) }) {
+		t.Fatal("the forward Rex ran before it restarted didn't stop")
+	}
 	eventually(5*time.Second, func() bool { return !f.subscribing("all") })
 	must(t, os.Remove(f.rexState("down")))
 	if got := f.waitForForwards(active); !slices.Equal(got, []string{active}) {
