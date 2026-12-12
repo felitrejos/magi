@@ -170,6 +170,16 @@ config on homelab leaves it out. Run `rex config check` there: it lists
 the rules not in force last, each with the line of `init.lua` that left
 it out. Change that line if you want sessions to come back.
 
+**`Rex on homelab has no resume rule for Antigravity in force`**
+
+Rex has no built-in rule for agy, so setup shows the lines to add to
+Rex's `init.lua` on homelab, usually `~/.config/rex/init.lua`;
+`rex config check` there prints its path. Add them, run `rex config reload`
+there, and ask your agent to set the machine up again. Rex then starts
+a conversation opened as `agy --conversation <id>` again after it
+restarts, which is how magi opens a moved one. A conversation started
+as plain `agy` still doesn't come back.
+
 **`couldn't read Rex's resume rules on homelab`**
 
 `rex config check --json` there printed nothing magi could read, and

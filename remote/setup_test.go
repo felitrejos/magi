@@ -136,6 +136,14 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 		}
 		must(t, os.Remove(filepath.Join(server, off)))
 	}
+	f.tool("agy", "#!/bin/sh\necho 1.5.29\n")
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "! Rex on this machine has no resume rule for Antigravity in force\n") || !strings.Contains(text, "put these lines in Rex's init.lua on this machine, whose path rex config check prints, then run rex config reload there:\n        rex.set(\"resume.trust.agy\", {\n") {
+		t.Errorf("with Antigravity here and no Rex rule for it, setup didn't say how to add one:\n%s", text)
+	}
+	f.write(f.home, "rex-agy-rule", "")
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✓ Rex's resume rule for Antigravity is in force on this machine") {
+		t.Errorf("with Rex's rule for Antigravity here:\n%s", text)
+	}
 	if saved := f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"); strings.Contains(saved, "secrets") || strings.Contains(saved, "exclude") {
 		t.Errorf("setup froze the default secrets and exclude into the config:\n%s", saved)
 	}

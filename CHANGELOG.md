@@ -8,6 +8,10 @@ promises.
 
 Changes:
 
+- Setup checks Rex's resume rule for Antigravity, and when it's
+  missing, shows the lines to add to Rex's `init.lua`. A conversation
+  opened as `agy --conversation <id>`, as magi opens a moved one, then
+  comes back after Rex restarts.
 - `machines` answers at once for a machine magi's watcher failed to
   reach in the last two minutes, with the watcher's error, and
   `delegate` and `run_elsewhere` skip it when they pick a machine. The

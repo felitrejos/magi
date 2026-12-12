@@ -279,6 +279,9 @@ func rexCommand(dir string, c rexCall) error {
 				rules = append(rules, map[string]any{"name": agent, "built_in": true})
 			}
 		}
+		if exists(os.Getenv("HOME"), "rex-agy-rule") {
+			rules = append(rules, map[string]any{"name": "agy", "source": "init.lua:1"})
+		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"resume_rules": rules, "resume_rules_omitted": []any{}})
 	case "skill status":
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"harnesses": []map[string]any{{"id": "claude"}, {"id": "codex"}, {"id": "opencode"}}})

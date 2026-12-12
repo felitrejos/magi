@@ -513,7 +513,11 @@ func (c *checks) resume(m sh.Machine, where string) {
 		c.warn("couldn't ask Rex on "+where+" which agents it knows", err.Error())
 		return
 	}
-	for _, h := range agents {
+	for _, h := range agentsOn(m) {
+		known := slices.Contains(agents, h)
+		if !known && h.Traits().ResumeRule == "" {
+			continue
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 		rule, err := sh.Rex{Machine: m.With(ctx)}.Resumes(h.Name())
 		cancel()
@@ -521,8 +525,10 @@ func (c *checks) resume(m sh.Machine, where string) {
 		case err != nil:
 			c.warn("couldn't read Rex's resume rules on "+where, err.Error())
 			return
-		case !rule:
+		case !rule && known:
 			c.warn("Rex on "+where+" has no resume rule for "+h.Product()+" in force", "so a "+h.Product()+" session there doesn't come back after Rex restarts; rex config check there lists the rules not in force last, each with the line of init.lua that left it out")
+		case !rule:
+			c.warn("Rex on "+where+" has no resume rule for "+h.Product()+" in force", "so a "+h.Product()+" session there doesn't come back after Rex restarts. To add one, put these lines in Rex's init.lua on "+where+", whose path rex config check prints, then run rex config reload there:\n        "+strings.ReplaceAll(h.Traits().ResumeRule, "\n", "\n        "))
 		default:
 			c.pass("Rex's resume rule for " + h.Product() + " is in force on " + where)
 		}

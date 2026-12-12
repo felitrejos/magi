@@ -389,6 +389,11 @@ type Traits struct {
 	// setup checks its claude.ai login separately, since Remote Control
 	// needs it.
 	LoginCheck string
+	// ResumeRule is the init.lua code that lets Rex start the agent's
+	// sessions again after Rex restarts, for an agent Rex has no rule for
+	// built in. Setup shows it when Rex on a machine has no rule for the
+	// agent in force. It is "" for an agent Rex knows.
+	ResumeRule string
 	// StartNote says where else a session [Client.Start] opens shows up
 	// besides its Rex tab, such as "with Remote Control so it's also in
 	// every Claude app on their account", or is "" when nowhere. Only a

@@ -160,9 +160,11 @@ network, and before the lists. It hasn't been measured since.
 - magi moves an Antigravity conversation only while agy has it open in a
   terminal, since agy doesn't record which folder a conversation last
   ran in. It doesn't move a conversation in the Antigravity desktop app,
-  which magi can't quit. Rex has no resume rule for agy, so a moved
-  conversation doesn't come back after Rex restarts: run
-  `agy --conversation <id>` in its folder there.
+  which magi can't quit. Rex has no built-in resume rule for agy. With
+  the rule setup shows you added, a conversation opened as
+  `agy --conversation <id>`, as magi opens a moved one, comes back after
+  Rex restarts. One started as plain `agy` doesn't, since its command
+  line doesn't name the conversation.
 - Codex's terminal UI runs threads in a background server it shares
   between windows, so nothing tells magi which terminal shows a thread,
   unless magi opened that tab when it moved the thread. A click on such
