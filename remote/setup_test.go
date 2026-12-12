@@ -309,7 +309,7 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 	if f.read(server, "rex-skill") != "codex\n" {
 		t.Errorf("Rex's skill on the server was set up for %q, want Codex", f.read(server, "rex-skill"))
 	}
-	if calls := f.read(server, "codex-calls"); calls != "plugin marketplace add felitrejos/magi\nplugin add magi@magi\n" {
+	if calls := f.read(server, "codex-calls"); calls != "plugin marketplace add felitrejos/magi --sparse .claude-plugin --sparse plugin\nplugin add magi@magi\n" {
 		t.Errorf("codex ran on the server with %q", calls)
 	}
 	if _, err := os.Stat(filepath.Join(f.home, "codex-calls")); !os.IsNotExist(err) {

@@ -76,7 +76,8 @@ yes.
   or updates the plugin with the `claude plugin` commands, and runs the
   launcher once.
 - Where Codex is installed on the other machine, it adds the same
-  marketplace and installs or upgrades the plugin there with the
+  marketplace, checking out only its `.claude-plugin` and `plugin`
+  folders, and installs or upgrades the plugin there with the
   `codex plugin` commands, as "magi inside Codex" below describes, and
   runs the plugin's launcher once.
 - Where Antigravity's `agy` is installed on the other machine, it

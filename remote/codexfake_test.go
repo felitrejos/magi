@@ -522,7 +522,7 @@ func (c fakeCodex) plugin(args []string) error {
 	fmt.Fprintln(f, "plugin "+command)
 	f.Close()
 	switch command {
-	case "marketplace add felitrejos/magi":
+	case "marketplace add felitrejos/magi --sparse .claude-plugin --sparse plugin":
 		if err := os.MkdirAll(c.dir, 0o755); err != nil {
 			return err
 		}
