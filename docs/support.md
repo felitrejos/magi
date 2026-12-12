@@ -1,8 +1,8 @@
 # Support
 
-magi moves Claude Code and Codex sessions between machines that run
-macOS or Linux, and Claude Code and Codex can both use its tools. The
-machines are your Rex hosts, and the copies travel over your own SSH.
+magi moves your coding agent's sessions between machines that run
+macOS or Linux, and your agent can use its tools. The machines are
+your Rex hosts, and the copies travel over your own SSH.
 
 ## What works
 
@@ -20,17 +20,24 @@ API revision 24 or newer (preview.25 or newer) on every machine, your
 laptop included, and Claude Code needs its claude.ai login. A session
 moves only between machines that have its agent. magi accepts
 the Claude Code versions in `remote/tested.json`, from the oldest
-supported to the newest the nightly passed with, and the same for Codex.
-The nightly has no Codex login, so it raises the Codex range on the
-contract tests that need no model. They cover magi's Codex plugin, how
-Codex starts magi, and how magi finds, archives, unarchives and names a
-thread and carries its project's trust, not a delegate or a thread in
-Codex's terminal UI.
+supported to the newest the nightly passed with, and the same for Codex
+and Antigravity. The nightly has no Codex login, so it raises the Codex
+range on the contract tests that need no model. They cover magi's Codex
+plugin, how Codex starts magi, and how magi finds, archives, unarchives
+and names a thread and carries its project's trust, not a delegate or a
+thread in Codex's terminal UI. It has no Antigravity login either, so
+the Antigravity range rests on two such tests: magi's queries run
+against the summary database a logged-out `agy` creates, and `agy`
+installs magi's plugin and finds its MCP server and skill and no hooks.
+They don't cover a conversation's own database, whether agy holds its
+lock while a conversation is open, a delegate or a move.
 `TestCodexDelegateNamesItsThreadAndContinuesIt`
 needs one and runs by hand with a logged-in Codex (`go test -tags
-contract -run TestCodexDelegate` in `remote/`).
-`setup_machine` warns about a Codex outside that range without refusing
-it.
+contract -run TestCodexDelegate` in `remote/`), and
+`TestAntigravityDelegateNamesItsConversationAndContinuesIt` the same way
+with a logged-in `agy` (`-run TestAntigravityDelegate`).
+`setup_machine` warns about a Codex or Antigravity outside its range
+without refusing it.
 
 The menu bar app needs macOS 26 or later, on Apple silicon or Intel. It
 is built and tested on macOS 27, and hasn't run on macOS 26. It opens a
@@ -152,6 +159,12 @@ network, and before the lists. It hasn't been measured since.
   and one Codex started itself, such as a subagent. A thread the ChatGPT
   app, an editor or `codex exec` has open moves only once it's closed
   there.
+- magi moves an Antigravity conversation only while agy has it open in a
+  terminal, since agy doesn't record which folder a conversation last
+  ran in. It doesn't move a conversation in the Antigravity desktop app,
+  which magi can't quit. Rex has no resume rule for agy, so a moved
+  conversation doesn't come back after Rex restarts: run
+  `agy --conversation <id>` in its folder there.
 - Codex's terminal UI runs threads in a background server it shares
   between windows, so nothing tells magi which terminal shows a thread,
   unless magi opened that tab when it moved the thread. A click on such
@@ -221,10 +234,11 @@ network, and before the lists. It hasn't been measured since.
   busy until its turn ends. On a Mac, a thread counts as running while
   any process has its lock file open, since macOS doesn't say who holds
   a lock.
-- A machine needs Claude Code, Codex or both, and the config keys
-  `claude` and `codex` are each optional. A delegate runs Codex only on
-  a machine where `setup_machine` found it, so a machine set up before
-  Codex was installed needs `setup_machine` again. A delegated Codex
+- A machine needs at least one of Claude Code, Codex and Antigravity,
+  and the config keys `claude`, `codex` and `agy` are each optional. A
+  delegate runs Codex only on a machine where `setup_machine` found it,
+  so a machine set up before Codex was installed needs `setup_machine`
+  again. A delegated Codex
   there has magi's read-only tools only once `setup_machine` has run
   with this release.
 - Codex upgrades magi's plugin from its marketplace on its own when it
@@ -291,31 +305,31 @@ must match it. Until 1.0, any release can change anything. 1.x promised
 to keep the config key `ssh` and the live file's `tmux` and `relayed`
 fields, and the `ssh` input of `setup_machine` as it was. Those promises
 ended with the release that moved magi to Rex, and the
-[CHANGELOG](../CHANGELOG.md) lists what broke. A 2.x release keeps these
-the same, and breaking one needs the major version after it.
+[CHANGELOG](../CHANGELOG.md) lists what broke. 3.0 dropped the live
+file's `entrypoint` field. A 3.x release keeps these the same, and
+breaking one needs the major version after it.
 
 - What you ask for. "Hand this off to" and "hand this back" move the
   session you are in, a failed move leaves it running where it was, and
   the copy it left refuses new messages. The agent still asks first,
   and a `.magi.toml` runs nothing until you approve it.
-- The tools' names and existing inputs. A delegated Claude or Codex
-  keeps getting only `machines`, `sessions`, `diff` and `task_status`.
-- The magi plugin for Codex, and the `magi mcp --harness codex` server
-  it declares. The `ssh` input
+- The tools' names and existing inputs. A delegated agent keeps getting
+  only `machines`, `sessions`, `diff` and `task_status`.
+- The magi plugins for Codex and Antigravity, and the
+  `magi mcp --harness codex` and `magi mcp --harness agy` servers they
+  declare. The `ssh` input
   of `setup_machine` is only used for a machine that isn't one of your
   Rex hosts yet.
-- The config keys `local_roots`, `exclude`, `claude`, `codex`,
+- The config keys `local_roots`, `exclude`, `claude`, `codex`, `agy`,
   `roots`, `secrets`, `max_agents`, `min_free_memory`, `quiet_hours`
   and `forward_ssh_agent`, and
   `setup`, `services` and `ports` in `.magi.toml`. Each `[hosts.<name>]`
   is the label of a Rex host. A key magi no longer uses is ignored.
 - The fields of `~/.magi/live/<machine>.json`, which can gain new ones.
   `ssh` is the SSH destination from the Rex host's endpoint. A
-  session's `rex` field holds its Rex `block` id. Its
-  `entrypoint` field is how Claude Code says the session was
-  started, such as `cli` for the `claude` command. Its `refusal`
+  session's `rex` field holds its Rex `block` id. Its `refusal`
   field, when present, says why magi won't move the session. Its
-  `harness` field names the agent, `claude` or `codex`, and `product`
+  `harness` field names the agent, `claude`, `codex` or `agy`, and `product`
   is that agent's name to show. `measured` is false for a session magi
   reads no process for, such as a thread Codex's background server runs
   or a subagent Codex started, whose `cpu` and `memoryMB` are then 0.
@@ -324,8 +338,8 @@ the same, and breaking one needs the major version after it.
 
 Anything else can change in any release. That includes message wording,
 time budgets, the magi program's own arguments, the menu bar app's look
-and settings, the other files in `~/.magi`, the default `exclude` and `secrets`, and which Claude Code
-versions magi accepts. Run the same magi version on machines that work
-together. Claude Code's session files and hooks aren't documented
-interfaces, so a new Claude Code can break a move. magi then refuses that
-version until a fix is out.
+and settings, the other files in `~/.magi`, the default `exclude` and
+`secrets`, and which agent versions magi accepts. Run the same magi
+version on machines that work together. The files where each agent keeps
+its sessions aren't documented interfaces, so a new version of an agent
+can break a move. magi then refuses that version until a fix is out.

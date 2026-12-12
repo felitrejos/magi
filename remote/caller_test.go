@@ -55,19 +55,3 @@ func TestWorkSentFromACodexThreadIsLabelledAndFollowedWithTaskStatus(t *testing.
 		t.Errorf("from a call naming no thread:\n%s", text)
 	}
 }
-
-func TestACodexCallerDelegatesToCodexByDefault(t *testing.T) {
-	f := newFixture(t)
-	f.taskHost()
-	f.tool("codex", fakeDelegateCodex)
-	f.agent = codex.H
-	text, failed := f.call("delegate", map[string]any{"task": "first", "host": "server", "dir": f.local})
-	if failed {
-		t.Fatal(text)
-	}
-	id := strings.Fields(strings.TrimPrefix(text, "Started task "))[0]
-	if r := f.waitForTask(id); r.Task.Harness != codex.H.Name() || !strings.Contains(f.read(f.home, "codex-calls"), "exec") {
-		t.Errorf("the task ran with %q; codex calls:\n%s", r.Task.Harness, f.read(f.home, "codex-calls"))
-	}
-	collectTask(id, true)
-}

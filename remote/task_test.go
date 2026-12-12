@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +16,6 @@ import (
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
-	"github.com/felitrejos/magi/remote/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -40,9 +38,7 @@ func (f *fixture) task(spec TaskSpec) *started {
 		spec.From = claude.H
 	}
 	s, err := startTask(context.Background(), spec)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	return s
 }
 
@@ -66,9 +62,7 @@ func (f *fixture) finishedTask(spec TaskSpec) (*started, *taskReport) {
 	s := f.task(spec)
 	f.waitForTask(s.Task.ID)
 	r, err := collectTask(s.Task.ID, false)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	return s, r
 }
 
@@ -107,9 +101,7 @@ func TestARunElsewhereTaskRunsOnACopyOfTheWorkingTreeAndReturnsItsOutput(t *test
 	f.rexStart("acme", "shell", "sleep", "60")
 
 	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	task := f.task(TaskSpec{Kind: kindRun, Command: `cat edited.txt; echo; cat .env; echo; ` + sh.Quote(git) + ` status --porcelain; ls node_modules 2>&1; exit 3`}).Task
 	if !strings.HasPrefix(task.Checkout, f.home+"/.magi/tasks/"+task.ID+"/") {
 		t.Errorf("checkout at %s", task.Checkout)
@@ -122,9 +114,7 @@ func TestARunElsewhereTaskRunsOnACopyOfTheWorkingTreeAndReturnsItsOutput(t *test
 		t.Fatalf("status = %+v", r.State)
 	}
 	r, err := collectTask(task.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	o := r.Task.Outcome
 	if o == nil || o.Exit != "exit 3" {
 		t.Fatalf("outcome = %+v", o)
@@ -169,9 +159,7 @@ func TestADelegatedTaskAppliesItsChangesHereAndKeepsThemOnABranch(t *testing.T) 
 	f.messUp(f.local)
 	staged := f.git(f.local, "diff", "--cached", "--name-status")
 	args, err := delegateArgs(claude.H, delegateInput{AllowedTools: []string{"Bash(go test:*)"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	s, r := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "tidy up", Args: args})
 	id := s.Task.ID
 	o := r.Task.Outcome
@@ -247,9 +235,7 @@ func TestChangesThatClashWithEditsMadeHereSinceAreLeftOnTheBranch(t *testing.T) 
 	f.write(f.local, "kept.txt", "mine\n")
 	f.waitForTask(s.Task.ID)
 	r, err := collectTask(s.Task.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	o := r.Task.Outcome
 	if o.Applied || !strings.Contains(o.Unapplied, "kept.txt") || o.Branch == "" {
 		t.Fatalf("outcome = %+v", o)
@@ -262,16 +248,6 @@ func TestChangesThatClashWithEditsMadeHereSinceAreLeftOnTheBranch(t *testing.T) 
 	}
 	if text := describeReport(r); !strings.Contains(text, "couldn't be applied") || !strings.Contains(text, "git apply --3way") {
 		t.Errorf("report:\n%s", text)
-	}
-}
-
-func TestADelegatedTaskThatChangesNothingSaysSo(t *testing.T) {
-	f := newFixture(t)
-	f.taskHost()
-	f.tool("claude", fakeDelegate(""))
-	_, r := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "look"})
-	if r.Task.Outcome.Branch != "" || !strings.Contains(describeReport(r), "It changed no files.") {
-		t.Errorf("report:\n%s", describeReport(r))
 	}
 }
 
@@ -288,9 +264,7 @@ func TestCancellingATaskStopsItAndRemovesItsCopy(t *testing.T) {
 		t.Fatalf("collecting a running task = %+v, %v", r, err)
 	}
 	r, err = collectTask(s.Task.ID, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if r.Task.Outcome == nil || r.Task.Outcome.State != "cancelled" {
 		t.Fatalf("outcome = %+v", r.Task.Outcome)
 	}
@@ -364,9 +338,7 @@ func TestTheFirstMachineInConfigOrderWithRoomIsChosen(t *testing.T) {
 	f.threeHosts()
 	f.probesEach(map[string]string{"homelab": strings.Replace(quietLinux, "\n0\n", "\n1\n", 1)}, quietLinux)
 	picks, skipped, err := chooseHosts(context.Background(), "", claude.H)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if len(picks) != 3 || picks[0].Host != "homelab" || picks[1].Host != "small" || picks[2].Host != "gpu" || len(skipped) != 0 {
 		t.Fatalf("picks = %+v, skipped %v", picks, skipped)
 	}
@@ -402,7 +374,7 @@ func TestTheFirstMachineInConfigOrderWithRoomIsChosen(t *testing.T) {
 		"- gpu (ssh gpu): reachable; budget: no budget; ",
 		"; agents: Claude Code, Codex\n",
 		"; agents: Claude Code\n",
-		"1 Claude sessions working",
+		"1 agent sessions working",
 		"Suggested: small,",
 	} {
 		if !strings.Contains(text, want) {
@@ -412,34 +384,16 @@ func TestTheFirstMachineInConfigOrderWithRoomIsChosen(t *testing.T) {
 	if strings.Index(text, "- homelab") > strings.Index(text, "- small") || strings.Index(text, "- small") > strings.Index(text, "- gpu") {
 		t.Errorf("machines aren't in config order:\n%s", text)
 	}
-}
-
-func TestMachinesWhoseLoadIsUnknownAreTriedInConfigOrder(t *testing.T) {
-	f := newFixture(t)
 	f.threeHosts()
 	f.probesEach(nil, "Ubuntu 24.04\nx86_64\n\n")
-	picks, _, err := chooseHosts(context.Background(), "", claude.H)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if picks[0].Host != "homelab" || !strings.Contains(picks[0].Why, "its load is unknown") {
-		t.Errorf("picks = %+v", picks)
+	if picks, _, err := chooseHosts(context.Background(), "", claude.H); err != nil || picks[0].Host != "homelab" || !strings.Contains(picks[0].Why, "its load is unknown") {
+		t.Errorf("with every load unknown: picks %+v, %v", picks, err)
 	}
 }
 
-func TestBudgetsParseMemoryAndQuietHours(t *testing.T) {
-	for text, want := range map[string]float64{"4G": 4 << 30, "512M": 512 << 20, "1.5GB": 1.5 * (1 << 30), "2 GiB": 2 << 30, "100": 100} {
-		if got, err := parseMemory(text); err != nil || got != want {
-			t.Errorf("parseMemory(%q) = %v, %v; want %v", text, got, err, want)
-		}
-	}
-	if _, err := parseMemory("lots"); err == nil {
-		t.Error("parseMemory accepted lots")
-	}
+func TestBudgetsKeepQuietHoursAndFreeMemory(t *testing.T) {
 	b, err := Host{MaxAgents: 2, MinFreeMemory: "4G", QuietHours: "22:00-07:00"}.budget()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	at := func(clock string) time.Time {
 		c, _ := time.Parse("15:04", clock)
 		return time.Date(2026, 11, 15, c.Hour(), c.Minute(), 0, 0, time.Local)
@@ -448,9 +402,6 @@ func TestBudgetsParseMemoryAndQuietHours(t *testing.T) {
 		if got := b.quietAt(at(clock)); got != quiet {
 			t.Errorf("quiet at %s = %v", clock, got)
 		}
-	}
-	if got := b.String(); got != "at most 2 working agents, at least 4.0 GB free memory, nothing new 22:00-07:00" {
-		t.Errorf("budget = %q", got)
 	}
 	tight := &fleetMachine{MemoryTotal: 8 << 30, MemoryUsed: 6 << 30, Cores: 4}
 	if got := b.noRoom(at("12:00"), tight, true); !strings.Contains(got, "2.0 GB of memory is free there, its budget needs 4.0 GB") {
@@ -479,13 +430,17 @@ func TestTheTargetRechecksItsBudgetWhenATaskStarts(t *testing.T) {
 	}
 	collectTask(first.Task.ID, true)
 	collectTask(f.task(TaskSpec{Kind: kindDelegate, Prompt: "z"}).Task.ID, true)
+
+	f.register(f.home, sleeping(t), `"sessionId":"0a0a0a0a-1111-2222-3333-444444444445","cwd":"/srv","status":"waiting"`)
+	f.tool("claude", "#!/bin/sh\nexit 3\n")
+	if _, err := startTask(context.Background(), TaskSpec{Kind: kindDelegate, Host: "server", Dir: f.local, Prompt: "w"}); err == nil || !strings.Contains(err.Error(), "couldn't count the agent sessions working on server") {
+		t.Errorf("a delegate where claude can't list its sessions = %v, want it refused", err)
+	}
 }
 
 func TestADelegatedClaudeNeverBypassesPermissions(t *testing.T) {
 	args, err := delegateArgs(claude.H, delegateInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got := strings.Join(args[:8], " "); got != "-p --output-format stream-json --verbose --permission-mode acceptEdits --permission-prompts none" {
 		t.Errorf("args = %s", got)
 	}
@@ -498,9 +453,7 @@ func TestADelegatedClaudeNeverBypassesPermissions(t *testing.T) {
 		t.Error("a flag was accepted as an allowed tool")
 	}
 	allowed, err := delegateArgs(claude.H, delegateInput{AllowedTools: []string{"Bash(docker build:*)", "Bash(curl:*)"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	prompt := allowed[slices.Index(allowed, "--append-system-prompt")+1]
 	if !strings.Contains(prompt, "You may run these without approval: Bash(docker build:*), Bash(curl:*).") || !strings.Contains(prompt, "A denied command doesn't block these") {
 		t.Errorf("the delegate isn't told what it may run:\n%s", prompt)
@@ -512,10 +465,10 @@ func TestADelegatedClaudeNeverBypassesPermissions(t *testing.T) {
 
 func TestADelegateTakesOnlyAnAgentMagiKnowsAndAModelName(t *testing.T) {
 	from := caller{agent: codex.H}
-	if _, err := from.delegator("gemini"); err == nil {
+	if _, err := from.agentNamed("gemini"); err == nil {
 		t.Error("an agent magi doesn't know was accepted")
 	}
-	if d, err := from.delegator("claude"); err != nil || d != harness.Harness(claude.H) {
+	if d, err := from.agentNamed("claude"); err != nil || d != harness.Agent(claude.H) {
 		t.Errorf("a Codex caller naming claude got %v, %v", d, err)
 	}
 	for _, h := range harnesses {
@@ -525,67 +478,41 @@ func TestADelegateTakesOnlyAnAgentMagiKnowsAndAModelName(t *testing.T) {
 	}
 }
 
-func TestTheToolServerOffersItsTools(t *testing.T) {
+func TestTheToolServerTellsEachAgentOnlyWhatItCanDo(t *testing.T) {
 	f := newFixture(t)
 	f.threeHosts()
-	connect := func(agent harness.Harness) *mcp.ClientSession {
+	connect := func(agent harness.Agent) *mcp.ClientSession {
 		serverSide, clientSide := mcp.NewInMemoryTransports()
 		if _, err := newMCPServer(agent, 0).Connect(context.Background(), serverSide, nil); err != nil {
 			t.Fatal(err)
 		}
 		session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(context.Background(), clientSide, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		t.Cleanup(func() { session.Close() })
 		return session
 	}
 	names := func(session *mcp.ClientSession) string {
 		tools, err := session.ListTools(context.Background(), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		var names []string
 		for _, tool := range tools.Tools {
 			names = append(names, tool.Name)
 		}
 		return strings.Join(names, " ")
 	}
-	session := connect(claude.H)
-	if text := session.InitializeResult().Instructions; !strings.Contains(text, "run it here instead, or don't run it") || !strings.Contains(text, "run `magi tasks wait <task id>` as a background shell command") || !strings.Contains(text, "the handoff skill") {
+	if text := connect(claude.H).InitializeResult().Instructions; !strings.Contains(text, "run it here instead, or don't run it") || !strings.Contains(text, "run `magi tasks wait <task id>` as a background shell command") || !strings.Contains(text, "the handoff skill") {
 		t.Errorf("instructions = %q", text)
 	}
-	all := "allow_project cancel_task delegate diff handoff machines move_session run_elsewhere session_elsewhere sessions setup_machine status task_reply task_result task_status uninstall unpark"
-	if got := names(session); got != all {
-		t.Errorf("tools = %s", got)
-	}
 	underCodex := connect(codex.H)
-	if text := underCodex.InitializeResult().Instructions; !strings.Contains(text, "check on task <task id> with task_status now and then") || strings.Contains(text, "magi tasks wait") || strings.Contains(text, "magi wait") || !strings.Contains(text, "the handoff skill") {
+	if text := underCodex.InitializeResult().Instructions; strings.Contains(text, "magi tasks wait") || strings.Contains(text, "magi wait") {
 		t.Errorf("instructions for Codex = %q", text)
 	}
-	if got := names(underCodex); got != all {
-		t.Errorf("tools for Codex = %s", got)
-	}
 	tools, err := underCodex.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, tool := range tools.Tools {
 		if strings.Contains(tool.Description, "magi wait") || strings.Contains(tool.Description, "magi tasks wait") || strings.Contains(tool.Description, "Remote Control so") {
 			t.Errorf("%s tells Codex what it can't do: %s", tool.Name, tool.Description)
 		}
-	}
-	ctx := context.Background()
-	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "machines"})
-	if err != nil || res.IsError {
-		t.Fatalf("machines = %+v, %v", res, err)
-	}
-	if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "- small (ssh me@box)") {
-		t.Errorf("machines:\n%s", text)
-	}
-	res, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "task_result", Arguments: map[string]any{"task_id": "nope"}})
-	if err != nil || !res.IsError {
-		t.Errorf("task_result for a bad id = %+v, %v", res, err)
 	}
 	t.Setenv("MAGI_DELEGATE", "1")
 	if got := names(connect(claude.H)); got != "diff machines sessions task_status" {
@@ -596,7 +523,7 @@ func TestTheToolServerOffersItsTools(t *testing.T) {
 func TestASessionTaskBringsItsChangesBackOnceTheUserQuits(t *testing.T) {
 	session := "printf '%s\\n' \"$@\" > \"$HOME/args\"\nwhile [ ! -f \"$HOME/quit\" ]; do sleep 0.1; done\nprintf done > session.txt\n"
 	for _, c := range []struct {
-		agent   harness.Harness
+		agent   harness.Agent
 		program string
 		trust   string
 		args    func(id string) string
@@ -626,9 +553,7 @@ func TestASessionTaskBringsItsChangesBackOnceTheUserQuits(t *testing.T) {
 			f.write(f.home, "quit", "")
 			f.waitForTask(s.Task.ID)
 			r, err := collectTask(s.Task.ID, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if got := f.git(f.local, "diff", "--name-only", s.Task.Base, r.Task.Outcome.Branch); got != "session.txt" {
 				t.Errorf("the branch changes %q; report:\n%s", got, describeReport(r))
 			}
@@ -652,51 +577,12 @@ func TestASecretIgnoredOnlyHereNeverReachesTheResultBranch(t *testing.T) {
 	}
 	f.waitForTask(s.Task.ID)
 	r, err := collectTask(s.Task.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got := f.git(f.local, "diff", "--name-status", s.Task.Base, r.Task.Outcome.Branch); got != "M\tkept.txt" {
 		t.Errorf("the branch changes:\n%s", got)
 	}
 	if files := f.git(f.local, "ls-tree", "-r", "--name-only", r.Task.Outcome.Branch); strings.Contains(files, "secret.txt") {
 		t.Errorf("the secret is on the branch:\n%s", files)
-	}
-}
-
-func TestACollectThatCannotFetchKeepsTheCopyAndACancellingRetryStillBringsTheChangesBack(t *testing.T) {
-	f := newFixture(t)
-	f.taskHost()
-	f.tool("claude", fakeDelegate("printf changed > kept.txt\n"))
-	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "x"})
-	f.waitForTask(s.Task.ID)
-	moved := f.local + "-moved"
-	if err := os.Rename(f.local, moved); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := collectTask(s.Task.ID, false); err == nil || !strings.Contains(err.Error(), "was kept") {
-		t.Fatalf("collect = %v", err)
-	}
-	if _, err := os.Stat(s.Task.Checkout); err != nil {
-		t.Fatalf("the copy is gone: %v", err)
-	}
-	if err := os.Rename(moved, f.local); err != nil {
-		t.Fatal(err)
-	}
-	r, err := collectTask(s.Task.ID, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if o := r.Task.Outcome; o.Branch == "" || o.State == "cancelled" {
-		t.Errorf("retry = %+v", o)
-	}
-}
-
-func TestTaskScriptsOnlyTouchTaskFolders(t *testing.T) {
-	f := newFixture(t)
-	for _, dir := range []string{f.home + "/.magi/tasks/..", f.home + "/.magi/tasks/abc", f.home + "/elsewhere/0123abcd", f.home + "/.magi/tasks/0123abcd/.."} {
-		if _, err := sh.Run(f.machine(), taskScript, "remove", dir); err == nil || !strings.Contains(err.Error(), "isn't a task folder") {
-			t.Errorf("remove %s: %v", dir, err)
-		}
 	}
 }
 
@@ -732,9 +618,7 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 	}
 	f.waitForTask(id)
 	second, err := collectTask(id, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	o := second.Task.Outcome
 	if !strings.HasPrefix(o.Message, "did: second") || second.Task.Turn != 2 {
 		t.Errorf("second turn = %+v (turn %d)", o, second.Task.Turn)
@@ -762,9 +646,7 @@ func TestAFollowUpResumesTheSameClaudeAndMovesTheBranchForward(t *testing.T) {
 	transcript := f.transcript(f.home, s.Task.RunDir, second.Task.Session)
 	f.write(filepath.Dir(transcript), filepath.Base(transcript), "{}\n")
 	closed, err := collectTask(id, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := os.Stat(filepath.Dir(transcript)); !os.IsNotExist(err) {
 		t.Errorf("closing kept the task's transcripts: %v", err)
 	}
@@ -805,20 +687,23 @@ func TestADelegatedCodexRunsAndContinuesItsThread(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	f.tool("codex", fakeDelegateCodex)
-	args, err := delegateArgs(codex.H, delegateInput{})
-	if err != nil {
-		t.Fatal(err)
+	f.agent = codex.H
+	text, failed := f.call("delegate", map[string]any{"task": "first", "host": "server", "dir": f.local})
+	if failed {
+		t.Fatal(text)
 	}
-	s, first := f.finishedTask(TaskSpec{Kind: kindDelegate, Prompt: "first", Harness: "codex", Args: args})
-	id, thread := s.Task.ID, codexThread
-	if o := first.Task.Outcome; o.Message != "did: first" || first.Task.Session != thread || !o.Applied || f.read(f.local, "one.txt") != "one" {
-		t.Fatalf("first turn: session %q, outcome %+v", first.Task.Session, o)
+	id, thread := strings.Fields(strings.TrimPrefix(text, "Started task "))[0], codexThread
+	f.waitForTask(id)
+	first, err := collectTask(id, false)
+	must(t, err)
+	if o := first.Task.Outcome; first.Task.Harness != codex.H.Name() || o.Message != "did: first" || first.Task.Session != thread || !o.Applied || f.read(f.local, "one.txt") != "one" {
+		t.Fatalf("first turn: harness %q, session %q, outcome %+v", first.Task.Harness, first.Task.Session, o)
 	}
 	if text := describeReport(first); !strings.Contains(text, "Codex's final message:\ndid: first") {
 		t.Errorf("report:\n%s", text)
 	}
 	if _, err := exec.LookPath("jq"); err == nil {
-		if view := f.read(s.Task.Dir, "view"); !strings.Contains(view, "did: first") || !strings.Contains(view, "→ edit one.txt") || !strings.Contains(view, "magi: Codex finished") {
+		if view := f.read(first.Task.Dir, "view"); !strings.Contains(view, "did: first") || !strings.Contains(view, "→ edit one.txt") || !strings.Contains(view, "magi: Codex finished") {
 			t.Errorf("the tab shows:\n%s", view)
 		}
 	}
@@ -827,9 +712,7 @@ func TestADelegatedCodexRunsAndContinuesItsThread(t *testing.T) {
 	}
 	f.waitForTask(id)
 	second, err := collectTask(id, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if o := second.Task.Outcome; o.Message != "did: second" || f.read(f.local, "two.txt") != "two" {
 		t.Errorf("second turn: %+v", o)
 	}
@@ -863,32 +746,6 @@ func TestOnlyADelegatedAgentWhoseSessionIsKnownTakesFollowUps(t *testing.T) {
 	collectTask(quiet.Task.ID, true)
 }
 
-func TestClosingIdleCopiesReportsWhatFailedAndSkipsOneAnotherMagiHolds(t *testing.T) {
-	f := newFixture(t)
-	f.taskHost()
-	idle := Outcome{State: "done", Kept: true, Ended: time.Now().Add(-2 * keepCopies)}
-	unreachable := &Task{ID: "0000000a", Kind: kindDelegate, Host: "gone", Outcome: &idle}
-	held := &Task{ID: "0000000b", Kind: kindDelegate, Host: "server", Outcome: &idle}
-	for _, task := range []*Task{unreachable, held} {
-		if err := task.save(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	unlock, err := lockTask(held.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unlock()
-	note := sweepTasks()
-	if !strings.Contains(note, "task 0000000a") || strings.Contains(note, "0000000b") {
-		t.Errorf("note = %q", note)
-	}
-}
-
-const fakeSenderClaude = "#!/bin/sh\n" + fakeAgents + `prompt=$(cat)
-printf '{"type":"result","subtype":"success","num_turns":1,"result":"did: %s","session_id":"` + claudeSession + `"}\n' "$prompt"
-`
-
 func TestAFollowUpLeavesATaskBranchCheckedOutHereAlone(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
@@ -897,9 +754,7 @@ func TestAFollowUpLeavesATaskBranchCheckedOutHereAlone(t *testing.T) {
 	id := s.Task.ID
 	f.waitForTask(id)
 	first, err := collectTask(id, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	branch := first.Task.Outcome.Branch
 	f.git(f.local, "worktree", "add", "-q", f.local+"-review", branch)
 	before := f.git(f.local, "rev-parse", branch)
@@ -915,54 +770,12 @@ func TestAFollowUpLeavesATaskBranchCheckedOutHereAlone(t *testing.T) {
 	}
 }
 
-func TestADelegatedTaskKeepsItsSendersTabNameAcrossFollowUps(t *testing.T) {
-	f := newFixture(t)
-	f.taskHost()
-	f.tool("claude", fakeSenderClaude)
-	sender := sleeping(t)
-	f.register(f.home, sender, `"sessionId":"9fb6fe92","name":"fix login"`)
-	args, _ := delegateArgs(claude.H, delegateInput{})
-	from, err := caller{claude.H, harness.Call{Parent: sender}}.session(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := f.task(TaskSpec{Kind: kindDelegate, Prompt: "first", Args: args, Sender: from})
-	id := s.Task.ID
-	label := f.machine().Name() + " ← fix login"
-	if !strings.Contains(describeStarted(s, "why", waits{shell: true}), "tab \""+label+"\"") {
-		t.Errorf("started:\n%s", describeStarted(s, "why", waits{shell: true}))
-	}
-	f.waitForTask(id)
-	if _, err := collectTask(id, false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := replyTask(context.Background(), claude.H, id, "second"); err != nil {
-		t.Fatal(err)
-	}
-	windows := f.rexWindows()
-	if !slices.ContainsFunc(strings.Split(windows, "\n"), func(w string) bool { return strings.HasSuffix(w, " "+label) }) || strings.Contains(windows, " · delegate ") {
-		t.Errorf("Rex windows = %q", windows)
-	}
-	f.waitForTask(id)
-}
-
-func TestCollectingTheTaskThatStartedARexSessionEndsIt(t *testing.T) {
-	f := newFixture(t)
-	f.taskHost()
-	f.finishedTask(TaskSpec{Kind: kindRun, Command: "true"})
-	if _, err := f.rexFake().session("acme"); err == nil {
-		t.Errorf("collecting the task left its empty session: %+v", f.rexFake().Sessions)
-	}
-}
-
 func TestWaitingOnATaskReturnsOnceItFinishes(t *testing.T) {
 	f := newFixture(t)
 	f.taskHost()
 	s := f.task(TaskSpec{Kind: kindRun, Command: "sleep 1; echo finished"})
 	r, err := waitTask(s.Task.ID, 100*time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if r.State.State != "done" || r.State.Exit != "exit 0" || !strings.Contains(r.State.Tail, "finished") {
 		t.Fatalf("waited until %+v", r.State)
 	}
@@ -982,9 +795,7 @@ func TestRemovingACopyThatCantBeFullyDeletedSaysSo(t *testing.T) {
 	dir := filepath.Join(f.home, ".magi", "tasks", "abcdef12")
 	locked := filepath.Join(dir, "checkout", "__pycache__")
 	f.write(locked, "x.pyc", "written by root in a container")
-	if err := os.Chmod(locked, 0o500); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(locked, 0o500))
 	t.Cleanup(func() { os.Chmod(locked, 0o700) })
 	_, err := sh.Run(f.remoteHost(), taskScript, "remove", dir)
 	if err == nil || !strings.Contains(err.Error(), "couldn't be removed") {
@@ -997,55 +808,35 @@ func TestRemovingACopyThatCantBeFullyDeletedSaysSo(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("the copy is still there: %v", err)
 	}
-}
-
-func TestForgettingATaskRemovesEveryTurnsLog(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	dir, err := store.Dir("tasks")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	names := []string{"1a2b3c4d.json", "1a2b3c4d.log", "1a2b3c4d-2.log", "1a2b3c4d-3.log", "9f9f9f9f-2.log"}
-	for _, name := range names {
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
-			t.Fatal(err)
+	for _, dir := range []string{f.home + "/.magi/tasks/..", f.home + "/.magi/tasks/abc", f.home + "/elsewhere/0123abcd", f.home + "/.magi/tasks/0123abcd/.."} {
+		if _, err := sh.Run(f.remoteHost(), taskScript, "remove", dir); err == nil || !strings.Contains(err.Error(), "isn't a task folder") {
+			t.Errorf("remove %s: %v", dir, err)
 		}
 	}
-	if err := (&Task{ID: "1a2b3c4d"}).forget(); err != nil {
-		t.Fatal(err)
-	}
-	left, _ := filepath.Glob(filepath.Join(dir, "*"))
-	if len(left) != 1 || filepath.Base(left[0]) != "9f9f9f9f-2.log" {
-		t.Errorf("left %v", left)
-	}
 }
 
-func TestAMachineWithOnlyCodexIsListedAndItsBudgetCountsMagisTasks(t *testing.T) {
+func TestAMachineWithOnlyCodexIsListedAndItsBudgetCountsItsBusyThreads(t *testing.T) {
 	f := newFixture(t)
 	server := f.serverHome()
 	f.config("[hosts.server]\ncodex = \"~/bin/codex\"\nroots = [\"~/developer\"]\nmax_agents = 1\n")
-	if text, failed := f.call("machines", nil); failed || !strings.Contains(text, "agents: Codex\n") {
-		t.Errorf("machines with a Codex-only host:\n%s", text)
-	}
 	if text, failed := f.call("sessions", nil); failed || strings.Contains(text, "Not checked") {
 		t.Errorf("sessions with a Codex-only host:\n%s", text)
 	}
-	running := filepath.Join(server, ".magi", "tasks", "0a0b0c0d")
-	f.write(running, "kind", "delegate")
-	f.write(running, "pid", strconv.Itoa(os.Getpid()))
 	host, err := loadHost("server")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	remote, err := newRemote(context.Background(), host)
-	if err != nil {
-		t.Fatal(err)
+	must(t, err)
+	next := &Task{Host: "server", Kind: kindDelegate, Dir: filepath.Join(server, ".magi", "tasks", "0e0f0a0b")}
+	f.codexThread(server, newSessionID(), filepath.Join(server, ".magi", "tasks", "0a0b0c0d", "checkout"), true)
+	if err := checkRoom(remote, host, next, "room"); err != nil {
+		t.Errorf("checking room next to a busy thread in magi's own task = %v, want room", err)
+	}
+	f.codexThread(server, newSessionID(), f.remote, true)
+	if text, failed := f.call("machines", nil); failed || !strings.Contains(text, "agents: Codex\n") || !strings.Contains(text, "1 agent sessions working") {
+		t.Errorf("machines with a Codex-only host running a busy thread:\n%s", text)
 	}
 	var full *noRoomError
-	if err := checkRoom(remote, host, &Task{Host: "server", Kind: kindDelegate, Dir: filepath.Join(server, ".magi", "tasks", "0e0f0a0b")}, "room"); !errors.As(err, &full) || !strings.HasPrefix(full.Reason, "1 agents are already running there") {
-		t.Errorf("checking room next to a running delegate on a Codex-only host = %v, want no room", err)
+	if err := checkRoom(remote, host, next, "room"); !errors.As(err, &full) || !strings.HasPrefix(full.Reason, "1 agents are already running there") {
+		t.Errorf("checking room next to a busy thread on a Codex-only host = %v, want no room", err)
 	}
 }

@@ -7,27 +7,34 @@ import (
 	"strings"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/antigravity"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-var harnesses = []harness.Harness{claude.H, codex.H}
+var harnesses = []harness.Agent{claude.H, codex.H, antigravity.H}
 
-func harnessNamed(name string) (harness.Harness, error) {
-	names := make([]string, len(harnesses))
-	for i, h := range harnesses {
+func harnessNamed(name string) (harness.Agent, error) {
+	for _, h := range harnesses {
 		if h.Name() == name {
 			return h, nil
 		}
-		names[i] = h.Name()
 	}
-	return nil, fmt.Errorf("magi doesn't know the agent %q; use %s", name, strings.Join(names, " or "))
+	return nil, fmt.Errorf("magi doesn't know the agent %q; use %s", name, agentList(harness.Agent.Name, "or"))
 }
 
-func agentsOn(m sh.Machine) []harness.Harness {
-	var on []harness.Harness
+func agentList(name func(harness.Agent) string, conj string) string {
+	var names []string
+	for _, h := range harnesses {
+		names = append(names, name(h))
+	}
+	return list(names, conj)
+}
+
+func agentsOn(m sh.Machine) []harness.Agent {
+	var on []harness.Agent
 	for _, h := range harnesses {
 		if m.Program(h.Name()) != "" {
 			on = append(on, h)
@@ -37,7 +44,7 @@ func agentsOn(m sh.Machine) []harness.Harness {
 }
 
 func isAgent(argv0, script string) bool {
-	return slices.ContainsFunc(harnesses, func(h harness.Harness) bool { return h.IsAgent(argv0, script) })
+	return slices.ContainsFunc(harnesses, func(h harness.Agent) bool { return h.IsAgent(argv0, script) })
 }
 
 func liveSessions(m sh.Machine) (all []harness.Session, unread map[string]error) {
@@ -50,6 +57,17 @@ func liveSessions(m sh.Machine) (all []harness.Session, unread map[string]error)
 		all = append(all, sessions...)
 	}
 	return all, unread
+}
+
+func busySessions(m sh.Machine) (int, error) {
+	sessions, unread := liveSessions(m)
+	n := 0
+	for _, s := range sessions {
+		if s.Status == "busy" && !strings.Contains(s.Cwd, "/.magi/tasks/") {
+			n++
+		}
+	}
+	return n, unreadable(unread)
 }
 
 func unreadable(unread map[string]error) error {

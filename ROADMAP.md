@@ -2,12 +2,11 @@
 
 ## Direction
 
-- **Move a session, send work.** For Claude Code now, other coding
-  agents [later](#later).
-- **Ask, don't type.** After you install the plugin, you ask Claude.
+- **Move a session, send work.** For the coding agents you use.
+- **Ask, don't type.** After you install the plugin, you ask your agent.
 - **Reliable before new.** A handoff should be boring.
 - **Suggest, don't act.** magi never moves or starts anything by itself.
-- **Leave it to the tools.** What Claude Code, Rex and SSH already do
+- **Leave it to the tools.** What the agents, Rex and SSH already do
   stays there.
 
 ## Still open
@@ -16,11 +15,6 @@
 - No CI job moves a session between two real machines.
 
 [Known limits](docs/support.md#known-limits) has the rest.
-
-## Later
-
-- **Codex and Gemini CLI.** Move their sessions, send them work, and
-  show them in the menu bar app.
 
 ## Not planned
 
@@ -33,5 +27,6 @@ delegate work.
 - **More actions in the menu bar.** Opening and moving are enough.
 - **Typing into other sessions.** Remote Control already does that.
 - **Private APIs.** The app uses public APIs only.
-- **Moving Claude desktop app or `claude rc` sessions.** Start them in
-  a Rex pane with `claude --remote-control` instead, and they move.
+- **Moving Claude desktop app, `claude rc`, ChatGPT app or Antigravity
+  app sessions.** Start them in a Rex pane instead, with
+  `claude --remote-control`, `codex` or `agy`, and they move.

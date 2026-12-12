@@ -20,9 +20,14 @@ import (
 const (
 	prepareBudget = 80 * time.Second
 	stopBudget    = 45 * time.Second
+	pullBudget    = 3 * time.Minute
 )
 
-var launchBudget = 45 * time.Second
+var (
+	launchBudget = 45 * time.Second
+	turnWait     = 30 * time.Minute
+	turnEndPoll  = 2 * time.Second
+)
 
 type Move struct {
 	Kind        string
@@ -61,7 +66,7 @@ type Result struct {
 	ToDir     string
 }
 
-func tabLabel(name string, h harness.Harness) string {
+func tabLabel(name string, h harness.Agent) string {
 	return name + " · " + h.Name()
 }
 
@@ -182,7 +187,7 @@ type moveRun struct {
 	status      string
 	tab         sh.Tab
 	list        Copy
-	mover       harness.Harness
+	mover       harness.Agent
 	launchedAt  time.Time
 	stopped     bool
 	j           *moveJournal
@@ -360,7 +365,7 @@ func (r *moveRun) inspect(ctx context.Context) error {
 	if r.to, r.res.To, r.toRoots, err = r.reach(ctx, r.destination); err != nil {
 		return err
 	}
-	if r.KeptAgent == "" && !r.mover.SessionEnv() {
+	if r.KeptAgent == "" && !r.mover.Traits().SessionEnv {
 		r.KeptAgent = fmt.Sprintf("magi doesn't forward this machine's SSH agent to %s for this session, since %s runs it in a background server shared with other sessions", r.res.To, r.mover.Product())
 	}
 	if r.destination.here() {
@@ -439,7 +444,7 @@ func (r *moveRun) confirm() error {
 	for _, h := range r.hosts() {
 		listed.Secrets = append(listed.Secrets, h.Secrets...)
 	}
-	c, err := describeCopy(r.from, r.res.To, r.Session.ID, listed, r.ws, r.source.here(), r.mover.KeepsMemory())
+	c, err := describeCopy(r.from, r.res.To, r.Session.ID, listed, r.ws, r.source.here(), r.mover.Traits().KeepsMemory)
 	if err != nil {
 		return err
 	}
@@ -454,6 +459,43 @@ func (r *moveRun) stopThere() (bool, error) {
 	wait, cancel := context.WithTimeout(r.parent, turnWait)
 	defer cancel()
 	return stopAtTurnEnd(r.mover, r.from.With(wait), r.Session, r.Since, r.StillWanted, r.Out)
+}
+
+func stopAtTurnEnd(mover harness.Agent, r sh.Machine, s harness.Found, since int64, stillWanted func() error, out io.Writer) (stopped bool, err error) {
+	told := false
+	for {
+		if stillWanted != nil {
+			if err := stillWanted(); err != nil {
+				return false, err
+			}
+		}
+		if since != 0 {
+			f, err := mover.Find(r, s.ID)
+			if err != nil {
+				return false, err
+			}
+			if _, err := turnEnded(f, since); err != nil {
+				return false, err
+			}
+			s.Live = f.Live
+		}
+		if s.Live == nil {
+			return false, nil
+		}
+		stopped, err := mover.StopIfIdle(r, *s.Live)
+		if !errors.Is(err, harness.ErrBusy) {
+			return stopped, err
+		}
+		if !told && out != nil {
+			fmt.Fprintf(out, "Waiting for the session on %s to finish its turn...\n", r.Name())
+			told = true
+		}
+		select {
+		case <-r.Context().Done():
+			return false, fmt.Errorf("the session on %s was still busy", r.Name())
+		case <-time.After(turnEndPoll):
+		}
+	}
 }
 
 func (r *moveRun) stopHere() (bool, error) {
@@ -612,7 +654,7 @@ func (r *moveRun) open(sidecar string) error {
 		if trusted, trustErr := r.mover.Trusted(r.to.With(check), r.toDir); trustErr == nil && !trusted {
 			return fmt.Errorf("%w: the new session was waiting for you to trust %s; accept that there", err, r.toDir)
 		}
-		if r.mover.AsksToTrustHooks() {
+		if r.mover.Traits().AsksToTrustHooks {
 			return fmt.Errorf("%w; the new session may be asking in its tab to review Rex's hook, which the user answers there", err)
 		}
 		return err
@@ -633,7 +675,7 @@ func (r *moveRun) launch(launcher sh.Rex, sidecar string) error {
 		projectNote = projectPrompt(r.project, r.status)
 	}
 	name := baseName(r.where.Root)
-	prompt := handoffPrompt(Prompt{From: r.res.From, To: r.res.To, OldDir: r.Session.Cwd, NewDir: r.toDir, Git: r.ws.Git != nil, Memory: r.mover.KeepsMemory(), Note: r.Note, Sidecar: sidecar, Project: projectNote})
+	prompt := handoffPrompt(Prompt{From: r.res.From, To: r.res.To, OldDir: r.Session.Cwd, NewDir: r.toDir, Git: r.ws.Git != nil, Memory: r.mover.Traits().KeepsMemory, Note: r.Note, Sidecar: sidecar, Project: projectNote})
 	r.res.note(carryTrust(r.mover, r.from, m, r.Session.Cwd, r.toDir))
 	r.res.note(r.mover.CarryName(m, r.Session))
 	r.res.note(clearMoved(m, r.Session.ID))
@@ -748,7 +790,7 @@ func (r *moveRun) resumeSource(from sh.Machine, group string, cause error) (sh.T
 }
 
 func recordTab(m sh.Machine, sessionID string, tab sh.Tab) error {
-	_, err := sh.Run(m, `mkdir -p "$HOME/.magi/tabs" && printf '%s\n%s\n%s\n' "$2" "$3" "$4" > "$HOME/.magi/tabs/$1" && printf '%s %s %s\n' "$2" "$3" "$5" > "$HOME/.magi/tabs/$1.block"`, sessionID, tab.Session, tab.Window, strconv.FormatBool(tab.SessionCreated), tab.Block)
+	_, err := sh.Run(m, `mkdir -p "$HOME/.magi/tabs" && printf '%s\n%s\n%s\n%s\n' "$2" "$3" "$4" "$5" > "$HOME/.magi/tabs/$1"`, sessionID, tab.Session, tab.Window, strconv.FormatBool(tab.SessionCreated), tab.Block)
 	return err
 }
 
@@ -758,13 +800,13 @@ func closeRecordedTab(r sh.Machine, sessionID string) error {
 		return err
 	}
 	ids := strings.Fields(string(out))
-	if len(ids) != 3 {
+	if len(ids) < 3 {
 		return fmt.Errorf("unexpected tab record for session %s on %s", sessionID, r.Name())
 	}
 	return sh.Rex{Machine: r}.Discard(sh.Tab{Session: ids[0], Window: ids[1], SessionCreated: ids[2] == "true"})
 }
 
-func carryTrust(h harness.Harness, from, to sh.Machine, fromDir, toDir string) error {
+func carryTrust(h harness.Agent, from, to sh.Machine, fromDir, toDir string) error {
 	if trusted, err := h.Trusted(from, fromDir); err != nil || !trusted {
 		return err
 	}

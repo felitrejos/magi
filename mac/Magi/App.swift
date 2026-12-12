@@ -16,6 +16,13 @@ struct Magi: App {
         .defaultLaunchBehavior(welcomed ? .suppressed : .presented)
         Settings {
             SettingsView(store: app.store, permission: app.permission)
+                .onDisappear { NSApp.setActivationPolicy(.accessory) }
+        }
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings\u{2026}") { app.openSettings() }
+                    .keyboardShortcut(",")
+            }
         }
     }
 }
@@ -65,7 +72,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.level = .popUpMenu
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.settings = { [weak self] in self?.openSettings() }
         panel.moves = { [moveKey] in moveKey.show() }
         UNUserNotificationCenter.current().delegate = self
         Task { await permission.refresh() }
@@ -151,23 +157,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSMenu.popUpContextMenu(menu, with: event, for: button)
     }
 
-    @objc private func openSettings() {
+    @objc func openSettings() {
         close()
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         EnvironmentValues().openSettings()
-        Task { NSApp.windows.first { $0.identifier?.rawValue == "com_apple_SwiftUI_Settings_window" }?.makeKeyAndOrderFront(nil) }
     }
 
     private func open() {
         guard host == nil, let window = item.button?.window, let screen = window.screen else { return }
         Apps.forgetStale()
         let height = min(560, screen.visibleFrame.height * 0.7)
-        let host = NSHostingView(rootView: PanelView(store: store, height: height, moveKey: moveKey) { [weak self] in self?.close() }.padding([.horizontal, .bottom], PanelView.margin))
+        let host = NSHostingView(rootView: PanelView(store: store, height: height, moveKey: moveKey) { [weak self] in self?.close() }.padding([.horizontal, .bottom], PanelView.margin).padding(.top, PanelView.outline))
         host.sizingOptions = []
         panel.contentView = host
         self.host = host
         let x = min(window.frame.minX, screen.visibleFrame.maxX - PanelView.width) - PanelView.margin
-        panel.setFrame(NSRect(x: x, y: window.frame.minY - height - PanelView.margin, width: PanelView.width + 2 * PanelView.margin, height: height + PanelView.margin), display: true)
+        panel.setFrame(NSRect(x: x, y: window.frame.minY - height - PanelView.margin, width: PanelView.width + 2 * PanelView.margin, height: height + PanelView.margin + PanelView.outline), display: true)
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         NSAnimationContext.animate(.easeOut(duration: 0.18)) {
@@ -238,21 +244,14 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
 }
 
 final class Panel: NSPanel {
-    var settings: () -> Void = {}
     var moves: () -> Bool = { false }
 
     override var canBecomeKey: Bool { true }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else { return super.performKeyEquivalent(with: event) }
-        switch event.charactersIgnoringModifiers {
-        case ",":
-            settings()
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "m", moves() {
             return true
-        case "m" where moves():
-            return true
-        default:
-            return super.performKeyEquivalent(with: event)
         }
+        return super.performKeyEquivalent(with: event)
     }
 }

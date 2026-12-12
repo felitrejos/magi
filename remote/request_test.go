@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
-	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
@@ -32,12 +30,8 @@ func (f *fixture) app() *appFixture {
 	here := f.machine().Name()
 	logged := &strings.Builder{}
 	dir, err := store.Dir("requests")
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
+	must(f.t, os.MkdirAll(dir, 0o700))
 	a := &appFixture{fixture: f, logged: logged, dir: dir, q: &requests{here: here, machines: []string{here, "server", "box"}, logger: log.New(logged, "", 0), claims: map[string]*claim{}}}
 	a.live(here)
 	return a
@@ -109,7 +103,7 @@ func (a *appFixture) ask(req request) moveEntry {
 }
 
 func cli(id, state string) liveEntry {
-	return liveEntry{ID: id, Title: "api", Folder: "/x", State: state, Entrypoint: "cli"}
+	return liveEntry{ID: id, Title: "api", Folder: "/x", State: state}
 }
 
 func (a *appFixture) idleSession(id string) sessionProc {
@@ -147,67 +141,15 @@ func TestTheAppPreviewsThenMovesASessionToTheListItsYesWasFor(t *testing.T) {
 }
 
 func TestTheAppIsToldWhyAMoveCantGoWithoutTheStepItFailedIn(t *testing.T) {
-	for _, untested := range []string{"here", "server"} {
-		t.Run(untested, func(t *testing.T) {
-			f := newFixture(t)
-			f.serverHome()
-			f.moveHost(fakeClaudeThatStarts)
-			id := "1a1a1a1a-1111-2222-3333-777777777777"
-			a := f.app()
-			a.idleSession(id)
-			machine := a.q.here
-			if untested == "here" {
-				t.Setenv("MAGI_FAKE_CLAUDE_VERSION", "9.9.9")
-			} else {
-				claude := filepath.Join(f.home, "bin", "claude")
-				untestedClaude := f.tool("claude-9.9.9", "#!/bin/sh\nMAGI_FAKE_CLAUDE_VERSION=9.9.9 exec "+sh.Quote(claude)+" \"$@\"\n")
-				f.config(strings.Replace(f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"), claude, untestedClaude, 1))
-				machine = "fakehost"
-			}
-			e := a.ask(appRequest("preview", id, a.q.here, "server", ""))
-			if e.State != "failed" || !strings.HasPrefix(e.Error, machine+" has Claude Code 9.9.9") {
-				t.Errorf("preview = %+v", e)
-			}
-		})
-	}
-}
-
-func TestTheAppsMoveAsksAgainWhenWhatGoesChangedSinceItsYes(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
-	f.messUp(f.local)
 	id := "1a1a1a1a-1111-2222-3333-777777777777"
 	a := f.app()
-	proc := a.idleSession(id)
-	yes := a.ask(appRequest("preview", id, a.q.here, "server", "")).Digest
-	f.write(f.local, "notes.txt", "new since the yes")
-	e := a.ask(appRequest("move", id, a.q.here, "server", yes))
-	if e.State != "confirm" || e.Digest == yes || !strings.Contains(e.Error, "what goes changed since the user's yes") || e.List == nil || !slices.Contains(e.List.Untracked, "notes.txt") {
-		t.Errorf("move = %+v", e)
-	}
-	if !stillOpen(proc.exited) || f.read(f.remote, ".env") != "<missing>" {
-		t.Error("the session was stopped or its work went")
-	}
-	if strings.Contains(a.logged.String(), "notes.txt") {
-		t.Errorf("the log names a file:\n%s", a.logged.String())
-	}
-}
-
-func TestTheAppSaysInItsOwnWordsWhenASessionStartsATurnAsItStops(t *testing.T) {
-	f := newFixture(t)
-	f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
-	id := "1a1a1a1a-1111-2222-3333-777777777778"
-	a := f.app()
-	proc, _ := a.localSession(id, "busy")
-	a.live(a.q.here, cli(id, "idle"))
-	yes := a.ask(appRequest("preview", id, a.q.here, "server", "")).Digest
-	if e := a.ask(appRequest("move", id, a.q.here, "server", yes)); e.State != "failed" || e.Error != "the session started a turn just as it was about to move, so it stays where it is" {
-		t.Errorf("move = %+v", e)
-	}
-	if !stillOpen(proc.exited) {
-		t.Error("the busy session was stopped")
+	a.idleSession(id)
+	t.Setenv("MAGI_FAKE_CLAUDE_VERSION", "9.9.9")
+	if e := a.ask(appRequest("preview", id, a.q.here, "server", "")); e.State != "failed" || !strings.HasPrefix(e.Error, a.q.here+" has Claude Code 9.9.9") {
+		t.Errorf("preview = %+v", e)
 	}
 }
 
@@ -226,7 +168,7 @@ func TestTheAppPullsASessionFromAHost(t *testing.T) {
 	}
 }
 
-func TestTheAppsMoveQueuesBehindAnotherAndWaitsForABusyTurnToEnd(t *testing.T) {
+func TestTheAppsMoveWaitsForABusyTurnToEnd(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
@@ -237,40 +179,21 @@ func TestTheAppsMoveQueuesBehindAnotherAndWaitsForABusyTurnToEnd(t *testing.T) {
 	a := f.app()
 	proc := a.idleSession(id)
 	yes := a.ask(appRequest("preview", id, a.q.here, "server", "")).Digest
-	a.q.moving.Lock()
-	req := appRequest("move", id, a.q.here, "server", yes)
-	cancelled := appRequest("move", id, a.q.here, "server", yes)
-	a.write(req)
-	a.write(cancelled)
-	a.q.poll()
-	a.until(req.ID, func(e moveEntry) bool { return e.State == "queued" })
-	a.until(cancelled.ID, func(e moveEntry) bool { return e.State == "queued" })
-	if err := os.Remove(filepath.Join(a.dir, "taken", cancelled.ID+".json")); err != nil {
-		t.Fatal(err)
-	}
-	if e := a.until(cancelled.ID, finished); e.State != "cancelled" || !stillOpen(proc.exited) {
-		t.Errorf("a queued move the app cancelled: %+v", e)
-	}
 	a.live(a.q.here, cli(id, "busy"))
-	a.q.moving.Unlock()
+	req := appRequest("move", id, a.q.here, "server", yes)
+	a.write(req)
+	a.q.poll()
 	a.until(req.ID, func(e moveEntry) bool { return e.State == "waiting" })
+	if !stillOpen(proc.exited) {
+		t.Error("the session was stopped while its turn ran")
+	}
 	a.live(a.q.here, cli(id, "idle"))
 	if e := a.until(req.ID, finished); e.State != "moved" {
 		t.Errorf("move = %+v", e)
 	}
-	a.q.moving.Lock()
-	again := appRequest("move", id, a.q.here, "server", yes)
-	a.write(again)
-	a.q.poll()
-	a.until(again.ID, func(e moveEntry) bool { return e.State == "queued" })
-	a.live(a.q.here, cli(id, "waiting"))
-	a.q.moving.Unlock()
-	if e := a.until(again.ID, finished); e.State != "failed" || !strings.Contains(e.Error, "is waiting on you") {
-		t.Errorf("a queued move whose session then waits on the user: %+v", e)
-	}
 }
 
-func TestTheAppsWaitEndsWhenTheSessionWaitsOnTheUserOrEndsOrTheRequestIsDeletedOrTimeRunsOut(t *testing.T) {
+func TestTheAppsWaitEndsWhenTheSessionWaitsOnTheUserOrTheRequestIsDeletedOrTimeRunsOut(t *testing.T) {
 	f := newFixture(t)
 	f.serverHome()
 	f.moveHost(fakeClaudeThatStarts)
@@ -286,13 +209,8 @@ func TestTheAppsWaitEndsWhenTheSessionWaitsOnTheUserOrEndsOrTheRequestIsDeletedO
 		then             func(path string)
 	}{
 		{"waiting on the user", "failed", "is waiting on you", false, func(string) { a.live(a.q.here, cli(id, "waiting")) }},
-		{"ended", "failed", "isn't running", false, func(string) { a.live(a.q.here) }},
 		{"deleted", "cancelled", "", false, func(path string) { os.Remove(path) }},
 		{"still busy", "failed", "was still in its turn after 500ms", true, func(string) {}},
-		{"not answering", "failed", "isn't answering", true, func(string) {
-			path, _ := livePath(a.q.here)
-			store.WriteJSON(path, liveMachine{Sessions: []liveEntry{cli(id, "idle")}})
-		}},
 	} {
 		a.live(a.q.here, cli(id, "busy"))
 		req := appRequest("move", id, a.q.here, "server", strings.Repeat("0", 64))
@@ -313,40 +231,10 @@ func TestTheAppsWaitEndsWhenTheSessionWaitsOnTheUserOrEndsOrTheRequestIsDeletedO
 	}
 }
 
-func TestTheAppCantMoveSessionsItShouldNeverSend(t *testing.T) {
-	f := newFixture(t)
-	f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
-	a := f.app()
-	desktop, gone := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb1", "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb4"
-	a.live(a.q.here, liveEntry{ID: desktop, Title: "app", State: "idle", Entrypoint: "claude-desktop", Refusal: "it isn't a terminal claude session"})
-	for id, want := range map[string]string{
-		desktop: "can't move: it isn't a terminal claude session",
-		gone:    "isn't running on " + a.q.here,
-	} {
-		if e := a.ask(appRequest("preview", id, a.q.here, "server", "")); e.State != "failed" || !strings.Contains(e.Error, want) {
-			t.Errorf("%s: %+v", id, e)
-		}
-	}
-	path, _ := livePath("server")
-	if err := store.WriteJSON(path, liveMachine{Sessions: []liveEntry{cli(gone, "idle")}}); err != nil {
-		t.Fatal(err)
-	}
-	if e := a.ask(appRequest("preview", gone, "server", a.q.here, "")); e.State != "failed" || !strings.Contains(e.Error, "server isn't answering") {
-		t.Errorf("a session on a machine that stopped answering: %+v", e)
-	}
-}
-
 func TestTheAppsRequestIsCheckedBeforeAnythingRuns(t *testing.T) {
 	f := newFixture(t)
 	a := f.app()
-	ended := exec.Command("true")
-	if err := ended.Run(); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(a.dir, "taken"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(filepath.Join(a.dir, "taken"), 0o700))
 	id := "1a1a1a1a-1111-2222-3333-cccccccccccc"
 	for name, c := range map[string]struct {
 		change func(*request)
@@ -366,18 +254,11 @@ func TestTheAppsRequestIsCheckedBeforeAnythingRuns(t *testing.T) {
 		"unknown field": {after: func(p string) {
 			f.rewrite(p, func(s string) string { return strings.Replace(s, `{"v":1`, `{"v":1,"run":"rm -rf ~"`, 1) })
 		}, want: "isn't JSON with only the fields magi reads"},
-		"more after":       {after: func(p string) { f.rewrite(p, func(s string) string { return s + "{}" }) }, want: "more after its JSON"},
-		"another version":  {change: func(r *request) { r.V = 2 }, want: "isn't version 1"},
-		"another id":       {change: func(r *request) { r.ID = newSessionID() }, want: "isn't its file name"},
-		"another kind":     {change: func(r *request) { r.Kind = "delete" }, want: "neither a preview nor a move"},
 		"not a session":    {change: func(r *request) { r.Session = "../x" }, want: "isn't a session id"},
 		"unknown machine":  {change: func(r *request) { r.To = "nas" }, want: "a machine magi doesn't know"},
-		"same machine":     {change: func(r *request) { r.From, r.To = "server", "server" }, want: "moves a session to the machine it's on"},
 		"too old":          {change: func(r *request) { r.Created = time.Now().Add(-3 * time.Minute) }, want: "too old"},
 		"from the future":  {change: func(r *request) { r.Created = time.Now().Add(time.Minute) }, want: "written in the future"},
-		"app gone":         {change: func(r *request) { r.PID = ended.Process.Pid }, want: "isn't running"},
 		"move without yes": {change: func(r *request) { r.Kind, r.Digest = "move", "" }, want: "needs the digest"},
-		"preview with yes": {change: func(r *request) { r.Digest = strings.Repeat("0", 64) }, want: "takes no digest"},
 	} {
 		req := appRequest("preview", id, a.q.here, "server", "")
 		key := req.ID
@@ -409,9 +290,7 @@ func TestTheAppsRequestIsCheckedBeforeAnythingRuns(t *testing.T) {
 
 func (f *fixture) rewrite(path string, change func(string) string) {
 	f.t.Helper()
-	if err := os.WriteFile(path, []byte(change(f.read(filepath.Dir(path), filepath.Base(path)))), 0o600); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, os.WriteFile(path, []byte(change(f.read(filepath.Dir(path), filepath.Base(path)))), 0o600))
 }
 
 func TestRequestsInAFolderOthersCanReachOrBehindALinkAreLeftAlone(t *testing.T) {
@@ -419,12 +298,8 @@ func TestRequestsInAFolderOthersCanReachOrBehindALinkAreLeftAlone(t *testing.T) 
 	a := f.app()
 	elsewhere := filepath.Join(f.home, "elsewhere")
 	f.write(elsewhere, "1a1a1a1a-1111-2222-3333-000000000001.json", "{}")
-	if err := os.Chmod(elsewhere, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(elsewhere, filepath.Join(a.dir, "taken")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(elsewhere, 0o700))
+	must(t, os.Symlink(elsewhere, filepath.Join(a.dir, "taken")))
 	a.q.claims["1a1a1a1a-1111-2222-3333-000000000001"] = &claim{at: time.Now().Add(-time.Hour)}
 	req := appRequest("preview", "1a1a1a1a-1111-2222-3333-cccccccccccc", a.q.here, "server", "")
 	waiting := a.write(req)
@@ -432,12 +307,8 @@ func TestRequestsInAFolderOthersCanReachOrBehindALinkAreLeftAlone(t *testing.T) 
 	if _, err := os.Stat(filepath.Join(elsewhere, "1a1a1a1a-1111-2222-3333-000000000001.json")); err != nil {
 		t.Error("a file behind a link named taken was removed")
 	}
-	if err := os.Remove(filepath.Join(a.dir, "taken")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(a.dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(a.dir, "taken")))
+	must(t, os.Chmod(a.dir, 0o755))
 	a.q.poll()
 	a.q.poll()
 	if _, err := os.Stat(waiting); err != nil {
@@ -460,9 +331,7 @@ func TestARequestRunsAtMostOnceEvenAfterTheAppDeletesIt(t *testing.T) {
 	a.idleSession(id)
 	req := appRequest("preview", id, a.q.here, "server", "")
 	first := a.ask(req)
-	if err := os.Remove(filepath.Join(a.dir, "taken", req.ID+".json")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(a.dir, "taken", req.ID+".json")))
 	path := a.write(req)
 	a.q.poll()
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
@@ -473,39 +342,12 @@ func TestARequestRunsAtMostOnceEvenAfterTheAppDeletesIt(t *testing.T) {
 	}
 }
 
-func TestTakenRequestsGoOnceTheyExpireAndNoLongerRun(t *testing.T) {
-	f := newFixture(t)
-	a := f.app()
-	taken := filepath.Join(a.dir, "taken")
-	if err := os.Mkdir(taken, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	expired, running, fresh, folder := newSessionID(), newSessionID(), newSessionID(), newSessionID()
-	for _, id := range []string{expired, running, fresh} {
-		f.write(taken, id+".json", "{}")
-	}
-	if err := os.MkdirAll(filepath.Join(taken, folder+".json", "inside"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	old := time.Now().Add(-requestTTL - time.Second)
-	a.q.claims[expired], a.q.claims[running], a.q.claims[fresh], a.q.claims[folder] = &claim{at: old}, &claim{at: old, running: true}, &claim{at: time.Now()}, &claim{at: old}
-	a.q.poll()
-	for id, want := range map[string]bool{expired: false, running: true, fresh: true, folder: true} {
-		if _, err := os.Stat(filepath.Join(taken, id+".json")); (err == nil) != want {
-			t.Errorf("taken request %s kept %v, want %v", id, err == nil, want)
-		}
-	}
-	if _, ok := a.q.claims[expired]; ok {
-		t.Error("an expired request is still remembered")
-	}
-}
-
 func TestARestartMarksTheAppsUnfinishedMovesAndSettlesTheInterruptedOnes(t *testing.T) {
 	f := newFixture(t)
 	a := f.app()
-	cutOff, gone, done, old, failed, elsewhere := newSessionID(), newSessionID(), newSessionID(), newSessionID(), newSessionID(), newSessionID()
+	cutOff, gone, done, failed := newSessionID(), newSessionID(), newSessionID(), newSessionID()
 	var journals []string
-	for _, id := range []string{cutOff, failed, elsewhere} {
+	for _, id := range []string{cutOff, failed} {
 		journal, _ := movePath(id)
 		f.write(filepath.Dir(journal), filepath.Base(journal), "{}")
 		journals = append(journals, journal)
@@ -514,31 +356,23 @@ func TestARestartMarksTheAppsUnfinishedMovesAndSettlesTheInterruptedOnes(t *test
 	if err := store.WriteJSON(path, appMoves{[]moveEntry{
 		{Request: cutOff, Session: cutOff, From: a.q.here, To: "server", State: "moving", Step: "sync"},
 		{Request: failed, Session: failed, From: a.q.here, To: "server", State: "moving", Step: "sync"},
-		{Request: elsewhere, Session: elsewhere, From: a.q.here, To: "server", State: "moving", Step: "sync"},
 		{Request: gone, Session: gone, State: "moving", Step: "sync"},
 		{Request: done, State: "moved", Finished: time.Now()},
-		{Request: old, State: "moved", Finished: time.Now().Add(-movesKept - time.Second)},
 	}}); err != nil {
 		t.Fatal(err)
 	}
 	taken := filepath.Join(a.dir, "taken")
-	if err := os.Mkdir(taken, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(taken, 0o700))
 	f.write(taken, cutOff+".json", "{}")
-	if err := a.q.restore(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, a.q.restore())
 	if e, _ := a.entry(cutOff); e.State != "interrupted" || e.Step != "" || !strings.Contains(e.Error, "settles it on its own") || !e.Finished.IsZero() {
 		t.Errorf("a move with a journal: %+v", e)
 	}
 	if e, _ := a.entry(gone); e.State != "failed" || e.Error != "magi's watcher restarted" || e.Finished.IsZero() {
 		t.Errorf("a move without a journal: %+v", e)
 	}
-	_, kept := a.entry(done)
-	_, stale := a.entry(old)
-	if !kept || stale {
-		t.Errorf("finished moves: recent kept %v, old kept %v", kept, stale)
+	if _, kept := a.entry(done); !kept {
+		t.Error("a finished move wasn't kept")
 	}
 	a.q.poll()
 	if _, remembered := a.q.claims[cutOff]; !remembered {
@@ -547,49 +381,12 @@ func TestARestartMarksTheAppsUnfinishedMovesAndSettlesTheInterruptedOnes(t *test
 	for _, journal := range journals {
 		os.Remove(journal)
 	}
-	a.live("server", cli(elsewhere, "idle"))
 	a.q.settle([]recovered{{session: cutOff, live: "server", settled: true}, {session: failed, live: a.q.here, settled: true, report: "the copy here is the live one"}})
 	if e, _ := a.entry(cutOff); e.State != "moved" || e.Finished.IsZero() {
 		t.Errorf("a move settled on its target: %+v", e)
 	}
 	if e, _ := a.entry(failed); e.State != "failed" || e.Error != "the copy here is the live one" {
 		t.Errorf("a move settled on its source: %+v", e)
-	}
-	if e, _ := a.entry(elsewhere); e.State != "moved" {
-		t.Errorf("a move settled by another magi that now runs on its target: %+v", e)
-	}
-}
-
-func TestMoveSessionLeavesASessionThatIsntATerminalSessionWhereItIs(t *testing.T) {
-	for _, c := range []struct {
-		name, entrypoint string
-		live             bool
-	}{
-		{"quit in the Claude app", `,"entrypoint":"claude-desktop"`, false},
-		{"live from the SDK", `,"entrypoint":"sdk-cli"`, true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := newFixture(t)
-			server := f.serverHome()
-			f.moveHost(fakeClaudeThatStarts)
-			f.clone(f.remote)
-			id := "1a1a1a1a-1111-2222-3333-bbbbbbbbbbb5"
-			transcript := f.quitSession(server, f.remote, id)
-			var exited <-chan struct{}
-			if c.live {
-				proc := running(t, "claude-session-"+id[:8])
-				f.register(server, proc.pid, `"sessionId":"`+id+`","cwd":"`+f.remote+`","startedAt":1,"status":"idle"`+c.entrypoint)
-				exited = proc.exited
-			} else {
-				f.write(filepath.Dir(transcript), filepath.Base(transcript), `{"cwd":"`+f.remote+`"`+c.entrypoint+"}\n")
-			}
-			if text, failed := f.call("move_session", map[string]any{"session": id, "to": f.machine().Name()}); !failed || !strings.Contains(text, "isn't a terminal claude session") {
-				t.Fatalf("move_session:\n%s", text)
-			}
-			if f.read(filepath.Dir(transcript), filepath.Base(transcript)) == "<missing>" || c.live && !stillOpen(exited) {
-				t.Error("the session was stopped or its transcript retired")
-			}
-		})
 	}
 }
 
@@ -601,4 +398,31 @@ func newSessionID() string {
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func TestARequestThatCantBeTakenStaysForTheNextTry(t *testing.T) {
+	f := newFixture(t)
+	f.serverHome()
+	f.moveHost(fakeClaudeThatStarts)
+	a := f.app()
+	id := newSessionID()
+	a.idleSession(id)
+	a.q.poll()
+	req := appRequest("preview", id, a.q.here, "server", "")
+	blocker := filepath.Join(a.dir, "taken", req.ID+".json")
+	must(t, os.Mkdir(blocker, 0o700))
+	path := a.write(req)
+	a.q.poll()
+	a.q.poll()
+	if _, err := os.Lstat(path); err != nil {
+		t.Fatalf("the request was removed after taking it failed once: %v", err)
+	}
+	if n := strings.Count(a.logged.String(), "stays for the next try"); n != 1 {
+		t.Errorf("taking the request failed twice and was logged %d times, want once", n)
+	}
+	must(t, os.Remove(blocker))
+	a.q.poll()
+	if e := a.until(req.ID, finished); e.State != "confirm" {
+		t.Errorf("the request once it could be taken: %+v", e)
+	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -48,9 +49,7 @@ func TestAllowApprovesThatFileInThatProjectOnly(t *testing.T) {
 		return err == nil
 	}
 	p, err := readProject(f.local)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if p, err := approvedProject(f.machine(), f.local); p != nil || err == nil || !strings.Contains(err.Error(), `It has setup "make".`) || !strings.Contains(err.Error(), "call allow_project with dir "+f.local+" and sha256 ") {
 		t.Fatalf("a new project file: %+v, %v", p, err)
 	}
@@ -98,25 +97,32 @@ func TestAnUnapprovedProjectFileRunsNothing(t *testing.T) {
 	}
 }
 
-func TestServicesStartOnlyAfterSetupSucceeds(t *testing.T) {
-	f := newFixture(t)
-	f.write(f.local, projectFile, "setup = \"sleep 1 && echo ready > setup.txt\"\nservices = [\"cat setup.txt > served.tmp && mv served.tmp served.txt\"]\n")
-	f.allow(f.local)
-	id := "0f0f0f0f-1111-2222-3333-999999999991"
-	if res := f.moved(f.handoffToServer(id)); len(res.Notes) > 0 {
-		t.Fatalf("handoff notes %q", res.Noted())
-	}
-	if !waitForFile(t, filepath.Join(f.remote, "served.txt"), 10*time.Second) {
-		t.Fatal("the service never started")
-	}
-	if got := strings.TrimSpace(f.read(f.remote, "served.txt")); got != "ready" {
-		t.Errorf("the service started before setup finished: served.txt = %q", got)
-	}
-	if got := strings.TrimSpace(f.read(filepath.Join(f.home, "server", ".magi", "setup"), id)); got != "ok" {
-		t.Errorf("setup status = %q", got)
-	}
-	if windows, blocks := f.rexWindows(), f.rexBlocks("acme"); windows != "acme api · claude\nmagi ports · api" || len(blocks) != 3 {
-		t.Errorf("Rex has the windows %q with the blocks %q, want Claude, setup and the service in one tab", windows, blocks)
+func TestServicesStartOnlyAfterSetupSucceedsOrRightAwayWithoutOne(t *testing.T) {
+	for _, setup := range []string{"setup = \"sleep 1 && echo ready > setup.txt\"\n", ""} {
+		t.Run(fmt.Sprint("with setup: ", setup != ""), func(t *testing.T) {
+			f := newFixture(t)
+			f.write(f.local, projectFile, setup+"services = [\"cat setup.txt > served.tmp; mv served.tmp served.txt\"]\n")
+			f.allow(f.local)
+			id := "0f0f0f0f-1111-2222-3333-999999999991"
+			if res := f.moved(f.handoffToServer(id)); len(res.Notes) > 0 {
+				t.Fatalf("handoff notes %q", res.Noted())
+			}
+			if !waitForFile(t, filepath.Join(f.remote, "served.txt"), 10*time.Second) {
+				t.Fatal("the service never started")
+			}
+			if setup == "" {
+				return
+			}
+			if got := strings.TrimSpace(f.read(f.remote, "served.txt")); got != "ready" {
+				t.Errorf("the service started before setup finished: served.txt = %q", got)
+			}
+			if got := strings.TrimSpace(f.read(filepath.Join(f.home, "server", ".magi", "setup"), id)); got != "ok" {
+				t.Errorf("setup status = %q", got)
+			}
+			if windows, blocks := f.rexWindows(), f.rexBlocks("acme"); windows != "acme api · claude\nmagi ports · api" || len(blocks) != 3 {
+				t.Errorf("Rex has the windows %q with the blocks %q, want Claude, setup and the service in one tab", windows, blocks)
+			}
+		})
 	}
 }
 
@@ -142,14 +148,4 @@ func (f *fixture) paneSaid(text string) bool {
 		}
 	}
 	return false
-}
-
-func TestServicesWithoutSetupStartRightAway(t *testing.T) {
-	f := newFixture(t)
-	f.write(f.local, projectFile, "services = [\"echo up > served.txt\"]\n")
-	f.allow(f.local)
-	f.moved(f.handoffToServer("0f0f0f0f-1111-2222-3333-999999999993"))
-	if !waitForFile(t, filepath.Join(f.remote, "served.txt"), 10*time.Second) {
-		t.Error("the service never started")
-	}
 }

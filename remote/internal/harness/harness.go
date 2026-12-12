@@ -1,37 +1,40 @@
 // Package harness describes the coding agents whose sessions magi shows
 // and moves, such as Claude Code and Codex, and what magi needs from each.
 //
-// Each agent is a [Harness]. Its package knows where the agent keeps its
+// Each agent is an [Agent]. Its package knows where the agent keeps its
 // sessions, how to tell whether one is running, how to stop, copy and
 // resume one, how to run a task headless, and how to run magi's tools.
 package harness
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
-// ErrNoSession is wrapped by [Harness.Find] when a machine has no session
+// ErrNoSession is wrapped by [Agent.Find] when a machine has no session
 // with the id it was given.
 var ErrNoSession = errors.New("no session")
 
-// ErrBusy is returned by [Harness.StopIfIdle] when the session is in a turn
+// ErrBusy is returned by [Agent.StopIfIdle] when the session is in a turn
 // or waiting on the user.
 var ErrBusy = errors.New("busy")
 
-// ErrQuitThere is wrapped by [Harness.StopIfIdle] and [Harness.Stop] when
+// ErrQuitThere is wrapped by [Agent.StopIfIdle] and [Agent.Stop] when
 // magi would quit the program that runs the session by pressing keys in
 // its terminal but can't, or pressed and it didn't quit. The user has to
 // quit it there: trying again could press keys in their terminal at a
 // moment they don't expect.
 var ErrQuitThere = errors.New("quit it there first")
 
-// ErrResumed is wrapped by [Harness.Retire] when the copy it would set aside
+// ErrResumed is wrapped by [Agent.Retire] when the copy it would set aside
 // was resumed during the move, so the move gives way to that copy.
 var ErrResumed = errors.New("resumed during the move")
 
@@ -74,9 +77,6 @@ type Session struct {
 	// HostSession is the id a desktop app gave the session, when one
 	// hosts it.
 	HostSession string
-	// Entrypoint is how the agent says the session was started, such as
-	// "cli" for Claude Code's claude command.
-	Entrypoint string
 	// Refusal says why magi won't move the session, or is empty when it
 	// may.
 	Refusal string
@@ -116,7 +116,7 @@ type Found struct {
 	// agent whose history says whether a turn ended, such as Codex.
 	// Status is "busy" there when the last turn never ended.
 	Recorded Session
-	// Copied is how many bytes of History [Harness.CopyHistory] carried to
+	// Copied is how many bytes of History [Agent.CopyHistory] carried to
 	// another machine, for an agent whose history it copies as one file,
 	// or 0. Retire then knows the session took a turn after the copy.
 	Copied int64
@@ -145,9 +145,47 @@ func (d Delegation) CheckModel() error {
 	return nil
 }
 
-// A Harness is one coding agent: magi shows its sessions, moves and
-// resumes them, delegates tasks to it, and runs its tools in it.
-type Harness interface {
+// LiveCaller is the first of a's sessions running on m for which isCaller
+// is true. When none is, it returns an error that wraps ErrNoSession and
+// names the session as which, or the error from [Agent.Live] when Live
+// couldn't read every session there.
+func LiveCaller(m sh.Machine, a Agent, isCaller func(Session) bool, which string) (Session, error) {
+	sessions, err := a.Live(m)
+	if i := slices.IndexFunc(sessions, isCaller); i >= 0 {
+		return sessions[i], nil
+	}
+	if err != nil {
+		return Session{}, err
+	}
+	return Session{}, fmt.Errorf("%w: %s isn't running on %s", ErrNoSession, which, m.Name())
+}
+
+// HandedOffTo is history with ".handed-off-to-" and host after it, where an
+// agent sets a session's history file aside once the session moved to
+// host.
+func HandedOffTo(history, host string) string {
+	return history + ".handed-off-to-" + host
+}
+
+// SetAside renames history on m to [HandedOffTo] host, so the agent no
+// longer finds the session there. Setting it aside twice is harmless.
+func SetAside(m sh.Machine, history, host string) error {
+	_, err := sh.Run(m, `[ ! -e "$1" ] || mv -- "$1" "$2" || [ ! -e "$1" ]`, history, HandedOffTo(history, host))
+	return err
+}
+
+// TakeBack renames history on m back from [HandedOffTo] host when history
+// itself is missing, so a copy set aside on an earlier trip never replaces
+// a newer one.
+func TakeBack(m sh.Machine, history, host string) error {
+	_, err := sh.Run(m, `[ -e "$1" ] || [ ! -e "$2" ] || mv -- "$2" "$1"`, history, HandedOffTo(history, host))
+	return err
+}
+
+// An Agent is one coding agent magi supports: it shows the agent's
+// sessions, moves and resumes them, delegates tasks to it, and runs its
+// tools in it.
+type Agent interface {
 	// Name is the agent's short name, such as "claude". magi finds the
 	// agent's program on a machine by it.
 	Name() string
@@ -167,22 +205,36 @@ type Harness interface {
 	// Find finds session id on m, running or not. It wraps ErrNoSession
 	// when m has no such session.
 	Find(m sh.Machine, id string) (Found, error)
+	// Traits are what the agent does that magi works around.
+	Traits() Traits
+	// WatchScript defines the shell functions the watcher calls for the
+	// agent, each named after it, such as claude_watch. They run in the
+	// watcher's own shell, so every variable they set is named after the
+	// agent too, such as claude_pids, apart from $live and $roots. They can
+	// use the functions of [sh.ProcScript]. Every agent defines
+	// NAME_watch TICK, called every tick, which adds a line for each running
+	// session to $live, the agent's name and then what Decode reads, and the
+	// process ids that run them to $roots, each after a space. The watcher
+	// reads which Rex pane each of those processes runs in from its
+	// REX_BLOCK environment variable.
+	// Every agent also defines NAME_holders ID PID, called for each
+	// request to take session ID back, which prints the processes that
+	// still hold it, given the process id that held it when the request
+	// was made. The watcher also calls these when they're defined:
+	//   - NAME_places, called when the sessions change and every 15 ticks,
+	//     which prints "place KEY rex BLOCK" for each session in a Rex pane
+	//     that the watcher can't tell from a process in $roots, where KEY is
+	//     its process id or its session id;
+	//   - NAME_report, called with NAME_places, which prints a line for
+	//     each session the agent says something about, such as "archived"
+	//     and the session's line;
+	//   - NAME_extra, called when the sessions or their places changed,
+	//     which adds lines to $live.
+	// $NAME_program is the agent's program on the machine, or "".
+	WatchScript() string
+
 	// Refusal says why magi won't move f, or returns "" when it may.
 	Refusal(m sh.Machine, f Found) (string, error)
-	// AsksToTrustHooks says the agent asks the user once before it runs a
-	// hook someone else installed, such as Rex's.
-	AsksToTrustHooks() bool
-	// SessionEnv says the agent runs each session in its own terminal's
-	// environment, which magi's MCP server under it then gets too. It is
-	// false for an agent that runs sessions in a background server shared
-	// with others: magi uses the SSH agent it finds there but never
-	// forwards it to another machine, since it may not be the session's.
-	SessionEnv() bool
-	// UntestedFailsSetup says setup fails, rather than warns, when the
-	// agent's version on a machine isn't one magi was tested with or
-	// doesn't say which it is.
-	UntestedFailsSetup() bool
-
 	// ServerVersions are the versions of the background server that runs
 	// the agent's sessions on m, which can update itself apart from the
 	// agent's command: the one running and the one it would restart into.
@@ -215,9 +267,6 @@ type Harness interface {
 	// returns a folder on to that the session should be told about, or "",
 	// and sets f.Copied when the agent counts what it copied.
 	CopyHistory(from sh.Machine, f *Found, fromRoot string, to sh.Machine, toRoot, toDir string) (sidecar string, err error)
-	// KeepsMemory says CopyHistory also carries the memory the agent keeps
-	// for the project.
-	KeepsMemory() bool
 	// Resume is the command that resumes session id on m in dir, gives it
 	// name where the agent shows one, and sends it prompt.
 	Resume(m sh.Machine, id, name, dir, prompt string) []string
@@ -287,9 +336,9 @@ type Harness interface {
 	// sessions there can't be read. It wraps ErrNoSession when the call
 	// doesn't say which session made it, or that session isn't running.
 	Caller(m sh.Machine, c Call) (Session, error)
-	// Folder is the project folder of the sessions this MCP server serves,
-	// for tools given no folder.
-	Folder() (string, error)
+	// Folder is the project folder of the session on m that made the call
+	// c, for tools given no folder.
+	Folder(m sh.Machine, c Call) (string, error)
 	// Start is the command that opens a new interactive session named
 	// name in the current folder, starting with prompt when it isn't "".
 	Start(m sh.Machine, name, prompt string) []string
@@ -301,10 +350,30 @@ type Harness interface {
 	// of the copy of a project a session started by Start ran in, before
 	// magi removes that copy or after it's gone.
 	ForgetCopy(m sh.Machine, dirs ...string) error
+}
+
+// Traits are what an agent does that magi works around rather than calls.
+type Traits struct {
+	// AsksToTrustHooks says the agent asks the user once before it runs a
+	// hook someone else installed, such as Rex's.
+	AsksToTrustHooks bool
+	// SessionEnv says the agent runs each session in its own terminal's
+	// environment, which magi's MCP server under it then gets too. It is
+	// false for an agent that runs sessions in a background server shared
+	// with others: magi uses the SSH agent it finds there but never
+	// forwards it to another machine, since it may not be the session's.
+	SessionEnv bool
+	// UntestedFailsSetup says setup fails, rather than warns, when the
+	// agent's version on a machine isn't one magi was tested with or
+	// doesn't say which it is.
+	UntestedFailsSetup bool
+	// KeepsMemory says [Agent.CopyHistory] also carries the memory the
+	// agent keeps for the project.
+	KeepsMemory bool
 	// ShellRunsMagi says the agent's sessions can run magi from their
 	// shell tool, so magi tells them to wait on a task or a session with
 	// magi wait as a background command rather than checking back later.
-	ShellRunsMagi() bool
+	ShellRunsMagi bool
 	// StopHook says the agent runs magi's Stop hook when a turn ends, and
 	// the hook moves a session the handoff tool armed. When it's false,
 	// magi waits for the end of the turn itself, and drops the move, or
@@ -313,11 +382,18 @@ type Harness interface {
 	// [Session.TurnAt] and [Session.Interrupted] from what it records,
 	// and set [Found.Recorded] in Find even while nothing holds the
 	// session.
-	StopHook() bool
-	// StartNote says where else a session Start opens shows up besides its
-	// Rex tab, such as "with Remote Control so it's also in every Claude
-	// app on their account", or is "" when nowhere.
-	StartNote() string
+	StopHook bool
+	// LoginCheck is the arguments, after the agent's program, of a
+	// command that fails while the agent isn't logged in, such as
+	// "login status". Setup warns when it fails. It is "" for Claude Code:
+	// setup checks its claude.ai login separately, since Remote Control
+	// needs it.
+	LoginCheck string
+	// StartNote says where else a session [Client.Start] opens shows up
+	// besides its Rex tab, such as "with Remote Control so it's also in
+	// every Claude app on their account", or is "" when nowhere. Only a
+	// Client sets it.
+	StartNote string
 }
 
 // Call is what magi's MCP server knows about one tool call.
@@ -339,7 +415,7 @@ var versionPattern = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
 // Version is h's version on m: the first version number its program
 // prints for --version. It fails when m doesn't have the agent or its
 // program prints no version.
-func Version(h Harness, m sh.Machine) (string, error) {
+func Version(h Agent, m sh.Machine) (string, error) {
 	program := m.Program(h.Name())
 	if program == "" {
 		return "", fmt.Errorf("%s isn't installed on %s", h.Product(), m.Name())
@@ -352,4 +428,61 @@ func Version(h Harness, m sh.Machine) (string, error) {
 		return v, nil
 	}
 	return "", fmt.Errorf("%s --version on %s printed no version: %q", program, m.Name(), out)
+}
+
+// Live runs script's live command on m and decodes each line it prints
+// with decode. It returns the sessions it could read, and an error naming
+// each line it couldn't, calling a session noun, such as "thread".
+func Live(m sh.Machine, script string, decode func([]byte) (Session, error), noun string) ([]Session, error) {
+	out, err := sh.Run(m, script, "live")
+	if err != nil {
+		return nil, err
+	}
+	var sessions []Session
+	var unreadable []error
+	for line := range bytes.Lines(out) {
+		s, err := decode(line)
+		if err != nil {
+			unreadable = append(unreadable, fmt.Errorf("unreadable %s %q: %w", noun, bytes.TrimSpace(line), err))
+			continue
+		}
+		sessions = append(sessions, s)
+	}
+	return sessions, errors.Join(unreadable...)
+}
+
+// RunningThere runs script's running command on m, which exits with
+// [sh.ExitBusy] when something there runs session id.
+func RunningThere(m sh.Machine, script, id string) (bool, error) {
+	_, err := sh.Run(m, script, "running", id)
+	if sh.ExitCode(err) == sh.ExitBusy {
+		return true, nil
+	}
+	return false, err
+}
+
+// Stop runs script's end command on m with the process id and start time
+// of each of sessions, so it ends only processes that are still the ones
+// listed.
+func Stop(m sh.Machine, script string, sessions []Session) error {
+	args := []string{"end"}
+	for _, s := range sessions {
+		args = append(args, strconv.Itoa(s.PID), s.Started)
+	}
+	_, err := sh.Run(m, script, args...)
+	return err
+}
+
+// Turns runs script's turns command on m, which counts the prompts the
+// user sent in history, leaving out magi's own handoff prompt.
+func Turns(m sh.Machine, script, history string) (int, error) {
+	out, err := sh.Run(m, script, "turns", history, HandoffMarker)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0, fmt.Errorf("unexpected turn count %q from %s", out, m.Name())
+	}
+	return n, nil
 }

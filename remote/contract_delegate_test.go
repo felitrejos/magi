@@ -12,22 +12,19 @@ import (
 	"testing"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
+	"github.com/felitrejos/magi/remote/internal/harness/antigravity"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
-func delegateTwice(t *testing.T, d harness.Harness, model string, check func(*sh.Local, string)) (*sh.Local, string) {
+func delegateTwice(t *testing.T, d harness.Agent, model string, check func(*sh.Local, string)) (*sh.Local, string) {
 	t.Helper()
 	dir := contractDir(t)
 	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	args, err := d.DelegateArgs(harness.Delegation{Model: model}, "Answer as briefly as you can, and end every reply with the word PLUM.")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	turn := func(session, prompt string) (string, string) {
 		command := d.Delegate(local, session, "", args)
 		cmd := exec.Command(command[0], command[1:]...)
@@ -38,7 +35,7 @@ func delegateTwice(t *testing.T, d harness.Harness, model string, check func(*sh
 		}
 		return d.TaskResult(out)
 	}
-	session, said := turn("", "Remember the word KUMQUAT. Reply with just: ok")
+	session, said := turn("", "Remember the word KUMQUAT.")
 	if session == "" || !strings.Contains(strings.ToUpper(said), "PLUM") {
 		t.Fatalf("the first turn's log gave session %q and message %q, which should follow the system prompt", session, said)
 	}
@@ -68,13 +65,9 @@ func TestCodexDelegateNamesItsThreadAndContinuesIt(t *testing.T) {
 	}
 	local, thread := delegateTwice(t, codex.H, "", func(local *sh.Local, thread string) {
 		f, err := codex.H.Find(local, thread)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		rollout, err := os.ReadFile(f.History)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		turns := 0
 		for line := range strings.Lines(string(rollout)) {
 			var item struct {
@@ -104,5 +97,18 @@ func TestCodexDelegateNamesItsThreadAndContinuesIt(t *testing.T) {
 	})
 	if _, err := codex.H.Find(local, thread); !errors.Is(err, harness.ErrNoSession) {
 		t.Errorf("after CleanTask, finding thread %s gave %v", thread, err)
+	}
+}
+
+// Not named TestContract…: the nightly has no Antigravity login.
+func TestAntigravityDelegateNamesItsConversationAndContinuesIt(t *testing.T) {
+	local, err := sh.NewLocal(context.Background())
+	must(t, err)
+	if agy := local.Program("agy"); agy == "" || exec.Command(agy, "login", "--status").Run() != nil {
+		t.Skip("agy isn't installed or logged in")
+	}
+	local, conversation := delegateTwice(t, antigravity.H, "", nil)
+	if _, err := antigravity.H.Find(local, conversation); !errors.Is(err, harness.ErrNoSession) {
+		t.Errorf("after CleanTask, finding conversation %s gave %v", conversation, err)
 	}
 }

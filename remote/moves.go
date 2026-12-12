@@ -85,7 +85,7 @@ func (j *moveJournal) reached(steps ...string) bool {
 	return slices.Contains(steps, j.Step)
 }
 
-func retireCopy(mover harness.Harness, from, to sh.Machine, toName string, f harness.Found, ws Workspace, exclude []string) []error {
+func retireCopy(mover harness.Agent, from, to sh.Machine, toName string, f harness.Found, ws Workspace, exclude []string) []error {
 	return []error{settle(from, ws, exclude), mover.Retire(from, f, toName), markMoved(from, f.ID, toName), clearMoved(to, f.ID)}
 }
 
@@ -146,14 +146,14 @@ func (r *recovery) found(c *sessionCopy) harness.Found {
 
 type recovery struct {
 	j        *moveJournal
-	mover    harness.Harness
+	mover    harness.Agent
 	local    sh.Machine
 	exclude  []string
 	agent    bool
 	from, to *sessionCopy
 }
 
-func (j *moveJournal) recovery(mover harness.Harness, local, from, to sh.Machine, exclude []string, agent bool) *recovery {
+func (j *moveJournal) recovery(mover harness.Agent, local, from, to sh.Machine, exclude []string, agent bool) *recovery {
 	return &recovery{j: j, mover: mover, local: local, exclude: exclude, agent: agent,
 		from: &sessionCopy{m: from, here: j.Kind == "push", name: j.From, transcript: j.FromTranscript, dir: filepath.Join(j.Workspace.Root, j.Workspace.Subdir)},
 		to:   &sessionCopy{m: to, here: j.Kind == "pull", name: j.To, transcript: j.ToTranscript, dir: filepath.Join(j.Where.Root, j.Workspace.Subdir)},

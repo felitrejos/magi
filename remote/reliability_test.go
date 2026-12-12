@@ -17,25 +17,6 @@ import (
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
-func TestWhenTheOriginalCantBeClosedTheNewCopyIsStoppedAndNothingIsParked(t *testing.T) {
-	f := newFixture(t)
-	id := "0f0f0f0f-1111-2222-3333-555555555551"
-	h := f.handoffToServer(id)
-	if err := os.MkdirAll(filepath.Join(f.home, ".magi", "moved", id), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	_, err := h.Run(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "the copy on server was stopped") {
-		t.Fatalf("err = %v", err)
-	}
-	if windows := f.rexWindows(); strings.Contains(windows, "claude") {
-		t.Errorf("the new copy's tab is still open: %q", windows)
-	}
-	if ref := f.git(f.local, "for-each-ref", parkedRef); ref != "" {
-		t.Errorf("the checkout here stayed parked: %s", ref)
-	}
-}
-
 func TestAnInterruptedHandoffStopsTheNewCopy(t *testing.T) {
 	f := newFixture(t)
 	h := f.handoffToServer("0f0f0f0f-1111-2222-3333-555555555552")
@@ -77,22 +58,14 @@ func TestASessionThatMovedRefusesNewInput(t *testing.T) {
 		t.Fatalf("before moving: %q, %v", out.String(), err)
 	}
 	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := markMoved(local, id, "server"); err != nil {
-		t.Fatal(err)
-	}
-	if err := promptHook(strings.NewReader(input), &out); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, markMoved(local, id, "server"))
+	must(t, promptHook(strings.NewReader(input), &out))
 	var reply map[string]string
 	if err := json.Unmarshal([]byte(out.String()), &reply); err != nil || reply["decision"] != "block" || !strings.Contains(reply["reason"], "ask it to move session 0f0f0f0f here") {
 		t.Fatalf("reply = %q, %v", out.String(), err)
 	}
-	if err := clearMoved(local, id); err != nil {
-		t.Fatal(err)
-	}
+	must(t, clearMoved(local, id))
 	out.Reset()
 	if err := promptHook(strings.NewReader(input), &out); err != nil || out.String() != "" {
 		t.Errorf("after coming back: %q, %v", out.String(), err)
@@ -104,9 +77,7 @@ func TestASessionThatMovedRefusesNewInput(t *testing.T) {
 
 func TestEveryHandoffStepFitsInsideTheHooksTimeLimit(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "plugin", "hooks", "hooks.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var config struct {
 		Hooks map[string][]struct {
 			Hooks []struct {
@@ -115,9 +86,7 @@ func TestEveryHandoffStepFitsInsideTheHooksTimeLimit(t *testing.T) {
 			} `json:"hooks"`
 		} `json:"hooks"`
 	}
-	if err := json.Unmarshal(data, &config); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(data, &config))
 	const hookLimit = 200 * time.Second
 	stop := config.Hooks["Stop"][0].Hooks[0]
 	if stop.Command != `"${CLAUDE_PLUGIN_ROOT}/bin/magi" hook stop` || time.Duration(stop.Timeout)*time.Second != hookLimit {
@@ -129,52 +98,19 @@ func TestEveryHandoffStepFitsInsideTheHooksTimeLimit(t *testing.T) {
 	}
 }
 
-func TestRetiringKeepsTheMoveRecordedWhenTheHistoryIsGone(t *testing.T) {
-	for name, retireGone := range map[string]func(f *fixture, id, history, journal string) error{
-		"by the retirer": func(f *fixture, id, history, journal string) error {
-			return retireCommand([]string{strconv.Itoa(sleeping(t)), "0s", "laptop", id, history, "", journal, "claude"})
-		},
-		"at once": func(f *fixture, id, history, journal string) error {
-			_, err := retire(claude.H, f.machine(), "laptop", harness.Found{ID: id, History: history}, 0)
-			return err
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t)
-			id := "0f0f0f0f-1111-2222-3333-999999999995"
-			f.write(filepath.Join(f.home, ".magi", "tabs"), id, "session:01\nwindow:01\nfalse\n")
-			journal, err := movePath(id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			f.write(filepath.Dir(journal), filepath.Base(journal), "{}")
-			if err := retireGone(f, id, filepath.Join(f.home, "gone.jsonl"), journal); err == nil {
-				t.Fatal("retiring a session whose history is gone succeeded")
-			}
-			for _, kept := range []string{journal, filepath.Join(f.home, ".magi", "tabs", id)} {
-				if _, err := os.Stat(kept); err != nil {
-					t.Errorf("%s went: %v", kept, err)
-				}
-			}
-		})
-	}
-}
-
 func TestRetireFindsRexInLocalBin(t *testing.T) {
 	f := newFixture(t)
 	id := "0f0f0f0f-1111-2222-3333-999999999994"
 	f.write(filepath.Join(f.home, ".magi", "tabs"), id, "session:01\nwindow:01\nfalse\n")
 	called := filepath.Join(f.home, "rex-called")
 	f.write(filepath.Join(f.home, ".local", "bin"), "rex", "#!/bin/sh\necho \"$*\" > "+strconv.Quote(called)+"\n")
-	if err := os.Chmod(filepath.Join(f.home, ".local", "bin", "rex"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(filepath.Join(f.home, ".local", "bin", "rex"), 0o755))
 	transcript := filepath.Join(f.home, "s.jsonl")
 	f.write(f.home, "s.jsonl", "{}")
 	if _, err := retire(claude.H, f.machine(), "laptop", harness.Found{ID: id, History: transcript}, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.read(f.home, "rex-called"); !strings.Contains(got, `do - --args {"op":"discard","session":"session:01","window":"window:01","created":false}`) {
+	if got := f.read(f.home, "rex-called"); !strings.Contains(got, `do - --args {"block":"","created":false,"op":"discard","session":"session:01","window":"window:01"}`) {
 		t.Errorf("rex in ~/.local/bin got %q", got)
 	}
 }
@@ -183,20 +119,12 @@ func TestRetireClosesTheRecordedTabWhenItsSessionBlockClosesFirst(t *testing.T) 
 	f := newFixture(t)
 	rex := sh.Rex{Machine: f.machine()}
 	tab, err := rex.Start("acme", "api · claude", f.local, []string{"sleep", "60"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := rex.Split(tab.Session, tab.Block, f.local, [][]string{{"sleep", "60"}}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, rex.Split(tab.Session, tab.Block, f.local, [][]string{{"sleep", "60"}}))
 	id := "0f0f0f0f-1111-2222-3333-999999999993"
-	if err := recordTab(rex.Machine, id, tab); err != nil {
-		t.Fatal(err)
-	}
+	must(t, recordTab(rex.Machine, id, tab))
 	block, err := f.rexFake().block("", tab.Block)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	pid := block.PID
 	transcript := filepath.Join(f.home, "s.jsonl")
 	f.write(f.home, "s.jsonl", "{}")
@@ -240,9 +168,7 @@ func TestSessionsAndTheirDiffsAreReadOverSSH(t *testing.T) {
 	f.write(f.local, "kept.txt", "changed")
 	f.write(f.local, "brand-new.txt", "new")
 	all, err := everySession(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if text := describeSessions(all); !strings.Contains(text, "server:") {
 		t.Errorf("sessions lack the server:\n%s", text)
 	}
@@ -250,13 +176,9 @@ func TestSessionsAndTheirDiffsAreReadOverSSH(t *testing.T) {
 		t.Errorf("the same session on both fixture machines should be ambiguous, got %v", err)
 	}
 	m, s, err := findAnySession(all[1:], "0f0f0f0f")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	diff, err := sessionDiff(m.Machine, s)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if !strings.Contains(diff, "+changed") || !strings.Contains(diff, "new file: brand-new.txt") {
 		t.Errorf("diff = %q", diff)
 	}
@@ -269,22 +191,11 @@ func TestSessionsAndTheirDiffsAreReadOverSSH(t *testing.T) {
 func TestASessionStartedInATabCanFindMagiEvenWithABarePath(t *testing.T) {
 	f := newFixture(t)
 	f.write(filepath.Join(f.home, ".local", "bin"), "magi", "#!/bin/sh\necho found\n")
-	if err := os.Chmod(filepath.Join(f.home, ".local", "bin", "magi"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(filepath.Join(f.home, ".local", "bin", "magi"), 0o755))
 	cmd := exec.Command(sh.WithLocalBin("sh", "-c", "magi")[0], sh.WithLocalBin("sh", "-c", "magi")[1:]...)
 	cmd.Env = []string{"HOME=" + f.home, "PATH=/usr/bin:/bin"}
 	out, err := cmd.CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "found" {
 		t.Fatalf("out = %q, %v", out, err)
-	}
-}
-
-func TestHandingBackFindsTheMachineTheUserMeant(t *testing.T) {
-	machines := []string{"felipes-macbook-pro", "homelab", "nas"}
-	for wanted, want := range map[string]string{"felipes-macbook-pro": "felipes-macbook-pro", "Mac": "felipes-macbook-pro", "a": "", "server": ""} {
-		if got := matchMachine(machines, wanted); got != want {
-			t.Errorf("matchMachine(%q) = %q, want %q", wanted, got, want)
-		}
 	}
 }

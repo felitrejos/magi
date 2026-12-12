@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -17,7 +16,7 @@ import (
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-var _ harness.Harness = H
+var _ harness.Agent = H
 
 // Caller is the thread named in the call's _meta.threadId, which Codex
 // sets on every tool call.
@@ -26,19 +25,12 @@ func (h Harness) Caller(m sh.Machine, c harness.Call) (harness.Session, error) {
 	if !store.SessionIDPattern.MatchString(id) {
 		return harness.Session{}, fmt.Errorf("%w: the call names no Codex thread", harness.ErrNoSession)
 	}
-	sessions, err := h.Live(m)
-	if i := slices.IndexFunc(sessions, func(s harness.Session) bool { return s.ID == id }); i >= 0 {
-		return sessions[i], nil
-	}
-	if err != nil {
-		return harness.Session{}, err
-	}
-	return harness.Session{}, fmt.Errorf("%w: thread %s isn't running on %s", harness.ErrNoSession, id, m.Name())
+	return harness.LiveCaller(m, h, func(s harness.Session) bool { return s.ID == id }, "thread "+id)
 }
 
 // Folder is magi's own folder: Codex starts magi's MCP server in the
 // thread's folder.
-func (Harness) Folder() (string, error) {
+func (Harness) Folder(sh.Machine, harness.Call) (string, error) {
 	return os.Getwd()
 }
 
@@ -88,17 +80,6 @@ func projectKey(dir string) string {
 func forget(dir string) configEdit {
 	return configEdit{KeyPath: projectKey(dir), MergeStrategy: "replace"}
 }
-
-// ShellRunsMagi is false: Codex's sandboxed shell can't write magi's state
-// or reach other machines.
-func (Harness) ShellRunsMagi() bool { return false }
-
-// StopHook is false: magi installs no hooks in Codex, since Codex runs a
-// hook only after the user trusts it.
-func (Harness) StopHook() bool { return false }
-
-// StartNote is "": a Codex session has no link of its own elsewhere.
-func (Harness) StartNote() string { return "" }
 
 type configEdit struct {
 	KeyPath       string `json:"keyPath"`

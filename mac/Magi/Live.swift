@@ -69,7 +69,7 @@ struct Session: Decodable {
     let id: String
     let title: String
     let folder: String
-    let state: String
+    let state: Status
     let waitingOn: String?
     let since: Date?
     let measured: Bool?
@@ -91,12 +91,28 @@ struct Session: Decodable {
         Agent(rawValue: harness ?? "claude")
     }
 
-    var agentName: String? {
-        product ?? agent?.name
-    }
-
     var showsUsage: Bool {
         measured != false
+    }
+}
+
+extension Session {
+    enum Status: Equatable, Decodable {
+        case busy, waiting, idle
+        case other(String)
+
+        init(_ state: String) {
+            self = switch state {
+            case "busy": .busy
+            case "waiting": .waiting
+            case "idle": .idle
+            default: .other(state)
+            }
+        }
+
+        init(from decoder: any Decoder) throws {
+            try self.init(decoder.singleValueContainer().decode(String.self))
+        }
     }
 }
 
@@ -171,7 +187,11 @@ struct Row: Identifiable {
     }
 
     private var rank: Int {
-        ["waiting", "busy"].firstIndex(of: session.state) ?? 2
+        switch session.state {
+        case .waiting: 0
+        case .busy: 1
+        case .idle, .other: 2
+        }
     }
 
     static func urgent(_ rows: [Row]) -> [Row] {
@@ -214,25 +234,37 @@ extension JSONEncoder {
 }
 
 enum Agent: String {
-    case claude, codex
-
-    var name: String {
-        switch self {
-        case .claude: "Claude Code"
-        case .codex: "Codex"
-        }
-    }
+    case claude, codex, agy
 
     var app: String {
         switch self {
         case .claude: BundleID.claude
         case .codex: BundleID.chatGPT
+        case .agy: BundleID.antigravity
         }
+    }
+
+    func continuing(_ session: String) -> URL? {
+        var components = URLComponents()
+        switch self {
+        case .claude:
+            components.scheme = "claude"
+            components.host = "code"
+            components.path = "/continue"
+            components.queryItems = [URLQueryItem(name: "session", value: session)]
+        case .codex:
+            components.scheme = "codex"
+            components.host = "threads"
+            components.path = "/" + session
+        case .agy:
+            return nil
+        }
+        return components.url
     }
 }
 
 extension Collection<Machine> {
     var runSeveralAgents: Bool {
-        Set(flatMap { ($0.agents ?? []) + $0.sessions.map { $0.harness ?? "claude" } }).count > 1
+        Set(flatMap { ($0.agents ?? []) + $0.sessions.compactMap(\.harness) }).count > 1
     }
 }

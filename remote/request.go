@@ -30,7 +30,10 @@ var requestEvery = time.Second
 
 var digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-var errCancelled = errors.New("the move was cancelled")
+var (
+	errCancelled  = errors.New("the move was cancelled")
+	errRestarting = errors.New("magi's watcher restarted")
+)
 
 type request struct {
 	V       int       `json:"v"`
@@ -72,6 +75,7 @@ type requests struct {
 	logger   *log.Logger
 	mu       sync.Mutex
 	claims   map[string]*claim
+	stuck    map[string]bool
 	seeded   bool
 	moves    []moveEntry
 	said     string
@@ -151,7 +155,12 @@ func (q *requests) poll() {
 		q.sweep(taken)
 		ids, err := requestIDs(dir)
 		for _, id := range ids {
-			q.claim(dir, taken, id)
+			if !taking.enter() {
+				break
+			}
+			if !q.claim(dir, taken, id) {
+				taking.leave()
+			}
 		}
 		return err
 	})
@@ -217,7 +226,7 @@ func (q *requests) sweep(taken *os.Root) {
 	}
 }
 
-func (q *requests) claim(dir, taken *os.Root, id string) {
+func (q *requests) claim(dir, taken *os.Root, id string) (started bool) {
 	q.mu.Lock()
 	_, seen := q.claims[id]
 	if !seen {
@@ -227,12 +236,29 @@ func (q *requests) claim(dir, taken *os.Root, id string) {
 	if seen {
 		dir.Remove(id + ".json")
 		q.logger.Printf("app: request %s was taken before, so it was removed", store.ShortID(id))
-		return
+		return false
 	}
-	if err := dir.Rename(id+".json", "taken/"+id+".json"); err != nil {
-		q.logger.Printf("app: taking request %s failed", store.ShortID(id))
-		q.done(id)
-		return
+	err := dir.Rename(id+".json", "taken/"+id+".json")
+	q.mu.Lock()
+	first := !q.stuck[id]
+	missing := errors.Is(err, fs.ErrNotExist)
+	if err != nil {
+		delete(q.claims, id)
+	}
+	if err != nil && !missing {
+		if q.stuck == nil {
+			q.stuck = map[string]bool{}
+		}
+		q.stuck[id] = true
+	} else {
+		delete(q.stuck, id)
+	}
+	q.mu.Unlock()
+	if err != nil {
+		if first && !missing {
+			q.logger.Printf("app: taking request %s failed, so it stays for the next try: %v", store.ShortID(id), err)
+		}
+		return false
 	}
 	req, err := q.readRequest(taken, id)
 	if err != nil {
@@ -240,9 +266,10 @@ func (q *requests) claim(dir, taken *os.Root, id string) {
 		q.logger.Printf("app: request %s refused: %v", store.ShortID(id), err)
 		q.report(moveEntry{Request: id, State: "failed", Error: err.Error(), Finished: time.Now()})
 		q.done(id)
-		return
+		return false
 	}
 	go q.handle(req)
+	return true
 }
 
 func (q *requests) done(id string) {
@@ -309,6 +336,7 @@ func (q *requests) readRequest(taken *os.Root, id string) (request, error) {
 }
 
 func (q *requests) handle(req request) {
+	defer taking.leave()
 	defer q.done(req.ID)
 	e := moveEntry{Request: req.ID, Session: req.Session, From: req.From, To: req.To, State: "checking"}
 	q.report(e)
@@ -354,8 +382,6 @@ func (q *requests) run(req request, e *moveEntry) error {
 		q.report(*e)
 		q.logger.Printf("app: moving session %s from %s to %s: %s", store.ShortID(req.Session), req.From, req.To, step)
 	}
-	taking.RLock()
-	defer taking.RUnlock()
 	res, err := moveBetween(q.here, req.From, req.To, m)
 	if err != nil {
 		q.logger.Printf("app: moving session %s from %s to %s failed: %s", store.ShortID(req.Session), req.From, req.To, flatten(err.Error()))
@@ -446,6 +472,9 @@ func (q *requests) waitForTurn(req request, s harness.Session) error {
 }
 
 func (q *requests) stillWanted(id string) error {
+	if taking.pending() {
+		return errRestarting
+	}
 	err := withRequests(func(_, taken *os.Root) error {
 		_, err := taken.Lstat(id + ".json")
 		return err
@@ -497,7 +526,7 @@ func (q *requests) restore() error {
 		case journaled(m.Session):
 			m.State, m.Step, m.Error = "interrupted", "", "magi's watcher restarted during the move; magi settles it on its own"
 		default:
-			m.State, m.Step, m.Error, m.Finished = "failed", "", "magi's watcher restarted", time.Now()
+			m.State, m.Step, m.Error, m.Finished = "failed", "", errRestarting.Error(), time.Now()
 		}
 		q.moves = append(q.moves, m)
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -87,26 +88,6 @@ func stopHook(in io.Reader, out io.Writer) error {
 	return json.NewEncoder(out).Encode(map[string]string{
 		"systemMessage": res.Report() + " With Remote Control it's in every Claude app on your account. This copy is closing.",
 	})
-}
-
-func startHook(in io.Reader) error {
-	var input hookInput
-	if err := json.NewDecoder(in).Decode(&input); err != nil {
-		return err
-	}
-	pid, err := strconv.Atoi(os.Getenv("CLAUDE_PID"))
-	if err != nil {
-		return errors.New("CLAUDE_PID is not set, so magi can't record which Rex block this session runs in")
-	}
-	path, err := store.Dir(filepath.Join("rex", strconv.Itoa(pid)))
-	if err != nil {
-		return err
-	}
-	block := os.Getenv("REX_BLOCK")
-	if block == "" {
-		return ignoreMissing(os.Remove(path))
-	}
-	return store.WriteAtomic(path, []byte(input.SessionID+" "+block+"\n"))
 }
 
 func ignoreMissing(err error) error {
@@ -198,7 +179,7 @@ func stillRunning(note string, tasks []backgroundTask) string {
 
 var retireDelay = time.Second
 
-func retire(mover harness.Harness, local sh.Machine, host string, f harness.Found, pid int) (int, error) {
+func retire(mover harness.Agent, local sh.Machine, host string, f harness.Found, pid int) (int, error) {
 	if err := markMoved(local, f.ID, host); err != nil {
 		return 0, err
 	}
@@ -244,13 +225,21 @@ func endProcess(pid int) {
 	syscall.Kill(pid, syscall.SIGKILL)
 }
 
-func retireCopyHere(mover harness.Harness, local sh.Machine, host string, f harness.Found, rexBlock, journal string) error {
+func retireCopyHere(mover harness.Agent, local sh.Machine, host string, f harness.Found, rexBlock, journal string) error {
 	if err := mover.Retire(local, f, host); err != nil {
 		return err
 	}
 	if _, err := os.Stat(mover.RetiredAs(f, host)); err != nil {
 		return fmt.Errorf("the session's history here wasn't set aside: %w", err)
 	}
-	_, err := sh.Run(local, "PATH="+sh.ProgramPath+"\n"+retireScript, f.ID, rexBlock, journal, sh.DiscardScript)
-	return err
+	// The move is done by now, so a tab that stays open isn't worth failing it.
+	if _, err := os.Stat(filepath.Join(local.Home(), ".magi", "tabs", f.ID)); err == nil {
+		_ = closeRecordedTab(local, f.ID)
+	} else if rexBlock != "" {
+		_ = sh.Rex{Machine: local}.CloseBlock(rexBlock)
+	}
+	if err := os.Remove(journal); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }

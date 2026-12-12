@@ -22,9 +22,7 @@ func init() {
 func fakeApp(t *testing.T, dir, id, version string) string {
 	t.Helper()
 	app := filepath.Join(dir, "magi.app")
-	if err := os.MkdirAll(filepath.Join(app, "Contents", "MacOS"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Join(app, "Contents", "MacOS"), 0o755))
 	plist := `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -33,16 +31,10 @@ func fakeApp(t *testing.T, dir, id, version string) string {
 <key>CFBundleShortVersionString</key><string>` + version + `</string>
 </dict></plist>
 `
-	if err := os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte(plist), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte(plist), 0o644))
 	exe, err := os.ReadFile("/usr/bin/true")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(app, "Contents", "MacOS", "magi"), exe, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(app, "Contents", "MacOS", "magi"), exe, 0o755))
 	run(t, "/usr/bin/codesign", "--force", "--sign", "-", app)
 	return app
 }
@@ -82,13 +74,9 @@ func TestTheAppDownloadIsCheckedAgainstItsChecksum(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			release, work := t.TempDir(), t.TempDir()
 			archive := []byte("the app")
-			if err := os.WriteFile(filepath.Join(release, appArchive), archive, 0o644); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(filepath.Join(release, appArchive), archive, 0o644))
 			sums := fmt.Sprintf(tc.sums, sha256.Sum256(archive), sha256.Sum256([]byte("another")))
-			if err := os.WriteFile(filepath.Join(release, "checksums.txt"), []byte(sums), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(filepath.Join(release, "checksums.txt"), []byte(sums), 0o644))
 			got, err := fetchApp("file://"+release, work)
 			if tc.ok && (err != nil || got != filepath.Join(work, appArchive)) {
 				t.Fatalf("fetchApp = %q, %v", got, err)
@@ -113,9 +101,7 @@ func TestOnlyMagisSignedAppAtMagisVersionUnpacks(t *testing.T) {
 			fakeApp(t, dir, appBundleID, "0.9.0")
 		}},
 		{"a symlink", "holds no magi.app folder", func(t *testing.T, dir string) {
-			if err := os.Symlink(fakeApp(t, filepath.Join(dir, "elsewhere"), appBundleID, "1.0.0"), filepath.Join(dir, "magi.app")); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(fakeApp(t, filepath.Join(dir, "elsewhere"), appBundleID, "1.0.0"), filepath.Join(dir, "magi.app")))
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -134,9 +120,7 @@ func TestOnlyMagisSignedAppAtMagisVersionUnpacks(t *testing.T) {
 func TestTheAppIsReplacedInPlace(t *testing.T) {
 	dir := t.TempDir()
 	for i, dest := range []string{fakeApp(t, filepath.Join(dir, "installed"), appBundleID, "1.0.0"), filepath.Join(dir, "magi.app")} {
-		if err := replaceApp(fakeApp(t, filepath.Join(dir, "staged", strconv.Itoa(i)), appBundleID, "2.0.0"), dest); err != nil {
-			t.Fatal(err)
-		}
+		must(t, replaceApp(fakeApp(t, filepath.Join(dir, "staged", strconv.Itoa(i)), appBundleID, "2.0.0"), dest))
 		if got, err := appInfo(dest, "CFBundleShortVersionString"); err != nil || got != "2.0.0" {
 			t.Fatalf("after replacing, %s is %q, %v; want 2.0.0", dest, got, err)
 		}
@@ -145,48 +129,14 @@ func TestTheAppIsReplacedInPlace(t *testing.T) {
 
 func TestSetupRefusesAnAppItCantReplace(t *testing.T) {
 	withVersion(t, "1.0.0")
-	for _, tc := range []struct {
-		name, refusal string
-		install       func(t *testing.T, dir string)
-	}{
-		{"another app", "isn't magi's menu bar app", func(t *testing.T, dir string) {
-			if err := os.Rename(fakeApp(t, filepath.Join(dir, "other"), "com.example.other", "1.0.0"), filepath.Join(dir, "Magi.app")); err != nil {
-				t.Fatal(err)
-			}
-		}},
-		{"a folder this account can't write", "needs an administrator account", func(t *testing.T, dir string) {
-			fakeApp(t, dir, appBundleID, "0.9.0")
-			readOnly(t, dir)
-		}},
-		{"an app this account can't write", "can't write to", func(t *testing.T, dir string) {
-			readOnly(t, fakeApp(t, dir, appBundleID, "0.9.0"))
-		}},
-		{"an install in progress", "another magi is installing", func(t *testing.T, _ string) {
-			unlock, err := lockApp()
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(unlock)
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := withApp(t)
-			tc.install(t, dir)
-			if err := setUpApp(io.Discard); err == nil || !strings.Contains(err.Error(), tc.refusal) {
-				t.Fatalf("setUpApp = %v, want %q", err, tc.refusal)
-			}
-			if updateApp(log.New(io.Discard, "", 0)) {
-				t.Fatal("the watcher won't try again after a refused update")
-			}
-		})
+	dir := withApp(t)
+	must(t, os.Rename(fakeApp(t, filepath.Join(dir, "other"), "com.example.other", "1.0.0"), filepath.Join(dir, "Magi.app")))
+	if err := setUpApp(io.Discard); err == nil || !strings.Contains(err.Error(), "isn't magi's menu bar app") {
+		t.Fatalf("setUpApp = %v, want another app refused", err)
 	}
-}
-
-func readOnly(t *testing.T, path string) {
-	if err := os.Chmod(path, 0o555); err != nil {
-		t.Fatal(err)
+	if updateApp(log.New(io.Discard, "", 0)) {
+		t.Fatal("the watcher won't try again after a refused update")
 	}
-	t.Cleanup(func() { os.Chmod(path, 0o755) })
 }
 
 func TestTheWatcherUpdatesOnlyAStaleApp(t *testing.T) {

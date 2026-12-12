@@ -22,6 +22,7 @@ import (
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -69,7 +70,7 @@ type fixture struct {
 	answer string
 	asked  []string
 	parent int
-	agent  harness.Harness
+	agent  harness.Agent
 	meta   map[string]any
 	armed  []string
 }
@@ -77,15 +78,11 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	bin := filepath.Join(home, "bin")
 	f := &fixture{t: t, home: home, local: filepath.Join(home, "laptop", "acme", "api"), remote: filepath.Join(home, "developer", "acme", "api")}
 	f.write(bin, "ssh", fakeSSH)
-	if err := os.Chmod(filepath.Join(bin, "ssh"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(filepath.Join(bin, "ssh"), 0o755))
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	programDirs := sh.ProgramDirs
@@ -97,9 +94,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Setenv("REX_CLIENT", "")
 	t.Setenv("MAGI_RELEASE_URL", "file://"+t.TempDir())
 	builtin, err := parseTested(builtinTested)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Setenv("MAGI_FAKE_CLAUDE_VERSION", builtin["claude"].Max)
 	t.Setenv("MAGI_FAKE_CODEX_VERSION", builtin["codex"].Max)
 	f.write(filepath.Join(home, ".magi"), "tested.json", string(builtinTested))
@@ -108,16 +103,10 @@ func newFixture(t *testing.T) *fixture {
 	f.tool("docker", "#!/bin/sh\nexit 1\n")
 	f.tool("podman", "#!/bin/sh\nexit 1\n")
 	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(self, filepath.Join(bin, "rex")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, os.Symlink(self, filepath.Join(bin, "rex")))
 	f.installMagi(home)
-	if err := os.MkdirAll(f.rexState("hosts"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(f.rexState("hosts"), 0o755))
 	t.Cleanup(f.endRex)
 	t.Cleanup(f.awaitDetached)
 	f.rexHost("server", "https://server.tail1.ts.net", "ssh://fakehost")
@@ -166,12 +155,8 @@ func (f *fixture) git(dir string, args ...string) string {
 func (f *fixture) write(dir, name, body string) {
 	f.t.Helper()
 	path := filepath.Join(dir, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		f.t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, os.MkdirAll(filepath.Dir(path), 0o755))
+	must(f.t, os.WriteFile(path, []byte(body), 0o644))
 }
 
 func (f *fixture) read(dir, name string) string {
@@ -196,9 +181,7 @@ func (f *fixture) remoteHost() *sh.Remote {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	f.t.Cleanup(cancel)
 	r, err := newRemote(ctx, Host{SSH: "fakehost", Claude: "claude"})
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	return r
 }
 
@@ -207,9 +190,7 @@ func (f *fixture) machine() *sh.Local {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	f.t.Cleanup(cancel)
 	l, err := sh.NewLocal(ctx)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	return l
 }
 
@@ -221,9 +202,7 @@ func (f *fixture) push(r *sh.Remote, ws Workspace, where Placement) error {
 func (f *fixture) workspace(dir string) Workspace {
 	f.t.Helper()
 	ws, err := readWorkspace(f.machine(), dir, []string{".env", ".env.*"}, []string{"node_modules"})
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	return ws
 }
 
@@ -238,12 +217,25 @@ func (f *fixture) messUp(dir string) {
 	f.write(dir, "new-staged.txt", "new")
 	f.git(dir, "add", "new-staged.txt")
 	f.write(dir, "dir with space/untracked.bin", "\x00\x01binary")
-	if err := os.Remove(filepath.Join(dir, "gone.txt")); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, os.Remove(filepath.Join(dir, "gone.txt")))
 	f.git(dir, "rm", "-q", "staged-gone.txt")
 	f.write(dir, ".env", "SECRET=1")
 	f.write(dir, "node_modules/pkg/.env", "not ours")
+}
+
+func reopenTaking(t *testing.T) {
+	t.Helper()
+	idle := eventually(5*time.Second, func() bool {
+		taking.mu.Lock()
+		defer taking.mu.Unlock()
+		return taking.busy == 0
+	})
+	if !idle {
+		t.Fatal("something still takes a session back or moves one")
+	}
+	taking.mu.Lock()
+	taking.idle = nil
+	taking.mu.Unlock()
 }
 
 func eventually(within time.Duration, done func() bool) bool {
@@ -268,9 +260,7 @@ type sessionProc struct {
 func startProcess(t *testing.T, cmd *exec.Cmd) sessionProc {
 	t.Helper()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, cmd.Start())
 	exited := make(chan struct{})
 	go func() { cmd.Wait(); close(exited) }()
 	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); <-exited })
@@ -282,12 +272,71 @@ func sleeping(t *testing.T) int {
 	return startProcess(t, exec.Command("sleep", "60")).pid
 }
 
+func inRexPane(t *testing.T, block string) int {
+	t.Helper()
+	self, err := os.Executable()
+	must(t, err)
+	cmd := exec.Command(self)
+	cmd.Env = append(os.Environ(), "MAGI_TEST_SLEEP=1", "REX_BLOCK="+block)
+	return startProcess(t, cmd).pid
+}
+
+func needs(t testing.TB, tools ...string) {
+	t.Helper()
+	for _, tool := range tools {
+		if _, err := exec.LookPath(tool); err == nil {
+			return
+		}
+	}
+	if os.Getenv("CI") != "" {
+		t.Fatalf("CI must have %s installed", strings.Join(tools, " or "))
+	}
+	t.Skip(strings.Join(tools, " or ") + " isn't installed")
+}
+
+func (f *fixture) agyConversation(folder, id, cwd, block, status string, step int) {
+	f.t.Helper()
+	dir := filepath.Join(f.home, ".gemini", folder)
+	lock := filepath.Join(dir, "presence", id+".lock")
+	f.write(dir, "presence/"+id+".lock", "")
+	self, err := os.Executable()
+	must(f.t, err)
+	cmd := exec.Command(self)
+	cmd.Dir = cwd
+	cmd.Env = append(os.Environ(), "MAGI_TEST_SLEEP=1", "MAGI_TEST_LOCK="+lock, "REX_BLOCK="+block)
+	startProcess(f.t, cmd)
+	probe, err := os.Open(lock)
+	must(f.t, err)
+	defer probe.Close()
+	for deadline := time.Now().Add(10 * time.Second); syscall.Flock(int(probe.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil; time.Sleep(10 * time.Millisecond) {
+		syscall.Flock(int(probe.Fd()), syscall.LOCK_UN)
+		if time.Now().After(deadline) {
+			f.t.Fatalf("agy's stand-in didn't take %s", lock)
+		}
+	}
+	sqlite(f.t, filepath.Join(dir, "conversation_summaries.db"), "create table if not exists conversation_summaries (conversation_id text primary key, status text, last_modified_time datetime, workspace_uris text not null default '', title text not null default '', last_user_input_time datetime); insert into conversation_summaries values ('"+id+"', '"+status+"', '2026-12-11 11:46:45+00:00', '', '', '2026-12-11 11:46:45+00:00');")
+	sqlite(f.t, filepath.Join(dir, "conversations", id+".db"), fmt.Sprintf("create table steps (idx integer, status integer); insert into steps values (0, %d);", step))
+}
+
+func sqlite(t *testing.T, db, sql string) {
+	t.Helper()
+	must(t, os.MkdirAll(filepath.Dir(db), 0o755))
+	sql = "pragma journal_mode = wal;" + sql
+	cmd := exec.Command("sqlite3", db, sql)
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		cmd = exec.Command("python3", "-I", "-c", "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.executescript(sys.argv[2]); c.commit()", db, sql)
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("writing %s: %v: %s", db, err, out)
+	}
+	os.Remove(db + "-wal")
+	os.Remove(db + "-shm")
+}
+
 func running(t *testing.T, name string, args ...string) sessionProc {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nsleep 60\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte("#!/bin/sh\nsleep 60\n"), 0o755))
 	return startProcess(t, exec.Command(path, args...))
 }
 
@@ -334,13 +383,6 @@ func (f *fixture) codexThread(home, id, cwd string, held bool) string {
 	return filepath.Join(dir, "rollout-2026-12-06T23-41-43-"+id+".jsonl")
 }
 
-func (f *fixture) codexSubagent(home, id, cwd string) string {
-	f.t.Helper()
-	rollout := f.codexThread(home, id, cwd, false)
-	f.write(filepath.Dir(rollout), filepath.Base(rollout), strings.Replace(f.read(filepath.Dir(rollout), filepath.Base(rollout)), `"thread_source":"user"`, `"thread_source":"subagent"`, 1))
-	return rollout
-}
-
 func (f *fixture) codexDaemon(home, id string) {
 	f.t.Helper()
 	daemon := exec.Command(f.fakeCodex(), "app-server", "--managed-daemon", id)
@@ -363,9 +405,7 @@ func (f *fixture) codexInItsOwnProcess(home, id, block string, underShell bool, 
 		tui.Path = "/bin/sh"
 	}
 	terminal, keyboard, err := os.Pipe()
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	f.t.Cleanup(func() { keyboard.Close() })
 	tui.Stdin = terminal
 	proc := startProcess(f.t, tui)
@@ -376,24 +416,7 @@ func (f *fixture) codexInItsOwnProcess(home, id, block string, underShell bool, 
 	return proc
 }
 
-const (
-	codexTurnComplete = `{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}` + "\n"
-	codexTurnAborted  = `{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t1","reason":"interrupted"}}` + "\n"
-	codexNextTurn     = `{"timestamp":"2026-12-06T22:42:30.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}` + "\n"
-)
-
-func (f *fixture) codexQuits(home, id string) {
-	f.t.Helper()
-	daemons := filepath.Join(home, ".codex", "fake-daemons")
-	pid, err := strconv.Atoi(f.read(daemons, id))
-	if err != nil {
-		f.t.Fatalf("no daemon holds thread %s: %v", id, err)
-	}
-	syscall.Kill(pid, syscall.SIGTERM)
-	if !eventually(10*time.Second, func() bool { return f.read(daemons, id) == "<missing>" }) {
-		f.t.Fatalf("Codex's daemon didn't let go of thread %s", id)
-	}
-}
+const codexTurnComplete = `{"timestamp":"2026-12-06T22:42:10.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}` + "\n"
 
 func (f *fixture) codexTurnEnded(rollout string) {
 	f.codexAppends(rollout, codexTurnComplete)
@@ -403,9 +426,7 @@ func (f *fixture) codexAppends(rollout, lines string) {
 	f.t.Helper()
 	dir := filepath.Dir(rollout)
 	f.write(dir, ".next", f.read(dir, filepath.Base(rollout))+lines)
-	if err := os.Rename(filepath.Join(dir, ".next"), rollout); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, os.Rename(filepath.Join(dir, ".next"), rollout))
 }
 
 func (f *fixture) fakeCodex() string {
@@ -415,18 +436,10 @@ func (f *fixture) fakeCodex() string {
 func (f *fixture) installFakeCodex() {
 	f.t.Helper()
 	self, err := os.Executable()
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(f.fakeCodex()), 0o755); err != nil {
-		f.t.Fatal(err)
-	}
-	if err := os.Symlink(self, f.fakeCodex()); err != nil {
-		f.t.Fatal(err)
-	}
-	if err := os.Symlink(f.fakeCodex(), filepath.Join(f.home, "bin", "codex")); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
+	must(f.t, os.MkdirAll(filepath.Dir(f.fakeCodex()), 0o755))
+	must(f.t, os.Symlink(self, f.fakeCodex()))
+	must(f.t, os.Symlink(f.fakeCodex(), filepath.Join(f.home, "bin", "codex")))
 	f.t.Setenv("MAGI_TEST_FAKE_CODEX", f.fakeCodex())
 }
 
@@ -481,13 +494,9 @@ exec sleep 60
 func (f *fixture) installMagi(home string) {
 	f.t.Helper()
 	self, err := os.Executable()
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	f.write(filepath.Join(home, ".magi", "bin"), "magi", "#!/bin/sh\nMAGI_TEST_RUN=\"$*\" exec "+sh.Quote(self)+"\n")
-	if err := os.Chmod(filepath.Join(home, ".magi", "bin", "magi"), 0o755); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, os.Chmod(filepath.Join(home, ".magi", "bin", "magi"), 0o755))
 }
 
 func (f *fixture) tool(name, body string) string {
@@ -497,9 +506,7 @@ func (f *fixture) tool(name, body string) string {
 		f.t.Fatal(err)
 	}
 	f.write(filepath.Dir(path), name, body)
-	if err := os.Chmod(path, 0o755); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, os.Chmod(path, 0o755))
 	return path
 }
 
@@ -516,27 +523,21 @@ func (f *fixture) addConfig(more string) {
 func (f *fixture) rexStart(group, label string, command ...string) sh.Tab {
 	f.t.Helper()
 	tab, err := sh.Rex{Machine: f.machine()}.Start(group, label, f.home, command, true)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	return tab
 }
 
 func (f *fixture) rexFake() *fakeRex {
 	f.t.Helper()
 	var r *fakeRex
-	if err := withFakeRex(func(state *fakeRex) error { r = state; return nil }); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, withFakeRex(func(state *fakeRex) error { r = state; return nil }))
 	return r
 }
 
 func (f *fixture) rexSession(label string) *fakeSession {
 	f.t.Helper()
 	s, err := f.rexFake().session(label)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	return s
 }
 
@@ -653,9 +654,7 @@ func alive(pid int) bool {
 func (f *fixture) allow(dir string) {
 	f.t.Helper()
 	p, err := readProject(dir)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	if text, failed := f.call("allow_project", map[string]any{"dir": dir, "sha256": p.Hash}); failed {
 		f.t.Fatal(text)
 	}
@@ -677,14 +676,10 @@ func (f *fixture) call(tool string, args map[string]any) (string, bool) {
 		return &mcp.ElicitResult{Action: cmp.Or(f.answer, "accept")}, nil
 	}
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, &mcp.ClientOptions{ElicitationHandler: ask}).Connect(ctx, clientSide, nil)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	defer session.Close()
 	res, err := session.CallTool(ctx, &mcp.CallToolParams{Meta: f.meta, Name: tool, Arguments: args})
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	return res.Content[0].(*mcp.TextContent).Text, res.IsError
 }
 
@@ -771,11 +766,22 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "codex" {
 		os.Exit(runFakeCodex(os.Args[1:]))
 	}
+	if os.Getenv("MAGI_TEST_SLEEP") != "" {
+		if lock := os.Getenv("MAGI_TEST_LOCK"); lock != "" {
+			file, err := os.Open(lock)
+			if err != nil || syscall.Flock(int(file.Fd()), syscall.LOCK_EX) != nil {
+				os.Exit(1)
+			}
+		}
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
+	retireDelay, turnEndPoll = 0, 50*time.Millisecond
+	codex.Patience = 1
 	if len(os.Args) > 1 && (os.Args[1] == "retire" || os.Args[1] == "handoff") {
 		main()
 		os.Exit(0)
 	}
-	retireDelay, turnEndPoll = 0, 50*time.Millisecond
 	forwardSubscribing, forwardRecheck = 200*time.Millisecond, 300*time.Millisecond
 	if os.Getenv("MAGI_TEST_EVENTS_ONLY") != "" {
 		forwardSubscribing, forwardRecheck = time.Hour, time.Hour
@@ -824,3 +830,10 @@ print)
   echo $((left - 1)) > "$state" ;;
 esac
 `
+
+func must(t testing.TB, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}

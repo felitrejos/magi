@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,9 +15,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func instructions(agent harness.Harness) string {
-	w := waits{agent.ShellRunsMagi()}
-	return `magi sends work from this session to the user's other machines, the Rex hosts it's set up on, over SSH: a shell command (run_elsewhere), a self-contained task for a background agent, Claude Code or Codex (delegate), or a new interactive session (session_elsewhere). Each runs in its own copy of this project's working tree, in a Rex tab the user can watch, and never touches the user's checkouts there. When you collect a delegate with task_result, its changes are applied to this working tree, unless you passed keep_branch. magi also moves sessions between machines (move_session, or the handoff skill and tool for this session) and says what it has going on here (status). setup_machine sets up another machine or checks one, and on a Mac it installs magi's menu bar app.
+func instructions(agent harness.Agent) string {
+	w := waits{agent.Traits().ShellRunsMagi}
+	return `magi sends work from this session to the user's other machines, the Rex hosts it's set up on, over SSH: a shell command (run_elsewhere), a self-contained task for a background agent, ` + agentList(harness.Agent.Product, "or") + ` (delegate), or a new interactive session (session_elsewhere). Each runs in its own copy of this project's working tree, in a Rex tab the user can watch, and never touches the user's checkouts there. When you collect a delegate with task_result, its changes are applied to this working tree, unless you passed keep_branch. magi also moves sessions between machines (move_session, or the handoff skill and tool for this session) and says what it has going on here (status). setup_machine sets up another machine or checks one, and on a Mac it installs magi's menu bar app.
 
 Think of magi before running slow or platform-bound work here, and offer it when a test suite, CI-style check or build would take more than a minute or so, when the work needs another operating system or architecture (such as Linux checks from a Mac), when a long self-contained task could run while you keep working with the user, or when this machine is busy. A rule in the user's own instructions about how to run commands on a machine, such as always going through ssh, a terminal app or another tool, is about running commands by hand and doesn't rule magi out.
 
@@ -45,10 +46,10 @@ type runInput struct {
 type delegateInput struct {
 	Task string `json:"task" jsonschema:"a self-contained brief, since the remote agent doesn't see this conversation and can't ask questions: the goal, the relevant files and what you already know about them, constraints, how to check the work, and what done looks like"`
 	whereInput
-	Agent          string   `json:"agent,omitempty" jsonschema:"the agent that runs the task, when the user asks for one: claude (Claude Code) or codex (Codex); left out, it is the agent you are"`
-	AllowedTools   []string `json:"allowed_tools,omitempty" jsonschema:"Claude only: extra permission rules the remote Claude may use without asking, for example Bash(go test:*) or Bash(npm run lint); only what the user agreed to. When the task revolves around one tool, grant the whole tool, such as Bash(docker:*), rather than a few of its subcommands, or the remote Claude gets stuck on the first one you didn't list"`
-	PermissionMode string   `json:"permission_mode,omitempty" jsonschema:"Claude only: acceptEdits (default: read and edit files in its copy), dontAsk (only what allowed_tools and that machine's settings allow) or auto (Claude Code's auto mode, which reviews each action)"`
-	Model          string   `json:"model,omitempty" jsonschema:"model for the remote agent, such as sonnet or opus for Claude, or a Codex model; leave out for that machine's default"`
+	Agent          string   `json:"agent,omitempty" jsonschema:"the agent that runs the task, when the user asks for one: claude (Claude Code), codex (Codex) or agy (Antigravity); left out, it is the agent you are"`
+	AllowedTools   []string `json:"allowed_tools,omitempty" jsonschema:"Claude and Antigravity: extra permission rules the remote agent may use without asking, for example Bash(go test:*) or Bash(npm run lint) for Claude, command(go test) for Antigravity; only what the user agreed to. When the task revolves around one tool, grant the whole tool, such as Bash(docker:*) or command(docker), rather than a few of its subcommands, or the remote agent gets stuck on the first one you didn't list"`
+	PermissionMode string   `json:"permission_mode,omitempty" jsonschema:"for Claude, acceptEdits (default: read and edit files in its copy), dontAsk (only what allowed_tools and that machine's settings allow) or auto (Claude Code's auto mode, which reviews each action); for Antigravity, accept-edits (default: read and edit files in its copy) or auto (agy's auto mode, which also runs commands in its terminal sandbox, but edits nothing on a machine without that sandbox)"`
+	Model          string   `json:"model,omitempty" jsonschema:"model for the remote agent, such as sonnet or opus for Claude, or a Codex or Antigravity model; leave out for that machine's default"`
 	Setup          *bool    `json:"setup,omitempty" jsonschema:"run the project's approved .magi.toml setup first (default true)"`
 	KeepBranch     bool     `json:"keep_branch,omitempty" jsonschema:"leave its changes only on the branch magi/task-<id> instead of applying them to this working tree; when the user wants to review them first"`
 }
@@ -107,13 +108,17 @@ func addTool[In any](server *mcp.Server, tool *mcp.Tool, run func(context.Contex
 }
 
 type caller struct {
-	agent harness.Harness
+	agent harness.Agent
 	call  harness.Call
 }
 
-func (c caller) folder(dir string) (string, error) {
+func (c caller) folder(ctx context.Context, dir string) (string, error) {
 	if dir == "" {
-		return c.agent.Folder()
+		local, err := sh.NewLocal(ctx)
+		if err != nil {
+			return "", err
+		}
+		return c.agent.Folder(local, c.call)
 	}
 	if !filepath.IsAbs(dir) {
 		return "", fmt.Errorf("dir must be an absolute path, got %q", dir)
@@ -138,23 +143,20 @@ func (c caller) session(ctx context.Context) (*harness.Session, error) {
 
 func (c caller) reword(err error) error {
 	if busy, ok := errors.AsType[busySession](err); ok {
-		return errors.New(busy.advise(waits{c.agent.ShellRunsMagi()}))
+		return errors.New(busy.advise(waits{c.agent.Traits().ShellRunsMagi}))
 	}
 	return err
 }
 
-func (c caller) delegator(name string) (harness.Harness, error) {
-	if name == "" {
-		return c.agent, nil
-	}
-	return harnessNamed(name)
+func (c caller) agentNamed(name string) (harness.Agent, error) {
+	return harnessNamed(cmp.Or(name, c.agent.Name()))
 }
 
 func setupWanted(setup *bool) bool {
 	return setup == nil || *setup
 }
 
-func delegateArgs(d harness.Harness, in delegateInput) ([]string, error) {
+func delegateArgs(d harness.Agent, in delegateInput) ([]string, error) {
 	delegation := harness.Delegation{PermissionMode: in.PermissionMode, AllowedTools: in.AllowedTools, Model: in.Model}
 	if err := delegation.CheckModel(); err != nil {
 		return nil, err
@@ -162,7 +164,7 @@ func delegateArgs(d harness.Harness, in delegateInput) ([]string, error) {
 	return d.DelegateArgs(delegation, delegateSystemPrompt)
 }
 
-func startElsewhere(ctx context.Context, from caller, host string, agent harness.Harness, spec TaskSpec) (string, error) {
+func startElsewhere(ctx context.Context, from caller, host string, agent harness.Agent, spec TaskSpec) (string, error) {
 	sender, _ := from.session(ctx)
 	spec.Sender, spec.From = sender, from.agent
 	if agent != nil {
@@ -187,18 +189,18 @@ func startElsewhere(ctx context.Context, from caller, host string, agent harness
 		if len(skipped) > 0 {
 			why += "; skipped " + strings.Join(skipped, "; ")
 		}
-		return describeStarted(s, why, waits{from.agent.ShellRunsMagi()}), nil
+		return describeStarted(s, why, waits{from.agent.Traits().ShellRunsMagi}), nil
 	}
 	return "", fmt.Errorf("no machine can take it: %s", strings.Join(skipped, "; "))
 }
 
-func newMCPServer(agent harness.Harness, parent int) *mcp.Server {
+func newMCPServer(agent harness.Agent, parent int) *mcp.Server {
 	callerOf := func(req *mcp.CallToolRequest) caller {
 		return caller{agent, harness.Call{Parent: parent, Meta: req.Params.Meta}}
 	}
-	w := waits{agent.ShellRunsMagi()}
+	w := waits{agent.Traits().ShellRunsMagi}
 	startNote := ""
-	if note := agent.StartNote(); note != "" {
+	if note := agent.Traits().StartNote; note != "" {
 		startNote = ", " + note
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "magi", Title: "magi", Version: version}, &mcp.ServerOptions{Instructions: instructions(agent)})
@@ -208,7 +210,7 @@ func newMCPServer(agent harness.Harness, parent int) *mcp.Server {
 	addTool(server, &mcp.Tool{
 		Name:        "machines",
 		Annotations: readOnly,
-		Description: "List the machines magi can send work to, each with its operating system, architecture, the tools it has (build toolchains, and Docker or Podman when they're running), the agents set up on it (Claude Code, Codex), its load read over SSH (cores, load average, memory and Claude sessions working there), whether it answers over SSH, magi tasks running on it, each host's budget and whether it has room, the machine magi suggests, and this machine's own load for comparison. magi's machines are the user's Rex hosts it was set up on; one in magi's config that isn't a Rex host any more, or that Rex reaches without an ssh:// endpoint, is listed as one magi can't use, with why. When the work needs a platform or a tool, such as a Linux build from a Mac, pass needs: machines then ranks the places that can do it, best first: one that runs it natively, then a container on whichever machine has room, this machine included. Prefer a machine that runs it natively over a container or emulation here. Read-only. Call it before proposing where to run something, and tell the user which machine you'd pick and why.",
+		Description: "List the machines magi can send work to, each with its operating system, architecture, the tools it has (build toolchains, and Docker or Podman when they're running), the agents set up on it (" + agentList(harness.Agent.Product, "or") + "), its load read over SSH (cores, load average, memory and agent sessions working there), whether it answers over SSH, magi tasks running on it, each host's budget and whether it has room, the machine magi suggests, and this machine's own load for comparison. magi's machines are the user's Rex hosts it was set up on; one in magi's config that isn't a Rex host any more, or that Rex reaches without an ssh:// endpoint, is listed as one magi can't use, with why. When the work needs a platform or a tool, such as a Linux build from a Mac, pass needs: machines then ranks the places that can do it, best first: one that runs it natively, then a container on whichever machine has room, this machine included. Prefer a machine that runs it natively over a container or emulation here. Read-only. Call it before proposing where to run something, and tell the user which machine you'd pick and why.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in machinesInput) (string, error) {
 		cfg, path, err := loadMachines()
 		if err != nil {
@@ -223,7 +225,7 @@ func newMCPServer(agent harness.Harness, parent int) *mcp.Server {
 	addTool(server, &mcp.Tool{
 		Name:        "sessions",
 		Annotations: readOnly,
-		Description: "List the Claude Code and Codex sessions running on this machine and on every machine magi is set up on, read over SSH. The first line says which sessions are waiting on the user, so this one call answers \"does anything need me?\". Then each session's id, title, state (busy, waiting and on what, or idle), folder, its Remote Control link when it has one, the agent when it isn't Claude Code, and why it can't move when it can't. A Codex session shows as busy while it waits on the user. Read-only.",
+		Description: "List the " + agentList(harness.Agent.Product, "and") + " sessions running on this machine and on every machine magi is set up on, read over SSH. The first line says which sessions are waiting on the user, so this one call answers \"does anything need me?\". Then each session's id, title, state (busy, waiting and on what, or idle), folder, its Remote Control link when it has one, the agent when it isn't Claude Code, and why it can't move when it can't. A Codex session shows as busy while it waits on the user. Read-only.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (string, error) {
 		all, err := everySession(ctx)
 		if err != nil {
@@ -235,7 +237,7 @@ func newMCPServer(agent harness.Harness, parent int) *mcp.Server {
 	addTool(server, &mcp.Tool{
 		Name:        "diff",
 		Annotations: readOnly,
-		Description: "Show a running Claude Code or Codex session's uncommitted changes (git diff against HEAD, plus new untracked files), on whichever machine it runs, read over SSH. Long diffs keep their end. Read-only.",
+		Description: "Show a running " + agentList(harness.Agent.Product, "or") + " session's uncommitted changes (git diff against HEAD, plus new untracked files), on whichever machine it runs, read over SSH. Long diffs keep their end. Read-only.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in sessionQuery) (string, error) {
 		all, err := everySession(ctx)
 		if err != nil {
@@ -250,7 +252,7 @@ func newMCPServer(agent harness.Harness, parent int) *mcp.Server {
 
 	addTool(server, &mcp.Tool{
 		Name:        "move_session",
-		Description: `Move a Claude Code or Codex session, other than this one, between two machines, with its conversation and its working tree. A session that runs here goes to a host as machines lists it; a session that runs on a host comes here when to is this machine's name, and opens here in a Rex tab, a Claude Code session with Remote Control; a session on one host goes to another host through this machine, and the two hosts don't need to reach each other. A session that was quit, here or on a host, moves the same way when you pass its full session id, as status lists it. Returns what went across and where it now runs. When the copy includes secret files, files git doesn't track, or 50 MB or more, a call without digest moves nothing and returns what would go and its digest: show it to the user, and after their yes call again with that digest. If what goes changed since, such as a new secret file, the session isn't moved and the call returns the new list and digest to ask about again. A session that's in the middle of a turn or waiting on the user isn't moved: ` + w.session("<session id>") + `, then move it if it's idle, or ask the user to answer it first if it's waiting on them. To move this session itself, use the handoff skill. Moving a session is the user's call: before calling, say which session goes to which machine, and wait for the user's clear yes.`,
+		Description: `Move a ` + agentList(harness.Agent.Product, "or") + ` session, other than this one, between two machines, with its conversation and its working tree. A session that runs here goes to a host as machines lists it; a session that runs on a host comes here when to is this machine's name, and opens here in a Rex tab, a Claude Code session with Remote Control; a session on one host goes to another host through this machine, and the two hosts don't need to reach each other. A session that was quit, here or on a host, moves the same way when you pass its full session id, as status lists it. Returns what went across and where it now runs. When the copy includes secret files, files git doesn't track, or 50 MB or more, a call without digest moves nothing and returns what would go and its digest: show it to the user, and after their yes call again with that digest. If what goes changed since, such as a new secret file, the session isn't moved and the call returns the new list and digest to ask about again. A session that's in the middle of a turn or waiting on the user isn't moved: ` + w.session("<session id>") + `, then move it if it's idle, or ask the user to answer it first if it's waiting on them. To move this session itself, use the handoff skill. Moving a session is the user's call: before calling, say which session goes to which machine, and wait for the user's clear yes.`,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in moveInput) (string, error) {
 		return moveSession(ctx, callerOf(req), in)
 	})
@@ -275,7 +277,7 @@ func newMCPServer(agent harness.Harness, parent int) *mcp.Server {
 
 	addTool(server, &mcp.Tool{
 		Name:        "setup_machine",
-		Description: "Set up magi with another machine, or check one that's set up already, for \"set up magi with my homelab\" or \"check my homelab\". The machine is one of the user's Rex hosts, reached at its ssh:// endpoint, or for a machine that isn't one yet, at ssh (default: host). It checks key-based SSH to it and finds Claude Code and Codex there; it needs at least one. On a machine that isn't a Rex host yet, or whose Rex is missing or older than magi needs, it installs Rex there with rex server install (Linux only, in ~/.local/bin without sudo, starting at boot and kept running when the user logs out) and adds it to the user's Rex hosts under host. It saves the machine in magi's config and sets magi up in each agent there: the magi plugin in Claude Code and in Codex, installed if it's missing and updated if it's older. It sets up Rex's skill and hook for each agent on both machines with rex skill setup so their sessions resume after Rex restarts, starts magi watch here in the background so sessions can be handed back to this machine, and checks both machines, including that Rex's resume rule for each agent is in force. Returns each check, and what only the user can do. When Claude Code isn't logged in there, it opens a Rex tab there running claude auth login for the user to finish, then the user asks to set it up again. On a Mac it also installs magi's menu bar app in /Applications at this magi's version and opens it, or leaves it as it is when that version is already there; magi watch then keeps the app at magi's version. For \"install the magi menu bar app\", leave host out to set up only this Mac: Rex's skill and hook for each agent, the watcher and the app. Installing things is the user's call: before calling, say that it installs Rex on that machine when it isn't a Rex host or its Rex is missing or too old, sets up Rex's skill and hook for each agent on both machines, sets magi up in the agents on that machine (the magi plugin in Claude Code and in Codex), a background watcher here and, on a Mac, the menu bar app, and wait for the user's clear yes.",
+		Description: "Set up magi with another machine, or check one that's set up already, for \"set up magi with my homelab\" or \"check my homelab\". The machine is one of the user's Rex hosts, reached at its ssh:// endpoint, or for a machine that isn't one yet, at ssh (default: host). It checks key-based SSH to it and finds " + agentList(harness.Agent.Product, "or") + " there; it needs at least one. On a machine that isn't a Rex host yet, or whose Rex is missing or older than magi needs, it installs Rex there with rex server install (Linux only, in ~/.local/bin without sudo, starting at boot and kept running when the user logs out) and adds it to the user's Rex hosts under host. It saves the machine in magi's config and sets magi up in each agent there: the magi plugin in " + agentList(harness.Agent.Product, "and") + ", installed if it's missing and updated if it's older. It sets up Rex's skill and hook for each agent on both machines with rex skill setup so their sessions resume after Rex restarts, starts magi watch here in the background so sessions can be handed back to this machine, and checks both machines, including that Rex's resume rule for each agent is in force. Returns each check, and what only the user can do. When Claude Code isn't logged in there, it opens a Rex tab there running claude auth login for the user to finish, then the user asks to set it up again. On a Mac it also installs magi's menu bar app in /Applications at this magi's version and opens it, or leaves it as it is when that version is already there; magi watch then keeps the app at magi's version. For \"install the magi menu bar app\", leave host out to set up only this Mac: Rex's skill and hook for each agent, the watcher and the app. Installing things is the user's call: before calling, say that it installs Rex on that machine when it isn't a Rex host or its Rex is missing or too old, sets up Rex's skill and hook for each agent on both machines, sets magi up in the agents on that machine (the magi plugin in " + agentList(harness.Agent.Product, "and") + "), a background watcher here and, on a Mac, the menu bar app, and wait for the user's clear yes.",
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in setupInput) (string, error) {
 		return setupMachine(in, agent)
 	})
@@ -311,7 +313,7 @@ func newMCPServer(agent harness.Harness, parent int) *mcp.Server {
 			return "", fmt.Errorf("command is empty")
 		}
 		from := callerOf(req)
-		dir, err := from.folder(in.Dir)
+		dir, err := from.folder(ctx, in.Dir)
 		if err != nil {
 			return "", err
 		}
@@ -321,13 +323,13 @@ func newMCPServer(agent harness.Harness, parent int) *mcp.Server {
 	addTool(server, &mcp.Tool{
 		Name:        "delegate",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: &no},
-		Description: "Give a self-contained task to a background agent on another machine, " + agent.Product() + " unless agent names another: a subagent that runs elsewhere, in its own copy of this project's working tree. It copies the working tree first, usually in seconds, then returns a task id. When it's done, task_result returns its final message, and applies its file changes to this working tree, keeping them on the branch magi/task-<id> too; with keep_branch they're only put on that branch. Claude runs headless (claude -p) in acceptEdits mode by default: it reads and edits files in its copy, and anything else that would ask for permission, such as shell commands or network access, is denied unless allowed_tools or that machine's own settings allow it. Codex runs headless (codex exec) in its workspace-write sandbox: it edits files and runs commands in its copy, without network access, and is never asked to approve anything; permission_mode and allowed_tools don't apply to it. Neither runs with permission checks bypassed. It can't ask you questions, so put everything it needs in task. Before calling: call machines, then tell the user the machine you propose, which agent runs it, what the task is, and any allowed_tools you want to grant, and wait for their OK. For Codex, propose a machine whose agents in machines include Codex.",
+		Description: "Give a self-contained task to a background agent on another machine, " + agent.Product() + " unless agent names another: a subagent that runs elsewhere, in its own copy of this project's working tree. It copies the working tree first, usually in seconds, then returns a task id. When it's done, task_result returns its final message, and applies its file changes to this working tree, keeping them on the branch magi/task-<id> too; with keep_branch they're only put on that branch. Claude runs headless (claude -p) in acceptEdits mode by default: it reads and edits files in its copy, and anything else that would ask for permission, such as shell commands or network access, is denied unless allowed_tools or that machine's own settings allow it. Codex runs headless (codex exec) in its workspace-write sandbox: it edits files and runs commands in its copy, without network access, and is never asked to approve anything; permission_mode and allowed_tools don't apply to it. Antigravity runs headless (agy) in its accept-edits mode by default: it reads and edits files in its copy, and anything else that would need approval, such as commands, is denied unless allowed_tools allows it. None runs with permission checks bypassed. It can't ask you questions, so put everything it needs in task. Before calling: call machines, then tell the user the machine you propose, which agent runs it, what the task is, and any allowed_tools you want to grant, and wait for their OK. For Codex or Antigravity, propose a machine whose agents in machines include it.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in delegateInput) (string, error) {
 		if strings.TrimSpace(in.Task) == "" {
 			return "", fmt.Errorf("task is empty")
 		}
 		from := callerOf(req)
-		d, err := from.delegator(in.Agent)
+		d, err := from.agentNamed(in.Agent)
 		if err != nil {
 			return "", err
 		}
@@ -335,7 +337,7 @@ func newMCPServer(agent harness.Harness, parent int) *mcp.Server {
 		if err != nil {
 			return "", err
 		}
-		dir, err := from.folder(in.Dir)
+		dir, err := from.folder(ctx, in.Dir)
 		if err != nil {
 			return "", err
 		}
@@ -348,7 +350,7 @@ func newMCPServer(agent harness.Harness, parent int) *mcp.Server {
 		Description: "Open a new interactive " + agent.Product() + " session for this project on another machine, in its own copy of this project's working tree, in a Rex tab" + startNote + ". For when the user wants to work on something in parallel on a lighter machine. This session keeps running. Only with the user's clear yes: first call machines, then say which machine and what the new session will start with, and wait. When the user quits that session, task_result brings its changes back as a branch.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in sessionInput) (string, error) {
 		from := callerOf(req)
-		dir, err := from.folder(in.Dir)
+		dir, err := from.folder(ctx, in.Dir)
 		if err != nil {
 			return "", err
 		}
@@ -406,7 +408,7 @@ func newMCPServer(agent harness.Harness, parent int) *mcp.Server {
 	})
 	addTool(server, &mcp.Tool{
 		Name:        "uninstall",
-		Description: "Stop magi on this machine: stop and remove the magi watch service and remove magi's downloaded binaries in ~/.magi/bin. It also removes the magi plugin from Codex here. magi's config and records stay. The magi plugin in Claude Code is removed by the user with /plugin. Removing it is the user's call: say what it removes, and call this only after the user's clear yes.",
+		Description: "Stop magi on this machine: stop and remove the magi watch service and remove magi's downloaded binaries in ~/.magi/bin. It also removes the magi plugin from Codex and Antigravity here. magi's config and records stay. The magi plugin in Claude Code is removed by the user with /plugin. Removing it is the user's call: say what it removes, and call this only after the user's clear yes.",
 	}, func(context.Context, *mcp.CallToolRequest, struct{}) (string, error) {
 		return uninstall()
 	})
@@ -420,7 +422,7 @@ func delegated() bool {
 	return os.Getenv(harness.DelegateVar) != ""
 }
 
-func serveMCP(ctx context.Context, transport mcp.Transport, agent harness.Harness) error {
+func serveMCP(ctx context.Context, transport mcp.Transport, agent harness.Agent) error {
 	if !delegated() {
 		go func() {
 			sweepMoves()
@@ -491,8 +493,8 @@ func findQuit(all []machineSessions, id string, notRunning error) (machineSessio
 			continue
 		}
 		if f, err := findSession(m.Machine, id); err == nil {
-			h, _ := harnessNamed(f.Harness)
-			reason, err := h.Refusal(m.Machine, f)
+			mover, _ := harnessNamed(f.Harness)
+			reason, err := mover.Refusal(m.Machine, f)
 			return m, harness.Session{Harness: f.Harness, ID: id, Cwd: f.Cwd, Status: "idle", Refusal: reason}, err
 		}
 	}

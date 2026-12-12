@@ -1,44 +1,6 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
-import UserNotifications
-
-enum Chime {
-    static let name = "Glass"
-    static let volume = 0.5
-    static let names = ((try? FileManager.default.contentsOfDirectory(atPath: "/System/Library/Sounds")) ?? []).map { ($0 as NSString).deletingPathExtension }.sorted()
-
-    @MainActor static func play() {
-        let sound = UserDefaults.standard.string(forKey: "sound").flatMap { NSSound(named: $0) }
-        sound?.volume = Float(UserDefaults.standard.double(forKey: "volume"))
-        sound?.play()
-    }
-}
-
-enum Defaults {
-    static let modules = "monitorModules"
-
-    static func register() {
-        UserDefaults.standard.register(defaults: ["notifies": true, "sound": Chime.name, "volume": Chime.volume, modules: Modules.defaults.rawValue])
-    }
-}
-
-@MainActor
-@Observable
-final class Permission {
-    private(set) var status = UNAuthorizationStatus.notDetermined
-
-    @discardableResult
-    func request() async -> Bool {
-        let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])) == true
-        await refresh()
-        return granted
-    }
-
-    func refresh() async {
-        status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-    }
-}
 
 extension Color {
     init(light: UInt32, dark: UInt32) {
@@ -57,8 +19,8 @@ enum SettingsColor {
     static let control = Color(light: 0xE9E9EB, dark: 0x303032)
 }
 
-private let rowFont = Font.system(size: 13.5)
-private let subtitleFont = Font.system(size: 11)
+let rowFont = Font.system(size: 13.5)
+let subtitleFont = Font.system(size: 11)
 
 enum Pane: String, CaseIterable, Identifiable {
     case general, notifications, monitor
@@ -273,7 +235,7 @@ struct General: View {
 
 extension RexHost {
     var subtitle: String? {
-        let facts = [rex.map { "Rex \($0)" }, setUp ? nil : "Ask Claude Code or Codex to \(said("set up magi with \(label)"))."].compactMap(\.self)
+        let facts = [rex.map { "Rex \($0)" }, setUp ? nil : "Ask your coding agent to \(said("set up magi with \(label)"))."].compactMap(\.self)
         return facts.isEmpty ? nil : facts.joined(separator: " \u{00B7} ")
     }
 }
@@ -545,72 +507,6 @@ struct Sound: View {
                 }
             }
             .disabled(!playsSound)
-        }
-    }
-}
-
-struct Welcome: View {
-    static let id = "welcome"
-
-    let store: Store
-    @State private var step = 0
-    @AppStorage("welcomed") private var welcomed = false
-    @Environment(\.dismiss) private var dismiss
-
-    private var status: String {
-        if store.machines.isEmpty { return "Ask Claude Code or Codex to \(said("set up magi with my homelab"))." }
-        if store.answering.isEmpty { return "No machine is answering. Ask Claude Code or Codex to \(said("check magi on this Mac"))." }
-        return "magi is set up here."
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                SymbolTile(symbol: step == 0 ? "checkmark.seal.fill" : "power", colors: [Color(white: 0.45), Color(white: 0.25)], size: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(step == 0 ? "Is magi set up here?" : "Open magi at login?")
-                        .font(.title3.weight(.semibold))
-                    Text("You can skip it and run it again from Settings.")
-                        .font(subtitleFont)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            SettingCard {
-                if step == 0 {
-                    SettingRow(title: "Machines answering", subtitle: status) {
-                        if !store.machines.isEmpty {
-                            Text("\(store.answering.count) of \(store.machines.count)")
-                                .font(rowFont)
-                                .monospacedDigit()
-                        }
-                    }
-                } else {
-                    LoginItem()
-                }
-            }
-            HStack {
-                Text("Step \(step + 1) of 2")
-                    .font(subtitleFont)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button(step == 1 ? "Done" : store.answering.isEmpty ? "Skip" : "Continue") {
-                    if step == 0 {
-                        step = 1
-                    } else {
-                        dismiss()
-                    }
-                }
-                .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(20)
-        .frame(width: 420)
-        .fixedSize(horizontal: false, vertical: true)
-        .windowResizeAnchor(.top)
-        .containerBackground(SettingsColor.content, for: .window)
-        .onDisappear {
-            welcomed = true
         }
     }
 }

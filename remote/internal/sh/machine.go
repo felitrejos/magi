@@ -389,6 +389,25 @@ func Pipe(what string, from Machine, send *exec.Cmd, to Machine, receive *exec.C
 	return errors.Join(errs...)
 }
 
+// EditFile replaces the file at path, relative to the user's home on m,
+// with what edit returns given its contents, which are empty when the file
+// is missing. It refuses to write when the file changed while edit ran.
+func EditFile(m Machine, path string, edit func([]byte) ([]byte, error)) error {
+	out, err := Run(m, editScript, path, "read")
+	if err != nil {
+		return err
+	}
+	sum, body, _ := bytes.Cut(out, []byte("\n"))
+	updated, err := edit(body)
+	if err != nil {
+		return err
+	}
+	if _, err := RunInput(m, editScript, updated, path, "write", string(sum)); err != nil {
+		return fmt.Errorf("writing ~/%s on %s failed: %w", path, m.Name(), err)
+	}
+	return nil
+}
+
 // SplitNull splits out at NUL bytes, leaving out empty items.
 func SplitNull(out []byte) []string {
 	var items []string

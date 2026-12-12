@@ -1,14 +1,13 @@
 # Security
 
 magi is one program, `magi`, that runs on your own machines. Its plugin
-for Claude Code and for Codex runs it, and you ask your agent for what
-you need. It reaches your
-other machines through your own `ssh` and through `rex`, the command of
-Rex, which must be installed on every machine. Its other connections are
-HTTPS downloads from GitHub: the release binary, the tested versions list
-and, on a Mac, the menu bar app. It opens no network listener itself. The
-ports it forwards for a moved session are opened by Rex's `forward`, and
-listen on `127.0.0.1`.
+for your coding agent runs it, and you ask your agent for what you need.
+It reaches your other machines through your own `ssh` and through `rex`,
+the command of Rex, which must be installed on every machine. Its other
+connections are HTTPS downloads from GitHub: the release binary, the
+tested versions list and, on a Mac, the menu bar app. It opens no
+network listener itself. The ports it forwards for a moved session are
+opened by Rex's `forward`, and listen on `127.0.0.1`.
 
 ## What runs where
 
@@ -26,6 +25,10 @@ listen on `127.0.0.1`.
   server starts `magi handoff` in the background, which waits for that
   turn to end and then moves the session, as the Stop hook does for
   Claude Code.
+- **Antigravity** runs the plugin's launcher with `mcp --harness agy` as
+  an MCP server and only makes tool calls. magi adds no hooks to agy.
+  When an Antigravity session hands itself off, magi's MCP server starts
+  `magi handoff` in the background, as it does for Codex.
 
 ## The launcher's download
 
@@ -44,8 +47,9 @@ shell script every hook and tool goes through.
   version runs and where it and the menu bar app download from, `file://`
   included.
 - Codex runs the same launcher from its copy of the plugin, in
-  `$CODEX_HOME/plugins/cache/magi/magi/<version>/bin/magi`, so each
-  plugin runs its own version. The launcher points `~/.magi/bin/magi`
+  `$CODEX_HOME/plugins/cache/magi/magi/<version>/bin/magi`, and agy
+  from its copy in `~/.gemini/config/plugins/magi`, so each plugin runs
+  its own version. The launcher points `~/.magi/bin/magi`
   at each version it downloads, which is what magi's scripts on that
   machine run. Setup never passes `MAGI_RELEASE_URL` to another
   machine.
@@ -56,7 +60,8 @@ test suite passes on macOS, Ubuntu and Alpine.
 
 ## Setting up another machine
 
-`setup_machine` runs after Claude says what it installs and you say yes.
+`setup_machine` runs after your agent says what it installs and you say
+yes.
 
 - It checks that `ssh` logs in. It never accepts a host key for you.
 - It saves the machine and the project folders it found in
@@ -74,6 +79,15 @@ test suite passes on macOS, Ubuntu and Alpine.
   marketplace and installs or upgrades the plugin there with the
   `codex plugin` commands, as "magi inside Codex" below describes, and
   runs the plugin's launcher once.
+- Where Antigravity's `agy` is installed on the other machine, it
+  installs the plugin there with `agy plugin install` from
+  `https://github.com/felitrejos/magi/tree/v<version>/plugin`, the
+  plugin folder at the release tag of the magi that runs setup, which
+  replaces an older copy, or at `main` from a dev build when the plugin
+  isn't there yet. When you turned
+  the plugin off, it turns it on with `agy plugin enable magi`. agy asks
+  nothing before it installs, as "magi inside Antigravity" below
+  describes, and setup runs the plugin's launcher once.
 - On both machines it runs `rex skill setup --agent claude` and
   `rex skill setup --agent codex` for each agent there, which changes
   that agent's skills and hooks, so its sessions in Rex come back after
@@ -84,6 +98,7 @@ test suite passes on macOS, Ubuntu and Alpine.
   the menu bar app.
 - It reads the tool versions and the claude.ai login on both machines,
   and the Codex login with `codex login status` where Codex is
+  installed, the agy login with `agy login --status` where agy is
   installed, and asks Rex which programs it would start again after a
   restart, with `rex config check`.
 - It runs the magi plugin there to read its version, with the
@@ -96,7 +111,8 @@ test suite passes on macOS, Ubuntu and Alpine.
 
 `uninstall` removes the watcher service here and `~/.magi/bin`, removes
 magi's plugin and its marketplace from Codex here with
-`codex plugin remove` and `codex plugin marketplace remove`, and stops
+`codex plugin remove` and `codex plugin marketplace remove`, removes
+the plugin from agy here with `agy plugin uninstall magi`, and stops
 every forwarded port. When Codex can't remove them, such as when its
 config doesn't parse, uninstall does the rest and says so. It keeps
 your config, the rest of `~/.magi` and the menu bar app.
@@ -187,10 +203,40 @@ project group replace each other's.
   entries for that copy's folders, under their path as given and with
   symlinks resolved, when it collects the task, and no others.
 
+## magi inside Antigravity
+
+- **agy's plugin.** It declares one MCP server, `magi`: `sh` running the
+  plugin's own launcher with `mcp --harness agy`, with a 900-second
+  tool timeout. agy keeps its copy in `~/.gemini/config/plugins/magi`,
+  which the Antigravity desktop app loads too. It has no hooks: agy
+  reads plugin hooks only from a `hooks.json` at the plugin's root, so
+  it doesn't run the Claude Code plugin's `hooks/hooks.json`. Its
+  handoff skill is instructions agy reads, and runs nothing.
+- **Whose environment.** agy starts magi with its whole environment:
+  for a conversation in the CLI, that of the terminal agy started in;
+  for one in the desktop app, the app's, shared by every conversation
+  there. magi's own `ssh` uses the SSH agent it finds there, and magi
+  never forwards it.
+- **Which session called.** magi takes the calling conversation from the
+  `antigravity.google/root_conversation_id` agy puts in each tool call,
+  the conversation you see even when one of its subagents calls, and
+  uses it only to name the tab of work that conversation sends and to
+  know which session is the caller's own.
+- **Approvals.** agy asks before each magi tool unless your permission
+  rules there allow it. A delegated Antigravity gets only magi's
+  `machines`, `sessions`, `diff` and `task_status`, and agy denies even
+  those unless `allowed_tools` allows them, since nobody is there to
+  approve them.
+- **Trusting a task's copy.** A session `session_elsewhere` starts in
+  agy asks you to trust its copy of the project, and agy saves your
+  answer in `trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json`,
+  keyed by the copy's folder. magi doesn't remove it, so the answer
+  stays after the copy is gone.
+
 ## What a move copies
 
 - The branch, commits, staged and unstaged changes, the transcript with
-  anything pasted into the chat, and Claude's project memory.
+  anything pasted into the chat, and for Claude Code its project memory.
 - Files git doesn't track and doesn't ignore, unless their name is in
   `exclude`. Without an `exclude` of your own the names are
   `node_modules`, `.venv`, `dist`, `build` and `target`.
@@ -209,11 +255,7 @@ new copy and leaves the session running where it was. If you trust the
 project's folder in Claude Code where the session leaves, magi marks its
 copy as trusted in `~/.claude.json` where it arrives. The Stop hook runs
 the handoff, with a limit of 200 seconds. The prompt hook refuses new
-input in the copy a session left, and contacts nothing. The session
-start hook runs on every machine with the plugin. In a Rex terminal it
-writes the Claude session's id and `$REX_BLOCK` to
-`~/.magi/rex/<Claude's pid>`, without contacting Rex. Outside Rex it
-only removes that file.
+input in the copy a session left, and contacts nothing.
 
 A Codex thread moves as its rollout, the file Codex keeps the thread in,
 and its name. Codex keeps no project memory. Where the thread leaves,
@@ -250,7 +292,23 @@ entry for its copy in Codex's `config.toml` where it arrives. A moved
 Codex thread never gets this machine's SSH agent, since Codex runs it in
 a background server shared with other threads.
 
-## When Claude asks you first
+An Antigravity conversation moves as its database,
+`~/.gemini/antigravity-cli/conversations/<id>.db`, with the write-ahead
+log agy left beside it, if any, and its folder under `brain`. agy keeps
+no project memory. Where it leaves, once the turn is over, magi sends
+TERM to the agy that has it open, after checking that agy records it as
+idle and that the process is still the one it listed, and renames the
+database with `.handed-off-to-<machine>` after it, so agy neither lists
+nor resumes that copy. Where it arrives, magi removes the write-ahead log
+and shared-memory files an earlier copy left there, then resumes it with
+`agy --conversation`. If the move fails after that, magi sends TERM to
+each `agy --conversation <id>` there and puts the copy where it left back
+as it was.
+If agy trusts the folder the conversation leaves, magi adds the copy's
+folder to `trustedWorkspaces` in agy's `settings.json` where it arrives,
+leaving the rest of the file as it was.
+
+## When your agent asks you first
 
 Before a move copies anything, magi lists what goes. That is the branch
 and its changed files, untracked and secret files by name, the size, what
@@ -325,9 +383,9 @@ unit on Linux. It runs as you, never as root, and starts at login.
 - Every 2 seconds the loop reads Claude Code's own record of each live
   session in `~/.claude/sessions`, on the laptop too. When that changes,
   and every 30 seconds, it works out where each session runs: it lists
-  every process's number and parent, and reads `~/.magi/rex/<pid>`,
-  which the session start hook wrote, for the Rex block of a session in
-  Rex. It runs no `rex` command for this. On macOS it also
+  every process's number and parent, and reads `REX_BLOCK` from the
+  environment of each session's process, for the Rex block of a session
+  in Rex. It runs no `rex` command for this. On macOS it also
   lists every process's tty, follows the
   parent chain of each session with `ps`, and runs `plutil` on the
   `Info.plist` of the app bundle at the top of that chain to read its
@@ -344,8 +402,10 @@ unit on Linux. It runs as you, never as root, and starts at login.
   ended once it is idle. The transcript's text stays on that machine.
 - If you use Codex CLI, every 30 seconds the loop lists the lock files
   in `thread-writer-locks` under `$CODEX_HOME` (`~/.codex` by default)
-  and which of them a process holds, from `stat` and `/proc/locks` on
-  Linux and `lsof` on those files on macOS. It reads each holder's
+  and which of them a process holds. On Linux it reads the `lock:` lines
+  in `/proc/<pid>/fdinfo` of every process of yours and matches them to
+  those files by inode with `stat`; it doesn't see Codex run as another
+  user. On macOS it runs `lsof` on those files. It reads each holder's
   command line to tell Codex's shared background server, an editor,
   `codex exec` and a terminal UI of its own apart, and for a
   holder inside an app bundle, it runs `plutil` on that app's
@@ -368,6 +428,23 @@ unit on Linux. It runs as you, never as root, and starts at login.
   and counts its CPU and memory. While a thread waits to be taken back by
   another machine, it checks every 2 seconds whether a process still
   holds that thread. The rollout's text stays on that machine.
+- If you use Antigravity, its CLI `agy` or its desktop app, every 30
+  seconds and whenever a file is added to or removed from a `presence`
+  folder (which it checks with `ls` every 2 seconds), the loop lists the
+  lock files in `~/.gemini/antigravity-cli/presence` and
+  `~/.gemini/antigravity/presence` and which of them a process holds,
+  the same way as Codex's. For each conversation `agy` holds open, it
+  reads the folder from the process (`/proc/<pid>/cwd` on Linux, `lsof`
+  on macOS). From `conversation_summaries.db` it reads, read-only, each
+  open conversation's run status, last change time and title, which
+  Antigravity makes from your first prompt, and for a conversation the
+  desktop app has open, the folders the app records for it. From
+  `conversations/<id>.db` it reads whether one of the conversation's
+  steps waits for your approval. It reads them with `sqlite3`, or else
+  Python's `sqlite3` module, and only again when `stat` shows a different
+  size or modification time for one of those databases or its write-ahead
+  log. On a machine with neither, the conversations show without a state.
+  Apart from the title, it reads no messages or code from them.
 - About every 30 seconds it reads load, memory, memory pressure, swap,
   the boot time, the disk your home folder is on, the battery's charge
   and whether the machine runs on it, and every process's number,
@@ -411,10 +488,8 @@ unit on Linux. It runs as you, never as root, and starts at login.
   memory, memory pressure, swap, disk, boot time,
   battery, the last hour of CPU,
   temperature, thermal level and network traffic, and each session's id,
-  agent (`harness` and `product`), title, folder, state, how Claude Code
-  says it was started
-  (`entrypoint`, `cli` for the `claude` command), why magi won't move
-  it (`refusal`), what it waits on,
+  agent (`harness` and `product`), title, folder, state, why magi won't
+  move it (`refusal`), what it waits on,
   CPU and its last hour, memory, whether magi could measure those
   (`measured`),
   Remote Control link, Claude desktop session id (`hostSession`), Rex
@@ -446,7 +521,8 @@ unit on Linux. It runs as you, never as root, and starts at login.
   link, the folder if it is new, forwarded ports and notes. A move
   that fails logs its full error on one line. The log also says when a
   request is refused, with the reason, when a request was taken before
-  and removed, when a request can't be taken, when the requests folder
+  and removed, when a request can't be taken and stays for the next
+  try, when the requests folder
   can't be read, once per new reason, and when `moves.json` can't be
   written. For app moves it never holds the list of what goes, secret
   file names, replies or prompts, except where an error quotes them.
@@ -608,7 +684,7 @@ files in `~/.magi`.
 - The fingerprint is a plain SHA-256 that anyone can compute. It isn't
   a secret.
 - So anything running as your user could write a preview and then a
-  move. That includes Claude, through a shell command.
+  move. That includes your agent, through a shell command.
 - In the app your click is the yes, but a request doesn't prove that a
   click happened.
 
@@ -624,6 +700,11 @@ rename, readable only by you.
 - A finished entry is removed when the file is next written, at least a
   minute after it finished. So the list from a cancelled preview can
   stay until the next move.
+- When magi is updated or its machines change, the watcher restarts
+  once no move is under way. A move still waiting for a turn to end
+  fails with `magi's watcher restarted` before anything moved, and a
+  request to take a session back waits for the restarted watcher. A
+  request the app makes meanwhile waits for the restarted watcher too.
 - If the watcher restarts mid-move, a move with a journal is marked
   `interrupted` until magi settles it, then `moved` or `failed`. A move
   without one is marked `failed`.
@@ -632,10 +713,10 @@ rename, readable only by you.
 
 - `run_elsewhere`, `delegate` and `session_elsewhere` work in a fresh copy
   under `~/.magi/tasks` on the other machine and never write to your
-  checkouts there. Claude proposes the machine and the work, and you
-  approve both.
+  checkouts there. Your agent proposes the machine and the work, and
+  you approve both.
 - A delegated Claude runs headless in `acceptEdits` mode by default, or
-  `dontAsk` or `auto` when Claude asks for one, never with permission
+  `dontAsk` or `auto` when the agent asks for one, never with permission
   checks bypassed.
 - A delegated Codex runs headless (`codex exec`) in Codex's
   `workspace-write` sandbox, with network access and approvals off. It
@@ -657,32 +738,51 @@ rename, readable only by you.
   Codex itself talks to OpenAI with your login there. Its thread is
   deleted from that machine with `codex delete` when its copy is
   removed, and only if it ran in that copy.
+- A delegated Antigravity runs headless (`agy`) in agy's `accept-edits`
+  mode by default, where it reads and edits files in its copy, or in
+  agy's `auto` mode when the agent asks for it, which also runs commands
+  in agy's terminal sandbox and edits nothing on a machine without one.
+  The `allowed_tools` rules, such as `command(go test)`, are passed with
+  `--settings` and allow those for that run only; whatever else would
+  need approval is denied, and the result says what was. It never runs
+  with permission checks bypassed, but agy's own settings on that machine
+  still apply. magi's instructions reach agy after the task, in the same
+  message, since agy has no option for them. agy itself talks to Google
+  with your login there. Its conversation is deleted from that machine
+  with `agy conversations clean`, along with the `brain` folder and lock
+  file agy leaves beside it, when its copy is removed, and only if agy
+  records one of the conversation's folders in that copy.
 - A delegated Claude gets only the magi tools `machines`, `sessions`,
   `diff` and `task_status`. It can't send work on, move a session, set up
-  a machine or approve a project. magi gives a delegated Codex none of
-  its tools.
+  a machine or approve a project. A delegated Codex gets the same four,
+  which it runs without asking since magi marks them read-only. A
+  delegated Antigravity gets the same four too, which agy denies unless
+  `allowed_tools` allows them.
 - A collected delegate's changes are written into your working tree and
   kept as the branch `magi/task-<id>`. If they clash with edits made
   since, nothing is applied and they stay on the branch.
 
 ## Tested versions and the nightly
 
-- Before a move, magi runs `claude --version` or `codex --version`, for
-  the session's agent, on both machines and refuses a version that is
+- Before a move, magi runs `claude --version`, `codex --version` or
+  `agy --version`, for the session's agent, on both machines and refuses a version that is
   older than it supports, known to fail, or newer than the newest its
   tests passed with. Where Codex's background server runs, magi also
   checks its version and the version it would restart into, with
   `codex app-server daemon version`, which starts no server. A stopped
   server isn't checked, and the move may start it.
-  `setup_machine` also runs `codex --version` where Codex is installed,
-  and only warns about a version outside its range.
+  `setup_machine` also runs `codex --version` and `agy --version` where
+  Codex and Antigravity are installed, and only warns about a version
+  outside its range.
 - The list is `remote/tested.json` on `main`. magi downloads it over HTTPS
   when its copy in `~/.magi` is more than an hour old.
 - Someone who could change the list could block your moves or let an
   untested version through, and nothing else. magi runs nothing from it.
 - A nightly GitHub Actions workflow runs the contract tests with the
-  newest Claude Code on GitHub's runners and raises the newest tested
-  version on `main` when they pass. [docs/support.md](docs/support.md)
+  newest Claude Code, Codex and Antigravity on GitHub's runners and
+  raises the newest tested versions on `main` when they pass. It
+  downloads Antigravity from the address Google's installer reads and
+  checks the SHA-512 its manifest gives. [docs/support.md](docs/support.md)
   says what it tests.
 - The nightly uses the repository secret `CLAUDE_CODE_OAUTH_TOKEN` to run
   Claude Code turns on the project's account. The test jobs can only read
@@ -693,10 +793,11 @@ rename, readable only by you.
 - A project's `.magi.toml` runs nothing until you approve that exact file
   on that machine. Then its `setup`, `services` and `ports` run after
   moves and before `run_elsewhere` and `delegate` tasks.
-- Claude calls `allow_project` with the file's SHA-256 as magi gave it.
+- Your agent calls `allow_project` with the file's SHA-256 as magi gave
+  it.
   If the file changed since, it allows nothing.
-- Then Claude Code shows you a dialog with the file's path, the machine
-  and the exact commands and ports. Claude can't answer it, and magi
+- Then your agent shows you a dialog with the file's path, the machine
+  and the exact commands and ports. The agent can't answer it, and magi
   records the approval only when you accept.
 - The approval is the file's path and SHA-256 in `~/.magi/allowed`, so any
   edit needs a new one. A file with unknown keys, or control or format
@@ -704,11 +805,11 @@ rename, readable only by you.
 - Ports are forwarded to the machine a session left by Rex: the
   `ports` in `.magi.toml`, and every port a program in the session's
   tab listens on, which needs no approval. That includes programs
-  Claude's tools start, such as a test server or a debugger port.
+  the agent's tools start, such as a test server or a debugger port.
   While the session is away, any program on that machine can reach
   those ports on `127.0.0.1`. A window named `ports · <project>` in a
   Rex session named `magi` there runs `magi forwards follow`. It asks
-  Rex which ports the tab's programs other than Claude Code listen on
+  Rex which ports the tab's programs other than the agent listen on
   (`rex block call … ports`), follows `rex -S <label> events -s
   <session>` for changes, and runs one `rex -S <label> forward new`
   per port, which listens on `127.0.0.1` only. It skips a port that
@@ -744,7 +845,7 @@ State is in `~/.magi`.
 | `tasks/` | Task records and logs here, working tree copies on the other machine |
 | `allowed`, `folders` | Approved `.magi.toml` hashes, and folders copied here that aren't git repositories |
 | `ssh/`, `tested.json` | SSH control sockets, and the downloaded tested versions list |
-| `rex/`, `starts/` | Each Claude session's id and Rex block, by Claude's pid, written by the session start hook, and one lock per machine for opening Rex tabs |
+| `starts/` | One lock per machine for opening Rex tabs |
 | `codex-quit/` | The Ctrl-C presses magi sent to a `codex --no-daemon`, by its pid, next to that process's start time |
 
 Outside those, magi writes the project and session files it moves, the

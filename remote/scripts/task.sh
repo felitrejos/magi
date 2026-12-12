@@ -144,7 +144,7 @@ case $command in
     printf '%s\n' "$result"
     ;;
   reserve | room)
-    kind=$1 max=$2 min=$3 claude=$4
+    kind=$1 max=$2 min=$3 busy=$4
     lock=$HOME/.magi/tasks/.lock
     mkdir -p "$HOME/.magi/tasks"
     i=0
@@ -160,9 +160,9 @@ case $command in
     echo "$$" > "$lock/pid"
     trap 'rm -rf "$lock"' EXIT
     if [ "$max" -gt 0 ] && { [ "$kind" = delegate ] || [ "$kind" = session ]; }; then
-      n=$(working "$claude") || exit
+      n=$(($(working) + busy))
       if [ "$n" -ge "$max" ]; then
-        echo "$n agents are already running there (Claude sessions in a turn, and magi's delegates and sessions), its budget is $max" >&2
+        echo "$n agents are already running there (agent sessions in a turn, and magi's delegates and sessions), its budget is $max" >&2
         exit 11
       fi
     fi

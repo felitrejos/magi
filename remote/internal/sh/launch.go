@@ -121,7 +121,7 @@ type KeptTab struct {
 	Instance string `json:"instance"`
 }
 
-func (x Rex) Keep(r *KeptTab, group, label, dir string, command []string, focus bool, save func() error) (opened bool, err error) {
+func (x Rex) Keep(r *KeptTab, label string, command []string, focus bool, save func() error) (opened bool, err error) {
 	if up, err := x.Alive(*r); err != nil || up {
 		return false, err
 	}
@@ -132,7 +132,7 @@ func (x Rex) Keep(r *KeptTab, group, label, dir string, command []string, focus 
 	if err != nil {
 		return false, err
 	}
-	tab, err := x.start(false, group, label, dir, command, focus)
+	tab, err := x.start(false, "magi", label, x.Machine.Home(), command, focus)
 	if err != nil {
 		return false, err
 	}
@@ -165,6 +165,11 @@ func (x Rex) Versions(hosts []string) (map[string]string, error) {
 	var versions map[string]string
 	err := x.do(&versions, false, "versions", map[string]any{"hosts": hosts})
 	return versions, err
+}
+
+func (x Rex) CloseBlock(block string) error {
+	_, err := x.run("--autostart=false", "block", "close", block)
+	return gone(err)
 }
 
 func (x Rex) Alive(r KeptTab) (bool, error) {
@@ -349,6 +354,24 @@ func (x Rex) CheckHosts() ([]HostCheck, error) {
 func (x Rex) Install(dest, label string) error {
 	_, err := x.run("server", "install", "ssh://"+dest, "--label", label, "--yes")
 	return err
+}
+
+// Agents are the agents Rex knows, such as "claude" and "codex": the ones
+// it sets up its skill and hook for.
+func (x Rex) Agents() ([]string, error) {
+	var status struct {
+		Harnesses []struct {
+			ID string `json:"id"`
+		} `json:"harnesses"`
+	}
+	if err := x.json(&status, "--autostart=false", "skill", "status", "--json"); err != nil {
+		return nil, err
+	}
+	agents := make([]string, len(status.Harnesses))
+	for i, h := range status.Harnesses {
+		agents[i] = h.ID
+	}
+	return agents, nil
 }
 
 // SetUpSkill installs Rex's skill and hook for agent, such as "claude" or

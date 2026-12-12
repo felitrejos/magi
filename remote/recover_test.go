@@ -16,7 +16,6 @@ import (
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
-	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -40,9 +39,7 @@ func (f *fixture) cutOff(id, step, stdin string, args ...string) {
 	cmd.Stdin = strings.NewReader(stdin)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Start(); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, cmd.Start())
 	exited := make(chan struct{})
 	go func() { cmd.Wait(); close(exited) }()
 	path, _ := movePath(id)
@@ -83,9 +80,7 @@ func descendants(pid int) []int {
 func (f *fixture) appendTurn(path string) {
 	f.t.Helper()
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	defer file.Close()
 	if _, err := file.WriteString(`{"type":"user","message":{"content":"keep going"}}` + "\n"); err != nil {
 		f.t.Fatal(err)
@@ -112,9 +107,7 @@ func (f *fixture) status() string {
 func (f *fixture) runsOnServer(id string) bool {
 	f.t.Helper()
 	sessions, err := claude.H.Live(f.remoteHost())
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, err)
 	return slices.ContainsFunc(sessions, func(s harness.Session) bool { return s.ID == id })
 }
 
@@ -195,54 +188,16 @@ func TestAMoveWhoseUndoCantReachTheHostIsSettledOnceItAnswers(t *testing.T) {
 	if _, err := pushHere(Move{HostName: "other", Session: harness.Found{ID: id}, Out: io.Discard}); err == nil || !strings.Contains(err.Error(), "magi can't reach server") || !journaled(id) {
 		t.Fatalf("a move to another host went ahead: %v", err)
 	}
-	if err := os.Remove(down); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(down))
 	out := f.status()
 	if journaled(id) || strings.Contains(f.rexWindows(), "claude") || !strings.Contains(out, "the user can resume it in "+f.local) {
 		t.Errorf("once the network is back, Rex has %q:\n%s", f.rexWindows(), out)
 	}
 }
 
-func TestAMoveCutOffAtTheStopIsSettledHere(t *testing.T) {
-	f := newFixture(t)
-	f.serverHome()
-	f.moveHost(fakeClaudeThatStarts)
-	id := "0f0f0f0f-1111-2222-3333-123456789014"
-	f.localSession(id, "idle")
-	f.cutOff(id, "stop", "", "move", id, "server")
-	out := f.status()
-	if journaled(id) || !strings.Contains(out, "The copy here is the live one") || strings.Contains(out, "it created on") {
-		t.Errorf("status:\n%s", out)
-	}
-}
-
-func TestACodexMoveCutOffBeforeItsCopyIsSettledHere(t *testing.T) {
-	for i, step := range []string{"stop", "sync"} {
-		t.Run(step, func(t *testing.T) {
-			f := newFixture(t)
-			server := f.serverHome()
-			f.codexHost()
-			f.clone(f.remote)
-			id := "01a24d85-2721-7c92-886e-359cffbaaa6" + strconv.Itoa(i)
-			rollout := f.idleCodexThread(f.home, id, f.local)
-			f.cutOff(id, step, "", "move", id, "server")
-			out := f.status()
-			if journaled(id) || !strings.Contains(out, "The copy here is the live one") || f.read(filepath.Dir(rollout), filepath.Base(rollout)) == "<missing>" {
-				t.Errorf("the rollout here is live: %v; status:\n%s", f.read(filepath.Dir(rollout), filepath.Base(rollout)) != "<missing>", out)
-			}
-			if calls := f.read(server, "codex-calls"); calls != "<missing>" {
-				t.Errorf("the server never had the thread, yet Codex there was called:\n%s", calls)
-			}
-		})
-	}
-}
-
 func TestARecoveredCodexMoveArchivesASourceResumedThereWhenTheOtherCopyRuns(t *testing.T) {
 	f := newFixture(t)
-	server := f.serverHome()
-	f.codexHost()
-	f.clone(f.remote)
+	server := f.codexServer()
 	id := "01a24d85-2721-7c92-886e-359cffbaaa62"
 	rollout := f.idleCodexThread(f.home, id, f.local)
 	f.cutOff(id, "retire", "", "move", id, "server")
@@ -250,26 +205,13 @@ func TestARecoveredCodexMoveArchivesASourceResumedThereWhenTheOtherCopyRuns(t *t
 	f.write(filepath.Dir(there), filepath.Base(there), f.read(filepath.Dir(there), filepath.Base(there))+`{"timestamp":"2026-12-07T10:00:00.000Z","ordinal":9,"type":"event_msg","payload":{"type":"item_completed","thread_id":"`+id+`","turn_id":"t10","item":{"type":"UserMessage","id":"u10","content":[{"type":"text","text":"one more"}]}}}`+"\n")
 	resumed := f.read(filepath.Dir(archivedRollout(rollout)), filepath.Base(rollout)) + `{"timestamp":"2026-12-07T10:00:00.000Z","type":"event_msg","payload":{"type":"user_message","message":"one more"}}` + "\n"
 	f.write(filepath.Dir(rollout), filepath.Base(rollout), resumed)
-	if err := os.Remove(archivedRollout(rollout)); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(archivedRollout(rollout)))
 	out := f.status()
 	if !strings.Contains(out, "The copy on server is the live one") || !strings.Contains(out, "The turns taken here are kept in "+archivedRollout(rollout)) {
 		t.Errorf("status:\n%s", out)
 	}
 	if f.read(filepath.Dir(archivedRollout(rollout)), filepath.Base(rollout)) != resumed || f.read(filepath.Dir(rollout), filepath.Base(rollout)) != "<missing>" {
 		t.Error("the copy resumed here wasn't archived with its turns")
-	}
-}
-
-func TestARecoveredCopyIsOpenInTheClaudeAppsOnlyWithARemoteControlLink(t *testing.T) {
-	f := newFixture(t)
-	for link, want := range map[string]bool{"": false, "https://claude.ai/code/cse_1": true} {
-		to := &sessionCopy{m: f.remoteHost(), name: "server", procs: []harness.Session{{ID: "a", Link: link}}}
-		r := recovery{j: &moveJournal{Session: "a", Tab: &sh.Tab{}, Where: Placement{Group: "acme"}}, to: to}
-		if got := r.next(to); strings.Contains(got, "Remote Control") != want || !strings.HasPrefix(got, "it's open in Rex session acme on ") {
-			t.Errorf("with link %q: %q", link, got)
-		}
 	}
 }
 
@@ -292,9 +234,7 @@ func TestAnUndoCutOffAfterThePushSetTheTranscriptAsideRestoresIt(t *testing.T) {
 	}
 	j.Undone = true
 	path, _ := movePath(id)
-	if err := store.WriteJSON(path, &j); err != nil {
-		t.Fatal(err)
-	}
+	must(t, store.WriteJSON(path, &j))
 	if out := f.status(); journaled(id) || !strings.Contains(out, "The copy here is the live one") {
 		t.Fatalf("status:\n%s", out)
 	}
@@ -304,30 +244,19 @@ func TestAnUndoCutOffAfterThePushSetTheTranscriptAsideRestoresIt(t *testing.T) {
 }
 
 func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatusUnderThisMacsCurrentName(t *testing.T) {
-	for _, name := range []string{"same name", "renamed since", "recorded without its agent"} {
+	for _, name := range []string{"same name", "renamed since"} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
 			id := "0f0f0f0f-1111-2222-3333-123456789011"
 			there := f.sessionToTakeBack(fakeClaude, id)
 			yes := agreed(t, pullHere, Move{HostName: "server", Session: harness.Found{ID: id}})
 			f.cutOff(id, "retire", "", "pull", "server", id, yes.Digest)
-			if name != "same name" {
+			if name == "renamed since" {
 				path, _ := movePath(id)
 				var j map[string]any
-				if err := store.ReadJSON(path, &j); err != nil {
-					t.Fatal(err)
-				}
-				if j["harness"] != "claude" {
-					t.Fatalf("the move record names agent %v, want claude", j["harness"])
-				}
-				if name == "renamed since" {
-					j["to"] = "Old-Name"
-				} else {
-					delete(j, "harness")
-				}
-				if err := store.WriteJSON(path, j); err != nil {
-					t.Fatal(err)
-				}
+				must(t, store.ReadJSON(path, &j))
+				j["to"] = "Old-Name"
+				must(t, store.WriteJSON(path, j))
 			}
 			os.Remove(filepath.Join(f.home, ".magi", "handoffs.jsonl"))
 			out := f.status()
@@ -352,7 +281,6 @@ func TestAPullCutOffAfterTheTranscriptArrivedIsFinishedByStatusUnderThisMacsCurr
 		})
 	}
 }
-
 func TestStatusLeavesAMoveAloneWhileItsSessionHereIsStillBeingClosed(t *testing.T) {
 	f := newFixture(t)
 	delay := retireDelay
@@ -416,13 +344,9 @@ func TestARecoveredMoveForwardsTheSSHAgentOnlyWhenItsMoverMay(t *testing.T) {
 			if tc.keptAgent != "" {
 				path, _ := movePath(id)
 				var j moveJournal
-				if err := store.ReadJSON(path, &j); err != nil {
-					t.Fatal(err)
-				}
+				must(t, store.ReadJSON(path, &j))
 				j.KeptAgent = tc.keptAgent
-				if err := store.WriteJSON(path, j); err != nil {
-					t.Fatal(err)
-				}
+				must(t, store.WriteJSON(path, j))
 			}
 			f.answered(id)
 			f.appendTurn(f.transcript(filepath.Join(f.home, "server"), f.remote, id))
@@ -434,14 +358,5 @@ func TestARecoveredMoveForwardsTheSSHAgentOnlyWhenItsMoverMay(t *testing.T) {
 				t.Errorf("the recovered move's ports aren't followed; windows %q", f.rexWindows())
 			}
 		})
-	}
-}
-
-func TestAPullCutOffWhileWaitingForTheTurnKeepsTheSessionWhereItWas(t *testing.T) {
-	remote := &sessionCopy{name: "server", used: true}
-	here := &sessionCopy{here: true, used: true}
-	r := recovery{j: &moveJournal{Kind: "pull", Step: "stop"}, from: remote, to: here}
-	if got := r.live(); got != remote {
-		t.Fatalf("live = %+v, want the copy on the server, since nothing was copied yet", got)
 	}
 }

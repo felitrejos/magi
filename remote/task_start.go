@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
-	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -29,7 +28,7 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 	if err != nil {
 		return nil, err
 	}
-	var client harness.Harness
+	var client harness.Agent
 	if spec.Kind == kindSession {
 		if client, err = harnessNamed(spec.Harness); err != nil {
 			return nil, err
@@ -143,23 +142,14 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		command = append([]string{"sh", "-c", taskScript, "magi", "session", t.Dir}, client.Start(remote, ws.Name+" task "+id, spec.Prompt)...)
 	}
 
-	launcher := sh.Rex{Machine: remote}
-	tab, err := launcher.Start(group, t.Label, t.RunDir, command, spec.Kind == kindSession)
+	tab, note, err := t.startTab(local, remote, command, spec.Kind == kindSession, agent)
 	if err != nil {
 		return nil, removeCopy(err)
 	}
-	if agent {
-		note, err := giveAgent(local, remote, spec.Host, tab.Session, group, t.ID, t.Dir)
-		if err != nil {
-			return nil, removeCopy(errors.Join(err, abandonTab(remote, local, tab, t.ID)))
-		}
-		if note != "" {
-			res.Notes = append(res.Notes, note)
-		}
+	if note != "" {
+		res.Notes = append(res.Notes, note)
 	}
-	if err := waitForTask(remote, t.Dir); err != nil {
-		return nil, removeCopy(errors.Join(err, abandonTab(remote, local, tab, t.ID)))
-	}
+	launcher := sh.Rex{Machine: remote}
 	t.Tab, t.Where, t.Starting = tab, launcher.Where(group), false
 	if spec.Kind == kindSession {
 		if note, err := client.TrustNote(remote, t.RunDir); err == nil && note != "" {
@@ -177,6 +167,23 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		return nil, removeCopy(errors.Join(err, cancelErr, abandonTab(remote, local, tab, t.ID)))
 	}
 	return res, nil
+}
+
+func (t *Task) startTab(local, remote sh.Machine, command []string, focus, agent bool) (sh.Tab, string, error) {
+	tab, err := sh.Rex{Machine: remote}.Start(t.Group, t.Label, t.RunDir, command, focus)
+	if err != nil {
+		return sh.Tab{}, "", err
+	}
+	note := ""
+	if agent {
+		if note, err = giveAgent(local, remote, t.Host, tab.Session, t.Group, t.ID, t.Dir); err != nil {
+			return sh.Tab{}, "", errors.Join(err, abandonTab(remote, local, tab, t.ID))
+		}
+	}
+	if err := waitForTask(remote, t.Dir); err != nil {
+		return sh.Tab{}, "", errors.Join(err, abandonTab(remote, local, tab, t.ID))
+	}
+	return tab, note, nil
 }
 
 func abandonTab(remote, local sh.Machine, tab sh.Tab, task string) error {
@@ -211,7 +218,14 @@ func checkRoom(remote *sh.Remote, host Host, t *Task, action string) error {
 	if reason := b.noRoom(time.Now(), nil, false); reason != "" {
 		return &noRoomError{Host: t.Host, Reason: reason}
 	}
-	_, err := sh.Run(remote, taskScript, action, t.Dir, t.Kind, strconv.Itoa(b.MaxAgents), fmt.Sprintf("%.0f", b.MinFree), remote.Program(claude.H.Name()))
+	busy := 0
+	if b.MaxAgents > 0 && (t.Kind == kindDelegate || t.Kind == kindSession) {
+		var err error
+		if busy, err = busySessions(remote); err != nil {
+			return fmt.Errorf("couldn't count the agent sessions working on %s for its budget: %w", t.Host, err)
+		}
+	}
+	_, err := sh.Run(remote, taskScript, action, t.Dir, t.Kind, strconv.Itoa(b.MaxAgents), fmt.Sprintf("%.0f", b.MinFree), strconv.Itoa(busy))
 	var ce *sh.Error
 	if sh.ExitCode(err) == sh.ExitNoRoom && errors.As(err, &ce) {
 		return &noRoomError{Host: t.Host, Reason: ce.Stderr}

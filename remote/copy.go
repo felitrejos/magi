@@ -167,7 +167,7 @@ func describeSession(m sh.Machine, hostName string, host Host, sessionID string)
 	if err != nil {
 		return Copy{}, err
 	}
-	return describeCopy(m, hostName, sessionID, host, ws, true, mover.KeepsMemory())
+	return describeCopy(m, hostName, sessionID, host, ws, true, mover.Traits().KeepsMemory)
 }
 
 func nested(ws Workspace, list func(Workspace) []string) []string {
@@ -192,10 +192,14 @@ func names(items []string) string {
 	if len(items) > 5 {
 		items = append(items[:5:5], fmt.Sprintf("%d more", len(items)-5))
 	}
+	return list(items, "and")
+}
+
+func list(items []string, conj string) string {
 	if len(items) < 2 {
 		return strings.Join(items, "")
 	}
-	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+	return strings.Join(items[:len(items)-1], ", ") + " " + conj + " " + items[len(items)-1]
 }
 
 func plural(n int, word string) string {

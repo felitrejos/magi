@@ -1,10 +1,12 @@
 import Foundation
 import Observation
+import os
 
 @MainActor
 @Observable
 final class Store {
     static let silence = "magi didn't answer, so nothing moved"
+    private static let log = Logger(subsystem: "io.github.felitrejos.magi", category: "store")
 
     private(set) var machines: [String: Machine] = [:]
     private(set) var rows: [Row] = []
@@ -16,8 +18,8 @@ final class Store {
     @ObservationIgnored private let requests: URL
     @ObservationIgnored private let moves: URL
     @ObservationIgnored private let hostsFile: URL
-    @ObservationIgnored private let watch: any DispatchSourceFileSystemObject
-    @ObservationIgnored private let reports: any DispatchSourceFileSystemObject
+    @ObservationIgnored private var watches: [URL: any DispatchSourceFileSystemObject] = [:]
+    @ObservationIgnored private var unreadable: Set<String> = []
     @ObservationIgnored private let deadline = DispatchSource.makeTimerSource(queue: .main)
     @ObservationIgnored private var modified: [String: Date] = [:]
     @ObservationIgnored private var reported: Date?
@@ -35,20 +37,38 @@ final class Store {
         moves = home.appending(path: "moves.json")
         hostsFile = home.appending(path: "machines.json")
         try? FileManager.default.createDirectory(at: live, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        watch = DispatchSource.makeFileSystemObjectSource(fileDescriptor: open(live.path, O_EVTONLY), eventMask: [.write, .extend], queue: .main)
-        reports = DispatchSource.makeFileSystemObjectSource(fileDescriptor: open(home.path, O_EVTONLY), eventMask: .write, queue: .main)
-        watch.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.read() } }
-        watch.activate()
-        reports.setEventHandler { [weak self] in MainActor.assumeIsolated {
-            self?.follow()
-            self?.listHosts()
-        } }
-        reports.activate()
         deadline.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.evaluate() } }
         deadline.activate()
-        read()
-        follow()
-        listHosts()
+        watch(live) { [weak self] in self?.read() }
+        watch(home) { [weak self] in
+            self?.follow()
+            self?.listHosts()
+        }
+    }
+
+    private func watch(_ folder: URL, then changed: @escaping @MainActor () -> Void) {
+        let descriptor = open(folder.path, O_EVTONLY)
+        guard descriptor >= 0 else {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                self?.watch(folder, then: changed)
+            }
+            return
+        }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .extend, .delete, .rename], queue: .main)
+        source.setEventHandler { [weak self, weak source] in MainActor.assumeIsolated {
+            guard let self, let source else { return }
+            if source.data.isDisjoint(with: [.delete, .rename]) {
+                changed()
+            } else {
+                source.cancel()
+                self.watch(folder, then: changed)
+            }
+        } }
+        source.setCancelHandler { close(descriptor) }
+        source.activate()
+        watches[folder] = source
+        changed()
     }
 
     var here: String? {
@@ -166,7 +186,7 @@ final class Store {
         guard dated.mapValues(\.1) != modified else { return }
         machines = dated.reduce(into: [:]) { machines, entry in
             let (name, (file, date)) = entry
-            machines[name] = modified[name] == date ? self.machines[name] : try? JSONDecoder.magi.decode(Machine.self, from: Data(contentsOf: file))
+            machines[name] = modified[name] == date ? self.machines[name] : decode(file, of: name) ?? self.machines[name]
         }
         modified = dated.mapValues(\.1)
         for (session, transfer) in transfers where transfer.stage == .moved && lists(transfer.to, session) && !lists(transfer.row.machine, session) {
@@ -174,6 +194,19 @@ final class Store {
         }
         arrange()
         evaluate()
+    }
+
+    private func decode(_ file: URL, of machine: String) -> Machine? {
+        do {
+            let read = try JSONDecoder.magi.decode(Machine.self, from: Data(contentsOf: file))
+            unreadable.remove(machine)
+            return read
+        } catch {
+            if unreadable.insert(machine).inserted {
+                Store.log.error("The live file of \(machine, privacy: .public) can't be read, so the panel keeps what it last read: \(error, privacy: .private)")
+            }
+            return nil
+        }
     }
 
     private func lists(_ machine: String, _ session: String) -> Bool {

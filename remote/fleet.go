@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness"
-	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
 
@@ -48,7 +47,7 @@ func (m fleetMachine) describe() string {
 	if m.MemoryTotal > 0 {
 		parts = append(parts, "memory "+formatMemory(m.MemoryUsed)+" of "+formatMemory(m.MemoryTotal))
 	}
-	parts = append(parts, fmt.Sprintf("%d Claude sessions working", m.Working))
+	parts = append(parts, fmt.Sprintf("%d agent sessions working", m.Working))
 	return strings.Join(parts, ", ")
 }
 
@@ -117,11 +116,19 @@ var probeMachine = func(ctx context.Context, name string, h Host) (*fleetMachine
 }
 
 func probePlatform(m sh.Machine, name string) (*fleetMachine, error) {
-	out, err := sh.Run(m, platformScript, m.Program(claude.H.Name()))
+	var busy int
+	var wg sync.WaitGroup
+	wg.Go(func() { busy, _ = busySessions(m) })
+	out, err := sh.Run(m, platformScript)
+	wg.Wait()
 	if err != nil {
 		return nil, err
 	}
-	return parsePlatform(name, string(out)), nil
+	f := parsePlatform(name, string(out))
+	if f.measured() {
+		f.Working += busy
+	}
+	return f, nil
 }
 
 func parsePlatform(name, out string) *fleetMachine {
@@ -192,7 +199,7 @@ func (view fleetView) candidates() (picks []choice, skipped []string) {
 	return picks, skipped
 }
 
-func chooseHosts(ctx context.Context, requested string, agent harness.Harness) ([]choice, []string, error) {
+func chooseHosts(ctx context.Context, requested string, agent harness.Agent) ([]choice, []string, error) {
 	cfg, path, err := loadMachines()
 	if err != nil {
 		return nil, nil, err

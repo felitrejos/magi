@@ -211,7 +211,7 @@ func fetchLog(r *sh.Remote, t *Task) (string, error) {
 }
 
 func (t *Task) readResult(o *Outcome) error {
-	d, err := t.delegator()
+	d, err := harnessNamed(t.agent())
 	if err != nil {
 		return err
 	}
@@ -298,7 +298,7 @@ func (t *Task) removeCopy(r *sh.Remote) error {
 	var cleanErr error
 	ours := t.Dir == taskDir(r, t.ID)
 	if t.Kind == kindDelegate && ours && strings.HasPrefix(t.RunDir, t.Dir+"/") {
-		if d, err := t.delegator(); err == nil {
+		if d, err := harnessNamed(t.agent()); err == nil {
 			if err := d.CleanTask(r, t.RunDir, t.Session); err != nil {
 				cleanErr = fmt.Errorf("removing its session history on %s failed: %w", t.Host, err)
 			}

@@ -1,4 +1,4 @@
-// Package codex is the [harness.Harness] for Codex CLI.
+// Package codex is the [harness.Agent] for Codex CLI.
 //
 // Codex keeps each thread's history in a rollout file under
 // $CODEX_HOME/sessions, which defaults to ~/.codex. A thread is running
@@ -7,10 +7,8 @@
 package codex
 
 import (
-	"bytes"
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path"
 	"regexp"
@@ -22,23 +20,9 @@ import (
 )
 
 var (
-	// ThreadFunctions defines codex_watch, which a loop calls with its tick
-	// count to keep $codex up to date: one "codex " line for each running
-	// thread, for [Harness.Decode] to read. It finds running threads every
-	// 15 ticks and reads only what changed in between. It also defines
-	// codex_holders, which prints the processes that hold the thread it is
-	// given, and codex_daemon, which succeeds when the process it is given
-	// is Codex's shared background server. codex_watch also keeps
-	// $codex_known, a line for each running thread with its id, what holds
-	// it (daemon, app, other, tui, or tui-outside-rex for a TUI outside a
-	// Rex pane), that holder's pid or 0, its Rex block or "-", and its
-	// rollout; and $codex_own, the pids of the Codex TUIs that run their
-	// thread themselves, as codex --no-daemon does, each after a space.
-	// The functions need [sh.ProcScript].
-	//
 	//go:embed scripts/threads.sh
-	ThreadFunctions string
-	script          = sh.ProcScript + ThreadFunctions + `case $1 in
+	threadFunctions string
+	script          = sh.ProcScript + threadFunctions + `case $1 in
 live) codex_live ;;
 find) codex_one "$2" ;;
 esac`
@@ -60,21 +44,30 @@ func (Harness) Name() string { return name }
 // Product returns "Codex".
 func (Harness) Product() string { return "Codex" }
 
-// AsksToTrustHooks is true: Codex asks before it runs a hook it hasn't
-// seen, and again when the hook changes.
-func (Harness) AsksToTrustHooks() bool { return true }
-
-// SessionEnv is false: by default Codex runs a TUI's thread, and magi's
-// MCP server for it, in a background server shared with other threads.
-// Only a codex --no-daemon runs them in its own terminal's environment.
-func (Harness) SessionEnv() bool { return false }
-
-// UntestedFailsSetup is false: setup only warns about a Codex version magi
-// wasn't tested with, since magi still shows its threads and delegates to
-// it. Moving a thread with that version is refused all the same.
-func (Harness) UntestedFailsSetup() bool { return false }
-
 var programPattern = regexp.MustCompile(`^codex(-(x86_64|aarch64)-.*)?$`)
+
+// WatchScript defines the watcher's functions for Codex. codex_watch finds
+// running threads every 15 ticks and reads only what changed in between.
+// It keeps $codex_known, a line for each running thread with its id, what
+// holds it (daemon, app, other, tui, or tui-outside-rex for a TUI outside a
+// Rex pane), that holder's pid or 0, and its rollout. codex_watch adds the pids of the Codex
+// TUIs that run their own thread, as codex --no-daemon does, to $roots.
+func (Harness) WatchScript() string { return threadFunctions }
+
+// Traits returns Codex's traits. Codex asks the user to trust a hook it
+// hasn't seen, such as Rex's, before it runs it, and again when the hook
+// changes; magi installs no hook of its own in it. By default Codex runs
+// a TUI's thread, and magi's MCP server for it, in a background server
+// shared with other threads; only a codex --no-daemon runs them in its
+// own terminal's environment. Setup only warns about a Codex version magi
+// wasn't tested with, since magi still shows its threads and delegates to
+// it; moving a thread with that version is refused all the same. Codex
+// keeps no memory per project, its sandboxed shell can't write magi's
+// state or reach other machines, and a thread has no link of its own
+// elsewhere.
+func (Harness) Traits() harness.Traits {
+	return harness.Traits{AsksToTrustHooks: true, LoginCheck: "login status"}
+}
 
 // IsAgent reports whether the process is Codex: its native program, under
 // its own name or its release's, or the script the npm package runs it
@@ -161,21 +154,7 @@ func (Harness) Decode(line []byte) (harness.Session, error) {
 // Live lists the threads that a process holds on m, and an error naming
 // any it couldn't read.
 func (h Harness) Live(m sh.Machine) ([]harness.Session, error) {
-	out, err := sh.Run(m, script, "live")
-	if err != nil {
-		return nil, err
-	}
-	var sessions []harness.Session
-	var unreadable []error
-	for line := range bytes.Lines(out) {
-		s, err := h.Decode(line)
-		if err != nil {
-			unreadable = append(unreadable, fmt.Errorf("unreadable thread %q: %w", bytes.TrimSpace(line), err))
-			continue
-		}
-		sessions = append(sessions, s)
-	}
-	return sessions, errors.Join(unreadable...)
+	return harness.Live(m, script, h.Decode, "thread")
 }
 
 // Find finds thread id's rollout on m, and the folder of its latest turn.

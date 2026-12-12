@@ -25,33 +25,21 @@ func codexHome(t *testing.T, magi string) (string, *sh.Local) {
 		t.Fatal("codex isn't installed")
 	}
 	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Setenv("HOME", home)
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	bin := filepath.Join(home, ".magi", "bin")
-	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Join(home, ".codex"), 0o755))
+	must(t, os.MkdirAll(bin, 0o755))
 	repo, err := filepath.Abs("..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "magi-"+pluginVersion(t)), []byte(magi), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(bin, "magi-"+pluginVersion(t)), []byte(magi), 0o755))
 	t.Setenv("MAGI_VERSION", "")
 	if out, err := exec.Command("codex", "plugin", "marketplace", "add", repo).CombinedOutput(); err != nil {
 		t.Fatalf("adding this checkout as Codex's magi marketplace: %v\n%s", err, out)
 	}
 	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return home, local
 }
 
@@ -62,9 +50,7 @@ func pluginVersion(t *testing.T) string {
 	if err == nil {
 		err = json.Unmarshal(data, &plugin)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return plugin.Version
 }
 
@@ -85,17 +71,11 @@ func TestContractCodexInstallsMagisPlugin(t *testing.T) {
 		t.Errorf("Check = %q, %v", runs, err)
 	}
 	copyDir := filepath.Join(home, ".magi", "tasks", "t1", "checkout", `R&D "a" b`)
-	if err := os.MkdirAll(copyDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(copyDir, 0o755))
 	physical, err := filepath.EvalSymlinks(copyDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	trusted := "\n[projects." + quoteTOML(physical) + "]\ntrust_level = \"trusted\"\n"
-	if err := os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte(config()+trusted), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte(config()+trusted), 0o644))
 	for range 2 {
 		if err := codex.H.ForgetCopy(local, copyDir); err != nil || strings.Contains(config(), "trust_level") {
 			t.Errorf("ForgetCopy = %v; config:\n%s", err, config())
@@ -125,9 +105,7 @@ func TestContractCodexStartsMagiInTheThreadsFolderWithItsVariables(t *testing.T)
 		t.Fatal(err)
 	}
 	work, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "codex", "exec", "--skip-git-repo-check",
@@ -136,9 +114,7 @@ func TestContractCodexStartsMagiInTheThreadsFolderWithItsVariables(t *testing.T)
 		"-c", "model_provider=nowhere", "-c", "model=none", "hi")
 	cmd.Dir = work
 	cmd.Env = append(os.Environ(), "MAGI_DELEGATE=1", "REX_RUNTIME_DIR=/rex", "SSH_AUTH_SOCK=/agent.sock", "MAGI_NOT_LISTED=1")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, cmd.Start())
 	defer cmd.Wait()
 	defer cmd.Process.Kill()
 	var recorded []byte

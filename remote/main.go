@@ -23,8 +23,6 @@ func main() {
 		err = watch()
 	case len(args) == 2 && args[0] == "hook" && args[1] == "stop":
 		err = stopHook(os.Stdin, os.Stdout)
-	case len(args) == 2 && args[0] == "hook" && args[1] == "start":
-		err = startHook(os.Stdin)
 	case len(args) == 2 && args[0] == "hook" && args[1] == "prompt":
 		err = promptHook(os.Stdin, os.Stdout)
 	case len(args) == 3 && args[0] == "forwards" && args[1] == "close":
@@ -53,7 +51,7 @@ func main() {
 	case len(args) == 1 && args[0] == "version":
 		fmt.Println("magi", version)
 	default:
-		fmt.Fprintln(os.Stderr, "magi runs inside Claude Code and Codex; ask your agent for what you need.")
+		fmt.Fprintln(os.Stderr, "magi runs inside your coding agent; ask it for what you need.")
 		os.Exit(2)
 	}
 	if err != nil {

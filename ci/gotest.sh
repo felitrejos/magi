@@ -1,55 +1,56 @@
 #!/bin/sh
 set -eu
-shards=${GOTEST_SHARDS:-$(($(getconf _NPROCESSORS_ONLN) * 2))}
-if [ -z "${GOTEST_SHARDS:-}" ] && [ "$shards" -gt 16 ]; then shards=16; fi
+if [ $# -gt 0 ]; then
+  echo "usage: ci/gotest.sh, run from remote/; GOTEST_WORKERS sets how many tests run at once" >&2
+  exit 2
+fi
+workers=${GOTEST_WORKERS:-$(($(getconf _NPROCESSORS_ONLN) * 2))}
+if [ -z "${GOTEST_WORKERS:-}" ] && [ "$workers" -gt 16 ]; then workers=16; fi
 work=$(mktemp -d)
-pids=
+queue=
 trap 'rm -rf "$work"' EXIT
-trap 'kill $pids 2>/dev/null; exit 130' INT TERM
+trap 'if [ -n "$queue" ]; then kill "$queue" 2>/dev/null; wait; fi; rm -rf "$work"; exit 130' INT TERM
+start=$(date +%s)
 
 go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}} {{.Dir}}{{end}}' ./... > "$work/packages"
-p=0
+package=0
 while read -r pkg dir; do
-  p=$((p + 1))
-  go test -c -o "$work/$p.test" "$pkg"
-  (cd "$dir" && "$work/$p.test" -test.list '.*') > "$work/list"
-  grep -E '^(Test|Example|Fuzz)' "$work/list" | sed "s/^/$p /"
+  package=$((package + 1))
+  printf '%s\n' "$dir" > "$work/dir$package"
+  go test -c -o "$work/$package.test" "$pkg"
+  (cd "$dir" && "$work/$package.test" -test.list '.*') > "$work/list"
+  grep -E '^(Test|Example|Fuzz)' "$work/list" | sed "s/^/$package /"
 done < "$work/packages" > "$work/tests"
 total=$(($(wc -l < "$work/tests")))
-if [ "$shards" -gt "$total" ]; then shards=$total; fi
-awk -v n="$shards" -v work="$work" '{ print > (work "/group" (NR - 1) % n) }' "$work/tests"
 
-group() {
-  g=$1 start=$(date +%s) status=0
-  shift
-  mkdir "$work/tmp$g"
-  p=0
-  while read -r pkg dir; do
-    p=$((p + 1))
-    names=$(awk -v p="$p" '$1 == p { print $2 }' "$work/group$g" | paste -sd '|' -)
-    if [ -z "$names" ]; then continue; fi
-    (cd "$dir" && TMPDIR="$work/tmp$g" "$work/$p.test" -test.run "^($names)$" -test.timeout=10m "$@") || status=1
-  done < "$work/packages"
-  if [ "$status" = 0 ]; then result=ok; else result=FAIL; fi
-  echo "$result group $g: $(wc -l < "$work/group$g" | tr -d ' ') tests in $(($(date +%s) - start))s"
-  return "$status"
-}
-
-g=0
-while [ "$g" -lt "$shards" ]; do
-  group "$g" "$@" > "$work/log$g" 2>&1 &
-  pids="$pids $!"
-  g=$((g + 1))
-done
-failed=0 g=0
-for pid in $pids; do
-  wait "$pid" || failed=$((failed + 1))
-  cat "$work/log$g"
-  g=$((g + 1))
-done
-if [ "$failed" = 0 ]; then
-  echo "ok: $total tests in $shards groups"
+cat > "$work/one" <<'EOF'
+package=$1 name=$2 out=$work/out.$1.$2
+tmp=$(mktemp -d "$work/tmp.XXXXXX")
+if (cd "$(cat "$work/dir$package")" && TMPDIR=$tmp "$work/$package.test" -test.run "^$name\$" -test.timeout=10m -test.v < /dev/null) > "$out" 2>&1; then
+  seconds=$(sed -n "s/^--- PASS: $name (\(.*\)s)\$/\1/p" "$out")
+  rm -rf "$tmp" "$out"
+  echo "ok $name ${seconds:-0}"
 else
-  echo "FAIL: $failed of $shards groups failed"
+  echo "FAIL $name"
+fi
+EOF
+export work
+xargs -P "$workers" -n 2 sh "$work/one" < "$work/tests" > "$work/results" &
+queue=$!
+wait "$queue" || true
+queue=
+
+for out in "$work"/out.*; do
+  if [ -e "$out" ]; then cat "$out"; fi
+done
+echo "slowest tests:"
+grep '^ok ' "$work/results" | sort -k3 -rn | head -20 | awk '{ printf "  %6.1fs %s\n", $3, $2 }'
+failed=$(grep -c '^FAIL ' "$work/results" || true)
+ran=$(($(wc -l < "$work/results")))
+if [ "$failed" = 0 ] && [ "$ran" -eq "$total" ]; then
+  echo "ok: $total tests on $workers workers in $(($(date +%s) - start))s"
+else
+  grep '^FAIL ' "$work/results" || true
+  echo "FAIL: $failed of $total tests failed, $ran ran"
   exit 1
 fi

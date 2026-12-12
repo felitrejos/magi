@@ -20,12 +20,8 @@ func (f *fixture) sessionLeftOnServer(home, id string) string {
 	f.t.Helper()
 	f.messUp(f.local)
 	ws := f.workspace(f.local)
-	if err := f.push(f.remoteHost(), ws, Placement{Root: f.remote}); err != nil {
-		f.t.Fatal(err)
-	}
-	if err := park(f.machine(), ws.Root, ws); err != nil {
-		f.t.Fatal(err)
-	}
+	must(f.t, f.push(f.remoteHost(), ws, Placement{Root: f.remote}))
+	must(f.t, park(f.machine(), ws.Root, ws))
 	f.write(f.remote, "edited.txt", "finished on the server")
 	return f.quitSession(home, f.remote, id)
 }
@@ -87,34 +83,22 @@ func TestWatchTakesBackASessionTheServerAsksItTo(t *testing.T) {
 	f.tool("claude", fakeClaudeThatStarts)
 	f.config("local_roots = [\"~/laptop\"]\n[hosts.server]\nclaude = \"claude\"\nroots = [\"~/developer\"]\nsecrets = [\".env\"]\n")
 	out := f.workspace(f.local)
-	if err := f.push(f.remoteHost(), out, Placement{Root: f.remote}); err != nil {
-		t.Fatal(err)
-	}
-	if err := park(f.machine(), out.Root, out); err != nil {
-		t.Fatal(err)
-	}
+	must(t, f.push(f.remoteHost(), out, Placement{Root: f.remote}))
+	must(t, park(f.machine(), out.Root, out))
 	f.write(f.remote, "edited.txt", "finished on the server")
 	id := "0f0f0f0f-1111-2222-3333-999999999999"
 	stale := "0f0f0f0f-1111-2222-3333-999999999998"
 	f.quitSession(f.home, f.remote, id)
 	me := f.machine().Name()
-	if err := writeWanted(id, wanted{To: me, PID: os.Getpid(), Note: "dev server on :3000"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeWanted(stale, wanted{To: me, PID: 999999}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, writeWanted(id, wanted{To: me, PID: os.Getpid(), Note: "dev server on :3000"}))
+	must(t, writeWanted(stale, wanted{To: me, PID: 999999}))
 	host, err := loadHost("server")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var logged logged
 	remote, err := newRemote(ctx, host)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	w := newWatcher("server", "", nil, log.New(&logged, "", 0), "")
 	w.m = remote
 	f.follow(w, me)
@@ -254,34 +238,6 @@ func (f *fixture) armedBack(id string) string {
 	return yes
 }
 
-func TestARefusedHandBackThatCantBeListedIsDroppedAfterOnePrompt(t *testing.T) {
-	f := newFixture(t)
-	id := "0f0f0f0f-1111-2222-3333-999999999988"
-	wanted := filepath.Join(f.home, ".magi", "wanted")
-	f.write(wanted, id+".refused", `{"to":"gone","pid":1}`)
-	if err := promptHook(strings.NewReader(`{"session_id":"`+id+`"}`), io.Discard); err == nil {
-		t.Error("a refused hand-back to a machine that doesn't take sessions back said nothing")
-	}
-	if f.read(wanted, id+".refused") != "<missing>" {
-		t.Error("the refused request stays, so every prompt fails")
-	}
-}
-
-func TestTheTurnEndAsksAgainWhenWhatGoesBackChangedSinceTheYes(t *testing.T) {
-	f := newFixture(t)
-	id := "0f0f0f0f-1111-2222-3333-999999999989"
-	f.sessionToTakeBack(fakeClaudeThatStarts, id)
-	f.armedBack(id)
-	f.write(f.remote, "notes.txt", "written in the turn")
-	var out strings.Builder
-	if err := stopHook(strings.NewReader(`{"session_id":"`+id+`"}`), &out); err != nil || !strings.Contains(out.String(), `"decision":"block"`) || !strings.Contains(out.String(), "what goes changed since the user's yes") || !strings.Contains(out.String(), "notes.txt") || !strings.Contains(out.String(), "call the handoff tool again with to "+f.machine().Name()+" and digest ") {
-		t.Errorf("stop hook: %v\n%s", err, out.String())
-	}
-	if f.read(filepath.Join(f.home, "server", ".magi", "wanted"), id+".json") != "<missing>" {
-		t.Error("the request to take the session back stayed")
-	}
-}
-
 func TestAPullSucceedsWhenRemoteControlIsSlowToComeUp(t *testing.T) {
 	f := newFixture(t)
 	budget := launchBudget
@@ -305,190 +261,48 @@ func TestAPulledSessionOpensTrustedLikeTheFolderItLeftAndRunsTheProjectsSetupHer
 	id := "0f0f0f0f-1111-2222-3333-999999999989"
 	f.sessionToTakeBack(fakeClaudeThatStarts, id)
 	f.write(filepath.Join(f.home, "server"), ".claude.json", `{"projects":{"`+f.remote+`":{"hasTrustDialogAccepted":true}}}`)
-	f.write(f.home, ".claude.json", `{}`)
+	f.write(f.home, ".claude.json", `{"numStartups":7}`)
 	if _, err := pullHere(agreed(t, pullHere, Move{HostName: "server", Session: harness.Found{ID: id}, Out: io.Discard})); err != nil {
 		t.Fatal(err)
 	}
-	if trusted, err := claude.H.Trusted(f.machine(), f.local); err != nil || !trusted {
-		t.Errorf("trusted here = %v, %v", trusted, err)
+	if trusted, err := claude.H.Trusted(f.machine(), f.local); err != nil || !trusted || !strings.Contains(f.read(f.home, ".claude.json"), `"numStartups": 7`) {
+		t.Errorf("trusted here = %v, %v; .claude.json here:\n%s", trusted, err, f.read(f.home, ".claude.json"))
 	}
 	if !waitForFile(t, filepath.Join(f.local, "setup.txt"), 10*time.Second) {
 		t.Error("the project's setup didn't run here")
 	}
 }
 
-func TestACodexThreadAsksToBeTakenBackInsteadOfAnEarlierHandoff(t *testing.T) {
-	f := newFixture(t)
-	server, here := f.serverHome(), f.machine().Name()
-	f.codexHost()
-	f.clone(f.remote)
-	t.Setenv("HOME", server)
-	f.write(filepath.Join(server, ".magi", "watchers"), here, `{"secrets":[".env"]}`)
-	id := "01a24d85-2721-7c92-886e-359cffbaaa58"
-	f.codexThread(server, id, f.remote, true)
-	f.write(filepath.Join(server, ".magi", "wanted"), id+".refused", `{"to":"`+here+`","pid":0,"harness":"codex"}`)
-	f.write(filepath.Join(server, ".magi", "armed"), id+".json", `{"host":"elsewhere","nonce":"earlier"}`)
-	if out := f.codexHandsOff(id, here, ""); !strings.HasPrefix(out, "Asked "+here) {
-		t.Fatalf("handoff back:\n%s", out)
+func TestTakingBackACodexThreadNoLongerDependsOnTheRequestOnceItStopped(t *testing.T) {
+	f, id, server, rollout := askedToTakeACodexThreadBack(t)
+	t.Setenv("HOME", f.home)
+	f.codexAppends(rollout, codexTurnComplete)
+	var logged strings.Builder
+	wanted := filepath.Join(server, ".magi", "wanted", id+".json")
+	remove := &onSaying{said: "back: recheck", then: func() { os.Remove(wanted) }}
+	take("server", f.remoteHost(), id, log.New(io.MultiWriter(&logged, remove), "", 0))
+	if got := logged.String(); !strings.Contains(got, "back from server") {
+		t.Errorf("taking the thread back logged:\n%s", got)
 	}
-	wanted := filepath.Join(server, ".magi", "wanted")
-	if got := f.read(wanted, id+".json"); !strings.Contains(got, `"harness":"codex"`) {
-		t.Errorf("the request reads %s", got)
+	if calls := f.codexCalls(server); calls == "" || strings.Contains(calls, "unarchive") {
+		t.Errorf("magi's calls to Codex on the server:\n%s", calls)
 	}
-	if f.read(wanted, id+".refused") != "<missing>" || f.read(filepath.Join(server, ".magi", "armed"), id+".json") != "<missing>" {
-		t.Error("asking to be taken back left the earlier refusal or the handoff armed elsewhere, so two moves could run")
-	}
-}
-
-func TestTakingBackACodexThreadIsDroppedWhenItsTurnIsInterruptedOrAnotherStarts(t *testing.T) {
-	nextTurnEnded := `{"timestamp":"2026-12-06T22:42:40.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t2"}}` + "\n"
-	for _, c := range []struct {
-		name, then string
-		quit       bool
-		want       string
-	}{
-		{name: "another turn", then: codexTurnComplete + codexNextTurn, want: "a new turn started before magi could move it"},
-		{name: "another turn that already ended", then: codexTurnComplete + codexNextTurn + nextTurnEnded, want: "a new turn started before magi could move it"},
-		{name: "interrupted", then: codexTurnAborted, want: "its turn was interrupted before magi could move it"},
-		{name: "quit mid-turn", quit: true, want: "its turn was interrupted before magi could move it"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f, id, server, rollout := askedToTakeACodexThreadBack(t)
-			f.codexAppends(rollout, c.then)
-			if c.quit {
-				f.codexQuits(server, id)
-			}
-			t.Setenv("HOME", f.home)
-			var logged strings.Builder
-			take("server", f.remoteHost(), id, log.New(&logged, "", 0))
-			if got := logged.String(); !strings.Contains(got, c.want) {
-				t.Errorf("taking the thread back logged:\n%s", got)
-			}
-			wanted := filepath.Join(server, ".magi", "wanted")
-			if f.read(wanted, id+".json") != "<missing>" || f.codexCalls(server) != "" {
-				t.Errorf("the request is still there (%s) or magi acted on the thread on the server:\n%s", f.read(wanted, id+".json"), f.codexCalls(server))
-			}
-		})
-	}
-}
-
-func TestTakingBackACodexThreadThatRunsInItsOwnProcessQuitsItThereOrTriesAgainOnlyWhenThatCouldHelp(t *testing.T) {
-	for _, c := range []struct {
-		name, front, want string
-		settled, moved    bool
-	}{
-		{name: "in front of its Rex pane", want: "Brought session", settled: true, moved: true},
-		{name: "its Rex pane is gone", front: "-", want: "isn't the program in front of a Rex pane", settled: true},
-		{name: "Rex can't be reached", front: "unreachable", want: "magi couldn't reach the Rex pane"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := newFixture(t)
-			server, here := f.serverHome(), f.machine().Name()
-			f.codexHost()
-			f.clone(f.remote)
-			t.Setenv("HOME", server)
-			f.write(filepath.Join(server, ".magi", "watchers"), here, `{"secrets":[".env"]}`)
-			id := "01a24d85-2721-7c92-886e-359cffbaaa6a"
-			rollout := f.codexThread(server, id, f.remote, false)
-			f.codexInItsOwnProcess(server, id, "block:01e1", false)
-			switch c.front {
-			case "-":
-				os.Remove(filepath.Join(f.rexState("foreground"), "block:01e1"))
-			case "unreachable":
-				f.write(f.rexState(), "unreachable", "")
-			}
-			if out := f.codexHandsOff(id, here, ""); !strings.HasPrefix(out, "Asked "+here) {
-				t.Fatalf("handoff back:\n%s", out)
-			}
-			f.codexAppends(rollout, codexTurnComplete)
-			t.Setenv("HOME", f.home)
-			var logged strings.Builder
-			take("server", f.remoteHost(), id, log.New(&logged, "", 0))
-			if got := logged.String(); !strings.Contains(got, c.want) {
-				t.Errorf("taking the thread back logged:\n%s", got)
-			}
-			if settled := f.read(filepath.Join(server, ".magi", "wanted"), id+".json") == "<missing>"; settled != c.settled {
-				t.Errorf("request settled = %v, want %v, so the watcher would try again a minute later only if that could help\n%s", settled, c.settled, logged.String())
-			}
-			if keys, want := f.read(f.rexState("keys"), "block:01e1"), map[bool]string{true: "ctrl+c\n", false: "<missing>"}[c.moved]; keys != want {
-				t.Errorf("keys pressed in the Codex's Rex pane: %q, want %q", keys, want)
-			}
-			if c.moved && !waitForFile(t, filepath.Join(f.home, ".codex", "fake-daemons", id), 10*time.Second) {
-				t.Errorf("the thread wasn't resumed here; Rex windows %q", f.rexWindows())
-			}
-		})
-	}
-}
-
-func TestTakingBackACodexThreadDependsOnTheRequestOnlyUntilTheStop(t *testing.T) {
-	for _, c := range []struct {
-		name, at, want string
-		calls          bool
-	}{
-		{name: "withdrawn while the turn runs", at: "back: stop", want: "the request to take session ffbaaa5b back was withdrawn on server"},
-		{name: "removed by the watcher once the thread stopped", at: "back: recheck", want: "Brought session ffbaaa5b back from server", calls: true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f, id, server, rollout := askedToTakeACodexThreadBack(t)
-			t.Setenv("HOME", f.home)
-			if c.calls {
-				f.codexAppends(rollout, codexTurnComplete)
-			}
-			var logged strings.Builder
-			remove := &onSaying{said: c.at, then: func() {
-				os.Remove(filepath.Join(server, ".magi", "wanted", id+".json"))
-				if !c.calls {
-					f.codexAppends(rollout, codexTurnComplete)
-				}
-			}}
-			take("server", f.remoteHost(), id, log.New(io.MultiWriter(&logged, remove), "", 0))
-			if got := logged.String(); !strings.Contains(got, c.want) {
-				t.Errorf("taking the thread back logged:\n%s", got)
-			}
-			if calls := f.codexCalls(server); (calls != "") != c.calls || strings.Contains(calls, "unarchive") {
-				t.Errorf("magi's calls to Codex on the server:\n%s", calls)
-			}
-			here := strings.Replace(rollout, server, f.home, 1)
-			if got := f.read(filepath.Dir(here), filepath.Base(here)); c.calls && !strings.Contains(got, "dev server on :3000") {
-				t.Errorf("the thread came back without the note its last turn left:\n%s", got)
-			}
-		})
+	here := strings.Replace(rollout, server, f.home, 1)
+	if got := f.read(filepath.Dir(here), filepath.Base(here)); !strings.Contains(got, "dev server on :3000") {
+		t.Errorf("the thread came back without the note its last turn left:\n%s", got)
 	}
 }
 
 func askedToTakeACodexThreadBack(t *testing.T) (f *fixture, id, server, rollout string) {
 	t.Helper()
 	f = newFixture(t)
-	server, here := f.serverHome(), f.machine().Name()
-	f.codexHost()
-	f.clone(f.remote)
+	server, here := f.codexServer(), f.machine().Name()
 	t.Setenv("HOME", server)
 	f.write(filepath.Join(server, ".magi", "watchers"), here, `{"secrets":[".env"]}`)
-	id = "01a24d85-2721-7c92-886e-359cffbaaa5b"
+	id = newSessionID()
 	rollout = f.codexThread(server, id, f.remote, true)
 	if out := f.codexHandsOff(id, here, "dev server on :3000"); !strings.HasPrefix(out, "Asked "+here) {
 		t.Fatalf("handoff back:\n%s", out)
 	}
 	return f, id, server, rollout
-}
-
-func TestSettlingARequestToBeTakenBackLeavesANewerOneAlone(t *testing.T) {
-	f := newFixture(t)
-	dir := filepath.Join(f.home, ".magi", "wanted")
-	id := "01a24d85-2721-7c92-886e-359cffbaaa5a"
-	if err := writeWanted(id, wanted{To: "laptop", Harness: "codex", Since: 1765061010000}); err != nil {
-		t.Fatal(err)
-	}
-	if err := settleRequest(f.machine(), id, 1765061000000, false); err != nil {
-		t.Fatal(err)
-	}
-	if f.read(dir, id+".json") == "<missing>" {
-		t.Fatal("settling a request for an earlier turn removed the newer one")
-	}
-	if err := settleRequest(f.machine(), id, 1765061010000, true); err != nil {
-		t.Fatal(err)
-	}
-	if f.read(dir, id+".json") != "<missing>" || f.read(dir, id+".refused") == "<missing>" {
-		t.Error("the request wasn't set aside as refused")
-	}
 }

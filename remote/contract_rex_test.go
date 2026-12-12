@@ -29,9 +29,7 @@ func rexServer(t *testing.T) sh.Rex {
 		t.Skip("rex isn't installed")
 	}
 	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	runtime := shortDir(t)
 	for key, value := range map[string]string{
 		"HOME":            home,
@@ -50,9 +48,7 @@ func rexServer(t *testing.T) sh.Rex {
 	var log strings.Builder
 	server := exec.Command("rex", "server", "run", "--restore=false", "--state-dir", filepath.Join(home, "state"))
 	server.Stdout, server.Stderr = &log, &log
-	if err := server.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, server.Start())
 	t.Cleanup(func() {
 		server.Process.Signal(os.Interrupt)
 		server.Wait()
@@ -63,18 +59,14 @@ func rexServer(t *testing.T) sh.Rex {
 		}
 	}
 	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return sh.Rex{Machine: local}
 }
 
 func shortDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "rx")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	return dir
 }
@@ -98,22 +90,16 @@ func viewRex(t *testing.T, session string) rexView {
 		t.Fatalf("viewing %s: %v", session, err)
 	}
 	var v rexView
-	if err := json.Unmarshal(out, &v); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(out, &v))
 	return v
 }
 
 func rexLabels(t *testing.T) string {
 	t.Helper()
 	out, err := exec.Command("rex", "--autostart=false", "do", "-e", `local l = {} for _, s in ipairs(rex.call("session.list").sessions or {}) do l[#l + 1] = s.label end return table.concat(l, " ")`).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var labels string
-	if err := json.Unmarshal(out, &labels); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(out, &labels))
 	return labels
 }
 
@@ -122,18 +108,12 @@ func TestContractRexScripts(t *testing.T) {
 	dir := t.TempDir()
 	started := filepath.Join(dir, "started")
 	for _, profile := range []string{".profile", ".bash_profile", ".zprofile"} {
-		if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), profile), []byte("export MAGI_PROFILE=login\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(os.Getenv("HOME"), profile), []byte("export MAGI_PROFILE=login\n"), 0o644))
 	}
 	one, err := rex.Start("magi-contract", "one", dir, []string{"sh", "-c", `echo "$MAGI_PROFILE" > "$0.new"; mv "$0.new" "$0"; exec sleep 60`, started}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	two, err := rex.Start("MAGI-CONTRACT", "two", dir, []string{"sleep", "60"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if !one.SessionCreated || two.SessionCreated || two.Session != one.Session || !strings.HasPrefix(one.Block, "block:") || !strings.HasPrefix(two.Window, "window:") {
 		t.Fatalf("tabs = %+v, %+v, want the second in the session the first created", one, two)
 	}
@@ -141,17 +121,13 @@ func TestContractRexScripts(t *testing.T) {
 		t.Errorf("the session has %d windows with %s active, want two with the first active", len(v.Windows), v.Active)
 	}
 
-	if err := rex.Split(one.Session, one.Block, dir, [][]string{{"sleep", "60"}, {"sleep", "60"}}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, rex.Split(one.Session, one.Block, dir, [][]string{{"sleep", "60"}, {"sleep", "60"}}))
 	if v := viewRex(t, one.Session); len(v.Windows[0].Layers[0].Blocks) != 3 {
 		t.Errorf("after splitting, the first window has %+v, want three blocks", v.Windows[0].Layers)
 	}
 
 	focus, err := os.ReadFile("../mac/Magi/focus.lua")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	appFocus := func(block string) (string, error) {
 		cmd := exec.Command("rex", "--autostart=false", "do", "-", "--args", `{"block":"`+block+`"}`)
 		cmd.Stdin = strings.NewReader(string(focus))
@@ -178,9 +154,7 @@ func TestContractRexScripts(t *testing.T) {
 	}
 
 	status, err := rex.Status()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, agent := range []string{"claude", "codex"} {
 		if rule, err := rex.Resumes(agent); err != nil || !rule {
 			t.Errorf("Rex's %s resume rule in force = %v, %v, want its built-in rule", agent, rule, err)
@@ -206,9 +180,7 @@ func TestContractRexScripts(t *testing.T) {
 	}
 	time.Sleep(time.Second)
 	stopping := time.Now()
-	if err := rex.Stop(one); err != nil {
-		t.Fatal(err)
-	}
+	must(t, rex.Stop(one))
 	if took := time.Since(stopping); took > 2500*time.Millisecond {
 		t.Errorf("stopping took %s, so Ctrl-C didn't end the program", took)
 	}
@@ -216,21 +188,15 @@ func TestContractRexScripts(t *testing.T) {
 		t.Errorf("after stopping the first tab the session has %+v, want only the second", v.Windows)
 	}
 	for range 2 {
-		if err := rex.Discard(two); err != nil {
-			t.Fatal(err)
-		}
+		must(t, rex.Discard(two))
 	}
 	if labels := rexLabels(t); labels != "magi-contract" {
 		t.Errorf("after closing a tab in a session it created, sessions are %q, want it kept", labels)
 	}
 
 	three, err := rex.Start("magi-contract-alone", "three", dir, []string{"sleep", "60"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := rex.Discard(three); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, rex.Discard(three))
 	if labels := rexLabels(t); labels != "magi-contract" {
 		t.Errorf("after closing the last tab of a session magi created, sessions are %q", labels)
 	}
@@ -240,22 +206,16 @@ func TestContractRexScripts(t *testing.T) {
 
 	group := filepath.Join(dir, "group")
 	grouped, err := rex.Start("magi-contract-group", "grouped", dir, []string{"sh", "-c", `sleep 60 & echo "$$ $!" > "$0.new"; mv "$0.new" "$0"; wait; :`, group}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if !waitForFile(t, group, 10*time.Second) {
 		t.Fatal("the shell in the grouped tab never started")
 	}
 	data, err := os.ReadFile(group)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var shell, child int
 	fmt.Sscan(string(data), &shell, &child)
 	pgid, err := exec.Command("ps", "-o", "pgid=", "-p", strconv.Itoa(shell)).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	out, err := exec.Command("rex", "--autostart=false", "--timeout=5s", "block", "call", "-b", grouped.Block, "process").Output()
 	if front := regexp.MustCompile(`"foreground":\{"pid":([0-9]+)`).FindSubmatch(out); err != nil || front == nil || string(front[1]) != strings.TrimSpace(string(pgid)) || string(front[1]) == strconv.Itoa(child) {
 		t.Errorf("rex block call process on a shell running sleep gave %s, %v, want the foreground pid to be the shell's process group %s, which magi compares with Codex's", out, err, strings.TrimSpace(string(pgid)))
@@ -282,12 +242,8 @@ func rexEvents(t *testing.T, args ...string) <-chan rexEvent {
 	t.Helper()
 	cmd := exec.Command("rex", append([]string{"--autostart=false"}, args...)...)
 	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, cmd.Start())
 	events := make(chan rexEvent, 1024)
 	go func() {
 		defer close(events)
@@ -343,22 +299,16 @@ func TestContractRexReportsPortsAndForwardsTheAgentAsMagiReadsThem(t *testing.T)
 	}
 	dir := t.TempDir()
 	tab, err := rex.Start("magi-contract", "claude", dir, []string{"sleep", "60"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	notes, err := rex.Start("magi-contract", "notes", dir, []string{"sleep", "60"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	all := rexEvents(t, "events", "--all", "--json")
 	session := rexEvents(t, "-S", "self", "events", "-s", tab.Session, "--json")
 	time.Sleep(time.Second)
 
 	port := freePort(t)
 	listener := `import socket, sys, time; s = socket.socket(); s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(); time.sleep(60)`
-	if err := rex.Split(tab.Session, tab.Block, dir, [][]string{{"python3", "-c", listener, strconv.Itoa(port)}}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, rex.Split(tab.Session, tab.Block, dir, [][]string{{"python3", "-c", listener, strconv.Itoa(port)}}))
 	awaitEvent(t, session, "session_view_changed after a split", func(e rexEvent) bool {
 		return e.Type == "session_event" && e.Payload.SessionID == tab.Session && e.Payload.Event.Type == "session_view_changed"
 	})
@@ -387,9 +337,7 @@ func TestContractRexReportsPortsAndForwardsTheAgentAsMagiReadsThem(t *testing.T)
 
 	socket := filepath.Join(shortDir(t), "agent.sock")
 	agent := exec.Command("ssh-agent", "-D", "-a", socket)
-	if err := agent.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, agent.Start())
 	t.Cleanup(func() {
 		agent.Process.Kill()
 		agent.Wait()
@@ -398,9 +346,7 @@ func TestContractRexReportsPortsAndForwardsTheAgentAsMagiReadsThem(t *testing.T)
 		t.Fatal("ssh-agent never made its socket")
 	}
 	forward := exec.Command("rex", "--autostart=false", "-S", "self", "forward", "ssh-agent", "-s", tab.Session, "--agent", socket)
-	if err := forward.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, forward.Start())
 	t.Cleanup(func() {
 		forward.Process.Signal(os.Interrupt)
 		forward.Wait()
@@ -417,9 +363,7 @@ func TestContractRexReportsPortsAndForwardsTheAgentAsMagiReadsThem(t *testing.T)
 
 	drainEvents(all)
 	drainEvents(session)
-	if err := rex.Discard(tab); err != nil {
-		t.Fatal(err)
-	}
+	must(t, rex.Discard(tab))
 	closed := map[string]bool{}
 	awaitEvent(t, all, "window_closed and block_closed for the closed tab", func(e rexEvent) bool {
 		event := e.Payload.Event

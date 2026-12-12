@@ -1,26 +1,26 @@
 # Troubleshooting
 
-Each entry gives a message from magi, its cause, and what to ask Claude or
-do. `homelab` and the paths stand for your own. A failed move leaves the
-session running where it was. When you aren't sure what happened, ask
-"what did magi do?".
+Each entry gives a message from magi, its cause, and what to ask your
+agent or do. `homelab` and the paths stand for your own. A failed move
+leaves the session running where it was. When you aren't sure what
+happened, ask "what did magi do?".
 
 **`homelab has Claude Code 2.1.340, which hasn't passed magi's nightly tests yet`**
 
-magi only moves a session between Claude Code versions its tests passed
-with, and a nightly job tests the newest one. Try again the next day. If
-the nightly failed, an issue on the repository names the version. A move
-from the menu bar app shows this message on its card.
+magi only moves a session between versions of its agent that its tests
+passed with, and a nightly job tests the newest one. Try again the next
+day. If the nightly failed, an issue on the repository names the
+version. A move from the menu bar app shows this message on its card.
 
 **`older than magi supports`** or **`which fails magi's tests`**
 
-Update Claude Code on that machine.
+Update the agent on that machine.
 
 **`ssh homelab failed: ... Permission denied`**
 
 magi can't type a password. Add your SSH key to that machine, check
-that `ssh homelab true` returns without a prompt, then ask Claude to set
-the machine up again.
+that `ssh homelab true` returns without a prompt, then ask your agent to
+set the machine up again.
 
 **`ssh homelab failed: ... Host key verification failed`**
 
@@ -38,7 +38,7 @@ Use macOS and Linux machines.
 **`the new session was waiting for you to trust /home/you/projects/app`**
 
 You never trusted that folder on the machine the session left, so its
-copy isn't trusted either. Open Claude Code in the folder on the receiving
+copy isn't trusted either. Open the agent in the folder on the receiving
 machine once and accept the dialog, then move again. If a move that
 worked says `marking ... trusted there failed`, accept the dialog in the
 session's Rex tab.
@@ -47,7 +47,7 @@ session's Rex tab.
 
 SSH to that machine died or ran out of time, in the step the first word
 names. Check the connection, then ask "what did magi do?". If the machine
-is gone for good, Claude gives you the path of the move's journal, and
+is gone for good, your agent gives you the path of the move's journal, and
 you remove that file yourself.
 
 The same message appears when a copy doesn't fit the 80 seconds a handoff
@@ -59,7 +59,7 @@ can fit a copy a handoff can't.
 **`Not armed: this copy needs the user's yes first`**
 
 This isn't an error. The copy includes secret files, untracked files, or
-50 MB or more, so Claude shows you the list. Say yes and the handoff
+50 MB or more, so your agent shows you the list. Say yes and the handoff
 goes. Say no and nothing moves.
 
 **`has uncommitted changes made on this machine; commit or stash them first`**
@@ -101,7 +101,7 @@ warned that `magi watch isn't running here`, read the watcher's log,
 **`is in the middle of a turn or waiting on the user, so it wasn't moved`**
 
 magi moves a session between turns. Let the turn finish or answer the
-session. Claude can wait for it and then move it.
+session. Your agent can wait for it and then move it.
 
 **`download doesn't match its checksum, so it wasn't installed`**
 
@@ -114,8 +114,8 @@ couldn't reach GitHub's releases, or the plugin's version has no release.
 
 magi settles a move that was cut off by itself, and
 [SECURITY.md](../SECURITY.md#a-move-that-was-cut-off) says how. Here both
-copies were used after the cut, so magi stops neither. Claude tells you
-where each one is, and you choose.
+copies were used after the cut, so magi stops neither. Your agent tells
+you where each one is, and you choose.
 
 ## Rex
 
@@ -136,14 +136,14 @@ it has plus `ssh://USER@HOST`. Then ask again.
 
 Rex isn't installed on the machine you are on, or it isn't running.
 Install Rex or start it, check that `rex hosts` answers in a terminal,
-then ask Claude to set the machine up again. The same message with
+then ask your agent to set the machine up again. The same message with
 another machine's name means Rex there: on Linux, setting the machine up
 again installs it.
 
 **`Rex ... on homelab has API revision 23, and magi needs 24 or newer`**
 
-Rex on that machine is too old. On a Linux machine, ask Claude to set it
-up again, which updates Rex there. On a Mac, update Rex yourself to
+Rex on that machine is too old. On a Linux machine, ask your agent to set
+it up again, which updates Rex there. On a Mac, update Rex yourself to
 preview.25 or newer.
 
 **`rex server install ssh://homelab failed`**
@@ -151,17 +151,17 @@ preview.25 or newer.
 magi installs and updates Rex only on Linux, and this install failed, or
 the machine isn't Linux. The message holds Rex's error. On a Mac,
 install Rex there yourself and add the machine with
-`rex hosts add homelab ssh://USER@HOST`. Then ask Claude to set it up
-again.
+`rex hosts add homelab ssh://USER@HOST`. Then ask your agent to set it
+up again.
 
 **`Rex's skill and hook for Claude Code weren't set up on homelab`**
 
 Setup went on without them. Sessions still move. After Rex restarts on
-that machine, a Claude session in a Rex tab may not come back by itself.
-Ask Claude to set the machine up again, and the note holds Rex's error
-if it repeats.
+that machine, a session of that agent in a Rex tab may not come back by
+itself. Ask your agent to set the machine up again, and the note holds
+Rex's error if it repeats.
 
-**`magi can't check that Rex on homelab resumes Claude sessions after it restarts`**
+**`magi can't check that Rex on homelab resumes sessions after it restarts`**
 
 magi checks this only with Rex preview.27 (API revision 31) or newer,
 and Rex there is older. Sessions still move. Update Rex there to have
@@ -169,12 +169,12 @@ setup check it.
 
 **`Rex on homelab has no resume rule for Claude Code in force`**
 
-Sessions still move, but after Rex restarts there, a Claude session in
-a Rex tab doesn't come back by itself. Rex starts one again only by its
-built-in `claude` rule, and Rex's config on homelab leaves it out. Run
-`rex config check` there: it lists the rules not in force last, each
-with the line of `init.lua` that left it out. Change that line if you
-want sessions to come back.
+Sessions still move, but after Rex restarts there, a session of that
+agent in a Rex tab doesn't come back by itself. Rex starts one again
+only by its built-in rule for that agent, here `claude`, and Rex's
+config on homelab leaves it out. Run `rex config check` there: it lists
+the rules not in force last, each with the line of `init.lua` that left
+it out. Change that line if you want sessions to come back.
 
 **`couldn't read Rex's resume rules on homelab`**
 
@@ -185,7 +185,7 @@ the message holds what it said. Run `rex config check` there.
 
 `claude auth status` there failed or printed something other than its
 usual JSON, and the message says what. Run `claude auth status` on
-homelab to see it, fix what it reports, then ask Claude to set up
+homelab to see it, fix what it reports, then ask your agent to set up
 homelab again.
 
 **`Claude Code isn't logged in to claude.ai on homelab`**
@@ -193,7 +193,7 @@ homelab again.
 Setup opened a "claude login" tab in the `magi` Rex session on
 homelab, running `claude auth login --claudeai`. Finish the sign-in
 there: open the link it prints, and paste the code back if it asks.
-The tab closes when the login is done. Then ask Claude to set up
+The tab closes when the login is done. Then ask your agent to set up
 homelab again, which also removes the `magi` Rex session if setup
 created it for that tab. Asking again before you finish shows the same
 tab instead of opening another, or a new one if you closed it.
@@ -210,14 +210,14 @@ Claude Code's settings.
 Claude Code there talks to Bedrock, Vertex or another provider instead
 of Anthropic, and Remote Control needs the claude.ai login. Turn off
 the setting that selects that provider there, such as
-`CLAUDE_CODE_USE_BEDROCK`, then ask Claude to set up homelab again.
+`CLAUDE_CODE_USE_BEDROCK`, then ask your agent to set up homelab again.
 
 **`homelab: CAN'T BE USED: ...`**
 
-This line is in Claude's list of machines. The machine is in your config
-but magi can't reach it, and the rest of the line says why: it isn't one
-of your Rex hosts, or it has no `ssh://` endpoint. See those entries
-above.
+This line is in your agent's list of machines. The machine is in your
+config but magi can't reach it, and the rest of the line says why: it
+isn't one of your Rex hosts, or it has no `ssh://` endpoint. See those
+entries above.
 
 **`the Rex app connected to homelab didn't show it; it needs Remote Control turned on`**
 
@@ -238,23 +238,23 @@ session you typed into after archiving stays.
 
 **The app's icon isn't in the menu bar**
 
-Ask Claude to "set up magi on this Mac". Setup installs the app when it
-is missing and opens it when it isn't running, and its result says which.
-The app needs macOS 26 or later. On a MacBook with many menu bar icons,
-macOS hides the ones that don't fit beside the notch, so quit another
-menu bar app to make room. After you quit magi's app yourself, open it
-again from `/Applications`.
+Ask your agent to "set up magi on this Mac". Setup installs the app when
+it is missing and opens it when it isn't running, and its result says
+which. The app needs macOS 26 or later. On a MacBook with many menu bar
+icons, macOS hides the ones that don't fit beside the notch, so quit
+another menu bar app to make room. After you quit magi's app yourself,
+open it again from `/Applications`.
 
 **`installing the menu bar app needs an administrator account`**
 
 Only an administrator can write to `/Applications`. Log in to an
-administrator account on the Mac, open Claude Code and ask it to set up
+administrator account on the Mac, open your agent and ask it to set up
 magi there. The rest of magi works without the app.
 
 **`/Applications/magi.app isn't magi's menu bar app, so magi leaves it alone`**
 
 Another app with that name is in `/Applications`. Move it somewhere else
-and ask Claude to set up magi again.
+and ask your agent to set up magi again.
 
 **`magi.app.zip doesn't match its checksum`** or **`isn't signed by magi's certificate`**
 
@@ -263,7 +263,7 @@ magi installed nothing. Ask again, and report it if it repeats.
 **macOS says the app can't be opened or that Apple can't check it**
 
 That copy came from a browser download, which macOS blocks because the
-app isn't notarized. Delete it and ask Claude to set up magi, which
+app isn't notarized. Delete it and ask your agent to set up magi, which
 installs the same app without that block.
 
 **No notification when a session starts waiting**
@@ -303,16 +303,16 @@ doesn't start, turn it off and on again.
 Settings, General, Machines lists your Rex hosts, as the watcher last
 checked them within the minute. Unreachable means Rex on this Mac can't
 reach that host: check that the machine is on and that `rex hosts check`
-reaches it. A host with a line that says to ask Claude isn't set up
-with magi yet. The section is hidden when there are no Rex hosts to
-list.
+reaches it. A host with a line that says to ask your coding agent isn't
+set up with magi yet. The section is hidden when there are no Rex hosts
+to list.
 
 **A machine says `not answering`**
 
 The app shows what the watcher last heard. Check that the machine is on
 and reachable, then ask "check magi on my homelab". If every machine
-says it, the watcher on this Mac isn't running: ask Claude to set up
-magi again, and read `~/Library/Logs/magi-watch.log`.
+says it, the watcher on this Mac isn't running: ask your agent to set
+up magi again, and read `~/Library/Logs/magi-watch.log`.
 
 **A machine's tile is dimmed while you drag a session**
 
@@ -374,12 +374,12 @@ Move the session again.
 The watcher on this Mac restarted during the move. The card shows the
 message with an OK button, and OK dismisses it. magi settles the move on
 its own. If the session moved, its row moves to the new machine. If the
-card says `status says where the session carries on`, ask Claude "what
-did magi do?".
+card says `status says where the session carries on`, ask your agent
+"what did magi do?".
 
 ## Still stuck
 
-Ask "check magi on my homelab". Claude runs every check and the round
+Ask "check magi on my homelab". Your agent runs every check and the round
 trip again and marks what fails. Then open an issue at
 [github.com/felitrejos/magi](https://github.com/felitrejos/magi/issues)
 with the message you got.

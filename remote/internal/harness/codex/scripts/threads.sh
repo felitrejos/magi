@@ -7,22 +7,7 @@ codex_context="$codex_line\"turn_context\""
 codex_turn="$codex_line\"event_msg\",\"payload\":[{]\"type\":\"(task_started|task_complete|turn_aborted)\""
 codex_started="$codex_line\"event_msg\",\"payload\":[{]\"type\":\"task_started\""
 codex_held() {
-  set --
-  for codex_lock in "$codex_dir"/thread-writer-locks/*.lock; do
-    if [ -f "$codex_lock" ]; then set -- "$@" "$codex_lock"; fi
-  done
-  if [ $# -eq 0 ]; then return; fi
-  if [ -r /proc/locks ]; then
-    stat -c '%i %n' -- "$@" | awk '
-      NR == FNR { inode = $1; sub(/^ *[0-9]+ /, ""); file[inode] = $0; next }
-      $2 != "->" { n = split($6, at, ":"); if (at[n] in file) print $5, file[at[n]] }' - /proc/locks
-  else
-    lsof -F pn -- "$@" 2>/dev/null | awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid, substr($0, 2) }'
-  fi | while read -r codex_pid codex_lock; do
-    codex_lock=${codex_lock##*/}
-    codex_lock=${codex_lock%.lock}
-    case $codex_lock in '' | *[!0-9a-f-]*) ;; *) printf '%s %s\n' "$codex_lock" "$codex_pid" ;; esac
-  done | sort -u
+  lock_holders "$codex_dir/thread-writer-locks"
 }
 codex_holders() {
   codex_held | awk -v id="$1" '$1 == id { print $2 }'
@@ -49,8 +34,7 @@ codex_tui() {
   }'
 }
 codex_block_of() {
-  codex_block=$(env_of "$1" REX_BLOCK)
-  case ${codex_block#block:} in "$codex_block" | '' | *[!0-9a-f-]*) codex_block= ;; esac
+  codex_block=$(rex_block "$1")
 }
 codex_holder_of() {
   codex_holder=daemon codex_holder_pid=0 codex_block=
@@ -167,13 +151,13 @@ codex_find() {
   codex_locks=$(codex_held)
   codex_known=$(printf '%s\n' "$codex_locks" | cut -d ' ' -f 1 | uniq | while read -r codex_id; do
     if [ -z "$codex_id" ]; then continue; fi
-    codex_file=$(printf '%s\n' "${codex_known-}" | while read -r codex_was _ _ _ codex_path; do
+    codex_file=$(printf '%s\n' "${codex_known-}" | while read -r codex_was _ _ codex_path; do
       if [ "$codex_was" = "$codex_id" ]; then printf '%s' "$codex_path"; fi
     done)
     if [ ! -f "$codex_file" ]; then codex_file=$(codex_rollout "$codex_id"); fi
     # shellcheck disable=SC2046
     codex_holder_of $(printf '%s\n' "$codex_locks" | awk -v id="$codex_id" '$1 == id { print $2 }')
-    if [ -n "$codex_file" ]; then printf '%s %s %s %s %s\n' "$codex_id" "$codex_holder" "$codex_holder_pid" "${codex_block:--}" "$codex_file"; fi
+    if [ -n "$codex_file" ]; then printf '%s %s %s %s\n' "$codex_id" "$codex_holder" "$codex_holder_pid" "$codex_file"; fi
   done)
   # shellcheck disable=SC2034
   codex_own=$(printf '%s\n' "$codex_known" | awk '$2 ~ /^tui/ && !seen[$3]++ { printf " %s", $3 }')
@@ -182,7 +166,7 @@ codex_changed() {
   codex_now=
   if [ -n "${codex_known-}" ]; then codex_now=$(
     set -- "$codex_index"
-    while read -r _ _ _ _ codex_file; do set -- "$@" "$codex_file"; done <<EOT
+    while read -r _ _ _ codex_file; do set -- "$@" "$codex_file"; done <<EOT
 $codex_known
 EOT
     printf '%s\n' "$codex_known"
@@ -204,7 +188,7 @@ codex_scan() {
   codex_size_of "$codex_index"
   codex_renamed=
   if [ "$codex_size" != "${codex_indexed-}" ]; then codex_renamed=1 codex_indexed=$codex_size; fi
-  while read -r codex_id codex_holder codex_holder_pid _ codex_file; do
+  while read -r codex_id codex_holder codex_holder_pid codex_file; do
     codex_size_of "$codex_file"
     if [ -z "$codex_size" ]; then continue; fi
     codex_from=0
@@ -228,6 +212,14 @@ EOT
 codex_watch() {
   if [ $(($1 % 15)) -eq 0 ]; then codex_find; fi
   if codex_changed; then codex_scan; fi
+  live="$live${codex-}" roots="$roots${codex_own-}"
+}
+codex_places() {
+  printf '%s\n' "${codex_known-}" | while read -r codex_id _; do
+    if [ ! -f "$HOME/.magi/tabs/$codex_id" ]; then continue; fi
+    { read -r _ && read -r _ && read -r _ && read -r codex_block; } < "$HOME/.magi/tabs/$codex_id" || continue
+    if [ -n "$codex_block" ]; then printf 'place %s rex %s\n' "$codex_id" "$codex_block"; fi
+  done
 }
 codex_live() {
   codex_find

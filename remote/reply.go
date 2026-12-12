@@ -12,7 +12,7 @@ import (
 )
 
 func (t *Task) delegateCommand(m sh.Machine, setup string) ([]string, error) {
-	d, err := t.delegator()
+	d, err := harnessNamed(t.agent())
 	if err != nil {
 		return nil, err
 	}
@@ -24,7 +24,7 @@ func (t *Task) delegateCommand(m sh.Machine, setup string) ([]string, error) {
 	return append(command, d.Delegate(m, t.Session, addDir, t.Args)...), nil
 }
 
-func replyTask(ctx context.Context, from harness.Harness, id, message string) (*started, error) {
+func replyTask(ctx context.Context, from harness.Agent, id, message string) (*started, error) {
 	if strings.TrimSpace(message) == "" {
 		return nil, errors.New("message is empty")
 	}
@@ -89,22 +89,12 @@ func replyTask(ctx context.Context, from harness.Harness, id, message string) (*
 	if note != "" {
 		res.Notes = append(res.Notes, note)
 	}
-	launcher := sh.Rex{Machine: r}
-	tab, err := launcher.Start(t.Group, t.Label, t.RunDir, command, false)
+	tab, note, err := t.startTab(local, r, command, false, agent)
 	if err != nil {
 		return nil, err
 	}
-	if agent {
-		note, err := giveAgent(local, r, t.Host, tab.Session, t.Group, t.ID, t.Dir)
-		if err != nil {
-			return nil, errors.Join(err, abandonTab(r, local, tab, t.ID))
-		}
-		if note != "" {
-			res.Notes = append(res.Notes, note)
-		}
-	}
-	if err := waitForTask(r, t.Dir); err != nil {
-		return nil, errors.Join(err, abandonTab(r, local, tab, t.ID))
+	if note != "" {
+		res.Notes = append(res.Notes, note)
 	}
 	t.Outcome, t.Tab, t.Reply = nil, tab, message
 	t.Turn++

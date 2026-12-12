@@ -1,5 +1,4 @@
-// Package claude is the [harness.Harness] and [harness.Harness] for Claude
-// Code.
+// Package claude is the [harness.Agent] for Claude Code.
 //
 // Claude Code lists its running sessions with "claude agents --json" and
 // keeps a registry file for each one under ~/.claude/sessions. It keeps each
@@ -21,17 +20,14 @@ import (
 )
 
 var (
-	// SessionFunctions defines newest_transcript, which prints the newest
-	// transcript of the session id it is given, and claude_holders, which
-	// is given a session id and its process id, and prints that process id
-	// while the process runs. The functions need [sh.ProcScript].
-	//
 	//go:embed scripts/transcripts.sh
-	SessionFunctions string
+	transcripts string
+	//go:embed scripts/watch.sh
+	watch string
 	//go:embed scripts/session.sh
 	session string
 
-	script = sh.ProcScript + SessionFunctions + session
+	script = sh.ProcScript + transcripts + session
 )
 
 func program(m sh.Machine) string { return m.Program(H.Name()) }
@@ -77,7 +73,6 @@ func (r record) session() harness.Session {
 		WaitingFor: r.WaitingFor,
 		StatusAt:   r.StatusAt,
 		StartedAt:  r.StartedAt,
-		Entrypoint: r.Entrypoint,
 		Refusal:    refusal(r.Entrypoint),
 		PID:        r.PID,
 	}
@@ -122,8 +117,9 @@ func DecodeList(data []byte) ([]harness.Session, error) {
 	return sessions, err
 }
 
-// Live lists the sessions "claude agents --json" reports on m, completed
-// with what their registry files add, or none when m has no claude.
+// Live lists the sessions in the registry files of m's running claude
+// processes, with what a waiting session waits for from "claude agents
+// --json", or none when m has no claude.
 func (Harness) Live(m sh.Machine) ([]harness.Session, error) {
 	if program(m) == "" {
 		return nil, nil
@@ -132,23 +128,25 @@ func (Harness) Live(m sh.Machine) ([]harness.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	listed, registry, _ := bytes.Cut(out, []byte{0})
-	var records []record
-	if err := json.Unmarshal(listed, &records); err != nil {
-		return nil, fmt.Errorf("unreadable claude agents --json on %s: %w", m.Name(), err)
-	}
-	entries := map[int]record{}
-	for _, file := range sh.SplitNull(registry) {
-		var entry record
-		if json.Unmarshal([]byte(file), &entry) == nil {
-			entries[entry.PID] = entry
+	entries, listed, waiting := bytes.Cut(out, []byte{0})
+	waitingFor := map[int]string{}
+	if waiting {
+		agents, err := DecodeList(listed)
+		if err != nil {
+			return nil, fmt.Errorf("unreadable claude agents --json on %s: %w", m.Name(), err)
+		}
+		for _, s := range agents {
+			waitingFor[s.PID] = s.WaitingFor
 		}
 	}
-	sessions := make([]harness.Session, len(records))
-	for i, r := range records {
-		e := entries[r.PID]
-		r.Entrypoint, r.BridgeSessionID, r.ProcStart = e.Entrypoint, e.BridgeSessionID, e.ProcStart
-		sessions[i] = r.session()
+	var sessions []harness.Session
+	for line := range strings.Lines(string(entries)) {
+		var r record
+		if json.Unmarshal([]byte(line), &r) != nil {
+			continue
+		}
+		r.WaitingFor = waitingFor[r.PID]
+		sessions = append(sessions, r.session())
 	}
 	return sessions, nil
 }
@@ -203,21 +201,17 @@ func (Harness) Refusal(m sh.Machine, f harness.Found) (string, error) {
 }
 
 // RunningThere reports whether a claude process on m resumes session id or
-// "claude agents --json" lists it.
+// has it in its registry file.
 func (Harness) RunningThere(m sh.Machine, id string) (bool, error) {
-	_, err := sh.Run(m, script, "running", id, program(m))
-	if sh.ExitCode(err) == sh.ExitBusy {
-		return true, nil
-	}
-	return false, err
+	return harness.RunningThere(m, script, id)
 }
 
-// StopIfIdle stops s's process unless "claude agents --json" says it is
-// busy or waiting, in which case it returns [harness.ErrBusy]. It reports
+// StopIfIdle stops s's process unless its registry file says it is busy
+// or waiting, in which case it returns [harness.ErrBusy]. It reports
 // whether it stopped anything: a process that has exited, or that is no
 // longer the claude process it was listed as, is left alone.
 func (Harness) StopIfIdle(m sh.Machine, s harness.Session) (stopped bool, err error) {
-	out, err := sh.Run(m, script, "stop", strconv.Itoa(s.PID), s.ID, s.Started, program(m))
+	out, err := sh.Run(m, script, "stop", strconv.Itoa(s.PID), s.ID, s.Started)
 	if sh.ExitCode(err) == sh.ExitBusy {
 		return false, harness.ErrBusy
 	}
@@ -227,12 +221,7 @@ func (Harness) StopIfIdle(m sh.Machine, s harness.Session) (stopped bool, err er
 // Stop ends each of sessions whose process is still the claude process it
 // was listed as.
 func (Harness) Stop(m sh.Machine, sessions []harness.Session) error {
-	args := []string{"end"}
-	for _, s := range sessions {
-		args = append(args, strconv.Itoa(s.PID), s.Started)
-	}
-	_, err := sh.Run(m, script, args...)
-	return err
+	return harness.Stop(m, script, sessions)
 }
 
 // StopAll sends TERM to every claude process on m that resumes session id.
@@ -241,20 +230,31 @@ func (Harness) StopAll(m sh.Machine, id string) error {
 	return err
 }
 
-// AsksToTrustHooks is false: Claude Code runs the hooks in its settings.
-func (Harness) AsksToTrustHooks() bool { return false }
-
-// SessionEnv is true: Claude Code runs each session in its own process,
-// which starts magi's MCP server.
-func (Harness) SessionEnv() bool { return true }
-
-// UntestedFailsSetup is true: a Claude Code version magi wasn't tested with
-// fails setup.
-func (Harness) UntestedFailsSetup() bool { return true }
-
 // ServerVersions are none: Claude Code runs each session in its own
 // process.
 func (Harness) ServerVersions(sh.Machine) ([]string, error) { return nil, nil }
+
+// WatchScript defines the watcher's functions for Claude Code. claude_watch
+// reads each running session's entry in ~/.claude/sessions, claude_report
+// reports sessions archived in the Claude app, and claude_extra adds what
+// claude agents --json says about sessions waiting on the user.
+func (Harness) WatchScript() string { return transcripts + watch }
+
+// Traits returns Claude Code's traits. It runs the hooks in its settings,
+// and each session in its own process, which starts magi's MCP server. A
+// version magi wasn't tested with fails setup. CopyHistory merges the
+// project's memory, Claude Code's shell runs magi, magi's plugin gives it a
+// Stop hook, and Start turns on Remote Control.
+func (Harness) Traits() harness.Traits {
+	return harness.Traits{
+		SessionEnv:         true,
+		UntestedFailsSetup: true,
+		KeepsMemory:        true,
+		ShellRunsMagi:      true,
+		StopHook:           true,
+		StartNote:          "with Remote Control so it's also in every Claude app on their account",
+	}
+}
 
 // IsAgent reports whether a process is Claude Code: the claude binary, or
 // node running Claude Code's package.
@@ -262,37 +262,25 @@ func (Harness) IsAgent(argv0, script string) bool {
 	return path.Base(argv0) == name || strings.Contains(script, "/@anthropic-ai/claude-code/")
 }
 
-// Retire renames f's transcript to [Harness.RetiredAs], so claude --resume
-// no longer finds it.
-func (h Harness) Retire(m sh.Machine, f harness.Found, host string) error {
-	_, err := sh.Run(m, `[ ! -e "$1" ] || mv -- "$1" "$2" || [ ! -e "$1" ]`, f.History, h.RetiredAs(f, host))
-	return err
+// Retire sets f's transcript aside with [harness.SetAside], so claude
+// --resume no longer finds it.
+func (Harness) Retire(m sh.Machine, f harness.Found, host string) error {
+	return harness.SetAside(m, f.History, host)
 }
 
-// Unretire renames f's transcript back from [Harness.RetiredAs] when the
-// transcript itself is missing, so a copy set aside on an earlier trip
-// never replaces a newer one.
-func (h Harness) Unretire(m sh.Machine, f harness.Found, host string) error {
-	_, err := sh.Run(m, `[ -e "$1" ] || [ ! -e "$2" ] || mv -- "$2" "$1"`, f.History, h.RetiredAs(f, host))
-	return err
+// Unretire brings f's transcript back with [harness.TakeBack].
+func (Harness) Unretire(m sh.Machine, f harness.Found, host string) error {
+	return harness.TakeBack(m, f.History, host)
 }
 
-// RetiredAs is f's transcript with ".handed-off-to-" and host after it.
+// RetiredAs is where Retire keeps f's transcript: [harness.HandedOffTo].
 func (Harness) RetiredAs(f harness.Found, host string) string {
-	return f.History + ".handed-off-to-" + host
+	return harness.HandedOffTo(f.History, host)
 }
 
 // Turns counts the user's prompts in transcript, leaving out tool results,
 // meta messages and magi's own handoff prompt. A missing transcript has
 // none.
 func (Harness) Turns(m sh.Machine, history string) (int, error) {
-	out, err := sh.Run(m, script, "turns", history, harness.HandoffMarker)
-	if err != nil {
-		return 0, err
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil {
-		return 0, fmt.Errorf("unexpected turn count %q from %s", out, m.Name())
-	}
-	return n, nil
+	return harness.Turns(m, script, history)
 }

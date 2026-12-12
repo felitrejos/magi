@@ -4,15 +4,10 @@ codex_resuming() {
 }
 codex_end_tuis() {
   for codex_pid in $(codex_resuming "$1"); do kill -TERM "$codex_pid" 2>/dev/null; done
-  codex_wait 5 codex_shown "$1"
+  wait_while "${codex_patience-}" codex_shown "$1"
 }
 codex_shown() {
   [ -n "$(codex_resuming "$1")" ]
-}
-codex_wait() {
-  codex_until=$(($(date +%s) + $1))
-  shift
-  while "$@" && [ "$(date +%s)" -le "$codex_until" ]; do sleep 0.2; done
 }
 codex_measure() {
   codex_size=$(wc -c < "$1") || return
@@ -25,7 +20,7 @@ codex_several() {
   [ "$(codex_holders "$1" | wc -l)" -gt 1 ]
 }
 codex_settled() {
-  codex_wait 2 codex_several "$1"
+  wait_while 2 codex_several "$1"
   codex_pids=$(codex_holders "$1")
   if [ -z "$codex_pids" ]; then return; fi
   # shellcheck disable=SC2086
@@ -43,8 +38,8 @@ codex_others() {
       codex_other_file=$(codex_located "$(codex_rollout "$codex_other")")
       if [ -z "$codex_other_file" ]; then exit 23; fi
       case $(head -n 1 "$codex_other_file" | codex_string thread_source) in '' | '"user"') exit 23 ;; esac
-      if ! codex_measure "$codex_other_file"; then continue; fi
-      codex_last_turn "$codex_other_file" "$codex_size"
+      if [ ! -f "$codex_other_file" ]; then continue; fi
+      codex_last_turn "$codex_other_file"
       case $codex_hit in *'"type":"task_started"'*) exit 10 ;; esac
     done
   )
@@ -57,17 +52,11 @@ codex_refuse() {
   esac
 }
 codex_last_turn() {
-  codex_skip=$(($2 > 262144 ? $2 - 262144 : 0))
-  codex_hit=$(tail -c +"$((codex_skip + 1))" "$1" | head -c "$(($2 - codex_skip))" | codex_events 'task_started|task_complete|turn_aborted' | tail -n 1)
-  if [ -z "$codex_hit" ] && [ "$codex_skip" -gt 0 ]; then
-    codex_hit=$(head -c "$2" "$1" | codex_events 'task_started|task_complete|turn_aborted' | tail -n 1)
-  fi
+  codex_read "$1" 0
+  codex_hit=$(codex_last "${codex_turn-}")
 }
 codex_holds() {
   codex_holders "$2" | grep -qx "$1"
-}
-codex_alive() {
-  [ -n "$(alive "$1")" ]
 }
 codex_turned() {
   [ -n "$(tail -c +"$(($2 + 1))" "$1" | codex_events "${3:-task_started}")" ]
@@ -131,9 +120,9 @@ codex_quit() {
     echo ctrl+c >> "$codex_mark" || exit
     codex_rex "$1" "$2" block send-key -b "$3" ctrl+c || break
     codex_pressed=$((codex_pressed + 1))
-    codex_wait 5 codex_holds "$1" "$2"
+    wait_while "${codex_patience-}" codex_holds "$1" "$2"
   done
-  if [ "$codex_pressed" -gt 0 ]; then codex_wait 5 codex_alive "$1"; fi
+  if [ "$codex_pressed" -gt 0 ]; then wait_while "${codex_patience-}" living "$1"; fi
 }
 codex_stop() {
   codex_settled "$2"
@@ -141,21 +130,20 @@ codex_stop() {
   codex_refuse
   codex_file=$(codex_located "$(codex_rollout "$2")")
   codex_measure "$codex_file" || exit
-  codex_last_turn "$codex_file" "$codex_size"
+  codex_last_turn "$codex_file"
   case $codex_hit in *'"type":"task_started"'*) exit 10 ;; esac
   if [ "${codex_holder-}" = tui ]; then
     codex_quit "${codex_holder_pid-}" "$2" "${codex_block-}" "$codex_file" "$codex_size"
     echo stopped
     if codex_turned "$codex_file" "$codex_size"; then
-      codex_measure "$codex_file" || exit
-      codex_last_turn "$codex_file" "$codex_size"
+      codex_last_turn "$codex_file"
       case $codex_hit in *'"type":"task_complete"'*) ;; *) exit 18 ;; esac
     fi
     return
   fi
   codex_why=$("$1" archive "$2" 2>&1 > /dev/null) || codex_failed=1
   if [ -n "${codex_failed-}" ]; then
-    codex_wait 10 codex_taken "$2"
+    wait_while $((${codex_patience-} * 2)) codex_taken "$2"
     if codex_taken "$2"; then
       printf '%s\n' "$codex_why" >&2
       exit 16

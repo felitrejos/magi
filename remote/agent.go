@@ -95,7 +95,7 @@ func shareAgent(local sh.Machine, host, rexSession, group, user string) error {
 			a.Users = append(a.Users, user)
 		}
 		save := func() error { return store.WriteJSON(path, a) }
-		opened, err := sh.Rex{Machine: local}.Keep(&a.KeptTab, "magi", "ssh agent · "+a.Group, local.Home(), sh.RexOn(a.Host, "forward", "ssh-agent", "-s", a.RexSession, "--agent", socket), false, save)
+		opened, err := sh.Rex{Machine: local}.Keep(&a.KeptTab, "ssh agent · "+a.Group, sh.RexOn(a.Host, "forward", "ssh-agent", "-s", a.RexSession, "--agent", socket), false, save)
 		if err != nil || opened {
 			return err
 		}
@@ -138,14 +138,14 @@ func unshareAgent(local sh.Machine, user string) error {
 	})
 }
 
-func keptAgentNote(from harness.Harness, host string) string {
-	if from.SessionEnv() {
+func keptAgentNote(from harness.Agent, host string) string {
+	if from.Traits().SessionEnv {
 		return ""
 	}
 	return fmt.Sprintf("magi under %s doesn't forward this machine's SSH agent to %s, since the agent it finds there may be another terminal's", from.Product(), host)
 }
 
-func wantAgent(local, remote sh.Machine, host Host, name, dir string, from harness.Harness) (bool, string, error) {
+func wantAgent(local, remote sh.Machine, host Host, name, dir string, from harness.Agent) (bool, string, error) {
 	if !host.ForwardAgent {
 		return false, "", nil
 	}

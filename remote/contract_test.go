@@ -25,17 +25,11 @@ import (
 func contractDir(t *testing.T) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	transcript, err := claude.H.HistoryPath(local, local, harness.Found{ID: "x"}, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() { os.RemoveAll(filepath.Dir(transcript)) })
 	return dir
 }
@@ -54,9 +48,7 @@ func startClaude(t *testing.T, dir string, args ...string) (*exec.Cmd, *bytes.Bu
 	cmd.Dir, cmd.Env = dir, agentEnv()
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, os.Stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, cmd.Start())
 	return cmd, &out
 }
 
@@ -99,25 +91,21 @@ func TestContractClaudeRegistersALiveSession(t *testing.T) {
 	dir := contractDir(t)
 	cmd, out := startClaude(t, dir, "Run the shell command sleep 8, then reply with just: done", "--allowedTools", "Bash(sleep:*)")
 	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var live *harness.Session
 	for deadline := time.Now().Add(20 * time.Second); live == nil && time.Now().Before(deadline); time.Sleep(300 * time.Millisecond) {
 		sessions, err := claude.H.Live(local)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		if i := slices.IndexFunc(sessions, func(s harness.Session) bool { return s.Cwd == dir && s.Status == "busy" }); i >= 0 {
 			live = &sessions[i]
 		}
 	}
 	if live == nil {
 		cmd.Wait()
-		t.Fatalf("claude agents --json never listed a busy session in %s\n%s", dir, out)
+		t.Fatalf("no registry file listed a busy session in %s\n%s", dir, out)
 	}
 	if live.PID <= 0 || !store.SessionIDPattern.MatchString(live.ID) || live.StartedAt <= 0 {
-		t.Errorf("claude agents --json lacks what magi reads: %+v", *live)
+		t.Errorf("the registry lacks what magi reads: %+v", *live)
 	}
 	if live.Started == "" {
 		t.Errorf("the registry has no procStart for pid %d: %+v", live.PID, *live)
@@ -128,12 +116,8 @@ func TestContractClaudeRegistersALiveSession(t *testing.T) {
 	if _, err := claude.H.StopIfIdle(local, *live); !errors.Is(err, harness.ErrBusy) {
 		t.Errorf("stopping the busy session gave %v, want it refused as busy", err)
 	}
-	probe, err := sh.Run(local, platformScript, local.Program(claude.H.Name()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m := parsePlatform("here", string(probe)); m.Working < 1 {
-		t.Errorf("the probe counted %d working sessions while one was busy:\n%s", m.Working, probe)
+	if m, err := probePlatform(local, "here"); err != nil || m.Working < 1 {
+		t.Errorf("the probe counted %+v, %v while one session was busy", m, err)
 	}
 	res := finishClaude(t, cmd, out)
 	if res.SessionID != live.ID {
@@ -144,15 +128,11 @@ func TestContractClaudeRegistersALiveSession(t *testing.T) {
 func hookSettings(t *testing.T, dir string, scripts map[string]string) (string, string) {
 	t.Helper()
 	hooks := filepath.Join(dir, "hooks")
-	if err := os.Mkdir(hooks, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(hooks, 0o700))
 	registered := map[string]any{}
 	for event, body := range scripts {
 		path := filepath.Join(hooks, event+".sh")
-		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+strings.ReplaceAll(body, "HOOKS", hooks)), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(path, []byte("#!/bin/sh\n"+strings.ReplaceAll(body, "HOOKS", hooks)), 0o700))
 		registered[event] = []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": path}}}}
 	}
 	settings, _ := json.Marshal(map[string]any{"hooks": registered})
@@ -163,13 +143,9 @@ func TestContractClaudeResumesAMovedTranscript(t *testing.T) {
 	from, to := contractDir(t), contractDir(t)
 	first := runClaude(t, from, "Remember the word KUMQUAT. Reply with just: ok")
 	local, err := sh.NewLocal(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	s, err := findSession(local, first.SessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if s.Cwd != from {
 		t.Fatalf("magi read the session's folder as %q, want %q", s.Cwd, from)
 	}
@@ -177,12 +153,8 @@ func TestContractClaudeResumesAMovedTranscript(t *testing.T) {
 		t.Fatalf("transcript at %s, want %s", s.History, want)
 	}
 	moved, _ := claude.H.HistoryPath(local, local, s, to)
-	if err := os.MkdirAll(filepath.Dir(moved), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(s.History, moved); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(moved), 0o700))
+	must(t, os.Rename(s.History, moved))
 	second := runClaude(t, to, "--resume", first.SessionID, "What word did I ask you to remember? Reply with just the word.")
 	if !strings.Contains(strings.ToUpper(second.Result), "KUMQUAT") {
 		t.Errorf("the resumed session didn't remember: %q", second.Result)
@@ -197,15 +169,18 @@ echo "$CLAUDE_PID" >> HOOKS/pids
 if [ "$(grep -c . HOOKS/pids)" = 1 ]; then echo '{"decision":"block","reason":"Now reply with just the word STOPPED."}'; fi
 `,
 		"UserPromptSubmit": "cat > HOOKS/prompt.json\n",
-		"SessionStart":     "cat > HOOKS/start.json\necho \"$CLAUDE_PID\" > HOOKS/start-pid\n",
 	})
+	t.Setenv("REX_BLOCK", "block:01c1")
 	server := filepath.Join(hooks, "mcp.sh")
-	if err := os.WriteFile(server, []byte("#!/bin/sh\necho \"$PPID\" > "+filepath.Join(hooks, "mcp-parent")+"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(server, []byte("#!/bin/sh\necho \"$PPID\" > "+filepath.Join(hooks, "mcp-parent")+"\n"), 0o700))
 	servers, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"recorder": map[string]any{"command": server}}})
 	cmd, out := startClaude(t, dir, "--settings", settings, "--mcp-config", string(servers), "--allowedTools", "Bash(sleep:*)", "--",
 		"Start the shell command 'sleep 20' as a background task (run_in_background true), then without waiting reply with just: started")
+	local, err := sh.NewLocal(context.Background())
+	must(t, err)
+	if block, err := sh.Run(local, sh.ProcScript+`rex_block "$1"`, strconv.Itoa(cmd.Process.Pid)); err != nil || string(block) != "block:01c1\n" {
+		t.Errorf("the Rex block read from claude's environment = %q, %v, want block:01c1", block, err)
+	}
 	res := finishClaude(t, cmd, out)
 	raw, err := os.ReadFile(filepath.Join(hooks, "stop.jsonl"))
 	if err != nil {
@@ -218,9 +193,7 @@ if [ "$(grep -c . HOOKS/pids)" = 1 ]; then echo '{"decision":"block","reason":"N
 	var stops []stopSeen
 	for decoder := json.NewDecoder(bytes.NewReader(raw)); decoder.More(); {
 		var s stopSeen
-		if err := decoder.Decode(&s); err != nil {
-			t.Fatal(err)
-		}
+		must(t, decoder.Decode(&s))
 		stops = append(stops, s)
 	}
 	if len(stops) < 2 {
@@ -249,12 +222,5 @@ if [ "$(grep -c . HOOKS/pids)" = 1 ]; then echo '{"decision":"block","reason":"N
 	}
 	if _, err := os.Stat(filepath.Join(hooks, "prompt.json")); err != nil {
 		t.Errorf("the UserPromptSubmit hook didn't run: %v", err)
-	}
-	var start hookInput
-	if err := store.ReadJSON(filepath.Join(hooks, "start.json"), &start); err != nil || start.SessionID != res.SessionID {
-		t.Errorf("the SessionStart hook's input = %+v, %v, want session %s", start, err, res.SessionID)
-	}
-	if pid, _ := os.ReadFile(filepath.Join(hooks, "start-pid")); strings.TrimSpace(string(pid)) != strconv.Itoa(cmd.Process.Pid) {
-		t.Errorf("CLAUDE_PID in the SessionStart hook = %q, claude ran as %d", pid, cmd.Process.Pid)
 	}
 }

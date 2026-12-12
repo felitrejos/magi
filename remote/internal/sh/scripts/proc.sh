@@ -67,6 +67,11 @@ env_of() {
   fi | awk -v name="$2=" 'index($0, name) == 1 { print substr($0, length(name) + 1); exit }'
 }
 
+rex_block() {
+  rex_block=$(env_of "$1" REX_BLOCK)
+  case ${rex_block#block:} in "$rex_block" | '' | *[!0-9a-f-]*) ;; *) printf '%s\n' "$rex_block" ;; esac
+}
+
 resumers() {
   processes | resumers_program=$1 resumers_needle=$2 awk '{
     program = $2
@@ -87,11 +92,37 @@ processes() {
   fi
 }
 
+living() {
+  [ -n "$(alive "$1")" ]
+}
+
+lock_holders() {
+  set -- "$1"/*.lock
+  if [ ! -f "$1" ]; then return; fi
+  if [ -d /proc/self/fdinfo ]; then
+    { stat -c '%i %n' -- "$@" 2>/dev/null; echo; grep -r '^lock:' /proc/[0-9]*/fdinfo 2>/dev/null; } | awk '
+      !held && $0 == "" { held = 1; next }
+      !held { inode = $1; sub(/^ *[0-9]+ /, ""); file[inode] = $0; next }
+      { split($1, path, "/"); n = split($7, at, ":"); if (at[n] in file) print path[3], file[at[n]] }'
+  else
+    lsof -F pn -- "$@" 2>/dev/null | awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid, substr($0, 2) }'
+  fi | while read -r lock_pid lock_file; do
+    lock_id=${lock_file##*/}
+    lock_id=${lock_id%.lock}
+    case $lock_id in '' | *[!0-9a-f-]*) ;; *) printf '%s %s\n' "$lock_id" "$lock_pid" ;; esac
+  done | sort -u
+}
+
+wait_while() {
+  wait_until=$(($(date +%s) + $1))
+  shift
+  while "$@" && [ "$(date +%s)" -le "$wait_until" ]; do sleep 0.2; done
+}
+
 end() {
   kill -TERM "$1" 2>/dev/null
-  i=0
-  while [ -n "$(alive "$1")" ] && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
-  if [ -n "$(alive "$1")" ]; then
+  wait_while 10 living "$1"
+  if living "$1"; then
     echo "the session on this machine didn't stop" >&2
     return 1
   fi

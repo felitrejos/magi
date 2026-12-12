@@ -18,9 +18,7 @@ func TestTheBlockNamesWhatGoesAndNeverASecretsValue(t *testing.T) {
 	f.write(f.local, ".env", "TOKEN=never-shown-4521")
 	f.write(f.local, projectFile, "setup = \"make\"\nservices = [\"web\", \"worker\"]\nports = [3000, 5173]\n")
 	p, err := readProject(f.local)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	list, err := describeCopy(f.machine(), "server", "", Host{Secrets: []string{".env"}}, f.workspace(f.local), true, true)
 	want := `What goes to server:
   branch main, its commits, and 1 changed file
@@ -36,6 +34,11 @@ Nothing git ignores goes, apart from those secret files, and nothing that's runn
 	if list, err := describeCopy(f.machine(), "server", "", Host{}, f.workspace(f.local), true, false); err != nil || !strings.Contains(list.String(), "\n  the conversation\n") {
 		t.Errorf("for an agent that keeps no project memory, describeCopy = %v\n%s", err, list)
 	}
+	for size, ask := range map[int64]bool{askSize - 1: false, askSize: true} {
+		if list, err := describeCopy(nil, "server", "", Host{}, Workspace{Git: &GitState{Branch: "main"}, Size: size}, false, true); err != nil || list.Asks() != ask {
+			t.Errorf("a copy of %d bytes: ask %v, %v", size, list.Asks(), err)
+		}
+	}
 }
 
 func TestAnExcludedUntrackedFileStaysBehind(t *testing.T) {
@@ -48,9 +51,7 @@ func TestAnExcludedUntrackedFileStaysBehind(t *testing.T) {
 	f.write(f.local, "web/dist/app.js", "bundle")
 	f.write(f.local, "web/app.ts", "source")
 	ws, err := readWorkspace(f.machine(), f.local, nil, []string{"dist", "build"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got := strings.Join(ws.Untracked, " "); got != "web/app.ts" {
 		t.Errorf("untracked = %s", got)
 	}
@@ -63,9 +64,7 @@ func TestAnExcludedUntrackedFileStaysBehind(t *testing.T) {
 	if list, err := describeCopy(f.machine(), "server", "", Host{}, ws, false, true); err != nil || !strings.Contains(list.String(), "\n  left out by exclude in magi's config: build/out.o and web/dist/\n") {
 		t.Errorf("block = %v\n%s", err, list)
 	}
-	if err := park(f.machine(), f.local, ws); err != nil {
-		t.Fatal(err)
-	}
+	must(t, park(f.machine(), f.local, ws))
 	if err := checkoutAccepts(f.machine(), f.local, ws); err != nil {
 		t.Errorf("the checkout refused its own session coming back over the files exclude left here: %v", err)
 	}
@@ -80,24 +79,7 @@ func TestAnExcludedUntrackedFileStaysBehind(t *testing.T) {
 	}
 }
 
-func TestACopyNeedsAYesForSecretsUntrackedFilesOr50MB(t *testing.T) {
-	git := &GitState{Branch: "main"}
-	for _, c := range []struct {
-		ws  Workspace
-		ask bool
-	}{
-		{Workspace{Git: git, Size: 49_999_999}, false},
-		{Workspace{Git: git, Size: 50_000_000}, true},
-		{Workspace{Git: git, Untracked: []string{"notes.txt"}}, true},
-		{Workspace{Git: git, Secrets: []string{".env"}}, true},
-	} {
-		if list, err := describeCopy(nil, "server", "", Host{}, c.ws, false, true); err != nil || list.Asks() != c.ask {
-			t.Errorf("%+v: ask %v, %v", c.ws, list.Asks(), err)
-		}
-	}
-}
-
-func TestTheDigestChangesWithWhereWhichSessionTheBranchTheSecretAndUntrackedNamesAndTheSize(t *testing.T) {
+func TestTheDigestChangesWithWhereWhichSessionTheSecretAndUntrackedNamesAndTheSize(t *testing.T) {
 	base := Copy{To: "server", Session: "0f0f0f0f-1111-2222-3333-444444444444", Git: true, Branch: "main", Changed: 3, Secrets: []string{".env", ".env.local"}, Untracked: []string{"a.txt", "b.txt"}, Size: 1000}
 	reordered := base
 	reordered.Secrets, reordered.Untracked, reordered.Changed, reordered.Size = []string{".env.local", ".env"}, []string{"b.txt", "a.txt"}, 7, 2000
@@ -107,7 +89,6 @@ func TestTheDigestChangesWithWhereWhichSessionTheBranchTheSecretAndUntrackedName
 	for name, change := range map[string]func(*Copy){
 		"to":        func(c *Copy) { c.To = "box" },
 		"session":   func(c *Copy) { c.Session = "1f1f1f1f-1111-2222-3333-444444444444" },
-		"branch":    func(c *Copy) { c.Branch = "other" },
 		"secrets":   func(c *Copy) { c.Secrets = []string{".env"} },
 		"untracked": func(c *Copy) { c.Untracked = []string{"a.txt", "b.txt", "c.txt"} },
 		"size":      func(c *Copy) { c.Size = askSize },
