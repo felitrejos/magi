@@ -305,8 +305,9 @@ must match it. Until 1.0, any release can change anything. 1.x promised
 to keep the config key `ssh` and the live file's `tmux` and `relayed`
 fields, and the `ssh` input of `setup_machine` as it was. Those promises
 ended with the release that moved magi to Rex, and the
-[CHANGELOG](../CHANGELOG.md) lists what broke. A 2.x release keeps these
-the same, and breaking one needs the major version after it.
+[CHANGELOG](../CHANGELOG.md) lists what broke. 3.0 dropped the live
+file's `entrypoint` field. A 3.x release keeps these the same, and
+breaking one needs the major version after it.
 
 - What you ask for. "Hand this off to" and "hand this back" move the
   session you are in, a failed move leaves it running where it was, and
