@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/felitrejos/magi/remote/internal/store"
 )
 
 const fakeClaudeToSetUp = "#!/bin/sh\n" + fakeAgents + `case "$1 $2" in
@@ -258,8 +260,14 @@ func TestMagiReachesItsMachinesAtTheirRexHostsSSHEndpoints(t *testing.T) {
 		t.Errorf("setting up a Rex host without an ssh endpoint:\n%s", text)
 	}
 	f.write(f.rexState(), "down", "")
+	if text, failed := f.call("machines", nil); failed || !strings.Contains(text, "- server (ssh fakehost)") || strings.Contains(text, "listing them failed") {
+		t.Errorf("with Rex down here, machines didn't use the hosts Rex listed last:\n%s", text)
+	}
+	cached, err := store.Dir("rex-hosts.json")
+	must(t, err)
+	must(t, os.Remove(cached))
 	if text, failed := f.call("sessions", nil); failed || !strings.Contains(text, "server: not reachable (magi's machines are your Rex hosts, and listing them failed") {
-		t.Errorf("with Rex down here, sessions:\n%s", text)
+		t.Errorf("with Rex down here and no hosts listed before, sessions:\n%s", text)
 	}
 }
 

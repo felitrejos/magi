@@ -484,7 +484,8 @@ unit on Linux. It runs as you, never as root, and starts at login.
 - When a loop starts, it lists every process with its command line once,
   to stop older copies of itself that lost their connection.
 - The watcher writes what it hears to `~/.magi/live/<machine>.json` on the
-  laptop, readable only by you. That is whether the machine answers, its
+  laptop, readable only by you. That is whether the machine answers, or
+  why the watcher couldn't reach it and when it last tried, its
   SSH destination (`ssh`, taken from the Rex host's endpoint), the
   agents magi knows it has (`agents`), load,
   memory, memory pressure, swap, disk, boot time,
@@ -837,6 +838,7 @@ State is in `~/.magi`.
 | `watchers/`, `watch.lock`, `app.lock` | One file per laptop watching this machine, the watcher's lock, and the menu bar app's install lock |
 | `live/` | One file per machine, written by `magi watch` |
 | `machines.json` | Your Rex hosts, whether each is reachable, its Rex version and whether magi is set up on it, written by `magi watch` every minute |
+| `rex-hosts.json` | The Rex hosts `rex hosts` listed last, with their endpoints, used when `rex hosts` fails here |
 | `moved/`, `handoffs.jsonl` | Where each session went, and a log of handoffs and settled moves |
 | `moves/` | One journal per move in progress or cut off |
 | `requests/` | Move requests from the menu bar app, and in `taken/` the ones the watcher took |

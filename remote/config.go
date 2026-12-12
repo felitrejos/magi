@@ -127,11 +127,18 @@ func rexHosts() ([]sh.RexHost, error) {
 	if err != nil {
 		return nil, err
 	}
+	cached, err := store.Dir("rex-hosts.json")
+	if err != nil {
+		return nil, err
+	}
 	hosts, err := sh.Rex{Machine: local}.Hosts()
 	if err != nil {
+		if store.ReadJSON(cached, &hosts) == nil {
+			return hosts, nil
+		}
 		return nil, fmt.Errorf("magi's machines are your Rex hosts, and listing them failed: %w", err)
 	}
-	return hosts, nil
+	return hosts, store.WriteJSONNoSync(cached, hosts)
 }
 
 func (c Config) resolve(name string, hosts []sh.RexHost) (Host, error) {

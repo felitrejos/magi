@@ -8,6 +8,12 @@ promises.
 
 Changes:
 
+- `machines` answers at once for a machine magi's watcher failed to
+  reach in the last two minutes, with the watcher's error, and
+  `delegate` and `run_elsewhere` skip it when they pick a machine. The
+  watcher logs each outage once instead of every retry.
+- When `rex hosts` fails here, magi uses the Rex hosts it listed last
+  instead of treating every machine as unusable.
 - Setup updates a Rex older than API revision 31, which SSH-agent
   forwarding and the resume check need. Rex 1.0 and newer have it.
 - Setup adds Claude Code's and Codex's marketplaces with only the
