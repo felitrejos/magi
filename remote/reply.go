@@ -82,7 +82,7 @@ func replyTask(ctx context.Context, from harness.Agent, id, message string) (*st
 		return nil, err
 	}
 	res := &started{}
-	agent, note, err := wantAgent(local, r, host, t.Host, t.Dir, from)
+	agent, note, err := wantAgent(r, host, t.Host, t.Dir, from)
 	if err != nil {
 		return nil, err
 	}

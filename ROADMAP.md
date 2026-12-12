@@ -15,8 +15,8 @@
   resume rule for `agy`, as it does for Claude Code and Codex, and says
   what to add when it's missing.
 - **Rex new enough for every feature.** Setup updates a Rex older than
-  what SSH-agent forwarding and resume need. Rex joins the tested
-  versions, and the nightly tests its stable and preview channels.
+  what SSH-agent forwarding and resume need, and the nightly tests Rex's
+  stable and preview channels.
 - **Offline machines don't slow magi down.** `machines` answers at once
   for a machine the watcher knows is down, the watcher logs only when a
   machine goes down or comes back, and a hiccup in the local Rex doesn't

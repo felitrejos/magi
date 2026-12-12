@@ -140,11 +140,11 @@ then ask your agent to set the machine up again. The same message with
 another machine's name means Rex there: on Linux, setting the machine up
 again installs it.
 
-**`Rex ... on homelab has API revision 23, and magi needs 24 or newer`**
+**`Rex ... on homelab has API revision 30, and magi needs 31 or newer`**
 
 Rex on that machine is too old. On a Linux machine, ask your agent to set
 it up again, which updates Rex there. On a Mac, update Rex yourself to
-preview.25 or newer.
+1.0 or newer.
 
 **`rex server install ssh://homelab failed`**
 
@@ -160,12 +160,6 @@ Setup went on without them. Sessions still move. After Rex restarts on
 that machine, a session of that agent in a Rex tab may not come back by
 itself. Ask your agent to set the machine up again, and the note holds
 Rex's error if it repeats.
-
-**`magi can't check that Rex on homelab resumes sessions after it restarts`**
-
-magi checks this only with Rex preview.27 (API revision 31) or newer,
-and Rex there is older. Sessions still move. Update Rex there to have
-setup check it.
 
 **`Rex on homelab has no resume rule for Claude Code in force`**
 

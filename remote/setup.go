@@ -129,11 +129,6 @@ func setupMachine(in setupInput, from harness.Agent) (string, error) {
 	if err := installRex(local, remote, in.Host, h.SSH, known, &b); err != nil {
 		return fmt.Sprintf("rex server install ssh://%s failed: %v\nIt installs and updates Rex only on Linux. Elsewhere only the user can install Rex, with API revision %d or newer, and add the machine with rex hosts add %s ssh://%s. Then call setup_machine again.\n", h.SSH, err, minRexAPI, in.Host, h.SSH), nil
 	}
-	if h.ForwardAgent {
-		if err := agentSupported(local, in.Host); errors.As(err, new(rexTooOldForAgent)) {
-			return b.String() + err.Error() + ". Update that Rex, or call setup_machine again with forward_ssh_agent false.\n", nil
-		}
-	}
 	if err := writeConfig(path, cfg); err != nil {
 		return "", err
 	}
@@ -165,7 +160,7 @@ func setupMachine(in setupInput, from harness.Agent) (string, error) {
 	return b.String(), nil
 }
 
-const minRexAPI = 24
+const minRexAPI = 31
 
 func installRex(local, remote sh.Machine, label, dest string, known bool, out io.Writer) error {
 	if known {
@@ -506,17 +501,11 @@ func (c *checks) rex(m sh.Machine, where, fix string) {
 		c.fail(fmt.Sprintf("Rex %s on %s has API revision %d, and magi needs %d or newer", status.Version, where, status.API, minRexAPI), fix)
 	default:
 		c.pass(fmt.Sprintf("Rex %s on %s answers, with API revision %d", status.Version, where, status.API))
-		c.resume(m, where, status.API)
+		c.resume(m, where)
 	}
 }
 
-const resumeRevision = 31
-
-func (c *checks) resume(m sh.Machine, where string, api int) {
-	if api < resumeRevision {
-		c.warn("magi can't check that Rex on "+where+" resumes sessions after it restarts", fmt.Sprintf("that needs Rex API revision %d or newer there", resumeRevision))
-		return
-	}
+func (c *checks) resume(m sh.Machine, where string) {
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	agents, err := rexAgents(m.With(ctx))
 	cancel()

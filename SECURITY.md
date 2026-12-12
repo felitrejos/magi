@@ -67,7 +67,7 @@ yes.
 - It saves the machine and the project folders it found in
   `~/.config/magi/config.toml` here.
 - On a Linux machine that isn't one of your Rex hosts yet, or whose Rex
-  is older than API revision 24, it runs
+  is older than API revision 31, it runs
   `rex server install ssh://HOST --label LABEL --yes` from here. That
   installs Rex for your user in `~/.local/bin` there, with no `sudo`,
   keeps its server running after you log out, and adds the machine to

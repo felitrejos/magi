@@ -337,8 +337,6 @@ func TestARecoveredMoveForwardsTheSSHAgentOnlyWhenItsMoverMay(t *testing.T) {
 			id := "0f0f0f0f-1111-2222-3333-123456789015"
 			_, hook := f.armedToMove(id)
 			f.addConfig("forward_ssh_agent = true\n")
-			f.write(f.home, "rex-api", "31")
-			f.write(f.rexState(), "api-server", "31")
 			t.Setenv("SSH_AUTH_SOCK", "")
 			f.cutOff(id, "finish", hook, "hook", "stop")
 			if tc.keptAgent != "" {

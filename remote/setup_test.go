@@ -61,9 +61,8 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 		"Installed Rex on server in ~/.local/bin", "Installed the magi plugin on fakehost",
 		"Set up Rex's skill and hook for Claude Code and Codex on server", "Set up Rex's skill and hook for Claude Code and Codex on this machine",
 		"✓ Claude Code on server runs magi 9.9.9 through its plugin", "✓ logged in to claude.ai on server",
-		"✓ Rex 0.1.0-preview.25 on this machine answers, with API revision 24",
-		"✓ Codex " + tested + " on this machine is a version magi was tested with", "✓ Codex " + tested + " on server is a version magi was tested with", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24", "No check failed, so magi is ready to move sessions between this machine and server.",
-		"! magi can't check that Rex on server resumes sessions after it restarts\n      that needs Rex API revision 31 or newer there",
+		"✓ Rex 0.1.0-preview.25 on this machine answers, with API revision 31",
+		"✓ Codex " + tested + " on this machine is a version magi was tested with", "✓ Codex " + tested + " on server is a version magi was tested with", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 31", "✓ Rex's resume rule for Claude Code is in force on server", "No check failed, so magi is ready to move sessions between this machine and server.",
 	} {
 		if failed || !strings.Contains(text, want) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
@@ -92,14 +91,12 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	if again := f.read(f.home, "service-calls"); strings.Count(again, "bootstrap")+strings.Count(again, "restart") != 1 {
 		t.Errorf("checking again restarted the watcher: %q", again)
 	}
-	f.write(server, "rex-api", "23")
+	f.write(server, "rex-api", "30")
 	text, _ = f.call("setup_machine", setup)
-	if calls := f.read(f.rexState(), "calls"); strings.Count(calls, "server install") != 2 || !strings.Contains(text, "✗ Rex 0.1.0-preview.25 on server has API revision 23, and magi needs 24 or newer\n      call setup_machine again, which installs or updates Rex there with rex server install ssh://fakehost") || !strings.Contains(text, "Updated Rex on server") {
+	if calls := f.read(f.rexState(), "calls"); strings.Count(calls, "server install") != 2 || !strings.Contains(text, "✗ Rex 0.1.0-preview.25 on server has API revision 30, and magi needs 31 or newer\n      call setup_machine again, which installs or updates Rex there with rex server install ssh://fakehost") || !strings.Contains(text, "Updated Rex on server") {
 		t.Errorf("checking with Rex too old there didn't update it once, or let it pass:\n%s\n%s", calls, text)
 	}
 	f.write(server, "rex-api", "31")
-	f.write(f.home, "rex-api", "31")
-	f.write(f.rexState(), "api-server", "31")
 	f.write(server, "logged-out", "")
 	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✗ Claude Code isn't logged in to claude.ai on server\n      finish the Claude login in the Rex tab that just opened in Rex session magi on fakehost, which no Rex app showed, then call setup_machine again") {
 		t.Errorf("logged out on the server:\n%s", text)

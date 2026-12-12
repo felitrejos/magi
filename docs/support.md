@@ -16,7 +16,7 @@ your Rex hosts, and the copies travel over your own SSH.
 
 Release builds exist for macOS and Linux on arm64 and amd64. The
 [README](../README.md#install) lists what each machine needs. Rex needs
-API revision 24 or newer (preview.25 or newer) on every machine, your
+API revision 31 or newer (Rex 1.0 or newer) on every machine, your
 laptop included, and Claude Code needs its claude.ai login. A session
 moves only between machines that have its agent. magi accepts
 the Claude Code versions in `remote/tested.json`, from the oldest

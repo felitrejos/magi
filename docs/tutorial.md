@@ -178,9 +178,8 @@ quiet_hours = "22:00-07:00"
 - **`forward_ssh_agent`.** Set it to `true` under a machine, or ask
   your agent to turn it on there, and the tasks and moved sessions magi
   starts on that machine get this machine's SSH agent, so `git` and
-  `ssh` there can use your keys without copying them. It needs Rex
-  preview.27 (API revision 31) or newer on both machines, and keys in your agent:
-  on a Mac, add one with `ssh-add --apple-use-keychain ~/.ssh/<key>`.
+  `ssh` there can use your keys without copying them. It needs keys in
+  your agent: on a Mac, add one with `ssh-add --apple-use-keychain ~/.ssh/<key>`.
   While it's on, anyone using that account there can use your agent,
   as with `ssh -A`. A task keeps it until you collect or cancel it,
   and a moved session until it comes back. If Rex restarts here, the

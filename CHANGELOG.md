@@ -8,6 +8,8 @@ promises.
 
 Changes:
 
+- Setup updates a Rex older than API revision 31, which SSH-agent
+  forwarding and the resume check need. Rex 1.0 and newer have it.
 - Setup adds Claude Code's and Codex's marketplaces with only the
   plugin's folders, so installing and updating them downloads about
   1 MB instead of the whole repository.
