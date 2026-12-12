@@ -433,56 +433,59 @@ func TestACodexMoveIsRefusedUnlessCodexsDaemonThereIsTested(t *testing.T) {
 	}
 }
 
-const codexMoving = "01a24d85-2721-7c92-886e-359cffbaaa4c"
+const (
+	codexMoving  = "01a24d85-2721-7c92-886e-359cffbaaa4c"
+	codexRefused = "01a24d85-2721-7c92-886e-359cffbaaa4e"
+)
 
 type codexMoveCase struct {
 	name     string
-	setup    func(f *fixture, rollout string)
+	setup    func(f *fixture, id, rollout string)
 	progress func(f *fixture, rollout string, step string)
 	want     string
 	calls    string
 	reopened bool
 }
 
-func idleCodex(f *fixture, rollout string) {
+func idleCodex(f *fixture, id, rollout string) {
 	f.codexTurnEnded(rollout)
-	f.codexDaemon(f.home, codexMoving)
+	f.codexDaemon(f.home, id)
 }
 
-func idleCodexWith(knob string) func(f *fixture, rollout string) {
-	return func(f *fixture, rollout string) {
-		idleCodex(f, rollout)
+func idleCodexWith(knob string) func(f *fixture, id, rollout string) {
+	return func(f *fixture, id, rollout string) {
+		idleCodex(f, id, rollout)
 		f.write(filepath.Join(f.home, ".codex"), knob, "")
 	}
 }
 
 func TestACodexMoveRefusedBeforeItStopsLeavesTheThreadWhereItIs(t *testing.T) {
-	codexMoveFails(t, []codexMoveCase{
-		{name: "busy", setup: func(f *fixture, rollout string) { f.codexDaemon(f.home, codexMoving) }, want: "is in the middle of a turn"},
-		{name: "a different copy on the server", setup: func(f *fixture, rollout string) {
-			idleCodex(f, rollout)
-			f.codexThread(filepath.Join(f.home, "server"), codexMoving, f.remote, false)
+	codexMoveFails(t, codexRefused, []codexMoveCase{
+		{name: "busy", setup: func(f *fixture, id, rollout string) { f.codexDaemon(f.home, id) }, want: "is in the middle of a turn"},
+		{name: "a different copy on the server", setup: func(f *fixture, id, rollout string) {
+			idleCodex(f, id, rollout)
+			f.codexThread(filepath.Join(f.home, "server"), id, f.remote, false)
 		}, want: "the copy of the session on fakehost has turns this one doesn't"},
-		{name: "its codex --no-daemon also has another of the user's threads open", setup: func(f *fixture, rollout string) {
+		{name: "its codex --no-daemon also has another of the user's threads open", setup: func(f *fixture, id, rollout string) {
 			f.codexTurnEnded(rollout)
 			f.codexTurnEnded(f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa6e", f.local, false))
 			f.write(filepath.Join(f.home, ".codex"), "also-holds", "01a24d85-2721-7c92-886e-359cffbaaa6e")
-			f.codexInItsOwnProcess(f.home, codexMoving, "block:01d7", false)
+			f.codexInItsOwnProcess(f.home, id, "block:01d7", false)
 		}, want: "the Codex process that runs the thread on %s also has another of your threads open"},
-		{name: "another program is in front in its codex --no-daemon's Rex pane", setup: func(f *fixture, rollout string) {
+		{name: "another program is in front in its codex --no-daemon's Rex pane", setup: func(f *fixture, id, rollout string) {
 			f.codexTurnEnded(rollout)
-			f.codexInItsOwnProcess(f.home, codexMoving, "block:01d7", false)
+			f.codexInItsOwnProcess(f.home, id, "block:01d7", false)
 			f.write(f.rexState("foreground"), "block:01d7", "1")
 		}, want: "the thread runs in a Codex process of its own on %s that isn't the program in front of a Rex pane, so magi can't quit it; quit it there first"},
 	})
 }
 
 func TestACodexMoveThatFailsAfterItStopsPutsTheThreadBack(t *testing.T) {
-	codexMoveFails(t, []codexMoveCase{
+	codexMoveFails(t, codexMoving, []codexMoveCase{
 		{name: "a turn starts as it stops", setup: idleCodexWith("turn-on-archive"), want: "a turn started on %s as magi stopped the thread, and was interrupted; send it again there", calls: "archive " + codexMoving + "\nunarchive " + codexMoving},
 		{name: "archiving fails", setup: idleCodexWith("archive-fails"), want: "though Codex closed it there first. The session was stopped for the move, so magi reopened it here in a Rex tab", calls: "archive " + codexMoving + "\nresume " + codexMoving, reopened: true},
-		{name: "launching fails", setup: func(f *fixture, rollout string) {
-			idleCodex(f, rollout)
+		{name: "launching fails", setup: func(f *fixture, id, rollout string) {
+			idleCodex(f, id, rollout)
 			f.write(f.rexState(), "start-fails", "api · codex")
 		}, want: "The session is stopped here, and reopening it failed", calls: "archive " + codexMoving + "\nunarchive " + codexMoving},
 		{name: "resumed here during the move", setup: idleCodex, progress: func(f *fixture, rollout string, step string) {
@@ -494,14 +497,13 @@ func TestACodexMoveThatFailsAfterItStopsPutsTheThreadBack(t *testing.T) {
 	})
 }
 
-func codexMoveFails(t *testing.T, cases []codexMoveCase) {
-	id := codexMoving
+func codexMoveFails(t *testing.T, id string, cases []codexMoveCase) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
 			server := f.codexServer()
 			rollout := f.codexThread(f.home, id, f.local, false)
-			c.setup(f, rollout)
+			c.setup(f, id, rollout)
 			before := f.read(filepath.Dir(rollout), filepath.Base(rollout))
 			there := strings.Replace(rollout, f.home, server, 1)
 			onServer := f.read(filepath.Dir(there), filepath.Base(there))

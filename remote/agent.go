@@ -15,8 +15,6 @@ import (
 	"github.com/felitrejos/magi/remote/internal/store"
 )
 
-const agentRevision = 31
-
 type agentRecord struct {
 	path       string
 	Host       string   `json:"host"`
@@ -47,34 +45,6 @@ func listAgents() ([]agentRecord, error) {
 		}
 	}
 	return records, nil
-}
-
-type rexTooOldForAgent struct {
-	host, rex string
-	api       int
-}
-
-func (e rexTooOldForAgent) Error() string {
-	return fmt.Sprintf("this machine's SSH agent can't be forwarded to %s: %s has API revision %d, and forwarding needs %d", e.host, e.rex, e.api, agentRevision)
-}
-
-func agentSupported(local sh.Machine, host string) error {
-	rex := sh.Rex{Machine: local}
-	here, err := rex.Status()
-	if err != nil {
-		return err
-	}
-	if here.API < agentRevision {
-		return rexTooOldForAgent{host, "Rex here", here.API}
-	}
-	there, err := rex.StatusOf(host)
-	if err != nil {
-		return err
-	}
-	if there.API < agentRevision {
-		return rexTooOldForAgent{host, "its Rex", there.API}
-	}
-	return nil
 }
 
 func shareAgent(local sh.Machine, host, rexSession, group, user string) error {
@@ -145,15 +115,12 @@ func keptAgentNote(from harness.Agent, host string) string {
 	return fmt.Sprintf("magi under %s doesn't forward this machine's SSH agent to %s, since the agent it finds there may be another terminal's", from.Product(), host)
 }
 
-func wantAgent(local, remote sh.Machine, host Host, name, dir string, from harness.Agent) (bool, string, error) {
+func wantAgent(remote sh.Machine, host Host, name, dir string, from harness.Agent) (bool, string, error) {
 	if !host.ForwardAgent {
 		return false, "", nil
 	}
 	if note := keptAgentNote(from, name); note != "" {
 		return false, note, nil
-	}
-	if err := agentSupported(local, name); err != nil {
-		return false, agentUnsupported(name, err), nil
 	}
 	_, err := sh.Run(remote, `: > "$1/agent-wanted"`, dir)
 	return err == nil, "", err
@@ -170,9 +137,6 @@ func giveAgent(local, remote sh.Machine, name, rexSession, group, user, dir stri
 }
 
 func agentWhileFollowed(local sh.Machine, name, rexSession, group, session string) string {
-	if err := agentSupported(local, name); err != nil {
-		return agentUnsupported(name, err)
-	}
 	note := ""
 	err := store.Hold(local.Context(), "forwards.lock", func() error {
 		if !forwarded(session) {
@@ -182,13 +146,6 @@ func agentWhileFollowed(local sh.Machine, name, rexSession, group, session strin
 		return shareAgent(local, name, rexSession, group, session)
 	})
 	return cmp.Or(note, agentFailed(name, err))
-}
-
-func agentUnsupported(name string, err error) string {
-	if errors.As(err, new(rexTooOldForAgent)) {
-		return err.Error()
-	}
-	return agentFailed(name, err)
 }
 
 func agentFailed(name string, err error) string {

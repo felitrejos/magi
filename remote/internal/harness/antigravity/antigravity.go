@@ -69,7 +69,15 @@ func (Harness) WatchScript() string { return functions }
 // --status. A conversation in the desktop app runs magi's tools in the
 // app's shared server, so magi never forwards the SSH agent it finds
 // there.
-func (Harness) Traits() harness.Traits { return harness.Traits{LoginCheck: "login --status"} }
+func (Harness) Traits() harness.Traits {
+	return harness.Traits{LoginCheck: "login --status", Login: "login", ResumeRule: resumeRule}
+}
+
+const resumeRule = `rex.set("resume.trust.agy", {
+  command = { "agy", "--conversation", rex.match.uuid },
+  flags = { ["--prompt-interactive"] = { values = 1, [1] = "drop" } },
+  detect = true,
+})`
 
 // IsAgent reports whether the process is agy.
 func (Harness) IsAgent(argv0, _ string) bool {

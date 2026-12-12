@@ -47,7 +47,7 @@ func (Harness) Install(m sh.Machine, version string) (string, error) {
 		}
 		script, did = `"$1" plugin install magi@magi`, "Installed"
 		if !slices.ContainsFunc(markets, func(market struct{ Name string }) bool { return market.Name == "magi" }) {
-			script = `"$1" plugin marketplace add felitrejos/magi && ` + script
+			script = `"$1" plugin marketplace add felitrejos/magi --sparse .claude-plugin plugin && ` + script
 		}
 	case !p.Enabled:
 		script, did = `"$1" plugin enable "$2"`, "Turned on"

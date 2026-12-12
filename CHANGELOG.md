@@ -4,6 +4,29 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
+## Unreleased
+
+Changes:
+
+- Setup opens a login tab on the other machine for Codex and
+  Antigravity too, not only Claude Code. Rex opens the sign-in page in
+  your browser on your own computer.
+- Setup checks Rex's resume rule for Antigravity, and when it's
+  missing, shows the lines to add to Rex's `init.lua`. A conversation
+  opened as `agy --conversation <id>`, as magi opens a moved one, then
+  comes back after Rex restarts.
+- `machines` answers at once for a machine magi's watcher failed to
+  reach in the last two minutes, with the watcher's error, and
+  `delegate` and `run_elsewhere` skip it when they pick a machine. The
+  watcher logs each outage once instead of every retry.
+- When `rex hosts` fails here, magi uses the Rex hosts it listed last
+  instead of treating every machine as unusable.
+- Setup updates a Rex older than API revision 31, which SSH-agent
+  forwarding and the resume check need. Rex 1.0 and newer have it.
+- Setup adds Claude Code's and Codex's marketplaces with only the
+  plugin's folders, so installing and updating them downloads about
+  1 MB instead of the whole repository.
+
 ## 3.0.0, 2026-12-12
 
 magi works with Antigravity as well as Claude Code and Codex.

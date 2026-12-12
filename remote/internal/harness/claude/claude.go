@@ -252,6 +252,7 @@ func (Harness) Traits() harness.Traits {
 		KeepsMemory:        true,
 		ShellRunsMagi:      true,
 		StopHook:           true,
+		Login:              "auth login --claudeai",
 		StartNote:          "with Remote Control so it's also in every Claude app on their account",
 	}
 }

@@ -106,7 +106,7 @@ func startTask(parent context.Context, spec TaskSpec) (*started, error) {
 		return nil, removeCopy(err)
 	}
 
-	agent, note, err := wantAgent(local, remote, host, spec.Host, t.Dir, spec.From)
+	agent, note, err := wantAgent(remote, host, spec.Host, t.Dir, spec.From)
 	if err != nil {
 		return nil, removeCopy(err)
 	}

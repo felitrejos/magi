@@ -12,6 +12,7 @@ import (
 
 	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/sh"
+	"github.com/felitrejos/magi/remote/internal/store"
 )
 
 const reachWait = 8 * time.Second
@@ -84,7 +85,9 @@ func surveyFleet(ctx context.Context, cfg Config, agents bool) fleetView {
 	for i := range view.Machines {
 		wg.Go(func() {
 			m := &view.Machines[i]
-			m.Fleet, m.Reachable = probeMachine(ctx, m.Name, m.Host)
+			if m.Reachable = knownDown(m.Name); m.Reachable == nil {
+				m.Fleet, m.Reachable = probeMachine(ctx, m.Name, m.Host)
+			}
 		})
 	}
 	wg.Go(func() {
@@ -103,6 +106,18 @@ func surveyFleet(ctx context.Context, cfg Config, agents bool) fleetView {
 		}
 	}
 	return view
+}
+
+func knownDown(name string) error {
+	path, err := livePath(name)
+	if err != nil {
+		return nil
+	}
+	var live liveMachine
+	if store.ReadJSON(path, &live) != nil || live.Unreachable == "" || time.Since(live.Tried) > 2*watchBackoff {
+		return nil
+	}
+	return fmt.Errorf("magi's watcher couldn't reach it %s ago: %s", time.Since(live.Tried).Round(time.Second), live.Unreachable)
 }
 
 var probeMachine = func(ctx context.Context, name string, h Host) (*fleetMachine, error) {

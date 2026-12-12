@@ -30,21 +30,23 @@ type traffic struct {
 }
 
 type liveMachine struct {
-	Answering bool        `json:"answering"`
-	Heard     time.Time   `json:"heard,omitzero"`
-	SSH       string      `json:"ssh,omitempty"`
-	Agents    []string    `json:"agents"`
-	Cores     int         `json:"cores"`
-	Load      float64     `json:"load"`
-	Memory    space       `json:"memory"`
-	Disk      space       `json:"disk"`
-	Pressure  string      `json:"pressure,omitempty"`
-	Swap      space       `json:"swap,omitzero"`
-	BootedAt  time.Time   `json:"bootedAt,omitzero"`
-	Battery   *battery    `json:"battery,omitempty"`
-	Critical  *float64    `json:"critical,omitempty"`
-	History   []reading   `json:"history,omitempty"`
-	Sessions  []liveEntry `json:"sessions"`
+	Answering   bool        `json:"answering"`
+	Heard       time.Time   `json:"heard,omitzero"`
+	Unreachable string      `json:"unreachable,omitempty"`
+	Tried       time.Time   `json:"tried,omitzero"`
+	SSH         string      `json:"ssh,omitempty"`
+	Agents      []string    `json:"agents"`
+	Cores       int         `json:"cores"`
+	Load        float64     `json:"load"`
+	Memory      space       `json:"memory"`
+	Disk        space       `json:"disk"`
+	Pressure    string      `json:"pressure,omitempty"`
+	Swap        space       `json:"swap,omitzero"`
+	BootedAt    time.Time   `json:"bootedAt,omitzero"`
+	Battery     *battery    `json:"battery,omitempty"`
+	Critical    *float64    `json:"critical,omitempty"`
+	History     []reading   `json:"history,omitempty"`
+	Sessions    []liveEntry `json:"sessions"`
 
 	Top         *top         `json:"top,omitempty"`
 	MemoryParts []memoryPart `json:"memoryParts,omitempty"`

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
 	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
+	"github.com/felitrejos/magi/remote/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -838,5 +840,38 @@ func TestAMachineWithOnlyCodexIsListedAndItsBudgetCountsItsBusyThreads(t *testin
 	var full *noRoomError
 	if err := checkRoom(remote, host, next, "room"); !errors.As(err, &full) || !strings.HasPrefix(full.Reason, "1 agents are already running there") {
 		t.Errorf("checking room next to a busy thread on a Codex-only host = %v, want no room", err)
+	}
+}
+
+func TestMachinesTrustsAFreshWordFromTheWatcherThatAMachineIsDown(t *testing.T) {
+	f := newFixture(t)
+	f.threeHosts()
+	probed := map[string]bool{}
+	var mu sync.Mutex
+	saved := probeMachine
+	probeMachine = func(_ context.Context, name string, _ Host) (*fleetMachine, error) {
+		mu.Lock()
+		probed[name] = true
+		mu.Unlock()
+		return parsePlatform(name, quietLinux), nil
+	}
+	t.Cleanup(func() { probeMachine = saved })
+	path, err := livePath("small")
+	must(t, err)
+	must(t, store.WriteJSON(path, liveMachine{Answering: false}))
+	cfg, _, _ := loadMachines()
+	if surveyFleet(context.Background(), cfg, true); !probed["small"] {
+		t.Errorf("a watcher that only stopped kept small from being probed: %v", probed)
+	}
+	must(t, store.WriteJSON(path, liveMachine{Unreachable: "ssh: connect to host box port 22: Operation timed out", Tried: time.Now().Add(-20 * time.Second)}))
+	probed = map[string]bool{}
+	text := describeMachines(surveyFleet(context.Background(), cfg, true), needsInput{})
+	if probed["small"] || !strings.Contains(text, "- small (ssh me@box): NOT reachable over SSH (magi's watcher couldn't reach it 20s ago: ssh: connect to host box port 22: Operation timed out)") || !probed["homelab"] {
+		t.Errorf("with the watcher failing to reach small, probed %v:\n%s", probed, text)
+	}
+	must(t, store.WriteJSON(path, liveMachine{Unreachable: "ssh: connect to host box port 22: Operation timed out", Tried: time.Now().Add(-10 * time.Minute)}))
+	probed = map[string]bool{}
+	if surveyFleet(context.Background(), cfg, true); !probed["small"] {
+		t.Errorf("an old failure kept small from being probed: %v", probed)
 	}
 }

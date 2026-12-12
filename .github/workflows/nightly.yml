@@ -43,12 +43,20 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   contract:
-    name: Contract tests on ${{ matrix.os }}
+    name: Contract tests on ${{ matrix.os }}${{ matrix.rex && format(' with Rex {0}', matrix.rex) || '' }}
     needs: versions
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            rex: preview
+            tests: ^TestContract
+          - os: ubuntu-latest
+            rex: stable
+            tests: ^TestContractRex
+          - os: macos-latest
+            tests: ^TestContract
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -84,11 +92,14 @@ jobs:
           test "$(agy --version)" = "$AGY_VERSION"
       - name: Install Rex
         if: runner.os == 'Linux'
+        env:
+          REX_CHANNEL: ${{ matrix.rex }}
         run: |
           curl -fsSL https://pkgs.superlogical.com/rex/install.sh -o "$RUNNER_TEMP/rex-install.sh"
-          sudo sh "$RUNNER_TEMP/rex-install.sh" --tarball --channel preview
+          sudo sh "$RUNNER_TEMP/rex-install.sh" --tarball --channel "$REX_CHANNEL"
           rex version
       - name: Log in to Claude Code
+        if: matrix.tests == '^TestContract'
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
@@ -96,13 +107,15 @@ jobs:
           jq -n --arg t "$CLAUDE_CODE_OAUTH_TOKEN" '{env: {CLAUDE_CODE_OAUTH_TOKEN: $t, DISABLE_AUTOUPDATER: "1"}}' > ~/.claude/settings.json
       - name: Run the contract tests
         working-directory: remote
+        env:
+          TESTS: ${{ matrix.tests }}
         run: |
           unset OPENAI_API_KEY CODEX_API_KEY
           linux_only='^TestContract(Rex|Codex|Agy)'
           skip=
           if [ "$RUNNER_OS" = macOS ]; then skip="-skip=$linux_only"; fi
-          go test -count=1 -tags contract -run '^TestContract' $skip -v ./... | tee "$RUNNER_TEMP/contract.log"
-          expected=$(go test -tags contract -list '^TestContract' ./... | grep '^TestContract' | { if [ -n "$skip" ]; then grep -Ev "$linux_only"; else cat; fi; } | wc -l)
+          go test -count=1 -tags contract -run "$TESTS" $skip -v ./... | tee "$RUNNER_TEMP/contract.log"
+          expected=$(go test -tags contract -list "$TESTS" ./... | grep '^TestContract' | { if [ -n "$skip" ]; then grep -Ev "$linux_only"; else cat; fi; } | wc -l)
           passed=$(grep -c '^--- PASS: TestContract' "$RUNNER_TEMP/contract.log" || true)
           if grep -q -- '--- SKIP' "$RUNNER_TEMP/contract.log" || [ "$passed" -ne "$expected" ]; then
             echo "$passed of $expected contract tests passed, and none may skip" >&2

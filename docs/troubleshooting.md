@@ -140,11 +140,11 @@ then ask your agent to set the machine up again. The same message with
 another machine's name means Rex there: on Linux, setting the machine up
 again installs it.
 
-**`Rex ... on homelab has API revision 23, and magi needs 24 or newer`**
+**`Rex ... on homelab has API revision 30, and magi needs 31 or newer`**
 
 Rex on that machine is too old. On a Linux machine, ask your agent to set
 it up again, which updates Rex there. On a Mac, update Rex yourself to
-preview.25 or newer.
+1.0 or newer.
 
 **`rex server install ssh://homelab failed`**
 
@@ -161,12 +161,6 @@ that machine, a session of that agent in a Rex tab may not come back by
 itself. Ask your agent to set the machine up again, and the note holds
 Rex's error if it repeats.
 
-**`magi can't check that Rex on homelab resumes sessions after it restarts`**
-
-magi checks this only with Rex preview.27 (API revision 31) or newer,
-and Rex there is older. Sessions still move. Update Rex there to have
-setup check it.
-
 **`Rex on homelab has no resume rule for Claude Code in force`**
 
 Sessions still move, but after Rex restarts there, a session of that
@@ -175,6 +169,16 @@ only by its built-in rule for that agent, here `claude`, and Rex's
 config on homelab leaves it out. Run `rex config check` there: it lists
 the rules not in force last, each with the line of `init.lua` that left
 it out. Change that line if you want sessions to come back.
+
+**`Rex on homelab has no resume rule for Antigravity in force`**
+
+Rex has no built-in rule for agy, so setup shows the lines to add to
+Rex's `init.lua` on homelab, usually `~/.config/rex/init.lua`;
+`rex config check` there prints its path. Add them, run `rex config reload`
+there, and ask your agent to set the machine up again. Rex then starts
+a conversation opened as `agy --conversation <id>` again after it
+restarts, which is how magi opens a moved one. A conversation started
+as plain `agy` still doesn't come back.
 
 **`couldn't read Rex's resume rules on homelab`**
 
@@ -197,6 +201,14 @@ The tab closes when the login is done. Then ask your agent to set up
 homelab again, which also removes the `magi` Rex session if setup
 created it for that tab. Asking again before you finish shows the same
 tab instead of opening another, or a new one if you closed it.
+
+**`Codex on homelab isn't logged in`** or **`Antigravity on homelab isn't logged in`**
+
+Setup opened a "codex login" or "agy login" tab in the `magi` Rex
+session on homelab. Rex opens its sign-in page in your Mac's browser;
+finish the sign-in there. Then ask your agent to set up homelab again,
+which closes the tab. Until then, a task delegated to that agent there
+fails.
 
 **`Claude Code on homelab uses … authentication instead of its claude.ai login`**
 

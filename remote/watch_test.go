@@ -1172,3 +1172,29 @@ func TestTheWatcherSkipsARegistryFileWhosePidAnotherProcessNowHas(t *testing.T) 
 		t.Errorf("the watcher heard\n%s\nwant the live session and not the one whose pid another process now has", heard)
 	}
 }
+
+func TestAMachineThatStaysDownIsLoggedOnceAndItsLiveFileSaysWhy(t *testing.T) {
+	newFixture(t)
+	var out logged
+	w := newWatcher("server", "me@server", nil, log.New(&out, "", 0), "")
+	third := make(chan struct{})
+	tries := 0
+	go watchHost(w, "me", func() (sh.Machine, error) {
+		if tries++; tries == 3 {
+			close(third)
+			select {}
+		}
+		return nil, errors.New("ssh: connect to host server port 22: Operation timed out")
+	})
+	select {
+	case <-third:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the watcher stopped trying to reach the machine")
+	}
+	if n := strings.Count(out.String(), "watching stopped"); n != 1 {
+		t.Errorf("two failed tries logged %d times:\n%s", n, out.String())
+	}
+	if live := readLive(t, "server"); live.Answering || !strings.Contains(live.Unreachable, "Operation timed out") || time.Since(live.Tried) > 5*time.Second {
+		t.Errorf("the live file doesn't say why server is down, or when: %+v", live)
+	}
+}

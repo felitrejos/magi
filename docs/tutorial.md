@@ -12,11 +12,11 @@ to log in without a password prompt. Your Mac needs Rex, the app and its
 
 ## 1. Install and set up
 
-Run these in Claude Code on your Mac.
+Run these in a terminal on your Mac, then start Claude Code.
 
-```text
-/plugin marketplace add felitrejos/magi
-/plugin install magi@magi
+```sh
+claude plugin marketplace add felitrejos/magi --sparse .claude-plugin plugin
+claude plugin install magi@magi
 ```
 
 Then say "set up magi with my homelab". Your agent tells you what it
@@ -26,10 +26,10 @@ there, and runs `rex skill setup --agent claude` on both machines, so a
 Claude session in Rex comes back after Rex restarts. It starts a
 background watcher on your Mac, installs the menu bar app there, and
 checks both machines. When no check fails, the result ends with a line
-that starts "No check failed". If Claude Code isn't logged in to
-claude.ai on `homelab`, setup opens a "claude login" tab there instead.
-Finish the sign-in in that tab, then say "set up magi with my homelab"
-again.
+that starts "No check failed". If an agent isn't logged in on
+`homelab`, setup opens a login tab for it there, such as "claude
+login", and the sign-in page opens in your Mac's browser. Finish the
+sign-in, then say "set up magi with my homelab" again.
 
 If a check fails, your agent says what to fix.
 [Troubleshooting](troubleshooting.md) covers each message.
@@ -178,9 +178,8 @@ quiet_hours = "22:00-07:00"
 - **`forward_ssh_agent`.** Set it to `true` under a machine, or ask
   your agent to turn it on there, and the tasks and moved sessions magi
   starts on that machine get this machine's SSH agent, so `git` and
-  `ssh` there can use your keys without copying them. It needs Rex
-  preview.27 (API revision 31) or newer on both machines, and keys in your agent:
-  on a Mac, add one with `ssh-add --apple-use-keychain ~/.ssh/<key>`.
+  `ssh` there can use your keys without copying them. It needs keys in
+  your agent: on a Mac, add one with `ssh-add --apple-use-keychain ~/.ssh/<key>`.
   While it's on, anyone using that account there can use your agent,
   as with `ssh -A`. A task keeps it until you collect or cancel it,
   and a moved session until it comes back. If Rex restarts here, the

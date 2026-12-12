@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/felitrejos/magi/remote/internal/store"
 )
 
 const fakeClaudeToSetUp = "#!/bin/sh\n" + fakeAgents + `case "$1 $2" in
@@ -61,9 +63,8 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 		"Installed Rex on server in ~/.local/bin", "Installed the magi plugin on fakehost",
 		"Set up Rex's skill and hook for Claude Code and Codex on server", "Set up Rex's skill and hook for Claude Code and Codex on this machine",
 		"✓ Claude Code on server runs magi 9.9.9 through its plugin", "✓ logged in to claude.ai on server",
-		"✓ Rex 0.1.0-preview.25 on this machine answers, with API revision 24",
-		"✓ Codex " + tested + " on this machine is a version magi was tested with", "✓ Codex " + tested + " on server is a version magi was tested with", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 24", "No check failed, so magi is ready to move sessions between this machine and server.",
-		"! magi can't check that Rex on server resumes sessions after it restarts\n      that needs Rex API revision 31 or newer there",
+		"✓ Rex 0.1.0-preview.25 on this machine answers, with API revision 31",
+		"✓ Codex " + tested + " on this machine is a version magi was tested with", "✓ Codex " + tested + " on server is a version magi was tested with", "✓ Rex 0.1.0-preview.25 on server answers, with API revision 31", "✓ Rex's resume rule for Claude Code is in force on server", "No check failed, so magi is ready to move sessions between this machine and server.",
 	} {
 		if failed || !strings.Contains(text, want) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
@@ -72,7 +73,7 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, "server install ssh://fakehost --label server --yes\n") || f.read(server, "rex-skill") != "claude\ncodex\n" || f.read(f.home, "rex-skill") != "claude\ncodex\n" {
 		t.Errorf("Rex wasn't installed on the server with its skill for both agents on both machines:\n%s", calls)
 	}
-	if calls := f.read(server, "claude-calls"); !strings.Contains(calls, "plugin marketplace add felitrejos/magi") || !strings.Contains(calls, "plugin install magi@magi") {
+	if calls := f.read(server, "claude-calls"); !strings.Contains(calls, "plugin marketplace add felitrejos/magi --sparse .claude-plugin plugin\n") || !strings.Contains(calls, "plugin install magi@magi") {
 		t.Errorf("claude ran on the server with %q", calls)
 	}
 	started := f.read(f.home, "service-calls")
@@ -92,28 +93,26 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	if again := f.read(f.home, "service-calls"); strings.Count(again, "bootstrap")+strings.Count(again, "restart") != 1 {
 		t.Errorf("checking again restarted the watcher: %q", again)
 	}
-	f.write(server, "rex-api", "23")
+	f.write(server, "rex-api", "30")
 	text, _ = f.call("setup_machine", setup)
-	if calls := f.read(f.rexState(), "calls"); strings.Count(calls, "server install") != 2 || !strings.Contains(text, "✗ Rex 0.1.0-preview.25 on server has API revision 23, and magi needs 24 or newer\n      call setup_machine again, which installs or updates Rex there with rex server install ssh://fakehost") || !strings.Contains(text, "Updated Rex on server") {
+	if calls := f.read(f.rexState(), "calls"); strings.Count(calls, "server install") != 2 || !strings.Contains(text, "✗ Rex 0.1.0-preview.25 on server has API revision 30, and magi needs 31 or newer\n      call setup_machine again, which installs or updates Rex there with rex server install ssh://fakehost") || !strings.Contains(text, "Updated Rex on server") {
 		t.Errorf("checking with Rex too old there didn't update it once, or let it pass:\n%s\n%s", calls, text)
 	}
 	f.write(server, "rex-api", "31")
-	f.write(f.home, "rex-api", "31")
-	f.write(f.rexState(), "api-server", "31")
 	f.write(server, "logged-out", "")
-	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✗ Claude Code isn't logged in to claude.ai on server\n      finish the Claude login in the Rex tab that just opened in Rex session magi on fakehost, which no Rex app showed, then call setup_machine again") {
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✗ Claude Code isn't logged in to claude.ai on server\n      finish the Claude Code login in the Rex tab that just opened in Rex session magi on fakehost, which no Rex app showed, then call setup_machine again") {
 		t.Errorf("logged out on the server:\n%s", text)
 	}
 	f.write(f.rexState(), "clients.json", rexClients)
-	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "finish the Claude login in the Rex tab already open in Rex session magi on fakehost, then call") || strings.Count(f.rexWindows(), "claude login") != 1 {
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "finish the Claude Code login in the Rex tab already open in Rex session magi on fakehost, then call") || strings.Count(f.rexWindows(), "claude login") != 1 {
 		t.Errorf("asking again while logged out opened another tab:\n%s\n%s", f.rexWindows(), text)
 	}
 	endLogin(t, f, server)
-	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "finish the Claude login in the Rex tab that just opened") || strings.Count(f.rexWindows(), "claude login") != 1 {
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "finish the Claude Code login in the Rex tab that just opened") || strings.Count(f.rexWindows(), "claude login") != 1 {
 		t.Errorf("asking again after the login tab ended didn't open one new tab:\n%s\n%s", f.rexWindows(), text)
 	}
 	must(t, os.Rename(filepath.Join(server, "logged-out"), filepath.Join(server, "bedrock")))
-	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✗ Claude Code on server uses bedrock\n      Remote Control needs") || slices.ContainsFunc(f.rexFake().Sessions, func(s *fakeSession) bool { return s.Label == "magi" }) || f.read(filepath.Join(f.home, ".magi", "logins"), "server.json") != "<missing>" {
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✗ Claude Code on server uses bedrock\n      Remote Control needs") || slices.ContainsFunc(f.rexFake().Sessions, func(s *fakeSession) bool { return s.Label == "magi" }) || f.read(filepath.Join(f.home, ".magi", "logins", "claude"), "server.json") != "<missing>" {
 		t.Errorf("with Bedrock on the server, the text is wrong, or the magi session or record setup made for the login is still there:\n%s\n%s", f.rexWindows(), text)
 	}
 	must(t, os.Rename(filepath.Join(server, "bedrock"), filepath.Join(server, "api-key")))
@@ -136,6 +135,14 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 			t.Errorf("with Rex on the server not resuming %s, setup didn't warn about it:\n%s", product, text)
 		}
 		must(t, os.Remove(filepath.Join(server, off)))
+	}
+	f.tool("agy", "#!/bin/sh\necho 1.5.29\n")
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "! Rex on this machine has no resume rule for Antigravity in force\n") || !strings.Contains(text, "put these lines in Rex's init.lua on this machine, whose path rex config check prints, then run rex config reload there:\n        rex.set(\"resume.trust.agy\", {\n") {
+		t.Errorf("with Antigravity here and no Rex rule for it, setup didn't say how to add one:\n%s", text)
+	}
+	f.write(f.home, "rex-agy-rule", "")
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✓ Rex's resume rule for Antigravity is in force on this machine") {
+		t.Errorf("with Rex's rule for Antigravity here:\n%s", text)
 	}
 	if saved := f.read(filepath.Join(f.home, ".config", "magi"), "config.toml"); strings.Contains(saved, "secrets") || strings.Contains(saved, "exclude") {
 		t.Errorf("setup froze the default secrets and exclude into the config:\n%s", saved)
@@ -261,8 +268,14 @@ func TestMagiReachesItsMachinesAtTheirRexHostsSSHEndpoints(t *testing.T) {
 		t.Errorf("setting up a Rex host without an ssh endpoint:\n%s", text)
 	}
 	f.write(f.rexState(), "down", "")
+	if text, failed := f.call("machines", nil); failed || !strings.Contains(text, "- server (ssh fakehost)") || strings.Contains(text, "listing them failed") {
+		t.Errorf("with Rex down here, machines didn't use the hosts Rex listed last:\n%s", text)
+	}
+	cached, err := store.Dir("rex-hosts.json")
+	must(t, err)
+	must(t, os.Remove(cached))
 	if text, failed := f.call("sessions", nil); failed || !strings.Contains(text, "server: not reachable (magi's machines are your Rex hosts, and listing them failed") {
-		t.Errorf("with Rex down here, sessions:\n%s", text)
+		t.Errorf("with Rex down here and no hosts listed before, sessions:\n%s", text)
 	}
 }
 
@@ -309,7 +322,7 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 	if f.read(server, "rex-skill") != "codex\n" {
 		t.Errorf("Rex's skill on the server was set up for %q, want Codex", f.read(server, "rex-skill"))
 	}
-	if calls := f.read(server, "codex-calls"); calls != "plugin marketplace add felitrejos/magi\nplugin add magi@magi\n" {
+	if calls := f.read(server, "codex-calls"); calls != "plugin marketplace add felitrejos/magi --sparse .claude-plugin --sparse plugin\nplugin add magi@magi\n" {
 		t.Errorf("codex ran on the server with %q", calls)
 	}
 	if _, err := os.Stat(filepath.Join(f.home, "codex-calls")); !os.IsNotExist(err) {
@@ -319,6 +332,14 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
+	}
+	f.write(server, "codex-logged-out", "")
+	if text, _ := f.call("setup_machine", map[string]any{"host": "server"}); !strings.Contains(text, "! Codex on server isn't logged in (") || !strings.Contains(text, "finish the Codex login in the Rex tab that just opened in Rex session magi on fakehost") || strings.Count(f.rexWindows(), "codex login") != 1 {
+		t.Errorf("with Codex logged out on the server, setup didn't open one login tab there:\n%s\n%s", f.rexWindows(), text)
+	}
+	must(t, os.Remove(filepath.Join(server, "codex-logged-out")))
+	if text, _ := f.call("setup_machine", map[string]any{"host": "server"}); strings.Contains(text, "isn't logged in") || f.read(filepath.Join(f.home, ".magi", "logins", "codex"), "server.json") != "<missing>" {
+		t.Errorf("once Codex logged in, setup didn't close its login tab:\n%s\n%s", f.rexWindows(), text)
 	}
 	f.write(filepath.Join(server, ".codex", "plugins", "cache", "magi", "magi", "1.0.0"), "off", "")
 	newer := version

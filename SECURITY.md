@@ -67,16 +67,18 @@ yes.
 - It saves the machine and the project folders it found in
   `~/.config/magi/config.toml` here.
 - On a Linux machine that isn't one of your Rex hosts yet, or whose Rex
-  is older than API revision 24, it runs
+  is older than API revision 31, it runs
   `rex server install ssh://HOST --label LABEL --yes` from here. That
   installs Rex for your user in `~/.local/bin` there, with no `sudo`,
   keeps its server running after you log out, and adds the machine to
   your Rex hosts. On a Mac you install Rex yourself.
-- On the other machine it adds the marketplace `felitrejos/magi`, installs
+- On the other machine it adds the marketplace `felitrejos/magi`,
+  checking out only its `.claude-plugin` and `plugin` folders, installs
   or updates the plugin with the `claude plugin` commands, and runs the
   launcher once.
 - Where Codex is installed on the other machine, it adds the same
-  marketplace and installs or upgrades the plugin there with the
+  marketplace, checking out only its `.claude-plugin` and `plugin`
+  folders, and installs or upgrades the plugin there with the
   `codex plugin` commands, as "magi inside Codex" below describes, and
   runs the plugin's launcher once.
 - Where Antigravity's `agy` is installed on the other machine, it
@@ -104,10 +106,12 @@ yes.
 - It runs the magi plugin there to read its version, with the
   `MAGI_VERSION` that Claude Code's user settings there set, if any.
   Only that value is read from the settings file, on that machine.
-  When the other machine isn't logged in, it opens a Rex tab there
-  running `claude auth login --claudeai` for you to finish, and records
-  that tab in `~/.magi/logins/` here until the login passes. It never
-  reads the tab, so it never sees or stores your login.
+  When an agent on the other machine isn't logged in, it opens a Rex
+  tab there running that agent's login (`claude auth login --claudeai`,
+  `codex login` or `agy login`) for you to finish, and records that tab
+  in `~/.magi/logins/` here until the login passes. Rex opens the
+  sign-in page in your browser here and forwards its local callback.
+  magi never reads the tab, so it never sees or stores your login.
 
 `uninstall` removes the watcher service here and `~/.magi/bin`, removes
 magi's plugin and its marketplace from Codex here with
@@ -482,7 +486,8 @@ unit on Linux. It runs as you, never as root, and starts at login.
 - When a loop starts, it lists every process with its command line once,
   to stop older copies of itself that lost their connection.
 - The watcher writes what it hears to `~/.magi/live/<machine>.json` on the
-  laptop, readable only by you. That is whether the machine answers, its
+  laptop, readable only by you. That is whether the machine answers, or
+  why the watcher couldn't reach it and when it last tried, its
   SSH destination (`ssh`, taken from the Rex host's endpoint), the
   agents magi knows it has (`agents`), load,
   memory, memory pressure, swap, disk, boot time,
@@ -835,13 +840,14 @@ State is in `~/.magi`.
 | `watchers/`, `watch.lock`, `app.lock` | One file per laptop watching this machine, the watcher's lock, and the menu bar app's install lock |
 | `live/` | One file per machine, written by `magi watch` |
 | `machines.json` | Your Rex hosts, whether each is reachable, its Rex version and whether magi is set up on it, written by `magi watch` every minute |
+| `rex-hosts.json` | The Rex hosts `rex hosts` listed last, with their endpoints, used when `rex hosts` fails here |
 | `moved/`, `handoffs.jsonl` | Where each session went, and a log of handoffs and settled moves |
 | `moves/` | One journal per move in progress or cut off |
 | `requests/` | Move requests from the menu bar app, and in `taken/` the ones the watcher took |
 | `moves.json` | The state of the menu bar app's moves, written by `magi watch` |
 | `forwards/`, `forwards.lock`, `tabs/`, `setup/` | Forwarded sessions with the Rex ids of their window, in `.ports` files the ports forwarded or busy, the lock for opening and closing them, and a moved session's Rex session, window and block ids and setup state |
 | `agents/`, `agents.lock` | One record per SSH agent forward, with its tab and the tasks and sessions using it, and the lock for opening and closing them |
-| `logins/`, `logins.lock` | The Claude login tab setup opened for a machine, until the login passes, and the lock for opening and closing it |
+| `logins/`, `logins.lock` | The login tab setup opened for each agent on a machine, until the login passes, and the lock for opening and closing it |
 | `tasks/` | Task records and logs here, working tree copies on the other machine |
 | `allowed`, `folders` | Approved `.magi.toml` hashes, and folders copied here that aren't git repositories |
 | `ssh/`, `tested.json` | SSH control sockets, and the downloaded tested versions list |

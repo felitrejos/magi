@@ -129,11 +129,6 @@ func setupMachine(in setupInput, from harness.Agent) (string, error) {
 	if err := installRex(local, remote, in.Host, h.SSH, known, &b); err != nil {
 		return fmt.Sprintf("rex server install ssh://%s failed: %v\nIt installs and updates Rex only on Linux. Elsewhere only the user can install Rex, with API revision %d or newer, and add the machine with rex hosts add %s ssh://%s. Then call setup_machine again.\n", h.SSH, err, minRexAPI, in.Host, h.SSH), nil
 	}
-	if h.ForwardAgent {
-		if err := agentSupported(local, in.Host); errors.As(err, new(rexTooOldForAgent)) {
-			return b.String() + err.Error() + ". Update that Rex, or call setup_machine again with forward_ssh_agent false.\n", nil
-		}
-	}
 	if err := writeConfig(path, cfg); err != nil {
 		return "", err
 	}
@@ -165,7 +160,7 @@ func setupMachine(in setupInput, from harness.Agent) (string, error) {
 	return b.String(), nil
 }
 
-const minRexAPI = 24
+const minRexAPI = 31
 
 func installRex(local, remote sh.Machine, label, dest string, known bool, out io.Writer) error {
 	if known {
@@ -347,8 +342,6 @@ func (c *checks) gitVersion(where, text string, err error) {
 	}
 }
 
-const loginByHand = "only the user can do this: log in to claude.ai there with claude auth login"
-
 type loginTab struct {
 	m    sh.Machine
 	name string
@@ -368,18 +361,10 @@ func (c *checks) login(where, statusJSON string, runErr error, tab *loginTab) {
 	otherProvider := status.APIProvider != "" && status.APIProvider != "firstParty"
 	overridden := status.LoggedIn && status.StoredClaudeAiLogin
 	if status.AuthMethod != "claude.ai" && !otherProvider && !overridden {
-		fix := loginByHand
-		if tab != nil {
-			fix = tab.open()
-		}
-		c.fail("Claude Code isn't logged in to claude.ai on "+where, fix)
+		c.fail("Claude Code isn't logged in to claude.ai on "+where, tab.open(claude.H))
 		return
 	}
-	if tab != nil {
-		if err := tab.close(); err != nil {
-			c.warn("closing the Claude login tab on "+where+" failed", err.Error())
-		}
-	}
+	c.closeLogin(tab, claude.H, where)
 	switch {
 	case status.AuthMethod == "claude.ai":
 		c.pass("logged in to claude.ai on " + where)
@@ -390,14 +375,28 @@ func (c *checks) login(where, statusJSON string, runErr error, tab *loginTab) {
 	}
 }
 
-func (l *loginTab) open() string {
+func (c *checks) closeLogin(tab *loginTab, h harness.Agent, where string) {
+	if tab == nil {
+		return
+	}
+	if err := tab.close(h); err != nil {
+		c.warn("closing the "+h.Product()+" login tab on "+where+" failed", err.Error())
+	}
+}
+
+func (l *loginTab) open(h harness.Agent) string {
+	byHand := "only the user can do this: log in there with " + h.Name() + " " + h.Traits().Login
+	if l == nil {
+		return byHand
+	}
 	var fix string
-	err := l.hold(func(path string, rex sh.Rex) error {
+	err := l.hold(h, func(path string, rex sh.Rex) error {
 		var rec sh.KeptTab
 		if err := store.ReadJSON(path, &rec); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		opened, err := rex.Keep(&rec, "claude login", []string{l.m.Program(claude.H.Name()), "auth", "login", "--claudeai"}, true, func() error {
+		command := append([]string{l.m.Program(h.Name())}, strings.Fields(h.Traits().Login)...)
+		opened, err := rex.Keep(&rec, h.Name()+" login", command, true, func() error {
 			return store.WriteJSON(path, rec)
 		})
 		if err != nil {
@@ -413,17 +412,17 @@ func (l *loginTab) open() string {
 		} else if len(shown) == 0 {
 			where += ", which no Rex app showed"
 		}
-		fix = "finish the Claude login in the Rex tab " + verb + " " + where + ", then call setup_machine again"
+		fix = "finish the " + h.Product() + " login in the Rex tab " + verb + " " + where + ", then call setup_machine again"
 		return nil
 	})
 	if err != nil {
-		return fmt.Sprintf("%s (checking or opening the Rex tab for it on %s failed: %v)", loginByHand, l.name, err)
+		return fmt.Sprintf("%s (checking or opening the Rex tab for it on %s failed: %v)", byHand, l.name, err)
 	}
 	return fix
 }
 
-func (l *loginTab) close() error {
-	return l.hold(func(path string, rex sh.Rex) error {
+func (l *loginTab) close(h harness.Agent) error {
+	return l.hold(h, func(path string, rex sh.Rex) error {
 		var rec sh.KeptTab
 		if err := store.ReadJSON(path, &rec); err != nil {
 			return ignoreMissing(err)
@@ -435,8 +434,8 @@ func (l *loginTab) close() error {
 	})
 }
 
-func (l *loginTab) hold(fn func(path string, rex sh.Rex) error) error {
-	path, err := store.Dir(filepath.Join("logins", l.name+".json"))
+func (l *loginTab) hold(h harness.Agent, fn func(path string, rex sh.Rex) error) error {
+	path, err := store.Dir(filepath.Join("logins", h.Name(), l.name+".json"))
 	if err != nil {
 		return err
 	}
@@ -506,17 +505,11 @@ func (c *checks) rex(m sh.Machine, where, fix string) {
 		c.fail(fmt.Sprintf("Rex %s on %s has API revision %d, and magi needs %d or newer", status.Version, where, status.API, minRexAPI), fix)
 	default:
 		c.pass(fmt.Sprintf("Rex %s on %s answers, with API revision %d", status.Version, where, status.API))
-		c.resume(m, where, status.API)
+		c.resume(m, where)
 	}
 }
 
-const resumeRevision = 31
-
-func (c *checks) resume(m sh.Machine, where string, api int) {
-	if api < resumeRevision {
-		c.warn("magi can't check that Rex on "+where+" resumes sessions after it restarts", fmt.Sprintf("that needs Rex API revision %d or newer there", resumeRevision))
-		return
-	}
+func (c *checks) resume(m sh.Machine, where string) {
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	agents, err := rexAgents(m.With(ctx))
 	cancel()
@@ -524,7 +517,11 @@ func (c *checks) resume(m sh.Machine, where string, api int) {
 		c.warn("couldn't ask Rex on "+where+" which agents it knows", err.Error())
 		return
 	}
-	for _, h := range agents {
+	for _, h := range agentsOn(m) {
+		known := slices.Contains(agents, h)
+		if !known && h.Traits().ResumeRule == "" {
+			continue
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 		rule, err := sh.Rex{Machine: m.With(ctx)}.Resumes(h.Name())
 		cancel()
@@ -532,8 +529,10 @@ func (c *checks) resume(m sh.Machine, where string, api int) {
 		case err != nil:
 			c.warn("couldn't read Rex's resume rules on "+where, err.Error())
 			return
-		case !rule:
+		case !rule && known:
 			c.warn("Rex on "+where+" has no resume rule for "+h.Product()+" in force", "so a "+h.Product()+" session there doesn't come back after Rex restarts; rex config check there lists the rules not in force last, each with the line of init.lua that left it out")
+		case !rule:
+			c.warn("Rex on "+where+" has no resume rule for "+h.Product()+" in force", "so a "+h.Product()+" session there doesn't come back after Rex restarts. To add one, put these lines in Rex's init.lua on "+where+", whose path rex config check prints, then run rex config reload there:\n        "+strings.ReplaceAll(h.Traits().ResumeRule, "\n", "\n        "))
 		default:
 			c.pass("Rex's resume rule for " + h.Product() + " is in force on " + where)
 		}
@@ -576,7 +575,9 @@ func (c *checks) agent(r testedRange, m sh.Machine, where string, h harness.Agen
 		c.login(where, string(status), err, login)
 	} else if args := h.Traits().LoginCheck; args != "" {
 		if _, err := c.run(m, `"$1" `+args, program); err != nil {
-			c.warn(h.Product()+" on "+where+" isn't logged in ("+err.Error()+")", "a task delegated to "+h.Product()+" there fails until the user runs "+h.Name()+" login there")
+			c.warn(h.Product()+" on "+where+" isn't logged in ("+err.Error()+")", "a task delegated to "+h.Product()+" there fails until then; "+login.open(h))
+		} else {
+			c.closeLogin(login, h, where)
 		}
 	}
 }

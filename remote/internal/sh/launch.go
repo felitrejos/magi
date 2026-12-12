@@ -295,11 +295,6 @@ func (x Rex) Status() (RexStatus, error) {
 	return s, x.json(&s, "--autostart=false", "server", "status", "--json")
 }
 
-func (x Rex) StatusOf(host string) (RexStatus, error) {
-	var s RexStatus
-	return s, x.json(&s, on(host, "server", "status", "--json")...)
-}
-
 type rexForward struct {
 	Direction string `json:"direction"`
 	State     string `json:"state"`

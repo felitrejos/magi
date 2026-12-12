@@ -58,7 +58,7 @@ func (Harness) Install(m sh.Machine, version string) (string, error) {
 	}
 	script := `"$1" plugin add ` + pluginID + ` >/dev/null`
 	if !slices.ContainsFunc(listed.Marketplaces, func(market struct{ Name string }) bool { return market.Name == "magi" }) {
-		script = `"$1" plugin marketplace add felitrejos/magi >/dev/null && ` + script
+		script = `"$1" plugin marketplace add felitrejos/magi --sparse .claude-plugin --sparse plugin >/dev/null && ` + script
 	}
 	if _, err := sh.Run(m, script, program(m)); err != nil {
 		return "", err

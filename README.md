@@ -71,17 +71,18 @@ never starts a session, and never types into one.
 
 ## Install
 
-Add magi's plugin to each agent you use on your laptop. In Claude Code:
+Add magi's plugin to each agent you use on your laptop. For Claude Code,
+in a terminal:
 
-```text
-/plugin marketplace add felitrejos/magi
-/plugin install magi@magi
+```sh
+claude plugin marketplace add felitrejos/magi --sparse .claude-plugin plugin
+claude plugin install magi@magi
 ```
 
 For Codex, in a terminal:
 
 ```sh
-codex plugin marketplace add felitrejos/magi
+codex plugin marketplace add felitrejos/magi --sparse .claude-plugin --sparse plugin
 codex plugin add magi@magi
 ```
 

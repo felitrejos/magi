@@ -185,18 +185,24 @@ func heartbeat(logger *log.Logger, machines string, restart func(), settled func
 }
 
 func watchHost(w *watcher, me string, connect func() (sh.Machine, error)) {
-	wait := time.Second
+	wait, logged := time.Second, ""
 	for {
 		started := time.Now()
 		m, err := connect()
 		if err == nil {
 			w.m = m
 			err = w.follow(me)
+		} else {
+			w.live.Answering, w.live.Unreachable, w.live.Tried = false, err.Error(), time.Now()
+			err = errors.Join(err, w.save())
 		}
 		if time.Since(started) > watchBackoff {
-			wait = time.Second
+			wait, logged = time.Second, ""
 		}
-		w.logger.Printf("%s: watching stopped (%v); trying again in %s", w.name, err, wait)
+		if fmt.Sprint(err) != logged {
+			logged = fmt.Sprint(err)
+			w.logger.Printf("%s: watching stopped (%v); trying again at least once a minute", w.name, err)
+		}
 		time.Sleep(wait)
 		wait = min(wait*2, watchBackoff)
 	}
@@ -296,7 +302,7 @@ func (w *watcher) hear(line string, now time.Time) {
 	if !w.measured {
 		return
 	}
-	w.live.Answering, w.live.Heard = true, now
+	w.live.Answering, w.live.Heard, w.live.Unreachable = true, now, ""
 	if err := w.save(); err != nil {
 		w.logger.Printf("%s: writing what it runs failed: %v", w.name, err)
 	}
