@@ -11,21 +11,7 @@
 
 ## Next
 
-- **Antigravity comes back after Rex restarts.** Setup checks for a Rex
-  resume rule for `agy`, as it does for Claude Code and Codex, and says
-  what to add when it's missing.
-- **Rex new enough for every feature.** Setup updates a Rex older than
-  what SSH-agent forwarding and resume need, and the nightly tests Rex's
-  stable and preview channels.
-- **Offline machines don't slow magi down.** `machines` answers at once
-  for a machine the watcher knows is down, the watcher logs only when a
-  machine goes down or comes back, and a hiccup in the local Rex doesn't
-  make every machine unusable.
-- **Sign in on another machine from your Mac.** Setup opens a login tab
-  there for every agent, and the sign-in page opens in your Mac's
-  browser through Rex.
-- **A smaller Claude Code install.** The plugin's marketplace downloads
-  only the plugin folders, as Codex's does.
+Nothing is planned right now.
 
 [Known limits](docs/support.md#known-limits) lists what magi doesn't do
 yet.

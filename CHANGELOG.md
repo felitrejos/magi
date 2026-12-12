@@ -4,7 +4,10 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
-## Unreleased
+## 3.1.0, 2026-12-12
+
+magi copes better with machines that are down and with Rex, and setup
+signs every agent in from your Mac.
 
 Changes:
 
