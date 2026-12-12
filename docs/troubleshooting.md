@@ -202,6 +202,14 @@ homelab again, which also removes the `magi` Rex session if setup
 created it for that tab. Asking again before you finish shows the same
 tab instead of opening another, or a new one if you closed it.
 
+**`Codex on homelab isn't logged in`** or **`Antigravity on homelab isn't logged in`**
+
+Setup opened a "codex login" or "agy login" tab in the `magi` Rex
+session on homelab. Rex opens its sign-in page in your Mac's browser;
+finish the sign-in there. Then ask your agent to set up homelab again,
+which closes the tab. Until then, a task delegated to that agent there
+fails.
+
 **`Claude Code on homelab uses … authentication instead of its claude.ai login`**
 
 Remote Control needs the claude.ai login, and an API key or token

@@ -342,8 +342,6 @@ func (c *checks) gitVersion(where, text string, err error) {
 	}
 }
 
-const loginByHand = "only the user can do this: log in to claude.ai there with claude auth login"
-
 type loginTab struct {
 	m    sh.Machine
 	name string
@@ -363,18 +361,10 @@ func (c *checks) login(where, statusJSON string, runErr error, tab *loginTab) {
 	otherProvider := status.APIProvider != "" && status.APIProvider != "firstParty"
 	overridden := status.LoggedIn && status.StoredClaudeAiLogin
 	if status.AuthMethod != "claude.ai" && !otherProvider && !overridden {
-		fix := loginByHand
-		if tab != nil {
-			fix = tab.open()
-		}
-		c.fail("Claude Code isn't logged in to claude.ai on "+where, fix)
+		c.fail("Claude Code isn't logged in to claude.ai on "+where, tab.open(claude.H))
 		return
 	}
-	if tab != nil {
-		if err := tab.close(); err != nil {
-			c.warn("closing the Claude login tab on "+where+" failed", err.Error())
-		}
-	}
+	c.closeLogin(tab, claude.H, where)
 	switch {
 	case status.AuthMethod == "claude.ai":
 		c.pass("logged in to claude.ai on " + where)
@@ -385,14 +375,28 @@ func (c *checks) login(where, statusJSON string, runErr error, tab *loginTab) {
 	}
 }
 
-func (l *loginTab) open() string {
+func (c *checks) closeLogin(tab *loginTab, h harness.Agent, where string) {
+	if tab == nil {
+		return
+	}
+	if err := tab.close(h); err != nil {
+		c.warn("closing the "+h.Product()+" login tab on "+where+" failed", err.Error())
+	}
+}
+
+func (l *loginTab) open(h harness.Agent) string {
+	byHand := "only the user can do this: log in there with " + h.Name() + " " + h.Traits().Login
+	if l == nil {
+		return byHand
+	}
 	var fix string
-	err := l.hold(func(path string, rex sh.Rex) error {
+	err := l.hold(h, func(path string, rex sh.Rex) error {
 		var rec sh.KeptTab
 		if err := store.ReadJSON(path, &rec); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		opened, err := rex.Keep(&rec, "claude login", []string{l.m.Program(claude.H.Name()), "auth", "login", "--claudeai"}, true, func() error {
+		command := append([]string{l.m.Program(h.Name())}, strings.Fields(h.Traits().Login)...)
+		opened, err := rex.Keep(&rec, h.Name()+" login", command, true, func() error {
 			return store.WriteJSON(path, rec)
 		})
 		if err != nil {
@@ -408,17 +412,17 @@ func (l *loginTab) open() string {
 		} else if len(shown) == 0 {
 			where += ", which no Rex app showed"
 		}
-		fix = "finish the Claude login in the Rex tab " + verb + " " + where + ", then call setup_machine again"
+		fix = "finish the " + h.Product() + " login in the Rex tab " + verb + " " + where + ", then call setup_machine again"
 		return nil
 	})
 	if err != nil {
-		return fmt.Sprintf("%s (checking or opening the Rex tab for it on %s failed: %v)", loginByHand, l.name, err)
+		return fmt.Sprintf("%s (checking or opening the Rex tab for it on %s failed: %v)", byHand, l.name, err)
 	}
 	return fix
 }
 
-func (l *loginTab) close() error {
-	return l.hold(func(path string, rex sh.Rex) error {
+func (l *loginTab) close(h harness.Agent) error {
+	return l.hold(h, func(path string, rex sh.Rex) error {
 		var rec sh.KeptTab
 		if err := store.ReadJSON(path, &rec); err != nil {
 			return ignoreMissing(err)
@@ -430,8 +434,8 @@ func (l *loginTab) close() error {
 	})
 }
 
-func (l *loginTab) hold(fn func(path string, rex sh.Rex) error) error {
-	path, err := store.Dir(filepath.Join("logins", l.name+".json"))
+func (l *loginTab) hold(h harness.Agent, fn func(path string, rex sh.Rex) error) error {
+	path, err := store.Dir(filepath.Join("logins", h.Name(), l.name+".json"))
 	if err != nil {
 		return err
 	}
@@ -571,7 +575,9 @@ func (c *checks) agent(r testedRange, m sh.Machine, where string, h harness.Agen
 		c.login(where, string(status), err, login)
 	} else if args := h.Traits().LoginCheck; args != "" {
 		if _, err := c.run(m, `"$1" `+args, program); err != nil {
-			c.warn(h.Product()+" on "+where+" isn't logged in ("+err.Error()+")", "a task delegated to "+h.Product()+" there fails until the user runs "+h.Name()+" login there")
+			c.warn(h.Product()+" on "+where+" isn't logged in ("+err.Error()+")", "a task delegated to "+h.Product()+" there fails until then; "+login.open(h))
+		} else {
+			c.closeLogin(login, h, where)
 		}
 	}
 }

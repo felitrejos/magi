@@ -26,10 +26,10 @@ there, and runs `rex skill setup --agent claude` on both machines, so a
 Claude session in Rex comes back after Rex restarts. It starts a
 background watcher on your Mac, installs the menu bar app there, and
 checks both machines. When no check fails, the result ends with a line
-that starts "No check failed". If Claude Code isn't logged in to
-claude.ai on `homelab`, setup opens a "claude login" tab there instead.
-Finish the sign-in in that tab, then say "set up magi with my homelab"
-again.
+that starts "No check failed". If an agent isn't logged in on
+`homelab`, setup opens a login tab for it there, such as "claude
+login", and the sign-in page opens in your Mac's browser. Finish the
+sign-in, then say "set up magi with my homelab" again.
 
 If a check fails, your agent says what to fix.
 [Troubleshooting](troubleshooting.md) covers each message.

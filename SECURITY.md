@@ -106,10 +106,12 @@ yes.
 - It runs the magi plugin there to read its version, with the
   `MAGI_VERSION` that Claude Code's user settings there set, if any.
   Only that value is read from the settings file, on that machine.
-  When the other machine isn't logged in, it opens a Rex tab there
-  running `claude auth login --claudeai` for you to finish, and records
-  that tab in `~/.magi/logins/` here until the login passes. It never
-  reads the tab, so it never sees or stores your login.
+  When an agent on the other machine isn't logged in, it opens a Rex
+  tab there running that agent's login (`claude auth login --claudeai`,
+  `codex login` or `agy login`) for you to finish, and records that tab
+  in `~/.magi/logins/` here until the login passes. Rex opens the
+  sign-in page in your browser here and forwards its local callback.
+  magi never reads the tab, so it never sees or stores your login.
 
 `uninstall` removes the watcher service here and `~/.magi/bin`, removes
 magi's plugin and its marketplace from Codex here with
@@ -845,7 +847,7 @@ State is in `~/.magi`.
 | `moves.json` | The state of the menu bar app's moves, written by `magi watch` |
 | `forwards/`, `forwards.lock`, `tabs/`, `setup/` | Forwarded sessions with the Rex ids of their window, in `.ports` files the ports forwarded or busy, the lock for opening and closing them, and a moved session's Rex session, window and block ids and setup state |
 | `agents/`, `agents.lock` | One record per SSH agent forward, with its tab and the tasks and sessions using it, and the lock for opening and closing them |
-| `logins/`, `logins.lock` | The Claude login tab setup opened for a machine, until the login passes, and the lock for opening and closing it |
+| `logins/`, `logins.lock` | The login tab setup opened for each agent on a machine, until the login passes, and the lock for opening and closing it |
 | `tasks/` | Task records and logs here, working tree copies on the other machine |
 | `allowed`, `folders` | Approved `.magi.toml` hashes, and folders copied here that aren't git repositories |
 | `ssh/`, `tested.json` | SSH control sockets, and the downloaded tested versions list |

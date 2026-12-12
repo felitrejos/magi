@@ -53,6 +53,16 @@ func (c fakeCodex) run(args []string, own bool) error {
 		return c.inItsOwnProcess(os.Getenv("MAGI_FAKE_CODEX_THREAD"))
 	case args[0] == "plugin":
 		return c.plugin(args[1:])
+	case args[0] == "login" && len(args) > 1:
+		if _, err := os.Stat(filepath.Join(c.home, "codex-logged-out")); err == nil {
+			return errors.New("Not logged in")
+		}
+		return nil
+	case args[0] == "login":
+		for _, err := os.Stat(filepath.Join(c.home, "codex-logged-out")); err == nil; _, err = os.Stat(filepath.Join(c.home, "codex-logged-out")) {
+			time.Sleep(100 * time.Millisecond)
+		}
+		return nil
 	case args[0] == "archive":
 		c.logCall(args, own)
 		return c.archive(args[1], own)

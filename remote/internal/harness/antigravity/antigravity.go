@@ -70,7 +70,7 @@ func (Harness) WatchScript() string { return functions }
 // app's shared server, so magi never forwards the SSH agent it finds
 // there.
 func (Harness) Traits() harness.Traits {
-	return harness.Traits{LoginCheck: "login --status", ResumeRule: resumeRule}
+	return harness.Traits{LoginCheck: "login --status", Login: "login", ResumeRule: resumeRule}
 }
 
 const resumeRule = `rex.set("resume.trust.agy", {

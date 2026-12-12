@@ -100,19 +100,19 @@ func TestSetupMachineSetsUpTheOtherMachineAndChecksBoth(t *testing.T) {
 	}
 	f.write(server, "rex-api", "31")
 	f.write(server, "logged-out", "")
-	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✗ Claude Code isn't logged in to claude.ai on server\n      finish the Claude login in the Rex tab that just opened in Rex session magi on fakehost, which no Rex app showed, then call setup_machine again") {
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✗ Claude Code isn't logged in to claude.ai on server\n      finish the Claude Code login in the Rex tab that just opened in Rex session magi on fakehost, which no Rex app showed, then call setup_machine again") {
 		t.Errorf("logged out on the server:\n%s", text)
 	}
 	f.write(f.rexState(), "clients.json", rexClients)
-	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "finish the Claude login in the Rex tab already open in Rex session magi on fakehost, then call") || strings.Count(f.rexWindows(), "claude login") != 1 {
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "finish the Claude Code login in the Rex tab already open in Rex session magi on fakehost, then call") || strings.Count(f.rexWindows(), "claude login") != 1 {
 		t.Errorf("asking again while logged out opened another tab:\n%s\n%s", f.rexWindows(), text)
 	}
 	endLogin(t, f, server)
-	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "finish the Claude login in the Rex tab that just opened") || strings.Count(f.rexWindows(), "claude login") != 1 {
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "finish the Claude Code login in the Rex tab that just opened") || strings.Count(f.rexWindows(), "claude login") != 1 {
 		t.Errorf("asking again after the login tab ended didn't open one new tab:\n%s\n%s", f.rexWindows(), text)
 	}
 	must(t, os.Rename(filepath.Join(server, "logged-out"), filepath.Join(server, "bedrock")))
-	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✗ Claude Code on server uses bedrock\n      Remote Control needs") || slices.ContainsFunc(f.rexFake().Sessions, func(s *fakeSession) bool { return s.Label == "magi" }) || f.read(filepath.Join(f.home, ".magi", "logins"), "server.json") != "<missing>" {
+	if text, _ := f.call("setup_machine", setup); !strings.Contains(text, "✗ Claude Code on server uses bedrock\n      Remote Control needs") || slices.ContainsFunc(f.rexFake().Sessions, func(s *fakeSession) bool { return s.Label == "magi" }) || f.read(filepath.Join(f.home, ".magi", "logins", "claude"), "server.json") != "<missing>" {
 		t.Errorf("with Bedrock on the server, the text is wrong, or the magi session or record setup made for the login is still there:\n%s\n%s", f.rexWindows(), text)
 	}
 	must(t, os.Rename(filepath.Join(server, "bedrock"), filepath.Join(server, "api-key")))
@@ -332,6 +332,14 @@ func TestSetupWorksWhereOnlyCodexIsInstalled(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("setup_machine lacks %q:\n%s", want, text)
 		}
+	}
+	f.write(server, "codex-logged-out", "")
+	if text, _ := f.call("setup_machine", map[string]any{"host": "server"}); !strings.Contains(text, "! Codex on server isn't logged in (") || !strings.Contains(text, "finish the Codex login in the Rex tab that just opened in Rex session magi on fakehost") || strings.Count(f.rexWindows(), "codex login") != 1 {
+		t.Errorf("with Codex logged out on the server, setup didn't open one login tab there:\n%s\n%s", f.rexWindows(), text)
+	}
+	must(t, os.Remove(filepath.Join(server, "codex-logged-out")))
+	if text, _ := f.call("setup_machine", map[string]any{"host": "server"}); strings.Contains(text, "isn't logged in") || f.read(filepath.Join(f.home, ".magi", "logins", "codex"), "server.json") != "<missing>" {
+		t.Errorf("once Codex logged in, setup didn't close its login tab:\n%s\n%s", f.rexWindows(), text)
 	}
 	f.write(filepath.Join(server, ".codex", "plugins", "cache", "magi", "magi", "1.0.0"), "off", "")
 	newer := version

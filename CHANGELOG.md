@@ -8,6 +8,9 @@ promises.
 
 Changes:
 
+- Setup opens a login tab on the other machine for Codex and
+  Antigravity too, not only Claude Code. Rex opens the sign-in page in
+  your browser on your own computer.
 - Setup checks Rex's resume rule for Antigravity, and when it's
   missing, shows the lines to add to Rex's `init.lua`. A conversation
   opened as `agy --conversation <id>`, as magi opens a moved one, then
