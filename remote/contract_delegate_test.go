@@ -23,7 +23,7 @@ func delegateTwice(t *testing.T, d harness.Agent, model string, check func(*sh.L
 	dir := contractDir(t)
 	local, err := sh.NewLocal(context.Background())
 	must(t, err)
-	args, err := d.DelegateArgs(harness.Delegation{Model: model}, "Answer as briefly as you can, and end every reply with the word PLUM.")
+	args, err := d.DelegateArgs(harness.Delegation{Model: model}, "End every reply with the word PLUM.")
 	must(t, err)
 	turn := func(session, prompt string) (string, string) {
 		command := d.Delegate(local, session, "", args)
