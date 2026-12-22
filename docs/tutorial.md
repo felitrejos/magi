@@ -98,7 +98,8 @@ or later. Its icon gets a badge when a session is waiting on you.
 - **Check a machine.** Click a machine's tile at the bottom for its CPU,
   memory, temperature and disk. Click a card for its list, such as the
   busiest processes. A process that belongs to a session shows the
-  session's title, and a click opens it. Press Escape to step back.
+  session's title, and a click opens it. Swipe right with two fingers,
+  click the machine's icon or press Escape to go back.
 - **Move a session.** Drag its row onto another machine's tile. Or
   right-click the row and choose Move to, or press ⌘M. A card lists what
   goes: the branch, its commits and changed files, new files and secret

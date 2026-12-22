@@ -142,6 +142,10 @@ struct Measure {
         health.alert(alerts)
     }
 
+    var phrases: [String] {
+        [[value, unit].compactMap(\.self).joined(separator: unit == "%" ? "" : " ")] + detail.split(separator: " \u{00B7} ").map(String.init)
+    }
+
     var spoken: String {
         [[value, unit].compactMap(\.self).joined(separator: " "), detail, alert].compactMap(\.self).joined(separator: ", ")
     }
@@ -303,6 +307,7 @@ struct CardLabel: View {
         HStack(spacing: 4) {
             Image(systemName: measure.module.symbol)
                 .font(.system(size: 10, weight: .semibold))
+                .frame(width: 14)
             Text(measure.title)
                 .font(.footnote.weight(.semibold))
         }

@@ -6,12 +6,20 @@ promises.
 
 ## Unreleased
 
+The menu bar app gets a new look, and setup is right about
+Antigravity with the newest Rex.
+
 Changes:
 
 - The panel is floating glass: the sessions on one piece, and each
   machine's tile on its own piece below.
-- A session's status is centred on its row, and its time sits right
-  beside its app's icon.
+- A machine's icon heads its page, with its name and stats beside it,
+  and each session's status is centred on its row.
+- Spacing is even across the panel: a session's time sits right beside
+  its app's icon, and names, captions and symbols line up.
+- Swipe right with two fingers on a CPU, memory, temperature, disk or
+  network page to go back to the machine. The page follows your fingers
+  and the trackpad taps halfway.
 - A session you drag shrinks to a small glass pill that follows the
   pointer anywhere. The trackpad taps when it reaches a machine that can
   take it. Dragging takes about half the CPU it did.
@@ -19,6 +27,7 @@ Changes:
 - Setup no longer says Rex's skill and hook make Codex and Antigravity
   sessions come back after Rex restarts. It shows the resume rule for
   Antigravity whenever Rex lacks it, even a Rex that knows Antigravity.
+- The memory page no longer ends its stats with a stray dot.
 
 ## 3.1.0, 2026-12-12
 
@@ -27,8 +36,6 @@ signs every agent in from your Mac.
 
 Changes:
 
-- The panel is floating glass: the sessions on one piece, and each
-  machine's tile on its own piece below.
 - Setup opens a login tab on the other machine for Codex and
   Antigravity too, not only Claude Code. Rex opens the sign-in page in
   your browser on your own computer.
@@ -57,8 +64,6 @@ Nothing in magi read it. A session magi won't move has a `refusal`.
 
 Changes:
 
-- The panel is floating glass: the sessions on one piece, and each
-  machine's tile on its own piece below.
 - Antigravity can use magi's tools. Install magi's plugin with
   `agy plugin install https://github.com/felitrejos/magi/tree/main/plugin`.
   `setup_machine` installs or updates it on each machine that has `agy`,
@@ -129,8 +134,6 @@ Breaking:
 
 Changes:
 
-- The panel is floating glass: the sessions on one piece, and each
-  machine's tile on its own piece below.
 - Moved sessions, tasks and project services open in Rex tabs, one Rex
   session per project group. magi closes only the tabs it opened.
 - `setup_machine` installs Rex on Linux without sudo, sets up Rex's

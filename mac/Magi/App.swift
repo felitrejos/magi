@@ -31,7 +31,6 @@ struct Magi: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = Store(home: .homeDirectory.appending(path: ".magi"))
     let permission = Permission()
-    private let moveKey = MoveKey()
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let icon = NSImageView()
     private let panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -72,7 +71,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.level = NSWindow.Level(NSWindow.Level.mainMenu.rawValue - 1)
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.moves = { [moveKey] in moveKey.show() }
         UNUserNotificationCenter.current().delegate = self
         Task { await permission.refresh() }
         Task { [store] in
@@ -168,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard host == nil, let window = item.button?.window, let screen = window.screen else { return }
         Apps.forgetStale()
         let height = min(560, screen.visibleFrame.height * 0.7)
-        let host = NSHostingView(rootView: PanelView(store: store, height: height, moveKey: moveKey) { [weak self] in self?.close() }.padding(PanelView.margin))
+        let host = NSHostingView(rootView: PanelView(store: store, height: height, input: panel.input) { [weak self] in self?.close() }.padding(PanelView.margin))
         host.sizingOptions = []
         panel.contentView = host
         self.host = host
@@ -244,14 +242,21 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
 }
 
 final class Panel: FreePanel {
-    var moves: () -> Bool = { false }
+    let input = PanelInput()
 
     override var canBecomeKey: Bool { true }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "m", moves() {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "m", input.move?() == true {
             return true
         }
         return super.performKeyEquivalent(with: event)
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        guard event.type == .scrollWheel, let scroll = input.scroll else { return super.sendEvent(event) }
+        for event in scroll(event) {
+            super.sendEvent(event)
+        }
     }
 }

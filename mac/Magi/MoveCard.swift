@@ -141,6 +141,12 @@ final class MenuAction: NSObject {
     }
 }
 
-@MainActor final class MoveKey {
-    var show: () -> Bool = { false }
+@MainActor final class PanelInput {
+    var move: (() -> Bool)?
+    var scroll: ((NSEvent) -> [NSEvent])?
+
+    func release() {
+        move = nil
+        scroll = nil
+    }
 }

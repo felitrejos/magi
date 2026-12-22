@@ -29,8 +29,9 @@ struct SessionList: View {
         Rows(ids: rows.map(\.id), place: place, frozen: carry.row != nil || store.moving, highlight: $highlight, order: $order) {
             if let scope, let machine {
                 Monitor(name: scope, machine: machine, now: now, open: show)
-                    .padding(8)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+                    .padding(.bottom, rows.isEmpty ? 8 : 14)
                     .transition(.opacity)
                 if !rows.isEmpty {
                     section("Sessions")
@@ -151,34 +152,6 @@ struct Rows<Content: View>: View {
             guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
             order = nil
         }
-    }
-}
-
-struct Pages: Layout {
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
-        subviews.filter { !$0[Leaving.self] }.map { $0.sizeThatFits(proposal) }.reduce(.zero) { CGSize(width: max($0.width, $1.width), height: max($0.height, $1.height)) }
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
-        for subview in subviews {
-            subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-        }
-    }
-}
-
-struct Leaving: LayoutValueKey {
-    static let defaultValue = false
-}
-
-struct Push: Transition {
-    let edge: Edge
-    let reduced: Bool
-
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        content
-            .offset(x: reduced || phase.isIdentity ? 0 : edge == .leading ? -PanelView.width : PanelView.width)
-            .opacity(reduced && !phase.isIdentity ? 0 : 1)
-            .layoutValue(key: Leaving.self, value: phase == .didDisappear)
     }
 }
 
