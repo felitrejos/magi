@@ -100,10 +100,10 @@ struct SessionList: View {
             .updating($held) { _, held, _ in held = true }
             .onChanged { value in
                 if carry.row == nil, let frame = frames.rows[row.id] {
-                    carry.lift(row, grip: Grip(grab: CGPoint(x: value.startLocation.x - frame.minX, y: value.startLocation.y - frame.minY), size: frame.size), home: frame.origin, reduced: reduceMotion)
+                    carry.lift(row, grip: Grip(grab: CGPoint(x: value.startLocation.x - frame.minX, y: value.startLocation.y - frame.minY), size: frame.size, pill: CarriedRow.pill(for: row)), home: frame.origin, reduced: reduceMotion)
                 }
                 guard carry.row?.id == row.id else { return }
-                carry.follow(to: value.location, velocity: value.velocity.width, spots: spots(for: row))
+                carry.follow(to: value.location, spots: spots(for: row))
             }
             .onEnded { _ in
                 guard carry.row?.id == row.id else { return }
@@ -247,6 +247,7 @@ struct RowLabel: View {
     let showsAgent: Bool
     let usage: Bool
     let now: Date
+    var compact = false
 
     private var agent: Agent? {
         showsAgent ? row.session.agent : nil
@@ -282,28 +283,33 @@ struct RowLabel: View {
                 Text(row.session.title)
                     .font(.body.weight(row.waiting ? .semibold : .regular))
                     .truncationMode(.tail)
-                place
+                if !compact {
+                    place
+                }
             }
             .lineLimit(1)
             .truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 6) {
-                if usage, row.session.showsUsage {
-                    Usage(cpu: row.session.cpu, memoryMB: row.session.memoryMB, history: row.session.cpuHistory, now: now)
-                } else {
-                    Text(elapsed ?? "now")
-                        .contentTransition(.opacity)
-                        .animation(.easeOut(duration: 0.2), value: elapsed)
-                        .font(.subheadline)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-                ZStack {
-                    if let route = row.route {
-                        HostIcon(host: route.host)
+            if !compact {
+                HStack(spacing: 6) {
+                    if usage, row.session.showsUsage {
+                        Usage(cpu: row.session.cpu, memoryMB: row.session.memoryMB, history: row.session.cpuHistory, now: now)
+                    } else {
+                        Text(elapsed ?? "now")
+                            .contentTransition(.opacity)
+                            .animation(.easeOut(duration: 0.2), value: elapsed)
+                            .font(.subheadline)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
                     }
+                    ZStack {
+                        if let route = row.route {
+                            HostIcon(host: route.host)
+                        }
+                    }
+                    .frame(width: HostIcon.side)
                 }
-                .frame(width: HostIcon.side)
+                .transition(.opacity)
             }
         }
     }

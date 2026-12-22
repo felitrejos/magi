@@ -10,6 +10,9 @@ Changes:
 
 - A session's status is centred on its row, and its time sits right
   beside its app's icon.
+- A session you drag shrinks to a small glass pill that follows the
+  pointer anywhere. The trackpad taps when it reaches a machine that can
+  take it. Dragging takes about half the CPU it did.
 - Settings opens in front of other apps, ready to use.
 - Setup no longer says Rex's skill and hook make Codex and Antigravity
   sessions come back after Rex restarts. It shows the resume rule for

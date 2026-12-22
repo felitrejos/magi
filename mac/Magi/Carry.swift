@@ -7,49 +7,23 @@ struct Spot: Equatable {
     let accepts: Bool
 }
 
-struct Pose: Equatable {
-    let origin: CGPoint
-    let angle: Double
-    let scale: Double
-}
-
 struct Grip {
+    static let zero = Grip(grab: .zero, size: .zero, pill: .zero)
+
     let grab: CGPoint
     let size: CGSize
+    let pill: CGSize
 
-    var anchor: UnitPoint {
-        UnitPoint(x: grab.x / size.width, y: grab.y / size.height)
+    var inset: CGPoint {
+        CGPoint(x: grab.x * (1 - pill.width / size.width), y: grab.y * (1 - pill.height / size.height))
     }
 
-    func pose(at pointer: CGPoint, velocity: Double, spots: [Spot], reduced: Bool) -> Pose {
-        let follow = CGPoint(x: pointer.x - grab.x, y: pointer.y - grab.y)
-        guard !reduced else { return Pose(origin: follow, angle: 0, scale: 1) }
-        let nearness = Grip.nearness(of: pointer, to: spots)
-        let angle = Grip.tilt(velocity: velocity, nearness: nearness)
-        guard let spot = Grip.spot(at: pointer, in: spots), spot.accepts else { return Pose(origin: follow, angle: angle, scale: 1.03) }
-        let scale = 1.03 - 0.23 * nearness
-        let centred = origin(centring: CGPoint(x: spot.frame.midX, y: spot.frame.midY), scale: scale)
-        return Pose(origin: CGPoint(x: follow.x + (centred.x - follow.x) * 0.35, y: follow.y + (centred.y - follow.y) * 0.35), angle: angle, scale: scale)
+    func origin(at pointer: CGPoint) -> CGPoint {
+        CGPoint(x: pointer.x - grab.x, y: pointer.y - grab.y)
     }
 
-    func landing(on spot: Spot) -> Pose {
-        Pose(origin: origin(centring: CGPoint(x: spot.frame.midX, y: spot.frame.midY), scale: 0.35), angle: 0, scale: 0.35)
-    }
-
-    func origin(centring point: CGPoint, scale: Double) -> CGPoint {
-        CGPoint(x: point.x - grab.x - scale * (size.width / 2 - grab.x), y: point.y - grab.y - scale * (size.height / 2 - grab.y))
-    }
-
-    static func nearness(of point: CGPoint, to spots: [Spot]) -> Double {
-        spots.map { spot in
-            let dx = max(spot.frame.minX - point.x, 0, point.x - spot.frame.maxX)
-            let dy = max(spot.frame.minY - point.y, 0, point.y - spot.frame.maxY)
-            return max(0, 1 - hypot(dx, dy) / 110) * (spot.accepts ? 1 : 0.5)
-        }.max() ?? 0
-    }
-
-    static func tilt(velocity: Double, nearness: Double) -> Double {
-        -3 * (1 - nearness) + min(max(-velocity * 0.005, -8), 8) * nearness
+    func landing(on spot: Spot) -> CGPoint {
+        CGPoint(x: spot.frame.midX - pill.width / 2 - inset.x, y: spot.frame.midY - pill.height / 2 - inset.y)
     }
 
     static func spot(at point: CGPoint, in spots: [Spot]) -> Spot? {
@@ -57,69 +31,51 @@ struct Grip {
     }
 }
 
-enum Motion {
-    case lifting, carrying, landing, returning
-
-    var travel: Animation? {
-        switch self {
-        case .lifting, .carrying: nil
-        case .landing: Carry.land
-        case .returning: Carry.back
-        }
-    }
-
-    var turn: Animation {
-        switch self {
-        case .lifting: Carry.pickup
-        case .carrying: Carry.swing
-        case .landing: Carry.land
-        case .returning: Carry.back
-        }
-    }
-
-    var growth: Animation {
-        switch self {
-        case .lifting, .carrying: Carry.pickup
-        case .landing: Carry.land
-        case .returning: Carry.back
-        }
-    }
-}
-
 @MainActor
 @Observable
 final class Carry {
+    enum Stage {
+        case resting, lifted, landed, returned
+    }
+
     nonisolated static let space = "carry"
-    nonisolated static let pickup = Animation.spring(response: 0.27, dampingFraction: 0.65)
-    nonisolated static let swing = Animation.spring(response: 0.6, dampingFraction: 0.5)
-    nonisolated static let land = Animation.spring(response: 0.44, dampingFraction: 0.71)
-    nonisolated static let back = Animation.spring(response: 0.35, dampingFraction: 0.85)
+    nonisolated static let pickup = Animation.spring(response: 0.27, dampingFraction: 0.8)
+    nonisolated static let land = Spring(response: 0.36, dampingRatio: 0.8)
+    nonisolated static let back = Spring(response: 0.35, dampingRatio: 0.85)
     nonisolated static let fade = Animation.easeOut(duration: 0.2)
     nonisolated static let highlight = Animation.timingCurve(0.15, 1, 0.3, 1, duration: 0.35)
     nonisolated static let bounce = Spring(response: 0.3, dampingRatio: 0.5)
     nonisolated static let bounceVelocity = 1.92
 
     private(set) var row: Row?
-    private(set) var grip = Grip(grab: .zero, size: .zero)
-    private(set) var motion = Motion.lifting
-    private(set) var origin = CGPoint.zero
-    private(set) var angle = 0.0
-    private(set) var scale = 1.0
-    private(set) var raised = false
+    private(set) var stage = Stage.resting
     private(set) var shown = false
     private(set) var over: String?
     private(set) var landings: [String: Int] = [:]
-    @ObservationIgnored private var home = CGPoint.zero
+    @ObservationIgnored var travel: (CGPoint, Spring?) -> Void = { _, _ in }
+    @ObservationIgnored private(set) var grip = Grip.zero
+    @ObservationIgnored private(set) var home = CGPoint.zero
+    @ObservationIgnored private let tap: () -> Void
     @ObservationIgnored private var reduced = false
     @ObservationIgnored private var holding = false
     @ObservationIgnored private var dropped = false
     @ObservationIgnored private var refused = false
-    @ObservationIgnored private var pointer = CGPoint.zero
-    @ObservationIgnored private var spots: [Spot] = []
-    @ObservationIgnored private var settle: Task<Void, Never>?
+    @ObservationIgnored private var landing: Spot?
+
+    init(tap: @escaping () -> Void = Trackpad.tap) {
+        self.tap = tap
+    }
+
+    var scale: Double {
+        switch stage {
+        case .resting, .returned: 1
+        case .lifted: over == nil || reduced ? 1 : 0.92
+        case .landed: 0.4
+        }
+    }
 
     func lifts(_ row: Row) -> Bool {
-        raised && self.row?.id == row.id
+        (stage == .lifted || stage == .landed) && self.row?.id == row.id
     }
 
     func lift(_ row: Row, grip: Grip, home: CGPoint, reduced: Bool) {
@@ -128,86 +84,54 @@ final class Carry {
         self.grip = grip
         self.home = home
         self.reduced = reduced
-        motion = .lifting
-        origin = home
-        angle = 0
-        scale = 1
         shown = !reduced
         holding = true
-        pointer = CGPoint(x: home.x + grip.grab.x, y: home.y + grip.grab.y)
         NSCursor.closedHand.push()
     }
 
     func raise() {
-        guard holding, !raised else { return }
-        raised = true
+        guard holding, stage == .resting else { return }
+        withAnimation(reduced ? nil : Carry.pickup) {
+            stage = .lifted
+        }
         shown = true
-        place(grip.pose(at: pointer, velocity: 0, spots: spots, reduced: reduced))
     }
 
-    func follow(to pointer: CGPoint, velocity: Double, spots: [Spot]) {
+    func follow(to pointer: CGPoint, spots: [Spot]) {
         guard holding else { return }
-        self.pointer = pointer
-        self.spots = spots
+        travel(grip.origin(at: pointer), nil)
         let spot = Grip.spot(at: pointer, in: spots)
-        let target = spot.flatMap { $0.accepts ? $0.name : nil }
-        if over != target {
-            over = target
+        landing = spot.flatMap { $0.accepts ? $0 : nil }
+        if over != landing?.name {
+            over = landing?.name
+            if over != nil {
+                tap()
+            }
         }
         if refused != (spot?.accepts == false) {
             refused.toggle()
             (refused ? NSCursor.operationNotAllowed : NSCursor.closedHand).set()
         }
-        let pose = grip.pose(at: pointer, velocity: velocity, spots: spots, reduced: reduced)
-        guard raised else { return origin = pose.origin }
-        if motion != .carrying {
-            motion = .carrying
-        }
-        place(pose)
-        settle?.cancel()
-        guard velocity != 0, !reduced else { return }
-        settle = Task { [weak self] in
-            guard (try? await Task.sleep(for: .milliseconds(80))) != nil, let self else { return }
-            follow(to: pointer, velocity: 0, spots: spots)
-        }
     }
 
     func release(move: @escaping (Row, String) -> Void) {
         guard let row, letGo() else { return }
-        let landing = Grip.spot(at: pointer, in: spots).flatMap { $0.accepts ? $0 : nil }
-        if reduced {
-            withAnimation(Carry.fade) {
-                shown = false
-            } completion: { [self] in
-                finish()
-                landing.map { move(row, $0.name) }
-            }
-        } else if let landing {
-            withAnimation(Carry.land) {
-                motion = .landing
-                place(grip.landing(on: landing))
-            } completion: { [self] in
-                finish()
-                landings[landing.name, default: 0] += 1
-                move(row, landing.name)
-            }
-        } else {
-            back()
+        guard let landing else { return back() }
+        guard !reduced else { return vanish { move(row, landing.name) } }
+        travel(grip.landing(on: landing), Carry.land)
+        withAnimation(.spring(Carry.land)) {
+            stage = .landed
+        } completion: { [self] in
+            finish()
+            landings[landing.name, default: 0] += 1
+            move(row, landing.name)
         }
     }
 
     func abandon() {
         guard letGo() else { return }
         dropped = true
-        if reduced {
-            withAnimation(Carry.fade) {
-                shown = false
-            } completion: { [self] in
-                finish()
-            }
-        } else {
-            back()
-        }
+        back()
     }
 
     func cancel() {
@@ -217,89 +141,80 @@ final class Carry {
     }
 
     private func back() {
-        withAnimation(Carry.back) {
-            motion = .returning
-            raised = false
-            place(Pose(origin: home, angle: 0, scale: 1))
+        guard !reduced else { return vanish {} }
+        travel(home, Carry.back)
+        withAnimation(.spring(Carry.back)) {
+            stage = .returned
         } completion: { [self] in
             finish()
+        }
+    }
+
+    private func vanish(then: @escaping () -> Void) {
+        withAnimation(Carry.fade) {
+            shown = false
+        } completion: { [self] in
+            finish()
+            then()
         }
     }
 
     private func letGo() -> Bool {
         guard holding else { return false }
         holding = false
-        settle?.cancel()
         NSCursor.pop()
         return true
-    }
-
-    private func place(_ pose: Pose) {
-        origin = pose.origin
-        if angle != pose.angle {
-            angle = pose.angle
-        }
-        if scale != pose.scale {
-            scale = pose.scale
-        }
     }
 
     private func finish() {
         row = nil
         over = nil
-        raised = false
+        stage = .resting
         shown = false
         refused = false
-        spots = []
+        landing = nil
     }
 }
 
 struct CarriedRow: View {
+    private static let padding: CGFloat = 10
+
     let carry: Carry
     let label: RowLabel
     @Environment(\.colorSchemeContrast) private var contrast
 
+    static func pill(for row: Row) -> CGSize {
+        let font = NSFont.systemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: row.waiting ? .semibold : .regular)
+        let text = (row.session.title as NSString).size(withAttributes: [.font: font]).width
+        return CGSize(width: min(StateSymbol.side + RowLabel.spacing + ceil(text) + 2 * padding + 4, 180), height: 34)
+    }
+
     var body: some View {
         let grip = carry.grip
-        let shape = RoundedRectangle(cornerRadius: 8)
-        label
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .frame(width: grip.size.width, height: grip.size.height)
-            .background(Color(nsColor: .windowBackgroundColor), in: shape)
+        let lifted = carry.stage != .resting
+        let size = lifted ? grip.pill : grip.size
+        let inset = lifted ? grip.inset : .zero
+        let shape = RoundedRectangle(cornerRadius: lifted ? grip.pill.height / 2 : 8)
+        var label = label
+        label.compact = lifted
+        return label
+            .padding(.horizontal, lifted ? Self.padding : 8)
+            .frame(width: size.width, height: size.height)
             .overlay {
                 if contrast == .increased {
                     shape.stroke(.separator)
                 }
             }
-            .animation(carry.motion.growth) { content in
-                content
-                    .shadow(color: .black.opacity(carry.raised ? 0.28 : 0), radius: carry.raised ? 12 : 0, y: carry.raised ? 8 : 0)
-                    .scaleEffect(carry.scale, anchor: grip.anchor)
-            }
-            .animation(carry.motion.turn) { $0.rotationEffect(.degrees(carry.angle), anchor: grip.anchor) }
-            .animation(carry.motion.travel) { $0.offset(x: carry.origin.x, y: carry.origin.y) }
+            .glassEffect(.regular, in: shape)
+            .scaleEffect(carry.scale)
+            .animation(Carry.pickup, value: carry.over)
+            .padding(.leading, inset.x)
+            .padding(.top, inset.y)
+            .frame(width: grip.size.width, height: grip.size.height, alignment: .topLeading)
+            .opacity(carry.stage == .landed || carry.stage == .returned ? 0 : 1)
             .animation(Carry.fade) { $0.opacity(carry.shown ? 1 : 0) }
-            .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onAppear(perform: carry.raise)
-    }
-}
-
-struct Fade: View {
-    let axis: Axis
-    let margin: CGFloat
-
-    var body: some View {
-        let stack = axis == .horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-        let (start, end): (UnitPoint, UnitPoint) = axis == .horizontal ? (.leading, .trailing) : (.top, .bottom)
-        stack {
-            LinearGradient(colors: [.clear, .black], startPoint: start, endPoint: end)
-                .frame(width: axis == .horizontal ? margin : nil, height: axis == .vertical ? margin : nil)
-            Color.black
-            LinearGradient(colors: [.black, .clear], startPoint: start, endPoint: end)
-                .frame(width: axis == .horizontal ? margin : nil, height: axis == .vertical ? margin : nil)
-        }
     }
 }
 
@@ -308,28 +223,32 @@ struct CarryWindow: NSViewRepresentable {
     let label: RowLabel?
 
     func makeNSView(context: Context) -> CarryAnchor {
-        CarryAnchor()
+        let anchor = CarryAnchor()
+        carry.travel = { [weak anchor] in anchor?.travel(to: $0, spring: $1) }
+        return anchor
     }
 
     func updateNSView(_ anchor: CarryAnchor, context: Context) {
-        let margin = PanelView.margin
-        anchor.show(label.map { label in
-            AnyView(CarriedRow(carry: carry, label: label)
-                .offset(x: margin)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .mask { Fade(axis: .horizontal, margin: margin) }
-                .mask { Fade(axis: .vertical, margin: margin) })
-        })
+        guard let label else { return anchor.putAway() }
+        anchor.show(CarriedRow(carry: carry, label: label), size: carry.grip.size, at: carry.home)
     }
 
     static func dismantleNSView(_ anchor: CarryAnchor, coordinator: ()) {
-        anchor.show(nil)
+        anchor.putAway()
+    }
+}
+
+class FreePanel: NSPanel {
+    override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect {
+        frame
     }
 }
 
 final class CarryAnchor: NSView {
+    private static let bleed: CGFloat = 32
+
     private let float: NSPanel = {
-        let float = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        let float = FreePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         float.isOpaque = false
         float.backgroundColor = .clear
         float.hasShadow = false
@@ -337,47 +256,64 @@ final class CarryAnchor: NSView {
         float.isReleasedWhenClosed = false
         return float
     }()
+    private var origin: CGPoint?
+    private var flight: (link: CADisplayLink, from: CGPoint, to: CGPoint, spring: Spring, began: CFTimeInterval)?
+
+    override var isFlipped: Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         nil
     }
 
-    override func setFrameSize(_ size: NSSize) {
-        super.setFrameSize(size)
-        place()
-    }
-
-    override func setFrameOrigin(_ origin: NSPoint) {
-        super.setFrameOrigin(origin)
-        place()
-    }
-
-    func show(_ content: AnyView?) {
-        guard let content, let window else {
-            float.parent?.removeChildWindow(float)
-            float.orderOut(nil)
-            float.contentView = nil
+    func show(_ row: CarriedRow, size: CGSize, at home: CGPoint) {
+        guard let window else { return }
+        if let host = float.contentView as? NSHostingView<CarriedRow> {
+            host.rootView = row
             return
         }
-        if let host = float.contentView as? NSHostingView<AnyView> {
-            host.rootView = content
-            return
-        }
-        let host = NSHostingView(rootView: content)
+        let host = NSHostingView(rootView: row)
         host.sizingOptions = []
         float.contentView = host
         float.appearance = window.appearance
         float.level = window.level
         float.collectionBehavior = window.collectionBehavior
         float.alphaValue = 1
-        place()
+        float.setContentSize(NSSize(width: size.width + 2 * Self.bleed, height: size.height + 2 * Self.bleed))
+        place(at: origin ?? home)
         window.addChildWindow(float, ordered: .above)
     }
 
-    private func place() {
-        guard let window, float.contentView != nil else { return }
-        let frame = window.convertToScreen(convert(bounds, to: nil))
-        let margin = PanelView.margin
-        float.setFrame(NSRect(x: frame.minX - margin, y: frame.minY - margin, width: frame.width + 2 * margin, height: frame.height + margin), display: true)
+    func putAway() {
+        land()
+        origin = nil
+        float.parent?.removeChildWindow(float)
+        float.orderOut(nil)
+        float.contentView = nil
+    }
+
+    func travel(to target: CGPoint, spring: Spring?) {
+        land()
+        guard let spring, let origin else { return place(at: target) }
+        let link = displayLink(target: self, selector: #selector(fly))
+        flight = (link, origin, target, spring, CACurrentMediaTime())
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func fly(_ link: CADisplayLink) {
+        guard let flight else { return }
+        let progress = flight.spring.value(target: 1.0, time: link.targetTimestamp - flight.began)
+        place(at: CGPoint(x: flight.from.x + (flight.to.x - flight.from.x) * progress, y: flight.from.y + (flight.to.y - flight.from.y) * progress))
+    }
+
+    private func land() {
+        flight?.link.invalidate()
+        flight = nil
+    }
+
+    private func place(at origin: CGPoint) {
+        self.origin = origin
+        guard let window else { return }
+        let corner = window.convertPoint(toScreen: convert(CGPoint(x: origin.x - Self.bleed, y: origin.y - Self.bleed), to: nil))
+        float.setFrameTopLeftPoint(corner)
     }
 }
