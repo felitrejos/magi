@@ -1,6 +1,11 @@
 import SwiftUI
 
 struct Tile: View {
+    static let radius: CGFloat = 18
+    private static let shape = RoundedRectangle(cornerRadius: radius)
+    private static let symbol: CGFloat = 14
+    private static let spacing: CGFloat = 4
+
     let name: String
     let machine: Machine
     let device: Device
@@ -24,10 +29,11 @@ struct Tile: View {
     }
 
     private var heading: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Self.spacing) {
             Image(systemName: device.symbol)
                 .font(.system(size: 10))
                 .foregroundStyle(device.tint)
+                .frame(width: Self.symbol)
             Text(name)
                 .font(.subheadline.weight(.semibold))
                 .truncationMode(.middle)
@@ -49,12 +55,14 @@ struct Tile: View {
             Text(refusal.caption)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                .padding(.leading, Self.symbol + Self.spacing)
         } else if answers {
             if let caption {
-                HStack(spacing: 5) {
+                HStack(spacing: Self.spacing) {
                     Circle()
                         .fill(caption.health.color)
                         .frame(width: 6, height: 6)
+                        .frame(width: Self.symbol)
                     Text(caption.text)
                         .font(.footnote)
                         .monospacedDigit()
@@ -70,6 +78,7 @@ struct Tile: View {
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
+            .padding(.leading, Self.symbol + Self.spacing)
         }
     }
 
@@ -78,12 +87,12 @@ struct Tile: View {
             heading
             summary
         }
-        .opacity(refusal == nil ? 1 : contrast == .increased ? 0.6 : 0.4)
+        .opacity(refusal == nil ? answers ? 1 : 0.6 : contrast == .increased ? 0.6 : 0.4)
         .lineLimit(1)
-        .padding(.horizontal, 8)
-        .frame(height: 44)
-        .background { plate }
-        .opacity(answers || refusal != nil ? 1 : 0.6)
+        .padding(.horizontal, 12)
+        .frame(height: 48)
+        .background { outline }
+        .glassEffect(.regular.tint(tint), in: Tile.shape)
         .scaleEffect(targeted && !reduceMotion ? 1.04 : 1)
         .animation(.easeOut(duration: 0.15), value: hovered)
         .animation(Carry.highlight, value: targeted)
@@ -105,25 +114,16 @@ struct Tile: View {
         [name, refusal?.reason ?? (answers ? caption?.text : machine.quiet(now: now))].compactMap(\.self).joined(separator: ", ")
     }
 
-    private var plate: some View {
-        let shape = ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true)
-        return shape
-            .fill(selected || hovered ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary))
-            .overlay {
-                if selected || contrast == .increased || showBorders {
-                    shape.stroke(.separator)
-                }
-            }
-            .overlay {
-                shape
-                    .fill(.tint.opacity(contrast == .increased ? 0.28 : 0.16))
-                    .overlay {
-                        shape.stroke(.tint, lineWidth: 2)
-                            .padding(1)
-                    }
-                    .shadow(color: .accentColor.opacity(0.28), radius: 9, y: 3)
-                    .opacity(targeted ? 1 : 0)
-            }
+    private var tint: Color? {
+        if targeted { return .accentColor.opacity(0.4) }
+        if selected { return .primary.opacity(0.14) }
+        return hovered ? .primary.opacity(0.07) : nil
+    }
+
+    @ViewBuilder private var outline: some View {
+        if contrast == .increased || showBorders {
+            Tile.shape.stroke(targeted ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator), lineWidth: targeted ? 2 : 1)
+        }
     }
 }
 
@@ -143,9 +143,12 @@ struct Device: Equatable {
     let symbol: String
     let shade: Int?
 
+    var color: Color? {
+        shade.map { [.purple, .indigo, .teal, .brown][$0 % 4] }
+    }
+
     var tint: AnyShapeStyle {
-        guard let shade else { return AnyShapeStyle(.secondary) }
-        return AnyShapeStyle([Color.purple, .indigo, .teal, .brown][shade % 4])
+        color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary)
     }
 }
 

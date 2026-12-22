@@ -184,7 +184,7 @@ extension Machine {
             }
             guard let thermal = series({ $0.thermal.map(Double.init) }).last.map({ min(Int($0.value), 3) }) else { return nil }
             let word = ["Normal", "Moderate", "Heavy", "Critical"][thermal]
-            return Measure(module: module, name: "Thermal", value: word, detail: ["No throttling", "Throttling may start", "Throttling", "Throttling hard"][thermal], headline: "Thermal \(word.lowercased())", health: Health(Double(thermal), warning: 1, critical: 2), alerts: ["Warm", "Hot"], visual: .steps(thermal))
+            return Measure(module: module, name: "Thermal", value: word, detail: ["No throttling", "Throttling may start", "Throttling", "Throttling hard"][thermal], headline: "Temp \(word.lowercased())", health: Health(Double(thermal), warning: 1, critical: 2), alerts: ["Warm", "Hot"], visual: .steps(thermal))
         case .disk:
             let (value, unit) = amount(disk)
             return Measure(module: module, value: value, unit: unit, detail: "\(amount(megabytes: disk.totalMB - disk.usedMB, rounded: true)) free", headline: "\(Int((disk.fraction * 100).rounded()))% disk", health: disk.health, alerts: ["Disk nearly full", "Disk full"], visual: .bar(disk.fraction))
@@ -340,7 +340,7 @@ struct Plate<Content: View>: View {
         return content
             .background {
                 shape
-                    .fill(hovered && open != nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary))
+                    .fill(hovered && open != nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quinary))
                     .overlay {
                         if open != nil, contrast == .increased || showBorders {
                             shape.stroke(.separator)

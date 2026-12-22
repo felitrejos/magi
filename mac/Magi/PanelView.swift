@@ -1,10 +1,10 @@
 import SwiftUI
 
 struct PanelView: View {
-    static let radius: CGFloat = 16
+    static let radius: CGFloat = 24
+    static let gap: CGFloat = 8
     static let width: CGFloat = 360
     static let margin: CGFloat = 48
-    static let outline: CGFloat = 1
 
     let store: Store
     let height: CGFloat
@@ -37,10 +37,6 @@ struct PanelView: View {
 
     private var showsAgents: Bool {
         store.showsAgents
-    }
-
-    private var inset: CGFloat {
-        names.count == 1 ? 158 : 0
     }
 
     private var detail: Detail? {
@@ -97,10 +93,10 @@ struct PanelView: View {
         ScrollViewReader { proxy in
             Cap(height: height) {
                 TimelineView(.everyMinute) { context in
-                    VStack(spacing: 0) {
+                    VStack(spacing: PanelView.gap) {
                         Pages {
                             if let scope, let detail {
-                                DetailPage(name: scope, detail: detail, entries: entries, place: place, inset: inset, highlight: $highlight, order: $order, open: open, back: back)
+                                DetailPage(name: scope, detail: detail, entries: entries, place: place, highlight: $highlight, order: $order, open: open, back: back)
                                     .transition(Push(edge: .trailing, reduced: reduceMotion))
                             } else {
                                 VStack(spacing: 0) {
@@ -119,15 +115,9 @@ struct PanelView: View {
                             }
                         }
                         .clipShape(ConcentricRectangle())
-                        .overlay(alignment: .topTrailing) {
-                            if names.count == 1, let name = names.first, let machine = store.machines[name] {
-                                tile(name, machine, now: context.date)
-                                    .frame(width: 150)
-                                    .padding(.trailing, 16)
-                                    .padding(.top, scope == nil ? 0 : 4)
-                            }
-                        }
-                        if names.count > 1 {
+                        .containerShape(.rect(cornerRadius: PanelView.radius))
+                        .glassEffect(.regular, in: .rect(cornerRadius: PanelView.radius))
+                        if !names.isEmpty {
                             strip(now: context.date)
                         }
                     }
@@ -140,10 +130,6 @@ struct PanelView: View {
                 .scaleEffect(shown || reduceMotion ? 1 : 0.96, anchor: .top)
                 .blur(radius: shown || reduceMotion ? 0 : 6)
                 .opacity(shown ? 1 : 0)
-                .containerShape(.rect(cornerRadius: PanelView.radius))
-                .glassEffect(.regular, in: .rect(cornerRadius: PanelView.radius))
-                .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
-                .mask(TopFade())
             }
             .frame(maxHeight: .infinity, alignment: .top)
             .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.4), value: place.module == nil)
@@ -172,7 +158,7 @@ struct PanelView: View {
     }
 
     private func header(now: Date) -> some View {
-        Heading(inset: inset) {
+        Heading {
             Text(status)
                 .contentTransition(.opacity)
                 .transaction(value: status) { $0.animation = $0.animation ?? .snappy(duration: 0.35) }
@@ -191,14 +177,13 @@ struct PanelView: View {
     }
 
     private func strip(now: Date) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: min(names.count, 3)), spacing: 6) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PanelView.gap), count: min(names.count, 3)), spacing: PanelView.gap) {
             ForEach(names, id: \.self) { name in
                 if let machine = store.machines[name] {
                     tile(name, machine, now: now)
                 }
             }
         }
-        .padding(8)
     }
 
     private func tile(_ name: String, _ machine: Machine, now: Date) -> some View {
@@ -257,7 +242,6 @@ struct Place: Hashable {
 }
 
 struct Heading<Title: View, Caption: View>: View {
-    let inset: CGFloat
     @ViewBuilder let title: Title
     @ViewBuilder let caption: Caption
 
@@ -270,7 +254,6 @@ struct Heading<Title: View, Caption: View>: View {
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }
-        .padding(.trailing, inset)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 }
@@ -321,19 +304,4 @@ func said(_ prompt: String) -> String {
 
 func span(_ seconds: TimeInterval) -> String {
     Duration.seconds(max(seconds, 60)).formatted(.units(allowed: [.days, .hours, .minutes], width: .narrow, maximumUnitCount: 1))
-}
-
-struct TopFade: View {
-    var body: some View {
-        ZStack {
-            VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                    .frame(height: PanelView.margin)
-                Color.black
-            }
-            .padding([.horizontal, .bottom], -PanelView.margin)
-            RoundedRectangle(cornerRadius: PanelView.radius + PanelView.outline)
-                .padding(-PanelView.outline)
-        }
-    }
 }

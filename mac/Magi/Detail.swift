@@ -200,7 +200,6 @@ struct DetailPage: View {
     let detail: Detail
     let entries: [Entry]
     let place: Place
-    let inset: CGFloat
     @Binding var highlight: String?
     @Binding var order: [String]?
     let open: (Route) -> Void
@@ -209,7 +208,7 @@ struct DetailPage: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                Heading(inset: inset) {
+                Heading {
                     Breadcrumb(name: name, module: detail.measure.module.title, back: back)
                 } caption: {
                     DetailCaption(measure: detail.measure)

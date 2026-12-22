@@ -8,6 +8,8 @@ promises.
 
 Changes:
 
+- The panel is floating glass: the sessions on one piece, and each
+  machine's tile on its own piece below.
 - A session's status is centred on its row, and its time sits right
   beside its app's icon.
 - A session you drag shrinks to a small glass pill that follows the
@@ -25,6 +27,8 @@ signs every agent in from your Mac.
 
 Changes:
 
+- The panel is floating glass: the sessions on one piece, and each
+  machine's tile on its own piece below.
 - Setup opens a login tab on the other machine for Codex and
   Antigravity too, not only Claude Code. Rex opens the sign-in page in
   your browser on your own computer.
@@ -53,6 +57,8 @@ Nothing in magi read it. A session magi won't move has a `refusal`.
 
 Changes:
 
+- The panel is floating glass: the sessions on one piece, and each
+  machine's tile on its own piece below.
 - Antigravity can use magi's tools. Install magi's plugin with
   `agy plugin install https://github.com/felitrejos/magi/tree/main/plugin`.
   `setup_machine` installs or updates it on each machine that has `agy`,
@@ -123,6 +129,8 @@ Breaking:
 
 Changes:
 
+- The panel is floating glass: the sessions on one piece, and each
+  machine's tile on its own piece below.
 - Moved sessions, tasks and project services open in Rex tabs, one Rex
   session per project group. magi closes only the tabs it opened.
 - `setup_machine` installs Rex on Linux without sudo, sets up Rex's
