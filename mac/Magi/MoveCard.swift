@@ -49,7 +49,7 @@ struct MoveCard: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 40)
+        .padding(.leading, 8 + StateSymbol.side + RowLabel.spacing)
         .padding([.trailing, .bottom], 8)
         .accessibilityElement(children: .contain)
     }

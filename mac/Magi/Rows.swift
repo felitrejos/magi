@@ -240,13 +240,13 @@ struct SessionRow: View {
 }
 
 struct RowLabel: View {
+    static let spacing: CGFloat = 10
+
     let row: Row
     let device: Device?
     let showsAgent: Bool
     let usage: Bool
     let now: Date
-
-    private static let widest = [59 * 60, 23 * 3600, 99 * 86_400].map { span(TimeInterval($0)) }
 
     private var agent: Agent? {
         showsAgent ? row.session.agent : nil
@@ -275,9 +275,8 @@ struct RowLabel: View {
     }
 
     var body: some View {
-        let route = row.route
         let elapsed = row.elapsed(now: now)
-        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+        return HStack(spacing: Self.spacing) {
             StateSymbol(state: row.session.state)
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.session.title)
@@ -289,23 +288,22 @@ struct RowLabel: View {
             .truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
-                if let route {
-                    HostIcon(host: route.host)
-                }
                 if usage, row.session.showsUsage {
                     Usage(cpu: row.session.cpu, memoryMB: row.session.memoryMB, history: row.session.cpuHistory, now: now)
                 } else {
-                    ZStack(alignment: .trailing) {
-                        ForEach(Self.widest, id: \.self) { Text($0).hidden() }
-                        Text(elapsed ?? "now")
-                            .contentTransition(.opacity)
-                            .animation(.easeOut(duration: 0.2), value: elapsed)
-                    }
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: usage ? Usage.width : nil, alignment: .trailing)
+                    Text(elapsed ?? "now")
+                        .contentTransition(.opacity)
+                        .animation(.easeOut(duration: 0.2), value: elapsed)
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
                 }
+                ZStack {
+                    if let route = row.route {
+                        HostIcon(host: route.host)
+                    }
+                }
+                .frame(width: HostIcon.side)
             }
         }
     }
@@ -371,11 +369,13 @@ extension View {
 }
 
 struct HostIcon: View {
+    static let side: CGFloat = 16
+
     let host: Host
 
     var body: some View {
         icon
-            .frame(width: 16, height: 16)
+            .frame(width: Self.side, height: Self.side)
             .accessibilityHidden(true)
     }
 
@@ -393,6 +393,8 @@ struct HostIcon: View {
 }
 
 struct StateSymbol: View {
+    static let side: CGFloat = 22
+
     let state: Session.Status
     @State private var arrivals = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -433,7 +435,7 @@ struct StateSymbol: View {
                         .transition(.opacity)
                 }
             }
-            .frame(width: 22, height: 22)
+            .frame(width: Self.side, height: Self.side)
             .background((color ?? .clear).opacity(contrast == .increased ? 0.32 : 0.18), in: .circle)
             .overlay {
                 if contrast == .increased, let color {

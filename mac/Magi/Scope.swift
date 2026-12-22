@@ -430,7 +430,6 @@ struct Usage: View {
     private static let spark: CGFloat = 44
     private static let figures: CGFloat = 56
     private static let gap: CGFloat = 8
-    static let width = spark + gap + figures
 
     let cpu: Int
     let memoryMB: Int
