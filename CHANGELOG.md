@@ -8,6 +8,7 @@ promises.
 
 Changes:
 
+- Settings opens in front of other apps, ready to use.
 - Setup no longer says Rex's skill and hook make Codex and Antigravity
   sessions come back after Rex restarts. It shows the resume rule for
   Antigravity whenever Rex lacks it, even a Rex that knows Antigravity.
