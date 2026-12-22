@@ -4,6 +4,14 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
+## Unreleased
+
+Changes:
+
+- Setup no longer says Rex's skill and hook make Codex and Antigravity
+  sessions come back after Rex restarts. It shows the resume rule for
+  Antigravity whenever Rex lacks it, even a Rex that knows Antigravity.
+
 ## 3.1.0, 2026-12-12
 
 magi copes better with machines that are down and with Rex, and setup

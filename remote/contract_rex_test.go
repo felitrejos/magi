@@ -160,6 +160,12 @@ func TestContractRexScripts(t *testing.T) {
 			t.Errorf("Rex's %s resume rule in force = %v, %v, want its built-in rule", agent, rule, err)
 		}
 	}
+	if rule, err := rex.Resumes("agy"); err != nil || rule {
+		t.Errorf("Rex's agy resume rule in force = %v, %v, want none, since Rex has none built in and setup shows magi's own", rule, err)
+	}
+	if agents, err := rex.Agents(); err != nil || !slices.Contains(agents, "agy") {
+		t.Errorf("Rex sets up its skill and hook for %v, %v, want agy among them", agents, err)
+	}
 	for label, endpoint := range map[string]string{"self": "unix://" + os.Getenv("REX_RUNTIME_DIR") + "/server.sock", "gone": "unix://" + shortDir(t) + "/server.sock"} {
 		if out, err := exec.Command("rex", "--autostart=false", "hosts", "add", label, endpoint).CombinedOutput(); err != nil {
 			t.Fatalf("adding the host %s: %v\n%s", label, err, out)

@@ -200,8 +200,12 @@ func TestSetupMachineWithoutAHostSetsUpOnlyThisMachine(t *testing.T) {
 		t.Errorf("setup_machine without a host:\n%s", text)
 	}
 	f.tool("agy", "#!/bin/sh\necho 1.5.29\n")
-	if text, failed := f.call("setup_machine", map[string]any{}); failed || strings.Contains(text, "✗") || strings.Contains(text, "Antigravity") && strings.Contains(text, "Rex") {
+	if text, failed := f.call("setup_machine", map[string]any{}); failed || strings.Contains(text, "✗") || !strings.Contains(text, "Set up Rex's skill and hook for Claude Code, Codex and Antigravity on this machine.\n") {
 		t.Errorf("setup_machine with Antigravity installed too:\n%s", text)
+	}
+	f.write(f.home, "rex-before-agy", "")
+	if text, failed := f.call("setup_machine", map[string]any{}); failed || strings.Contains(text, "✗") || !strings.Contains(text, "Set up Rex's skill and hook for Claude Code and Codex on this machine.\n") {
+		t.Errorf("setup_machine with Antigravity and a Rex that doesn't know it:\n%s", text)
 	}
 }
 
