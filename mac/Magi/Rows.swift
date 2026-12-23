@@ -54,7 +54,7 @@ struct SessionList: View {
                 .clipped()
                 .background {
                     if transfer != nil {
-                        let shape = ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true)
+                        let shape = ConcentricRectangle(corners: .concentric(minimum: 8))
                         shape
                             .fill(focused ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.quinary))
                             .overlay {
@@ -142,6 +142,7 @@ struct Rows<Content: View>: View {
     @Binding var order: [String]?
     @ViewBuilder let content: Content
     @State private var hovering = false
+    @State private var position = ScrollPosition()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -154,6 +155,8 @@ struct Rows<Content: View>: View {
             .transaction(value: ids) { [reduceMotion] in $0.animation = $0.animation ?? (reduceMotion ? nil : .snappy(duration: 0.35)) }
             .transaction(value: highlight) { $0.animation = $0.animation ?? .easeOut(duration: 0.15) }
         }
+        .scrollPosition($position)
+        .onChange(of: place.machine) { position.scrollTo(edge: .top) }
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize)
         .scrollEdgeEffectStyle(.hard, for: .bottom)
@@ -337,7 +340,7 @@ extension View {
             .frame(minHeight: height)
             .background {
                 if highlighted {
-                    ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true)
+                    ConcentricRectangle(corners: .concentric(minimum: 8))
                         .fill(.quaternary)
                 }
             }

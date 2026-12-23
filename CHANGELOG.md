@@ -4,6 +4,15 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
+## 3.2.2, 2026-12-23
+
+Two small fixes to the menu bar app's look.
+
+- Going from one machine to another no longer flashes. The page stays,
+  and its stats change in place.
+- Only the last row's bottom corners follow the panel's corners. Its top
+  corners match the other rows.
+
 ## 3.2.1, 2026-12-23
 
 Smoother movement in the menu bar app.

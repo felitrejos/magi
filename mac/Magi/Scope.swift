@@ -336,7 +336,7 @@ struct Plate<Content: View>: View {
     }
 
     private var plated: some View {
-        let shape = ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true)
+        let shape = ConcentricRectangle(corners: .concentric(minimum: 8))
         return content
             .background {
                 shape
