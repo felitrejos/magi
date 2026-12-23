@@ -4,10 +4,11 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
-## Unreleased
+## 3.2.0, 2026-12-23
 
-The menu bar app gets a new look, and setup is right about
-Antigravity with the newest Rex.
+The menu bar app gets a new look and updates itself, Codex sessions show
+when they wait on you, and setup is right about Antigravity with the
+newest Rex.
 
 Changes:
 
@@ -27,10 +28,10 @@ Changes:
 - A session you drag shrinks to a small glass pill that follows the
   pointer anywhere. The trackpad taps when it reaches a machine that can
   take it. Dragging takes about half the CPU it did.
-- Settings opens in front of other apps, ready to use.
-- Settings is a new window with a sidebar and glass controls. Machines
-  has its own tab, the menu bar icon is picked from two pictures, and
-  About says which version you have and links to what's new.
+- Settings is a new window with a sidebar and glass controls, and opens
+  in front of other apps. Machines has its own tab, the menu bar icon is
+  picked from two pictures, and About says which version you have and
+  links to what's new.
 - Dragging a stat in Settings, Monitor lifts its row on glass, and the
   other rows make room as you go. The trackpad taps at each place.
 - Settings no longer shows each machine's Rex version, or has Restore
