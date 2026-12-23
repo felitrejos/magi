@@ -4,7 +4,9 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
-## Unreleased
+## 3.2.1, 2026-12-23
+
+Smoother movement in the menu bar app.
 
 - Clicking a machine swaps the page in one piece. Session rows no longer
   slide across the stats.
