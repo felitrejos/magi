@@ -49,6 +49,18 @@ other session opens through its Remote Control link.
 - **The manual move** is moving a real terminal session from a Mac to
   a Linux server and back before a release.
 
+## Which sessions move
+
+magi moves the sessions you start in a terminal: `claude` for Claude
+Code, `codex` for Codex, `agy` for Antigravity. Start Claude Code in a
+Rex pane with `claude --remote-control`, and you can also continue it in
+the Claude app and on your phone. Codex and Antigravity have no such
+link.
+
+Sessions in the Claude desktop app, under `claude rc`, in the ChatGPT
+app or in the Antigravity app stay where they are: the menu bar app
+lists and opens them, but doesn't move them.
+
 ## Measured
 
 Real runs on the owner's Mac and Linux server on 20 November 2026,

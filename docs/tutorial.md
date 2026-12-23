@@ -39,8 +39,9 @@ Open Claude Code in a project on your Mac, leave an edit uncommitted, and
 say "hand this off to my homelab".
 
 Your agent stops anything it has running in the background, because
-running programs don't move. It shows you what goes across, and the move
-starts when its turn ends.
+running programs don't move. It shows you what goes across, and asks
+first when secret files, untracked files or 50 MB or more would go. The
+move starts when its turn ends.
 
 The result gives the session's Remote Control link. Open it to continue
 in the Claude app, or use the session's tab in Rex. That tab shows up in
