@@ -22,8 +22,9 @@ struct Plot {
 
     init(_ points: [Point], now: Date) {
         end = max(now, points.last?.at ?? now)
-        start = end.addingTimeInterval(-min(Plot.window, max(60, end.timeIntervalSince(points.first?.at ?? end))))
-        self.points = points.count == 1 ? [start, end].map { Point(at: $0, value: points[0].value) } : points.unique
+        let start = end.addingTimeInterval(-min(Plot.window, max(60, end.timeIntervalSince(points.first?.at ?? end))))
+        self.start = start
+        self.points = points.count == 1 ? [start, end].map { Point(at: $0, value: points[0].value) } : points.filter { $0.at >= start }.unique
     }
 }
 
@@ -169,8 +170,8 @@ struct SparkDescriptor: AXChartDescriptorRepresentable {
     let now: Date
 
     func makeChartDescriptor() -> AXChartDescriptor {
-        let end = Plot(points, now: now).end
-        let values = points.map(\.value)
+        let plot = Plot(points, now: now)
+        let values = plot.points.map(\.value)
         let minutes = AXNumericDataAxisDescriptor(title: "Minutes ago", range: -Plot.window / 60...0, gridlinePositions: []) { "\(Int(-$0)) minutes ago" }
         let value = AXNumericDataAxisDescriptor(title: unit, range: domain, gridlinePositions: []) { "\(Int($0.rounded())) \(unit)" }
         return AXChartDescriptor(
@@ -179,7 +180,7 @@ struct SparkDescriptor: AXChartDescriptorRepresentable {
             xAxis: minutes,
             yAxis: value,
             additionalAxes: [],
-            series: [AXDataSeriesDescriptor(name: title, isContinuous: true, dataPoints: points.map { AXDataPoint(x: $0.at.timeIntervalSince(end) / 60, y: $0.value) })]
+            series: [AXDataSeriesDescriptor(name: title, isContinuous: true, dataPoints: plot.points.map { AXDataPoint(x: $0.at.timeIntervalSince(plot.end) / 60, y: $0.value) })]
         )
     }
 }

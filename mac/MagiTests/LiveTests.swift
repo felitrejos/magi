@@ -84,12 +84,14 @@ struct LiveTests {
         #expect(strained.alert([.memory, .disk])?.alert == "Out of memory")
     }
 
-    @Test func plotsOneReadingAsAFlatLineOverAtLeastAMinute() {
+    @Test func plotsOneReadingAsAFlatLineOverAtLeastAMinuteAndAtMostTheLastHour() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let one = Plot([Point(at: now, value: 5)], now: now)
         #expect(one.start == now - 60 && one.end == now && one.points.map(\.at) == [now - 60, now] && one.points.map(\.value) == [5, 5])
         let short = Plot([Point(at: now - 20, value: 1), Point(at: now - 10, value: 2)], now: now)
         #expect(short.start == now - 60 && short.end == now && short.points.map(\.value) == [1, 2])
+        let stale = Plot([Point(at: now - 4000, value: 1), Point(at: now - 3600, value: 2), Point(at: now - 900, value: 3)], now: now)
+        #expect(stale.start == now - 3600 && stale.end == now && stale.points.map(\.value) == [2, 3])
     }
 
     @Test func tracesStayWithinTheReadingsAndCloseAtTheFloor() {

@@ -45,6 +45,8 @@ Changes:
 - A Codex session that asks for permission or an answer shows as waiting
   on you, with a notification, instead of working.
 - The memory page no longer ends its stats with a stray dot.
+- A machine's graphs no longer run past their card's left edge when it
+  stops answering.
 - The menu bar app updates itself. Once a day it looks for a new version,
   shows what's new and updates when you click Update. Settings, About has
   "Check now" and turns the daily check off. The plugin moves 3.1 and
