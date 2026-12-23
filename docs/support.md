@@ -178,12 +178,15 @@ minutes on 20 November 2026, before the monitor's lists and readings.
 ## Versions
 
 The plugin's version is the version of everything, and a release tag
-must match it. Before 1.0, any release could change anything. 1.x
-promised the config key `ssh`, the live file's `tmux` and `relayed`
-fields, and the `ssh` input of `setup_machine`. Those promises ended
-when magi moved to Rex, and the [CHANGELOG](../CHANGELOG.md) lists what
-broke. 3.0 dropped the live file's `entrypoint` field. A 3.x release
-keeps these the same, and breaking one needs the next major version.
+must match it. The menu bar app updates on its own, so for a while it
+can be on another version than the plugin. An app and a plugin of the
+same major version, from 3.2 on, work together. Before 1.0, any release
+could change anything. 1.x promised the config key `ssh`, the live
+file's `tmux` and `relayed` fields, and the `ssh` input of
+`setup_machine`. Those promises ended when magi moved to Rex, and the
+[CHANGELOG](../CHANGELOG.md) lists what broke. 3.0 dropped the live
+file's `entrypoint` field. A 3.x release keeps these the same, and
+breaking one needs the next major version.
 
 - What you ask for. "Hand this off to" and "hand this back" move the
   session you are in. A failed move leaves it running where it was, and

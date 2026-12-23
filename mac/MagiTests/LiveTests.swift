@@ -38,7 +38,12 @@ struct LiveTests {
         #expect(machines.filter { $0.key != "box" }.devices["homelab"] == Device(symbol: "server.rack", shade: nil))
     }
 
-    @Test func readsASessionFromAnOlderWatcher() throws {
+    @Test func readsWhatAnOlderWatcherWrites() throws {
+        for machine in ["laptop", "box", "homelab"] {
+            _ = try JSONDecoder.magi.decode(Machine.self, from: fixture("released/live/\(machine).json"))
+        }
+        _ = try JSONDecoder.magi.decode(Moves.self, from: fixture("released/moves.json"))
+        _ = try JSONDecoder.magi.decode(RexHosts.self, from: fixture("released/machines.json"))
         let older = try JSONDecoder.magi.decode(Session.self, from: Data(#"{"id":"a","title":"api","folder":"/srv/api","state":"idle","cpu":3,"memoryMB":120}"#.utf8))
         #expect(older.agent == .claude && older.showsUsage && older.state == .idle)
     }
