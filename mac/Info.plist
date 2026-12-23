@@ -8,6 +8,8 @@
 	<true/>
 	<key>SUFeedURL</key>
 	<string>https://github.com/felitrejos/magi/releases/download/downloads/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>Qy98tV82NO4OhwcvcmY4cTSuiuvmm6yiZ2HxYcm/nR0=</string>
 	<key>SUVerifyUpdateBeforeExtraction</key>
 	<true/>
 </dict>
