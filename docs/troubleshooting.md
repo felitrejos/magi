@@ -93,7 +93,7 @@ move it.
 
 Try again, and report it if it repeats. `magi has no build for` means
 your system isn't macOS or Linux on arm64 or amd64. A `curl` error means
-GitHub's releases were unreachable or that version has no release.
+GitHub's releases were unreachable or that version isn't released.
 
 **`was interrupted, and both copies have new turns since`**
 
@@ -207,7 +207,7 @@ magi works without the app.
 
 Move the other app away and set up magi again.
 
-**`opening magi.dmg failed`** or **`isn't signed by magi's certificate`**
+**`opening magi_<version>.dmg failed`** or **`isn't signed by magi's certificate`**
 
 Ask again, and report it if it repeats.
 

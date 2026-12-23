@@ -31,7 +31,6 @@ var appPath = "/Applications/magi.app"
 
 const (
 	appBundleID = "io.github.felitrejos.magi"
-	appImage    = "magi.dmg"
 	lsregister  = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 )
 
@@ -189,7 +188,8 @@ func installApp(out io.Writer, open bool) error {
 		return err
 	}
 	defer os.RemoveAll(work)
-	image, url := filepath.Join(work, appImage), cmp.Or(os.Getenv("MAGI_RELEASE_URL"), "https://github.com/felitrejos/magi/releases/download/v"+version)+"/"+appImage
+	name := "magi_" + version + ".dmg"
+	image, url := filepath.Join(work, name), cmp.Or(os.Getenv("MAGI_RELEASE_URL"), "https://github.com/felitrejos/magi/releases/download/downloads")+"/"+name
 	if _, err := runQuiet("/usr/bin/curl", "-fsSL", "--connect-timeout", "10", "--max-time", "300", "--proto", "=https,file", "--proto-redir", "=https", "-o", image, url); err != nil {
 		return fmt.Errorf("downloading %s failed: %w", url, err)
 	}
@@ -255,17 +255,17 @@ func runQuiet(name string, args ...string) (string, error) {
 func unpackApp(image, work string) (string, error) {
 	mount, app := filepath.Join(work, "mount"), filepath.Join(work, "magi.app")
 	if _, err := runQuiet("/usr/bin/hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, image); err != nil {
-		return "", fmt.Errorf("opening %s failed: %w", appImage, err)
+		return "", fmt.Errorf("opening %s failed: %w", filepath.Base(image), err)
 	}
 	mounted := filepath.Join(mount, "magi.app")
 	info, err := os.Lstat(mounted)
 	if err != nil || !info.IsDir() {
-		err = fmt.Errorf("%s holds no magi.app folder, so it wasn't installed", appImage)
+		err = fmt.Errorf("%s holds no magi.app folder, so it wasn't installed", filepath.Base(image))
 	} else if _, err = runQuiet("/usr/bin/ditto", mounted, app); err != nil {
-		err = fmt.Errorf("copying magi.app out of %s failed: %w", appImage, err)
+		err = fmt.Errorf("copying magi.app out of %s failed: %w", filepath.Base(image), err)
 	}
 	if _, detachErr := runQuiet("/usr/bin/hdiutil", "detach", "-force", mount); detachErr != nil {
-		err = errors.Join(err, fmt.Errorf("closing %s failed: %w", appImage, detachErr))
+		err = errors.Join(err, fmt.Errorf("closing %s failed: %w", filepath.Base(image), detachErr))
 	}
 	if err != nil {
 		return "", err

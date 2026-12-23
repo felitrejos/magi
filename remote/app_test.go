@@ -81,7 +81,7 @@ func TestOnlyMagisSignedAppAtMagisVersionUnpacks(t *testing.T) {
 			dir := t.TempDir()
 			build := filepath.Join(dir, "build")
 			tc.fill(t, build)
-			image := filepath.Join(dir, appImage)
+			image := filepath.Join(dir, "magi.dmg")
 			run(t, "/usr/bin/hdiutil", "create", "-quiet", "-srcfolder", build, "-format", "UDZO", image)
 			if _, err := unpackApp(image, dir); err == nil || !strings.Contains(err.Error(), tc.refusal) {
 				t.Fatalf("unpackApp = %v, want %q", err, tc.refusal)

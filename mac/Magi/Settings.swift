@@ -527,7 +527,7 @@ struct About: View {
             .accessibilityElement(children: .combine)
             SettingRow(title: "What's new") {
                 Button("Show \u{2197}") {
-                    openURL(URL(string: "https://github.com/felitrejos/magi/releases")!)
+                    openURL(URL(string: "https://github.com/felitrejos/magi/blob/main/CHANGELOG.md")!)
                 }
                 .accessibilityLabel("Show what's new")
             }

@@ -335,7 +335,7 @@ and for app moves no file list, secret file names, replies or prompts.
 
 `setup_machine` on a Mac installs the app, which then updates itself.
 
-- Setup downloads `magi.dmg` from the GitHub release `v<version>` and
+- Setup downloads `magi_<version>.dmg` from the `downloads` release and
   copies the app out of it. The app's signature, not a checksum, says
   whether it's magi's.
 - It is signed with magi's own certificate, the same every release, so

@@ -128,7 +128,7 @@ struct UpdateView: View {
                 .keyboardShortcut(.cancelAction)
         case .found(let new, _, let reply):
             Button("What\u{2019}s new \u{2197}") {
-                openURL(URL(string: "https://github.com/felitrejos/magi/releases/tag/v\(new)")!)
+                openURL(URL(string: "https://github.com/felitrejos/magi/blob/v\(new)/CHANGELOG.md")!)
             }
             Spacer()
             Button("Later") { reply(false) }

@@ -107,7 +107,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release view downloads >/dev/null 2>&1 || gh release create downloads --prerelease --latest=false --title Downloads --notes "Files magi's plugins and the menu bar app download by themselves. To install magi, get magi.dmg from the latest version."
-          gh release upload downloads downloads/* --clobber
-          gh release create "$TAG" --verify-tag --latest --notes-file dist/magi.md --title "magi $TAG" dist/magi.dmg || gh release upload "$TAG" dist/magi.dmg --clobber
-          if [ "$(gh release view --json tagName --jq .tagName)" = "$TAG" ]; then gh release upload downloads dist/appcast.xml --clobber; fi
+          gh release view downloads >/dev/null 2>&1 || gh release create downloads --prerelease --latest=false --title Downloads --notes "Files magi's plugins and the menu bar app download by themselves. To install magi, get magi.dmg from the latest release."
+          gh release upload downloads downloads/* "dist/magi_${TAG#v}.dmg" --clobber
+          newest=$(git ls-remote --tags --refs --sort=-v:refname origin 'v*' | head -n 1)
+          [ "${newest##*/}" = "$TAG" ] || exit 0
+          gh release upload downloads dist/appcast.xml --clobber
+          cp "dist/magi_${TAG#v}.dmg" magi.dmg
+          gh release view app >/dev/null 2>&1 || gh release create app --latest=false --title magi --notes ""
+          gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/app" --field sha="$GITHUB_SHA" --field force=true
+          gh release upload app magi.dmg --clobber
+          gh release edit app --latest --title "magi ${TAG#v}" --notes-file "dist/magi_${TAG#v}.md"
