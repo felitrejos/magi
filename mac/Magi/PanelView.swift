@@ -163,15 +163,13 @@ struct PanelView: View {
 
     private func overview(now: Date, proxy: ScrollViewProxy, covered: Bool) -> some View {
         VStack(spacing: 0) {
-            header(now: now)
             if store.machines.isEmpty {
-                Text("Ask your coding agent:\n\(said("set up magi with my homelab"))\nYour machines and sessions will show up here.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding([.horizontal, .bottom], PanelView.inset)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else if !rows.isEmpty || scope != nil {
-                SessionList(store: store, rows: rows, place: place, machine: scope.flatMap { store.machines[$0] }, devices: rowDevices, showsAgent: showsAgents, now: now, frames: frames, carry: carry, proxy: proxy, highlight: covered ? .constant(nil) : $highlight, order: covered ? .constant(nil) : $order, open: open) { place.module = $0 }
+                SetUp()
+            } else {
+                header(now: now)
+                if !rows.isEmpty || scope != nil {
+                    SessionList(store: store, rows: rows, place: place, machine: scope.flatMap { store.machines[$0] }, devices: rowDevices, showsAgent: showsAgents, now: now, frames: frames, carry: carry, proxy: proxy, highlight: covered ? .constant(nil) : $highlight, order: covered ? .constant(nil) : $order, open: open) { place.module = $0 }
+                }
             }
         }
         .allowsHitTesting(!covered)

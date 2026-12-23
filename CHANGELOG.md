@@ -36,6 +36,8 @@ Changes:
 - Setup no longer says Rex's skill and hook make Codex and Antigravity
   sessions come back after Rex restarts. It shows the resume rule for
   Antigravity whenever Rex lacks it, even a Rex that knows Antigravity.
+- Before magi is set up, the panel shows what to ask your coding agent,
+  with a button to copy it.
 - A Codex session that asks for permission or an answer shows as waiting
   on you, with a notification, instead of working.
 - The memory page no longer ends its stats with a stray dot.
