@@ -20,27 +20,18 @@ Rex runs the tabs, forwards the ports and opens sessions. magi's copies and git 
 ## The handoff
 
 Say **"hand this off to my homelab"** to your agent. When the turn
-ends, the session moves there with its conversation, its branch and
-your uncommitted work. It keeps going in a Rex tab on the homelab,
-in the Rex session of its project group. Say **"hand this back to my
-Mac"** and it returns. You can also move a session from the menu bar
-app, or ask another session to move it.
+ends, the session moves there with its conversation, its branch and your
+uncommitted work, and keeps going in a Rex tab. Say **"hand this back to
+my Mac"** and it returns. If a move fails, the session keeps running
+where it was.
 
-magi moves the sessions you start in a terminal: `claude` for Claude
-Code, `codex` for Codex, `agy` for Antigravity. Start Claude Code in a
-Rex pane with `claude --remote-control`, and you can also continue it
-in the Claude app and on your phone. Codex and Antigravity have no such
-link. Sessions in the Claude desktop app, under `claude rc`, in the
-ChatGPT app or in the Antigravity app stay where they are: the menu bar
-app lists and opens them, but doesn't move them.
-
-The agent asks first when secret files, untracked files or 50 MB or more
-would go. Nothing that is running moves, and a handoff that fails leaves
-the session running where it was.
+It works with the sessions you start in a terminal with Claude Code,
+Codex or Antigravity. See [which sessions
+move](docs/support.md#which-sessions-move) and [what goes
+across](docs/tutorial.md#2-hand-a-session-off).
 
 You can also ask your agent to run a command, or a background agent, on
-another machine. It proposes a machine, waits for your yes, and brings
-the changes back into your working tree.
+another machine. It asks first, and brings the changes back.
 
 ## The menu bar app
 
