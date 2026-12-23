@@ -309,8 +309,8 @@ What the loop reads on each machine, every 2 to 30 seconds:
 
 Transcript and rollout text never leaves the machine it was read on.
 
-Every minute the watcher runs `rex hosts check --json`, asks each host
-its version, and writes the results to `~/.magi/machines.json`.
+Every minute the watcher runs `rex hosts check --json` and writes the
+results to `~/.magi/machines.json`.
 
 `~/.magi/live/<machine>.json` is readable only by you. It holds the
 machine's reachability, SSH destination, agents, the stats above, and
@@ -535,7 +535,7 @@ State is in `~/.magi`.
 | `armed/`, `wanted/` | Sessions armed to move, and hand-back requests |
 | `watchers/`, `watch.lock`, `app.lock` | Laptops watching this machine, watcher lock, app install lock |
 | `live/` | One status file per machine |
-| `machines.json` | Rex hosts, reachability, versions, magi setup |
+| `machines.json` | Rex hosts, reachability, magi setup |
 | `rex-hosts.json` | Last `rex hosts` list, used when it fails |
 | `moved/`, `handoffs.jsonl` | Where sessions went, and a handoff log |
 | `moves/` | Journals of unfinished moves |

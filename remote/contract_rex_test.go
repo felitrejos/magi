@@ -153,8 +153,9 @@ func TestContractRexScripts(t *testing.T) {
 		t.Errorf("with no Rex app connected, Show = %q, %v", shown, err)
 	}
 
-	status, err := rex.Status()
-	must(t, err)
+	if status, err := rex.Status(); err != nil || status.Version == "" {
+		t.Errorf("Rex's status = %+v, %v, want its version", status, err)
+	}
 	for _, agent := range []string{"claude", "codex"} {
 		if rule, err := rex.Resumes(agent); err != nil || !rule {
 			t.Errorf("Rex's %s resume rule in force = %v, %v, want its built-in rule", agent, rule, err)
@@ -165,17 +166,6 @@ func TestContractRexScripts(t *testing.T) {
 	}
 	if agents, err := rex.Agents(); err != nil || !slices.Contains(agents, "agy") {
 		t.Errorf("Rex sets up its skill and hook for %v, %v, want agy among them", agents, err)
-	}
-	for label, endpoint := range map[string]string{"self": "unix://" + os.Getenv("REX_RUNTIME_DIR") + "/server.sock", "gone": "unix://" + shortDir(t) + "/server.sock"} {
-		if out, err := exec.Command("rex", "--autostart=false", "hosts", "add", label, endpoint).CombinedOutput(); err != nil {
-			t.Fatalf("adding the host %s: %v\n%s", label, err, out)
-		}
-	}
-	if versions, err := rex.Versions([]string{"self", "gone"}); err != nil || len(versions) != 1 || versions["self"] != status.Version {
-		t.Errorf("versions = %v, %v, want only self's %s", versions, err, status.Version)
-	}
-	if versions, err := rex.Versions([]string{"gone"}); err != nil || len(versions) != 0 {
-		t.Errorf("versions with no host answering = %v, %v, want none", versions, err)
 	}
 
 	if !waitForFile(t, started, 10*time.Second) {
@@ -239,8 +229,8 @@ func TestContractRexScripts(t *testing.T) {
 	if err := errors.Join(rex.Discard(two), rex.Stop(two)); err != nil {
 		t.Errorf("with the server down, closing tabs gave %v", err)
 	}
-	if versions, err := rex.Versions([]string{"self"}); sh.ExitCode(err) != sh.RexUnreachable {
-		t.Errorf("with the server down, a script gave %v, %v, want exit 4", versions, err)
+	if shown, err := rex.Show(two); sh.ExitCode(err) != sh.RexUnreachable {
+		t.Errorf("with the server down, a script gave %v, %v, want exit 4", shown, err)
 	}
 }
 

@@ -320,7 +320,6 @@ type appMachine struct {
 	Label     string `json:"label"`
 	Reachable bool   `json:"reachable"`
 	SetUp     bool   `json:"setUp"`
-	Rex       string `json:"rex,omitempty"`
 }
 
 func followHosts(setUp []string, logger *log.Logger) {
@@ -342,21 +341,8 @@ func writeMachines(setUp []string) error {
 		return err
 	}
 	file := appMachines{Machines: make([]appMachine, len(checked))}
-	var reachable []string
 	for i, h := range checked {
 		file.Machines[i] = appMachine{Label: h.Label, Reachable: h.Status == "reachable", SetUp: slices.ContainsFunc(setUp, func(name string) bool { return strings.EqualFold(name, h.Label) })}
-		if file.Machines[i].Reachable {
-			reachable = append(reachable, h.Label)
-		}
-	}
-	if len(reachable) > 0 {
-		versions, err := sh.Rex{Machine: local}.Versions(reachable)
-		if err != nil {
-			return err
-		}
-		for i := range file.Machines {
-			file.Machines[i].Rex = versions[file.Machines[i].Label]
-		}
 	}
 	path, err := store.Dir("machines.json")
 	if err != nil {

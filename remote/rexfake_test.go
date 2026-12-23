@@ -53,7 +53,7 @@ type rexCall struct {
 
 type rexArgs struct {
 	Op, Group, Label, Cwd, Session, Window, Block, Anchor string
-	Command, Hosts                                        []string
+	Command                                               []string
 	Commands                                              [][]string
 	Focus, Created                                        bool
 }
@@ -347,14 +347,6 @@ func rexOp(dir string, a rexArgs) (any, error) {
 		}
 		eventually(3*time.Second, func() bool { return stopping == nil || exists(dir, filepath.Join("blocks", stopping.ID, "exited")) })
 		return nil, withFakeRex(func(r *fakeRex) error { return r.discard(a) })
-	case "versions":
-		versions := map[string]string{}
-		for _, label := range fakeHosts(dir) {
-			if slices.Contains(a.Hosts, label) && !exists(dir, filepath.Join("unreachable", label)) {
-				versions[label] = "0.1.0-preview.25"
-			}
-		}
-		return versions, nil
 	default:
 		return nil, fmt.Errorf("unknown op %q", a.Op)
 	}

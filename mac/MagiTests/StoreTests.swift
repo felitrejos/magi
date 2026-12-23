@@ -57,7 +57,7 @@ struct StoreTests {
         try FileManager.default.createDirectory(at: home.appending(path: "live"), withIntermediateDirectories: true)
         try publish(fixture("live/box.json"), as: "box", in: home)
         try Data(#"{"machines":[{"label":"studio","reachable":false,"setUp":true}]}"#.utf8).write(to: home.appending(path: "machines.json"), options: .atomic)
-        await until { store.machines["box"] != nil && store.hosts == [RexHost(label: "studio", reachable: false, setUp: true, rex: nil)] }
+        await until { store.machines["box"] != nil && store.hosts == [RexHost(label: "studio", reachable: false, setUp: true)] }
     }
 
     @Test func stopsAnsweringAtTheDeadline() async throws {
@@ -78,9 +78,9 @@ struct StoreTests {
         #expect(store.hosts.isEmpty)
         let file = home.appending(path: "machines.json")
         try fixture("machines.json").write(to: file, options: .atomic)
-        await until { store.hosts == [RexHost(label: "homelab", reachable: true, setUp: true, rex: "0.1.0-preview.27"), RexHost(label: "box", reachable: false, setUp: true, rex: nil), RexHost(label: "studio", reachable: true, setUp: false, rex: "0.1.0-preview.27")] }
+        await until { store.hosts == [RexHost(label: "homelab", reachable: true, setUp: true), RexHost(label: "box", reachable: false, setUp: true), RexHost(label: "studio", reachable: true, setUp: false)] }
         try Data(#"{"machines":[{"label":"studio","reachable":false,"setUp":true}]}"#.utf8).write(to: file, options: .atomic)
-        await until { store.hosts == [RexHost(label: "studio", reachable: false, setUp: true, rex: nil)] }
+        await until { store.hosts == [RexHost(label: "studio", reachable: false, setUp: true)] }
         try FileManager.default.removeItem(at: file)
         await until { store.hosts.isEmpty }
     }

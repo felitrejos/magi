@@ -473,12 +473,9 @@ func TestTheWatcherListsTheRexHostsForTheAppsSettings(t *testing.T) {
 	must(t, err)
 	var file appMachines
 	must(t, store.ReadJSON(path, &file))
-	want := []appMachine{{Label: "server", Reachable: true, SetUp: true, Rex: "0.1.0-preview.25"}, {Label: "studio"}}
+	want := []appMachine{{Label: "server", Reachable: true, SetUp: true}, {Label: "studio"}}
 	if !slices.Equal(file.Machines, want) {
 		t.Errorf("machines = %+v, want %+v", file.Machines, want)
-	}
-	if calls := f.read(f.rexState(), "calls"); !strings.Contains(calls, `"hosts":["server"]`) {
-		t.Errorf("magi didn't ask only the reachable host for its version:\n%s", calls)
 	}
 }
 

@@ -5,12 +5,12 @@ import Testing
 @MainActor
 struct SettingsTests {
     @Test func saysWhetherEachMachineIsReadyAndHowToSetItUp() {
-        #expect(RexHost(label: "homelab", reachable: true, setUp: true, rex: nil).state == "Reachable")
-        #expect(RexHost(label: "homelab", reachable: true, setUp: true, rex: nil).help == nil)
-        #expect(RexHost(label: "box", reachable: false, setUp: true, rex: nil).state == "Unreachable")
-        let studio = RexHost(label: "studio", reachable: true, setUp: false, rex: nil)
+        #expect(RexHost(label: "homelab", reachable: true, setUp: true).state == "Reachable")
+        #expect(RexHost(label: "homelab", reachable: true, setUp: true).help == nil)
+        #expect(RexHost(label: "box", reachable: false, setUp: true).state == "Unreachable")
+        let studio = RexHost(label: "studio", reachable: true, setUp: false)
         #expect(studio.state == "Not set up" && studio.help == "Ask your coding agent to \u{201C}set\u{00A0}up\u{00A0}magi\u{00A0}with\u{00A0}studio\u{201D}.")
-        #expect(RexHost(label: "studio", reachable: false, setUp: false, rex: nil).state == "Unreachable")
+        #expect(RexHost(label: "studio", reachable: false, setUp: false).state == "Unreachable")
     }
 
     @Test func movesAModuleToTheOneItIsDroppedOn() {
