@@ -88,7 +88,8 @@ Linux only. [Support](support.md#known-limits) covers the other limits.
 ## 6. Use the menu bar app
 
 Setup put magi's app in `/Applications` and opened it. It needs macOS 26
-or later. Its icon gets a badge when a session is waiting on you.
+or later. Its icon is a boomerang. A dot on it means a session is waiting
+on you, and a line through it means no machine is answering.
 
 - **Open a session.** Click the icon to list the sessions on all your
   machines, the waiting ones first. Click a session to open it where it
