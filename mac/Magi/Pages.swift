@@ -56,9 +56,11 @@ struct Between: Layout {
     }
 }
 
-struct Front: Layout {
-    @MainActor static let swap = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.08)), removal: .opacity.animation(.easeOut(duration: 0.1)))
+extension AnyTransition {
+    @MainActor static let swap = asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.08)), removal: .opacity.animation(.easeOut(duration: 0.1)))
+}
 
+struct Front: Layout {
     struct Scope: LayoutValueKey {
         static let defaultValue: String? = nil
     }

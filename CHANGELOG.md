@@ -8,6 +8,8 @@ promises.
 
 - Clicking a machine swaps the page in one piece. Session rows no longer
   slide across the stats.
+- The Move card, and sessions trading places in the list, no longer draw
+  text over other rows.
 
 ## 3.2.0, 2026-12-23
 
