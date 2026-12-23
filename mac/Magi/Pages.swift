@@ -56,6 +56,28 @@ struct Between: Layout {
     }
 }
 
+extension AnyTransition {
+    @MainActor static let swap = asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.08)), removal: .opacity.animation(.easeOut(duration: 0.1)))
+}
+
+struct Front: Layout {
+    struct Scope: LayoutValueKey {
+        static let defaultValue: String? = nil
+    }
+
+    let scope: String?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        subviews.last { $0[Scope.self] == scope }?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        for subview in subviews {
+            subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        }
+    }
+}
+
 struct Slide: ViewModifier {
     static let parallax = 0.73
 

@@ -14,7 +14,7 @@ struct PanelView: View {
     @State private var place = Place()
     @State private var lastDetail = Place()
     @State private var highlight: String?
-    @State private var order: [String]?
+    @State private var order: [Place: [String]] = [:]
     @State private var shown = false
     @State private var carry = Carry()
     @State private var swipe = Swipe()
@@ -31,7 +31,7 @@ struct PanelView: View {
     }
 
     private var rows: [Row] {
-        store.rows.filter { scope == nil || $0.machine == scope }.ordered(keeping: order)
+        store.rows.filter { scope == nil || $0.machine == scope }.ordered(keeping: order[place])
     }
 
     private var rowDevices: [String: Device] {
@@ -86,7 +86,7 @@ struct PanelView: View {
 
     var body: some View {
         let detail = detail(at: place)
-        let entries = detail?.entries.ordered(keeping: order) ?? []
+        let entries = detail?.entries.ordered(keeping: order[place]) ?? []
         ScrollViewReader { proxy in
             Cap(height: height) {
                 TimelineView(.everyMinute) { context in
@@ -112,8 +112,11 @@ struct PanelView: View {
             .frame(maxHeight: .infinity, alignment: .top)
             .animation(reduceMotion ? .easeOut(duration: 0.2) : Swipe.settle, value: place.module == nil)
             .animation(reduceMotion ? nil : Swipe.settle, value: place)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: rows.map { store.transfer($0.id)?.stage })
+            .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: rows.map { store.transfer($0.id)?.withdrawing })
             .onChange(of: place) {
                 highlight = nil
+                order = [:]
                 if place.module != nil {
                     lastDetail = place
                 }
@@ -143,11 +146,16 @@ struct PanelView: View {
 
     private func pages(_ detail: Detail?, _ entries: [Entry], now: Date, proxy: ScrollViewProxy) -> some View {
         Pages(swiped: detail == nil ? 1 : swipe.progress ?? 0, reduced: reduceMotion) {
-            overview(now: now, proxy: proxy, covered: detail != nil)
+            Front(scope: scope) {
+                overview(now: now, proxy: proxy, covered: detail != nil)
+                    .id(scope)
+                    .layoutValue(key: Front.Scope.self, value: scope)
+                    .transition(.swap)
+            }
         } detail: {
             let place = detail == nil ? lastDetail : place
             if let name = place.machine, let page = detail ?? self.detail(at: place) {
-                DetailPage(name: name, detail: page, entries: detail == nil ? page.entries : entries, place: place, highlight: detail == nil ? .constant(nil) : $highlight, order: detail == nil ? .constant(nil) : $order, open: open)
+                DetailPage(name: name, detail: page, entries: detail == nil ? page.entries : entries, place: place, highlight: detail == nil ? .constant(nil) : $highlight, order: detail == nil ? .constant(nil) : $order[place], open: open)
                     .allowsHitTesting(detail != nil)
                     .accessibilityHidden(detail == nil)
             }
@@ -156,7 +164,8 @@ struct PanelView: View {
             if let scope, let machine = store.machines[scope] {
                 DeviceIcon(name: scope, device: store.machines.device(of: scope, machine), goesBack: detail != nil, back: back)
                     .padding([.leading, .top], PanelView.inset)
-                    .transition(.opacity)
+                    .id(scope)
+                    .transition(.swap)
             }
         }
     }
@@ -168,7 +177,7 @@ struct PanelView: View {
             } else {
                 header(now: now)
                 if !rows.isEmpty || scope != nil {
-                    SessionList(store: store, rows: rows, place: place, machine: scope.flatMap { store.machines[$0] }, devices: rowDevices, showsAgent: showsAgents, now: now, frames: frames, carry: carry, proxy: proxy, highlight: covered ? .constant(nil) : $highlight, order: covered ? .constant(nil) : $order, open: open) { place.module = $0 }
+                    SessionList(store: store, rows: rows, place: place, machine: scope.flatMap { store.machines[$0] }, devices: rowDevices, showsAgent: showsAgents, now: now, frames: frames, carry: carry, proxy: proxy, highlight: covered ? .constant(nil) : $highlight, order: covered ? .constant(nil) : $order[place], open: open) { place.module = $0 }
                 }
             }
         }

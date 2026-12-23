@@ -4,6 +4,15 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
+## 3.2.1, 2026-12-23
+
+Smoother movement in the menu bar app.
+
+- Clicking a machine swaps the page in one piece. Session rows no longer
+  slide across the stats.
+- The Move card, and sessions trading places in the list, no longer draw
+  text over other rows.
+
 ## 3.2.0, 2026-12-23
 
 The menu bar app gets a new look and updates itself, Codex sessions show

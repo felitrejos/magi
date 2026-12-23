@@ -17,6 +17,7 @@ struct SessionList: View {
     let open: (Route) -> Void
     let show: (Module) -> Void
     @GestureState private var held = false
+    @State private var jumps: [String: Int] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityShowBorders) private var showBorders
@@ -32,7 +33,6 @@ struct SessionList: View {
                     .padding(.horizontal, 8)
                     .padding(.top, 4)
                     .padding(.bottom, rows.isEmpty ? 8 : 14)
-                    .transition(.opacity)
                 if !rows.isEmpty {
                     section("Sessions")
                         .transition(.opacity)
@@ -48,9 +48,10 @@ struct SessionList: View {
                         .gesture(lifting(row), isEnabled: store.movable(row))
                     if let transfer {
                         MoveCard(transfer: transfer, highlight: highlight) { store.press($0, on: row.id) }
-                            .transition(.opacity)
+                            .transition(.swap)
                     }
                 }
+                .clipped()
                 .background {
                     if transfer != nil {
                         let shape = ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true)
@@ -63,7 +64,13 @@ struct SessionList: View {
                             }
                     }
                 }
-                .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: transfer?.stage)
+                .keyframeAnimator(initialValue: 1.0, trigger: jumps[row.id, default: 0]) { content, opacity in
+                    content.opacity(opacity)
+                } keyframes: { _ in
+                    LinearKeyframe(0, duration: 0.06)
+                    LinearKeyframe(0, duration: 0.14)
+                    LinearKeyframe(1, duration: 0.18)
+                }
                 .onChange(of: transfer?.stage) { _, stage in
                     switch stage {
                     case .checking, .confirm:
@@ -77,8 +84,6 @@ struct SessionList: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.byID[row.id] = $0 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Carry.space)) } action: { frames.rows[row.id] = $0 }
                 .onDisappear {
-                    frames.byID[row.id] = nil
-                    frames.rows[row.id] = nil
                     if carry.row?.id == row.id {
                         carry.cancel()
                     }
@@ -86,6 +91,12 @@ struct SessionList: View {
                 .id(row.id)
                 .transition(.blurReplace)
                 .highlights(row.id, in: $highlight)
+            }
+        }
+        .onChange(of: rows.map(\.id)) { old, new in
+            guard !reduceMotion else { return }
+            for case let .insert(_, id, .some) in new.difference(from: old).inferringMoves() {
+                jumps[id, default: 0] += 1
             }
         }
         .onChange(of: held) {

@@ -8,36 +8,39 @@ struct MoveCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            switch transfer.stage {
-            case _ where transfer.withdrawing:
-                status("Cancelling\u{2026}", turning: true)
-            case .checking:
-                status("Checking what will be copied\u{2026}", turning: true)
-            case let .confirm(list, _, changed):
-                if changed {
-                    warning("This list changed since you said yes.")
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("What goes to \(transfer.to)")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(list.lines, id: \.self) { line in
-                        Text(line)
-                            .font(.subheadline)
+            Group {
+                switch transfer.stage {
+                case _ where transfer.withdrawing:
+                    status("Cancelling\u{2026}", turning: true)
+                case .checking:
+                    status("Checking what will be copied\u{2026}", turning: true)
+                case let .confirm(list, _, changed):
+                    if changed {
+                        warning("This list changed since you said yes.")
                     }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("What goes to \(transfer.to)")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(list.lines, id: \.self) { line in
+                            Text(line)
+                                .font(.subheadline)
+                        }
+                    }
+                case .waiting:
+                    status("Moves when this turn ends")
+                case .queued:
+                    status("Moves when the earlier move finishes")
+                case let .moving(step):
+                    status("Moving to \(transfer.to)\u{2026}", step: step.flatMap(Stage.words(for:)), turning: true)
+                case let .failed(error), let .interrupted(error):
+                    warning(sentence(error))
+                case .moved, .cancelled:
+                    EmptyView()
                 }
-            case .waiting:
-                status("Moves when this turn ends")
-            case .queued:
-                status("Moves when the earlier move finishes")
-            case let .moving(step):
-                status("Moving to \(transfer.to)\u{2026}", step: step.flatMap(Stage.words(for:)), turning: true)
-            case let .failed(error), let .interrupted(error):
-                warning(sentence(error))
-            case .moved, .cancelled:
-                EmptyView()
             }
+            .transition(.swap)
             if !transfer.buttons.isEmpty {
                 HStack(spacing: 8) {
                     Spacer()
@@ -102,6 +105,7 @@ struct MoveCard: View {
             }
         }
         .id(id)
+        .transition(.swap)
     }
 
     private func sentence(_ error: String) -> String {
