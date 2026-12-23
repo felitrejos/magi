@@ -238,7 +238,7 @@ struct DetailPage: View {
             Rows(ids: entries.map(\.id), place: place, highlight: $highlight, order: $order) {
                 ForEach(entries) { entry in
                     DetailRow(entry: entry, columns: detail.columns, highlighted: highlight == entry.id, open: open)
-                        .id(entry.id)
+                        .reveals(entry.id)
                         .highlights(entry.id, in: $highlight, when: entry.row?.route != nil)
                 }
             }

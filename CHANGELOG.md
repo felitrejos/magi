@@ -4,6 +4,20 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
+## 3.2.3, 2026-12-23
+
+The menu bar panel stands out more from what's behind it, and opening a
+machine is smoother.
+
+- A list with more below fades out at the bottom edge of the menu bar
+  panel, so you can tell that it scrolls.
+- What's behind the menu bar panel is softly blurred, and a click between the
+  panel and the machines no longer reaches the app behind it.
+- Opening a machine from the sessions list no longer flashes. The two pages
+  blur into each other.
+- The first session you drag lifts from its row instead of sliding in from the
+  corner.
+
 ## 3.2.2, 2026-12-23
 
 Two small fixes to the menu bar app's look.

@@ -104,7 +104,7 @@ struct MoveCard: View {
                     .padding(-3)
             }
         }
-        .id(id)
+        .reveals(id)
         .transition(.swap)
     }
 

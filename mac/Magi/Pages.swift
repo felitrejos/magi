@@ -58,6 +58,28 @@ struct Between: Layout {
 
 extension AnyTransition {
     @MainActor static let swap = asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.08)), removal: .opacity.animation(.easeOut(duration: 0.1)))
+
+    @MainActor static func turn(reduced: Bool) -> AnyTransition {
+        AnyTransition(Turn(reduced: reduced).animation(.smooth(duration: 0.28)))
+    }
+}
+
+struct Turn: Transition {
+    static let properties = TransitionProperties(hasMotion: false)
+
+    let reduced: Bool
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        Group {
+            if reduced {
+                OpacityTransition().apply(content: content, phase: phase)
+            } else {
+                BlurReplaceTransition(configuration: .downUp).apply(content: content, phase: phase)
+            }
+        }
+        .allowsHitTesting(phase != .didDisappear)
+        .accessibilityHidden(phase == .didDisappear)
+    }
 }
 
 enum Page: LayoutValueKey {

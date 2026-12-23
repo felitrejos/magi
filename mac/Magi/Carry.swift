@@ -55,6 +55,7 @@ final class Carry {
     @ObservationIgnored var travel: (CGPoint, Spring?) -> Void = { _, _ in }
     @ObservationIgnored private(set) var grip = Grip.zero
     @ObservationIgnored private(set) var home = CGPoint.zero
+    @ObservationIgnored private var page: Page?
     @ObservationIgnored private let tap: () -> Void
     @ObservationIgnored private var reduced = false
     @ObservationIgnored private var holding = false
@@ -78,9 +79,10 @@ final class Carry {
         (stage == .lifted || stage == .landed) && self.row?.id == row.id
     }
 
-    func lift(_ row: Row, grip: Grip, home: CGPoint, reduced: Bool) {
+    func lift(_ row: Row, on page: Page, grip: Grip, home: CGPoint, reduced: Bool) {
         guard self.row == nil, !dropped else { return }
         self.row = row
+        self.page = page
         self.grip = grip
         self.home = home
         self.reduced = reduced
@@ -134,7 +136,8 @@ final class Carry {
         back()
     }
 
-    func cancel() {
+    func cancel(on page: Page) {
+        guard page == self.page else { return }
         dropped = false
         guard row != nil, letGo() else { return }
         finish()
@@ -244,18 +247,35 @@ class FreePanel: NSPanel {
     }
 }
 
+final class FloatPanel: FreePanel {
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        ignoresMouseEvents = true
+        isReleasedWhenClosed = false
+    }
+
+    func attach(to window: NSWindow, ordered place: OrderingMode) {
+        appearance = window.appearance
+        level = window.level
+        collectionBehavior = window.collectionBehavior
+        window.addChildWindow(self, ordered: place)
+    }
+
+    func detach() {
+        parent?.removeChildWindow(self)
+        orderOut(nil)
+        contentView = nil
+    }
+}
+
 final class CarryAnchor: NSView {
     private static let bleed: CGFloat = 32
 
-    private let float: NSPanel = {
-        let float = FreePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        float.isOpaque = false
-        float.backgroundColor = .clear
-        float.hasShadow = false
-        float.ignoresMouseEvents = true
-        float.isReleasedWhenClosed = false
-        return float
-    }()
+    private let float = FloatPanel()
+    private var host: NSHostingView<CarriedRow>?
     private var origin: CGPoint?
     private var flight: (link: CADisplayLink, from: CGPoint, to: CGPoint, spring: Spring, began: CFTimeInterval)?
 
@@ -267,28 +287,28 @@ final class CarryAnchor: NSView {
 
     func show(_ row: CarriedRow, size: CGSize, at home: CGPoint) {
         guard let window else { return }
-        if let host = float.contentView as? NSHostingView<CarriedRow> {
+        if let host {
             host.rootView = row
             return
         }
         let host = NSHostingView(rootView: row)
         host.sizingOptions = []
-        float.contentView = host
-        float.appearance = window.appearance
-        float.level = window.level
-        float.collectionBehavior = window.collectionBehavior
+        host.frame = CGRect(x: 0, y: 0, width: size.width + 2 * Self.bleed, height: size.height + 2 * Self.bleed)
+        self.host = host
+        let container = NSView(frame: host.frame)
+        container.addSubview(host)
         float.alphaValue = 1
-        float.setContentSize(NSSize(width: size.width + 2 * Self.bleed, height: size.height + 2 * Self.bleed))
+        float.setContentSize(host.frame.size)
+        float.contentView = container
         place(at: origin ?? home)
-        window.addChildWindow(float, ordered: .above)
+        float.attach(to: window, ordered: .above)
     }
 
     func putAway() {
         land()
         origin = nil
-        float.parent?.removeChildWindow(float)
-        float.orderOut(nil)
-        float.contentView = nil
+        host = nil
+        float.detach()
     }
 
     func travel(to target: CGPoint, spring: Spring?) {
