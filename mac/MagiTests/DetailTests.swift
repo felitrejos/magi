@@ -28,6 +28,14 @@ struct DetailTests {
         #expect(linux.parts.map(\.kind) == [.app, .cached, .free] && linux.parts.map(\.mb) == [1, 3, 2])
     }
 
+    @Test func leavesNoEmptyPhraseWhereAMeasureHasNoDetail() throws {
+        let quiet = try machine { $0["swap"] = nil; $0["pressure"] = nil }
+        let memory = try #require(quiet.measures([.memory]).first)
+        #expect(memory.phrases == ["\(memory.value) \(memory.unit ?? "")"])
+        let cpu = try #require(homelab.measures([.cpu]).first)
+        #expect(cpu.phrases == ["\(cpu.value)%"] + cpu.detail.components(separatedBy: " \u{00B7} "))
+    }
+
     @Test func measuresEachRowOnTheWholeMachineScale() throws {
         let cpu = try #require(homelab.detail(.cpu, on: "homelab"))
         #expect(cpu.entries.map(\.fraction) == [0.41, 2.5] && cpu.entries.map(\.figures) == [["41%"], ["250%"]] && cpu.columns == [["999%"]])

@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated 12 December 2026.
+Last updated 23 December 2026.
 
 magi is software you run on your own machines. It has no servers, no
 telemetry, no analytics, no accounts and no crash reports. Nobody
@@ -55,7 +55,7 @@ minute after its move finished.
 
 ## Requests to GitHub
 
-magi makes two kinds of web request, both plain HTTPS downloads from
+magi makes three kinds of web request, all plain HTTPS downloads from
 GitHub. They send nothing about you, your machines or your sessions.
 GitHub sees your IP address and a user agent.
 
@@ -64,6 +64,8 @@ GitHub sees your IP address and a user agent.
 - magi downloads the list of agent versions it was tested with, at
   most once an hour, when a session moves or you set up or check a
   machine.
+- The menu bar app checks for a new version once a day, and downloads it
+  when you click Update. You can turn the check off in Settings, About.
 
 ## Other services
 

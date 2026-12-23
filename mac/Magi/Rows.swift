@@ -29,8 +29,9 @@ struct SessionList: View {
         Rows(ids: rows.map(\.id), place: place, frozen: carry.row != nil || store.moving, highlight: $highlight, order: $order) {
             if let scope, let machine {
                 Monitor(name: scope, machine: machine, now: now, open: show)
-                    .padding(8)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+                    .padding(.bottom, rows.isEmpty ? 8 : 14)
                     .transition(.opacity)
                 if !rows.isEmpty {
                     section("Sessions")
@@ -100,10 +101,10 @@ struct SessionList: View {
             .updating($held) { _, held, _ in held = true }
             .onChanged { value in
                 if carry.row == nil, let frame = frames.rows[row.id] {
-                    carry.lift(row, grip: Grip(grab: CGPoint(x: value.startLocation.x - frame.minX, y: value.startLocation.y - frame.minY), size: frame.size), home: frame.origin, reduced: reduceMotion)
+                    carry.lift(row, grip: Grip(grab: CGPoint(x: value.startLocation.x - frame.minX, y: value.startLocation.y - frame.minY), size: frame.size, pill: CarriedRow.pill(for: row)), home: frame.origin, reduced: reduceMotion)
                 }
                 guard carry.row?.id == row.id else { return }
-                carry.follow(to: value.location, velocity: value.velocity.width, spots: spots(for: row))
+                carry.follow(to: value.location, spots: spots(for: row))
             }
             .onEnded { _ in
                 guard carry.row?.id == row.id else { return }
@@ -151,34 +152,6 @@ struct Rows<Content: View>: View {
             guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
             order = nil
         }
-    }
-}
-
-struct Pages: Layout {
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
-        subviews.filter { !$0[Leaving.self] }.map { $0.sizeThatFits(proposal) }.reduce(.zero) { CGSize(width: max($0.width, $1.width), height: max($0.height, $1.height)) }
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
-        for subview in subviews {
-            subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-        }
-    }
-}
-
-struct Leaving: LayoutValueKey {
-    static let defaultValue = false
-}
-
-struct Push: Transition {
-    let edge: Edge
-    let reduced: Bool
-
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        content
-            .offset(x: reduced || phase.isIdentity ? 0 : edge == .leading ? -PanelView.width : PanelView.width)
-            .opacity(reduced && !phase.isIdentity ? 0 : 1)
-            .layoutValue(key: Leaving.self, value: phase == .didDisappear)
     }
 }
 
@@ -240,13 +213,14 @@ struct SessionRow: View {
 }
 
 struct RowLabel: View {
+    static let spacing: CGFloat = 10
+
     let row: Row
     let device: Device?
     let showsAgent: Bool
     let usage: Bool
     let now: Date
-
-    private static let widest = [59 * 60, 23 * 3600, 99 * 86_400].map { span(TimeInterval($0)) }
+    var compact = false
 
     private var agent: Agent? {
         showsAgent ? row.session.agent : nil
@@ -275,37 +249,40 @@ struct RowLabel: View {
     }
 
     var body: some View {
-        let route = row.route
         let elapsed = row.elapsed(now: now)
-        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+        return HStack(spacing: Self.spacing) {
             StateSymbol(state: row.session.state)
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.session.title)
                     .font(.body.weight(row.waiting ? .semibold : .regular))
                     .truncationMode(.tail)
-                place
+                if !compact {
+                    place
+                }
             }
             .lineLimit(1)
             .truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 6) {
-                if let route {
-                    HostIcon(host: route.host)
-                }
-                if usage, row.session.showsUsage {
-                    Usage(cpu: row.session.cpu, memoryMB: row.session.memoryMB, history: row.session.cpuHistory, now: now)
-                } else {
-                    ZStack(alignment: .trailing) {
-                        ForEach(Self.widest, id: \.self) { Text($0).hidden() }
+            if !compact {
+                HStack(spacing: 6) {
+                    if usage, row.session.showsUsage {
+                        Usage(cpu: row.session.cpu, memoryMB: row.session.memoryMB, history: row.session.cpuHistory, now: now)
+                    } else {
                         Text(elapsed ?? "now")
                             .contentTransition(.opacity)
                             .animation(.easeOut(duration: 0.2), value: elapsed)
+                            .font(.subheadline)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
                     }
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: usage ? Usage.width : nil, alignment: .trailing)
+                    ZStack {
+                        if let route = row.route {
+                            HostIcon(host: route.host)
+                        }
+                    }
+                    .frame(width: HostIcon.side)
                 }
+                .transition(.opacity)
             }
         }
     }
@@ -371,11 +348,13 @@ extension View {
 }
 
 struct HostIcon: View {
+    static let side: CGFloat = 16
+
     let host: Host
 
     var body: some View {
         icon
-            .frame(width: 16, height: 16)
+            .frame(width: Self.side, height: Self.side)
             .accessibilityHidden(true)
     }
 
@@ -393,6 +372,8 @@ struct HostIcon: View {
 }
 
 struct StateSymbol: View {
+    static let side: CGFloat = 22
+
     let state: Session.Status
     @State private var arrivals = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -433,7 +414,7 @@ struct StateSymbol: View {
                         .transition(.opacity)
                 }
             }
-            .frame(width: 22, height: 22)
+            .frame(width: Self.side, height: Self.side)
             .background((color ?? .clear).opacity(contrast == .increased ? 0.32 : 0.18), in: .circle)
             .overlay {
                 if contrast == .increased, let color {

@@ -41,9 +41,9 @@ other session opens through its Remote Control link.
   the newest tested versions. When one fails, it opens an issue. It uses
   one Claude account, and failing versions are listed by hand.
 - **Codex and Antigravity** have no login in the nightly, so their
-  tests call no model. They don't cover a delegate, a thread in Codex's
-  terminal UI, or a move of an Antigravity conversation. The delegate
-  tests run by hand with a logged-in agent:
+  tests call no model of theirs. They don't cover a delegate, or a move
+  of a thread in Codex's terminal UI or of an Antigravity conversation.
+  The delegate tests run by hand with a logged-in agent:
   `go test -tags contract -run TestCodexDelegate` or
   `-run TestAntigravityDelegate` in `remote/`.
 - **The manual move** is moving a real terminal session from a Mac to
@@ -87,9 +87,10 @@ minutes on 20 November 2026, before the monitor's lists and readings.
 ## Known limits
 
 - The `magi` program isn't signed. The launcher's checksum comes from
-  the same release as the binary. The menu bar app is signed with magi's
+  the same place as the binary. The menu bar app is signed with magi's
   own certificate and isn't notarized. macOS blocks a copy downloaded
-  with a browser, and some managed Macs block it however it arrives.
+  with a browser until you click Open Anyway in System Settings, Privacy
+  & Security, and some managed Macs block it however it arrives.
 - Installing the app needs an administrator account. The install hasn't
   run on a new Mac account or a standard one. On a Mac, magi doesn't
   install Rex. You do.
@@ -142,7 +143,9 @@ minutes on 20 November 2026, before the monitor's lists and readings.
   moving one lacks. If you don't need those turns, `codex delete
   <thread id>` on that machine removes that copy.
 - A Codex session can take a little over 30 seconds to show up or go
-  away, and one waiting on you shows as busy until its turn ends.
+  away. One in the ChatGPT app, an editor or `codex exec`, or started
+  with `codex --no-daemon` outside a Rex pane, shows as busy while it
+  waits on you, until its turn ends.
 - A machine needs at least one of Claude Code, Codex and Antigravity.
   Run `setup_machine` again on a machine set up before Codex was
   installed, or before this release, so delegates can run Codex there
@@ -177,12 +180,15 @@ minutes on 20 November 2026, before the monitor's lists and readings.
 ## Versions
 
 The plugin's version is the version of everything, and a release tag
-must match it. Before 1.0, any release could change anything. 1.x
-promised the config key `ssh`, the live file's `tmux` and `relayed`
-fields, and the `ssh` input of `setup_machine`. Those promises ended
-when magi moved to Rex, and the [CHANGELOG](../CHANGELOG.md) lists what
-broke. 3.0 dropped the live file's `entrypoint` field. A 3.x release
-keeps these the same, and breaking one needs the next major version.
+must match it. The menu bar app updates on its own, so for a while it
+can be on another version than the plugin. An app and a plugin of the
+same major version, from 3.2 on, work together. Before 1.0, any release
+could change anything. 1.x promised the config key `ssh`, the live
+file's `tmux` and `relayed` fields, and the `ssh` input of
+`setup_machine`. Those promises ended when magi moved to Rex, and the
+[CHANGELOG](../CHANGELOG.md) lists what broke. 3.0 dropped the live
+file's `entrypoint` field. A 3.x release keeps these the same, and
+breaking one needs the next major version.
 
 - What you ask for. "Hand this off to" and "hand this back" move the
   session you are in. A failed move leaves it running where it was, and

@@ -1,20 +1,23 @@
 import SwiftUI
 
 struct PanelView: View {
-    static let radius: CGFloat = 16
+    static let radius: CGFloat = 24
+    static let gap: CGFloat = 8
+    static let inset: CGFloat = 16
     static let width: CGFloat = 360
     static let margin: CGFloat = 48
-    static let outline: CGFloat = 1
 
     let store: Store
     let height: CGFloat
-    let moveKey: MoveKey
+    let input: PanelInput
     let close: () -> Void
     @State private var place = Place()
+    @State private var lastDetail = Place()
     @State private var highlight: String?
     @State private var order: [String]?
     @State private var shown = false
     @State private var carry = Carry()
+    @State private var swipe = Swipe()
     @State private var frames = Frames()
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -39,13 +42,9 @@ struct PanelView: View {
         store.showsAgents
     }
 
-    private var inset: CGFloat {
-        names.count == 1 ? 158 : 0
-    }
-
-    private var detail: Detail? {
-        guard let scope, let module = place.module else { return nil }
-        return store.machines[scope]?.detail(module, on: scope)
+    private func detail(at place: Place) -> Detail? {
+        guard let name = place.machine, let module = place.module else { return nil }
+        return store.machines[name]?.detail(module, on: name)
     }
 
     private func choices(_ entries: [Entry]) -> [(id: String, act: (() -> Void)?)] {
@@ -82,52 +81,21 @@ struct PanelView: View {
     }
 
     private var status: String {
-        if let scope { return scope }
-        if store.machines.isEmpty { return "magi isn't set up here" }
-        let waiting = store.rows.count(where: \.waiting)
-        if waiting > 0 { return "\(waiting) waiting on you" }
-        if store.answering.isEmpty { return "No machine is answering" }
-        let busy = store.rows.count { $0.session.state == .busy }
-        return busy > 0 ? "\(busy) working" : "All quiet"
+        scope ?? store.status
     }
 
     var body: some View {
-        let detail = detail
+        let detail = detail(at: place)
         let entries = detail?.entries.ordered(keeping: order) ?? []
         ScrollViewReader { proxy in
             Cap(height: height) {
                 TimelineView(.everyMinute) { context in
-                    VStack(spacing: 0) {
-                        Pages {
-                            if let scope, let detail {
-                                DetailPage(name: scope, detail: detail, entries: entries, place: place, inset: inset, highlight: $highlight, order: $order, open: open, back: back)
-                                    .transition(Push(edge: .trailing, reduced: reduceMotion))
-                            } else {
-                                VStack(spacing: 0) {
-                                    header(now: context.date)
-                                    if store.machines.isEmpty {
-                                        Text("Ask your coding agent:\n\(said("set up magi with my homelab"))\nYour machines and sessions will show up here.")
-                                            .font(.callout)
-                                            .foregroundStyle(.secondary)
-                                            .padding([.horizontal, .bottom], 16)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                    } else if !rows.isEmpty || scope != nil {
-                                        SessionList(store: store, rows: rows, place: place, machine: scope.flatMap { store.machines[$0] }, devices: rowDevices, showsAgent: showsAgents, now: context.date, frames: frames, carry: carry, proxy: proxy, highlight: $highlight, order: $order, open: open) { place.module = $0 }
-                                    }
-                                }
-                                .transition(Push(edge: .leading, reduced: reduceMotion))
-                            }
-                        }
-                        .clipShape(ConcentricRectangle())
-                        .overlay(alignment: .topTrailing) {
-                            if names.count == 1, let name = names.first, let machine = store.machines[name] {
-                                tile(name, machine, now: context.date)
-                                    .frame(width: 150)
-                                    .padding(.trailing, 16)
-                                    .padding(.top, scope == nil ? 0 : 4)
-                            }
-                        }
-                        if names.count > 1 {
+                    VStack(spacing: PanelView.gap) {
+                        pages(detail, entries, now: context.date, proxy: proxy)
+                            .clipShape(ConcentricRectangle())
+                            .containerShape(.rect(cornerRadius: PanelView.radius))
+                            .glassEffect(.regular, in: .rect(cornerRadius: PanelView.radius))
+                        if !names.isEmpty {
                             strip(now: context.date)
                         }
                     }
@@ -140,22 +108,24 @@ struct PanelView: View {
                 .scaleEffect(shown || reduceMotion ? 1 : 0.96, anchor: .top)
                 .blur(radius: shown || reduceMotion ? 0 : 6)
                 .opacity(shown ? 1 : 0)
-                .containerShape(.rect(cornerRadius: PanelView.radius))
-                .glassEffect(.regular, in: .rect(cornerRadius: PanelView.radius))
-                .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
-                .mask(TopFade())
             }
             .frame(maxHeight: .infinity, alignment: .top)
-            .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.4), value: place.module == nil)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: place)
-            .onChange(of: place) { highlight = nil }
+            .animation(reduceMotion ? .easeOut(duration: 0.2) : Swipe.settle, value: place.module == nil)
+            .animation(reduceMotion ? nil : Swipe.settle, value: place)
+            .onChange(of: place) {
+                highlight = nil
+                if place.module != nil {
+                    lastDetail = place
+                }
+            }
             .onChange(of: detail == nil) { place = place.settled(in: store.machines) }
             .focusable()
             .focusEffectDisabled()
             .focused($focused)
-            .onDisappear { moveKey.show = { false } }
+            .onDisappear(perform: input.release)
             .onAppear {
-                moveKey.show = showMoves
+                input.move = showMoves
+                input.scroll = { swipe.follow($0, canGoBack: place.module != nil, goBack: back) }
                 focused = true
                 withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.3, bounce: 0.15)) {
                     shown = true
@@ -171,8 +141,43 @@ struct PanelView: View {
         }
     }
 
+    private func pages(_ detail: Detail?, _ entries: [Entry], now: Date, proxy: ScrollViewProxy) -> some View {
+        Pages(swiped: detail == nil ? 1 : swipe.progress ?? 0, reduced: reduceMotion) {
+            overview(now: now, proxy: proxy, covered: detail != nil)
+        } detail: {
+            let place = detail == nil ? lastDetail : place
+            if let name = place.machine, let page = detail ?? self.detail(at: place) {
+                DetailPage(name: name, detail: page, entries: detail == nil ? page.entries : entries, place: place, highlight: detail == nil ? .constant(nil) : $highlight, order: detail == nil ? .constant(nil) : $order, open: open)
+                    .allowsHitTesting(detail != nil)
+                    .accessibilityHidden(detail == nil)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let scope, let machine = store.machines[scope] {
+                DeviceIcon(name: scope, device: store.machines.device(of: scope, machine), goesBack: detail != nil, back: back)
+                    .padding([.leading, .top], PanelView.inset)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private func overview(now: Date, proxy: ScrollViewProxy, covered: Bool) -> some View {
+        VStack(spacing: 0) {
+            if store.machines.isEmpty {
+                SetUp()
+            } else {
+                header(now: now)
+                if !rows.isEmpty || scope != nil {
+                    SessionList(store: store, rows: rows, place: place, machine: scope.flatMap { store.machines[$0] }, devices: rowDevices, showsAgent: showsAgents, now: now, frames: frames, carry: carry, proxy: proxy, highlight: covered ? .constant(nil) : $highlight, order: covered ? .constant(nil) : $order, open: open) { place.module = $0 }
+                }
+            }
+        }
+        .allowsHitTesting(!covered)
+        .accessibilityHidden(covered)
+    }
+
     private func header(now: Date) -> some View {
-        Heading(inset: inset) {
+        Heading(indent: scope == nil ? 0 : DeviceIcon.side + 10) {
             Text(status)
                 .contentTransition(.opacity)
                 .transaction(value: status) { $0.animation = $0.animation ?? .snappy(duration: 0.35) }
@@ -181,8 +186,10 @@ struct PanelView: View {
                 ScopeCaption(machine: machine, answers: store.answering.contains(scope), now: now)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, scope == nil ? 0 : 4)
+        .padding(.top, scope == nil ? 5 : PanelView.inset)
+        .padding(.bottom, scope == nil ? 5 : 12)
+        .padding(.horizontal, PanelView.inset)
+        .modifier(Pinned(depth: .machine))
     }
 
     private func back() {
@@ -191,19 +198,18 @@ struct PanelView: View {
     }
 
     private func strip(now: Date) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: min(names.count, 3)), spacing: 6) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PanelView.gap), count: min(names.count, 3)), spacing: PanelView.gap) {
             ForEach(names, id: \.self) { name in
                 if let machine = store.machines[name] {
                     tile(name, machine, now: now)
                 }
             }
         }
-        .padding(8)
     }
 
     private func tile(_ name: String, _ machine: Machine, now: Date) -> some View {
         Button {
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.4)) {
+            withAnimation(reduceMotion ? nil : Swipe.settle) {
                 place.show(scope == name ? nil : name, in: store.machines)
             }
         } label: {
@@ -257,7 +263,7 @@ struct Place: Hashable {
 }
 
 struct Heading<Title: View, Caption: View>: View {
-    let inset: CGFloat
+    let indent: CGFloat
     @ViewBuilder let title: Title
     @ViewBuilder let caption: Caption
 
@@ -265,13 +271,16 @@ struct Heading<Title: View, Caption: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             title
                 .font(.title3.weight(.semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityAddTraits(.isHeader)
             caption
                 .font(.subheadline)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }
-        .padding(.trailing, inset)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.leading, indent)
+        .frame(maxWidth: .infinity, minHeight: DeviceIcon.side, alignment: .leading)
     }
 }
 
@@ -315,25 +324,21 @@ struct Press: ButtonStyle {
     }
 }
 
+extension Store {
+    var status: String {
+        if machines.isEmpty { return "magi isn't set up here" }
+        let waiting = rows.count(where: \.waiting)
+        if waiting > 0 { return "\(waiting) waiting on you" }
+        if answering.isEmpty { return "No machine is answering" }
+        let busy = rows.count { $0.session.state == .busy }
+        return busy > 0 ? "\(busy) working" : "All quiet"
+    }
+}
+
 func said(_ prompt: String) -> String {
     "\u{201C}\(prompt.replacing(" ", with: "\u{00A0}"))\u{201D}"
 }
 
 func span(_ seconds: TimeInterval) -> String {
     Duration.seconds(max(seconds, 60)).formatted(.units(allowed: [.days, .hours, .minutes], width: .narrow, maximumUnitCount: 1))
-}
-
-struct TopFade: View {
-    var body: some View {
-        ZStack {
-            VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                    .frame(height: PanelView.margin)
-                Color.black
-            }
-            .padding([.horizontal, .bottom], -PanelView.margin)
-            RoundedRectangle(cornerRadius: PanelView.radius + PanelView.outline)
-                .padding(-PanelView.outline)
-        }
-    }
 }

@@ -1,242 +1,174 @@
-import AppKit
 import ServiceManagement
 import SwiftUI
 
-extension Color {
-    init(light: UInt32, dark: UInt32) {
-        self.init(nsColor: NSColor(name: nil) { appearance in
-            let value = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: CGFloat(value >> 16 & 255) / 255, green: CGFloat(value >> 8 & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: 1)
-        })
-    }
-}
-
-enum SettingsColor {
-    static let content = Color(light: 0xF2F2F4, dark: 0x131315)
-    static let card = Color(light: 0xFFFFFF, dark: 0x19191B)
-    static let separator = Color(light: 0xE6E6E8, dark: 0x1F1F21)
-    static let selection = Color(light: 0xE0E0E2, dark: 0x272729)
-    static let control = Color(light: 0xE9E9EB, dark: 0x303032)
-}
-
-let rowFont = Font.system(size: 13.5)
-let subtitleFont = Font.system(size: 11)
-
 enum Pane: String, CaseIterable, Identifiable {
-    case general, notifications, monitor
+    case general, machines, notifications, monitor, about
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .general: "General"
+        case .machines: "Machines"
         case .notifications: "Notifications"
         case .monitor: "Monitor"
+        case .about: "About"
         }
     }
 
-    var symbol: String {
+    var tile: SymbolTile {
         switch self {
-        case .general: "gearshape.fill"
-        case .notifications: "bell.badge.fill"
-        case .monitor: "gauge.with.dots.needle.67percent"
+        case .general: SymbolTile(symbol: "gearshape.fill", colors: SymbolTile.stone)
+        case .machines: SymbolTile(symbol: "desktopcomputer", colors: [Color(red: 0.40, green: 0.71, blue: 1), Color(red: 0.15, green: 0.49, blue: 0.96)])
+        case .notifications: SymbolTile(symbol: "bell.badge.fill", colors: [Color(red: 0.98, green: 0.69, blue: 0.42), Color(red: 0.93, green: 0.51, blue: 0.24)])
+        case .monitor: SymbolTile(symbol: "chart.bar.fill", colors: [Color(red: 0.42, green: 0.85, blue: 0.76), Color(red: 0.20, green: 0.66, blue: 0.58)])
+        case .about: SymbolTile(symbol: "info.circle.fill", colors: SymbolTile.stone)
         }
     }
 }
 
 struct SettingsView: View {
+    static let size = CGSize(width: 620, height: 640)
+    private static let top: CGFloat = 53
+
     let store: Store
     let permission: Permission
+    let updates: any Updates
+    let showSteps: () -> Void
     @AppStorage("pane") private var pane = Pane.general
+    @Environment(\.appearsActive) private var isActive
+    @FocusState private var isSidebarFocused: Bool
+    @State private var tabbedToSidebar = false
 
     var body: some View {
-        TabView(selection: $pane) {
+        HStack(spacing: 0) {
+            sidebar
+                .padding(.top, Self.top)
+                .frame(width: 224)
+                .frame(maxHeight: .infinity, alignment: .top)
+            SettingsColor.divider
+                .frame(width: 1)
+            page
+        }
+        .navigationTitle(pane.title)
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Pane.allCases) { pane in
-                Tab(pane.title, systemImage: pane.symbol, value: pane) {
-                    VStack(alignment: .leading, spacing: 15) {
-                        switch pane {
-                        case .general: General(store: store)
-                        case .notifications:
-                            SettingSection(title: "Notifications") { Notify(permission: permission) }
-                            SettingSection(title: "Sound") { Sound() }
-                        case .monitor: MonitorPane(store: store)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 14)
-                    .padding(.bottom, 20)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 574)
-                }
-            }
-        }
-        .containerBackground(SettingsColor.content, for: .window)
-    }
-}
-
-struct SymbolTile: View {
-    let symbol: String
-    let colors: [Color]
-    var size: CGFloat = 20
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: size * 0.55, weight: .semibold))
-            .symbolRenderingMode(.monochrome)
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom), in: .rect(cornerRadius: size * 0.26, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).strokeBorder(.white.opacity(0.15), lineWidth: 0.5))
-    }
-}
-
-struct SettingCard<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        Group(subviews: content) { subviews in
-            VStack(spacing: 0) {
-                ForEach(subviews) { subview in
-                    if subview.id != subviews.first?.id {
-                        SettingsColor.separator
-                            .frame(height: 1)
-                            .padding(.horizontal, 12)
-                    }
-                    subview
-                }
-            }
-            .background(SettingsColor.card, in: .rect(cornerRadius: 10, style: .continuous))
-        }
-    }
-}
-
-struct SettingSection<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 12)
-            content
-        }
-    }
-}
-
-struct SettingRow<Trailing: View>: View {
-    let title: String
-    var subtitle: String?
-    @ViewBuilder let trailing: Trailing
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(rowFont)
-                    .foregroundStyle(isEnabled ? .primary : .secondary)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(subtitleFont)
+                if pane == .about {
+                    Text("magi")
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
+                        .opacity(isActive ? 1 : 0.5)
+                        .padding(.leading, 20)
+                        .frame(height: 42)
+                }
+                item(pane)
+            }
+        }
+        .focusable()
+        .focused($isSidebarFocused)
+        .onChange(of: isSidebarFocused) {
+            tabbedToSidebar = isSidebarFocused && NSApp.currentEvent?.type == .keyDown
+        }
+        .focusEffectDisabled()
+        .onMoveCommand { direction in
+            let step = direction == .down ? 1 : direction == .up ? -1 : 0
+            let next = Pane.allCases.firstIndex(of: pane)! + step
+            guard Pane.allCases.indices.contains(next) else { return }
+            pane = Pane.allCases[next]
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Settings sections")
+    }
+
+    private func item(_ pane: Pane) -> some View {
+        let isSelected = pane == self.pane
+        let shape = RoundedRectangle(cornerRadius: 11)
+        return Button {
+            self.pane = pane
+        } label: {
+            HStack(spacing: 6) {
+                pane.tile
+                Text(pane.title)
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .opacity(isActive ? 1 : 0.5)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 8)
+            .frame(height: 38)
+            .background(isSelected ? SettingsColor.selection : .clear, in: shape)
+            .overlay {
+                if isSelected, tabbedToSidebar {
+                    shape.strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
                 }
             }
-            Spacer(minLength: 12)
-            trailing
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .focusable(false)
         .padding(.horizontal, 12)
-        .padding(.vertical, subtitle == nil ? 11.5 : 13.5)
-        .frame(minHeight: 47)
-        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
-}
 
-struct SettingSwitch: View {
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Toggle("", isOn: $isOn)
-            .labelsHidden()
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-    }
-}
-
-struct FillButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: .medium))
-            .padding(.horizontal, 12)
-            .frame(height: 24)
-            .background(SettingsColor.control, in: .rect(cornerRadius: 6, style: .continuous))
-            .opacity(configuration.isPressed ? 0.7 : 1)
+    private var page: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                switch pane {
+                case .general: General(showSteps: showSteps)
+                case .machines: Machines(store: store)
+                case .notifications: Notifications(permission: permission)
+                case .monitor: MonitorPane(store: store)
+                case .about: About(updates: updates)
+                }
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
+            .font(rowFont)
+            .padding(.horizontal, 16)
+            .padding(.top, Self.top)
+            .padding(.bottom, 20)
+        }
+        .id(pane)
+        .mask {
+            VStack(spacing: 0) {
+                Color.clear
+                    .frame(height: 32)
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: Self.top - 32)
+                Color.black
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            HStack(spacing: 6) {
+                pane.tile
+                Text(pane.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .opacity(isActive ? 1 : 0.5)
+            }
+            .padding(.leading, 16)
+            .padding(.top, 14)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+        }
     }
 }
 
 struct General: View {
-    let store: Store
-    @Environment(\.openWindow) private var openWindow
+    let showSteps: () -> Void
 
     var body: some View {
         SettingCard {
-            HStack(spacing: 12) {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(.black)
-                    .frame(width: 88, height: 49)
-                    .overlay {
-                        Image(.orbit)
-                            .font(.title)
-                            .foregroundStyle(.white)
-                    }
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Get Started with magi")
-                        .font(.system(size: 13, weight: .medium))
-                    Text("Check that magi is set up here and how it starts.")
-                        .font(subtitleFont)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 12)
-                Button("Show Steps") {
-                    openWindow(id: Welcome.id, value: Welcome.id)
-                }
-                .buttonStyle(FillButton())
-            }
-            .padding(8)
-        }
-        SettingCard {
             LoginItem()
-        }
-        SettingSection(title: "Menu Bar") {
-            MenuBar()
-        }
-        if !store.hosts.isEmpty {
-            SettingSection(title: "Machines") {
-                SettingCard {
-                    ForEach(store.hosts, id: \.label) { host in
-                        SettingRow(title: host.label, subtitle: host.subtitle) {
-                            HStack(spacing: 5) {
-                                Circle()
-                                    .fill(host.reachable ? Color.green : .red)
-                                    .frame(width: 6, height: 6)
-                                Text(host.reachable ? "Reachable" : "Unreachable")
-                                    .font(rowFont)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
+            SettingRow(title: "Setup steps") {
+                Button("Show\u{2026}", action: showSteps)
+                    .accessibilityLabel("Show setup steps")
             }
         }
-    }
-}
-
-extension RexHost {
-    var subtitle: String? {
-        let facts = [rex.map { "Rex \($0)" }, setUp ? nil : "Ask your coding agent to \(said("set up magi with \(label)"))."].compactMap(\.self)
-        return facts.isEmpty ? nil : facts.joined(separator: " \u{00B7} ")
+        SettingSection(title: "Menu Bar Icon") {
+            MenuBarIcon()
+        }
     }
 }
 
@@ -245,14 +177,13 @@ struct LoginItem: View {
     @State private var failure: String?
 
     var body: some View {
-        SettingRow(title: "Open at Login", subtitle: failure ?? (status == .requiresApproval ? "macOS needs your approval in Login Items." : nil)) {
+        SettingRow(title: "Open at login", help: failure ?? (status == .requiresApproval ? "macOS needs your approval in Login Items." : nil)) {
             if status == .requiresApproval {
                 Button("Open Login Items") {
                     SMAppService.openSystemSettingsLoginItems()
                 }
-                .buttonStyle(FillButton())
             } else {
-                SettingSwitch(isOn: Binding(get: { status == .enabled }, set: { on in
+                SettingSwitch(title: "Open at login", isOn: Binding(get: { status == .enabled }, set: { on in
                     do {
                         try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
                         failure = nil
@@ -269,13 +200,180 @@ struct LoginItem: View {
     }
 }
 
-struct MenuBar: View {
+struct MenuBarIcon: View {
     @AppStorage("dot") private var dot = false
 
     var body: some View {
         SettingCard {
-            SettingRow(title: "Color the Badge", subtitle: "A colored dot instead of a cutout, so it stands out.") {
-                SettingSwitch(isOn: $dot)
+            HStack(spacing: 11) {
+                option("Plain", colored: false)
+                option("Colored", colored: true)
+            }
+            .padding(.horizontal, 11.5)
+            .padding(.top, 12)
+            .padding(.bottom, 10)
+        }
+    }
+
+    private func option(_ title: String, colored: Bool) -> some View {
+        let isSelected = dot == colored
+        return Button {
+            dot = colored
+        } label: {
+            VStack(spacing: 8) {
+                MenuBarSample(colored: colored)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 78)
+                    .onBackdrop(cornerRadius: 14)
+                    .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 2.5).padding(-5))
+                Text(title)
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title) menu bar icon")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+struct MenuBarSample: View {
+    let colored: Bool
+
+    var body: some View {
+        HStack(spacing: 13) {
+            Image(systemName: "wifi")
+            Image(.boomerangBadge)
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, colored ? .orange : .white)
+                .font(.system(size: 18))
+            Image(systemName: "battery.75percent")
+        }
+        .font(.system(size: 14))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .frame(height: 34)
+        .glassEffect(.regular, in: .capsule)
+        .accessibilityHidden(true)
+    }
+}
+
+extension RexHost {
+    var state: String {
+        reachable ? setUp ? "Reachable" : "Not set up" : "Unreachable"
+    }
+
+    var help: String? {
+        setUp ? nil : "Ask your coding agent to \(said("set up magi with \(label)"))."
+    }
+}
+
+struct Machines: View {
+    let store: Store
+
+    private var summary: String {
+        let count = store.answering.count
+        return count == 0 ? store.status : count == 1 ? "1 machine answering" : "\(count) machines answering"
+    }
+
+    var body: some View {
+        HStack(spacing: 13) {
+            AppIcon(side: 32)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(summary)
+                    .fontWeight(.semibold)
+                if !store.answering.isEmpty {
+                    Text(store.status)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 13)
+        .frame(height: 58)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 27)
+        .frame(height: 121)
+        .onBackdrop(cornerRadius: 20)
+        .accessibilityElement(children: .combine)
+        if store.here != nil || !store.hosts.isEmpty {
+            SettingCard {
+                if let here = store.here {
+                    SettingRow(title: here, tile: tile(here)) {
+                        SettingValue(text: "This Mac")
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                ForEach(store.hosts, id: \.label) { host in
+                    SettingRow(title: host.label, help: host.help, tile: tile(host.label)) {
+                        SettingValue(text: host.state)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
+    private func tile(_ name: String) -> SymbolTile {
+        SymbolTile(symbol: store.machines[name]?.deviceSymbol ?? "server.rack", colors: SymbolTile.stone)
+    }
+}
+
+struct Notifications: View {
+    let permission: Permission
+    @AppStorage("notifies") private var notifies = true
+    @AppStorage("playsSound") private var playsSound = false
+    @AppStorage("sound") private var sound = Chime.name
+    @AppStorage("volume") private var volume = Chime.volume
+
+    var body: some View {
+        Notice(waiting: Waiting(title: "fix-login", machine: "homelab", folder: "magi", agent: nil, on: "Run the migration on staging?", host: .app(BundleID.rex)))
+            .onBackdrop(cornerRadius: 20)
+        SettingCard {
+            SettingRow(title: "Notify when a session waits", help: permission.status == .denied ? "Notifications for magi are off in System Settings." : nil) {
+                if permission.status == .denied {
+                    Button("Open Notification Settings") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier!)")!)
+                    }
+                } else {
+                    SettingSwitch(title: "Notify when a session waits", isOn: $notifies)
+                }
+            }
+        }
+        .onChange(of: notifies) {
+            if notifies {
+                Task { await permission.request() }
+            }
+        }
+        SettingSection(title: "Sound") {
+            SettingCard {
+                SettingRow(title: "Play a sound") {
+                    SettingSwitch(title: "Play a sound", isOn: $playsSound)
+                }
+                SettingRow(title: "Sound") {
+                    Dropdown(title: "Sound", options: Chime.names, choice: $sound)
+                        .onChange(of: sound) {
+                            Chime.play()
+                        }
+                }
+                .disabled(!playsSound)
+                SettingRow(title: "Volume") {
+                    HStack(spacing: 10) {
+                        Slider(value: $volume, in: 0...1) { editing in
+                            if !editing {
+                                Chime.play()
+                            }
+                        }
+                        .controlSize(.small)
+                        .frame(width: 150)
+                        .accessibilityLabel("Volume")
+                        SettingValue(text: volume.formatted(.percent.precision(.fractionLength(0))))
+                            .frame(minWidth: 34, alignment: .trailing)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .disabled(!playsSound)
             }
         }
     }
@@ -285,8 +383,9 @@ struct MonitorPane: View {
     let store: Store
     @AppStorage(Defaults.modules) private var modules = Modules.defaults
     @State private var picked: String?
-    @State private var target: Module?
-    @State private var width: CGFloat = 0
+    @State private var reorder: Reorder?
+    @GestureState private var held = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var names: [String] {
         store.machines.keys.sorted()
@@ -297,92 +396,61 @@ struct MonitorPane: View {
     }
 
     private var rows: [Module] {
-        modules.enabled + Module.allCases.filter { !modules.enabled.contains($0) }
+        (reorder?.order ?? modules.enabled) + Module.allCases.filter { !modules.enabled.contains($0) }
     }
 
     var body: some View {
-        if let name, let machine = store.machines[name] {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Preview")
-                        .font(.system(size: 13.5, weight: .semibold))
-                    Spacer()
-                    Menu {
-                        Picker("Machine", selection: Binding(get: { name }, set: { picked = $0 })) {
-                            ForEach(names, id: \.self) { name in
-                                Text(name).tag(name)
-                            }
-                        }
-                        .pickerStyle(.inline)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: machine.deviceSymbol)
-                                .font(.system(size: 10))
-                            Text(name)
-                                .font(.system(size: 13, weight: .medium))
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.system(size: 9, weight: .semibold))
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .background(SettingsColor.control, in: .rect(cornerRadius: 6, style: .continuous))
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                }
+        Group {
+            if let name, let machine = store.machines[name] {
                 Monitor(name: name, machine: machine, now: .now, open: nil)
-                    .frame(width: 328)
                     .containerShape(.rect)
-                    .frame(maxWidth: .infinity)
-            }
-            .padding(12)
-            .background(SettingsColor.card, in: .rect(cornerRadius: 10, style: .continuous))
-        }
-        SettingSection(title: "Modules") {
-            SettingCard {
-                ForEach(rows) { module in
-                    row(module)
+                    .padding(12)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 18))
+                    .padding(12)
+                    .onBackdrop(cornerRadius: 20)
+                SettingCard {
+                    SettingRow(title: "Preview") {
+                        Dropdown(title: "Preview", symbol: machine.deviceSymbol, options: names, choice: Binding(get: { name }, set: { picked = $0 }))
+                    }
                 }
             }
-            .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
-            .animation(.snappy(duration: 0.3), value: modules)
-            Text("Drag to reorder. Every machine shows the same modules; one without the data skips it.")
-                .font(subtitleFont)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-        }
-        HStack {
-            Spacer()
-            Button("Restore Defaults") {
-                modules = .defaults
+            SettingSection(title: "Shown for Every Machine") {
+                SettingCard {
+                    ForEach(rows) { module in
+                        row(module)
+                    }
+                }
+                .coordinateSpace(.named(Reorder.space))
             }
-            .buttonStyle(FillButton())
+        }
+        .animation(slide, value: modules)
+        .onChange(of: held) {
+            guard !held, reorder?.isLifted == true else { return }
+            reorder?.drag(by: 0)
+            settle()
         }
     }
 
     @ViewBuilder private func row(_ module: Module) -> some View {
-        let on = modules.enabled.contains(module)
-        let row = ModuleRow(module: module, on: Binding(get: { on }, set: { enable(module, $0) }), draggable: on)
-            .background(target == module ? SettingsColor.selection : .clear, in: .rect(cornerRadius: 10, style: .continuous))
-        if on {
+        let index = modules.enabled.firstIndex(of: module)
+        let moves = reorder?.module == module
+        let row = ModuleRow(module: module, on: Binding(get: { modules.enabled.contains(module) }, set: { enable(module, $0) }), draggable: index != nil, lifted: moves && reorder?.isLifted == true)
+        if let index {
             row
-                .draggable(module.rawValue) {
-                    ModuleRow(module: module, on: .constant(true), draggable: true)
-                        .frame(width: width)
-                        .background(SettingsColor.card, in: .rect(cornerRadius: 10, style: .continuous))
-                        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                .offset(y: reorder?.offset(of: module) ?? 0)
+                .transaction(value: reorder?.to) { [slide] in
+                    if !moves, !$0.disablesAnimations {
+                        $0.animation = slide
+                    }
                 }
-                .dropDestination(for: String.self) { items, _ in
-                    target = nil
-                    guard let moved = items.first.flatMap(Module.init(rawValue:)), let from = modules.enabled.firstIndex(of: moved), let to = modules.enabled.firstIndex(of: module) else { return }
-                    modules.enabled.move(fromOffsets: [from], toOffset: to > from ? to + 1 : to)
-                }
-                .onDropSessionUpdated { session in
-                    switch session.phase {
-                    case .entering, .active: target = module
-                    default: target = target == module ? nil : target
+                .zIndex(moves ? 1 : 0)
+                .gesture(dragging(module))
+                .accessibilityActions {
+                    if index > 0 {
+                        Button("Move up") { move(module, to: index - 1) }
+                    }
+                    if index < modules.enabled.count - 1 {
+                        Button("Move down") { move(module, to: index + 1) }
                     }
                 }
         } else {
@@ -390,7 +458,54 @@ struct MonitorPane: View {
         }
     }
 
+    private var slide: Animation? {
+        reduceMotion ? nil : .snappy(duration: 0.3)
+    }
+
+    private func dragging(_ module: Module) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .named(Reorder.space))
+            .updating($held) { _, held, _ in held = true }
+            .onChanged { value in
+                if reorder == nil {
+                    withAnimation(reduceMotion ? nil : Carry.pickup) {
+                        reorder = Reorder(module: module, order: modules.enabled)
+                    }
+                }
+                guard var moved = reorder, moved.module == module, moved.isLifted else { return }
+                moved.drag(by: value.translation.height)
+                if moved.to != reorder?.to {
+                    Trackpad.tap()
+                }
+                reorder = moved
+            }
+            .onEnded { _ in
+                guard reorder?.module == module, reorder?.isLifted == true else { return }
+                settle()
+            }
+    }
+
+    private func settle() {
+        guard var settled = reorder else { return }
+        settled.settle()
+        withAnimation(slide) {
+            reorder = settled
+            modules.move(settled.module, to: settled.to)
+        } completion: {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                reorder = nil
+            }
+        }
+    }
+
+    private func move(_ module: Module, to index: Int) {
+        reorder = nil
+        modules.move(module, to: index)
+    }
+
     private func enable(_ module: Module, _ on: Bool) {
+        reorder = nil
         if on {
             modules.enabled.append(module)
         } else {
@@ -399,114 +514,126 @@ struct MonitorPane: View {
     }
 }
 
+struct Reorder {
+    static let space = "reorder"
+    static let step = ModuleRow.height + SettingsColor.separatorHeight
+
+    let module: Module
+    let order: [Module]
+    private(set) var travel: CGFloat = 0
+    private(set) var isLifted = true
+
+    private var from: Int {
+        order.firstIndex(of: module)!
+    }
+
+    var to: Int {
+        from + Int((travel / Self.step).rounded())
+    }
+
+    func offset(of other: Module) -> CGFloat {
+        guard other != module else { return travel }
+        let index = order.firstIndex(of: other)!
+        if from < index, index <= to { return -Self.step }
+        if to <= index, index < from { return Self.step }
+        return 0
+    }
+
+    mutating func drag(by distance: CGFloat) {
+        travel = min(max(distance, -CGFloat(from) * Self.step), CGFloat(order.count - 1 - from) * Self.step)
+    }
+
+    mutating func settle() {
+        travel = CGFloat(to - from) * Self.step
+        isLifted = false
+    }
+}
+
 struct ModuleRow: View {
+    nonisolated static let height: CGFloat = 41
+
     let module: Module
     @Binding var on: Bool
     let draggable: Bool
+    let lifted: Bool
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "line.3.horizontal")
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.tertiary)
                 .opacity(draggable ? 1 : 0)
+                .pointerStyle(lifted ? .grabActive : draggable ? .grabIdle : nil)
                 .accessibilityHidden(true)
             SymbolTile(symbol: module.symbol, colors: module.colors)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(module.title)
-                    .font(rowFont)
-                Text(module.subtitle)
-                    .font(subtitleFont)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 12)
-            SettingSwitch(isOn: $on)
+            Text(module.title)
+                .font(rowFont)
+            Spacer(minLength: 16)
+            SettingSwitch(title: module.title, isOn: $on)
         }
         .padding(.horizontal, 12)
-        .frame(height: 47)
+        .frame(height: Self.height)
+        .background {
+            if lifted {
+                Color.clear
+                    .glassEffect(.regular, in: .rect(cornerRadius: 12))
+                    .padding(.horizontal, -4)
+                    .transition(.opacity)
+            }
+        }
         .contentShape(.rect)
-        .accessibilityElement(children: .combine)
+        .pointerStyle(lifted ? .grabActive : nil)
+        .accessibilityElement(children: .contain)
     }
 }
 
-struct Notify: View {
-    let permission: Permission
-    @AppStorage("notifies") private var notifies = true
+struct AppIcon: View {
+    let side: CGFloat
 
     var body: some View {
-        SettingCard {
-            SettingRow(title: "Notify When a Session Waits", subtitle: permission.status == .denied ? "Notifications for magi are off in System Settings." : "One notification per wait, with the question. Click it to open the session.") {
-                if permission.status == .denied {
-                    Button("Open Notification Settings") {
-                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier!)")!)
-                    }
-                    .buttonStyle(FillButton())
-                } else {
-                    SettingSwitch(isOn: $notifies)
-                }
-            }
-        }
-        .onChange(of: notifies) {
-            if notifies {
-                Task { await permission.request() }
-            }
-        }
+        Image(nsImage: NSApp.applicationIconImage)
+            .resizable()
+            .frame(width: side * 39 / 32, height: side * 39 / 32)
+            .frame(width: side, height: side)
+            .accessibilityHidden(true)
     }
 }
 
-struct Sound: View {
-    @AppStorage("playsSound") private var playsSound = false
-    @AppStorage("sound") private var sound = Chime.name
-    @AppStorage("volume") private var volume = Chime.volume
+struct About: View {
+    let updates: any Updates
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
+        VStack(spacing: 10) {
+            AppIcon(side: 92)
+            Text("magi")
+                .font(.system(size: 22, weight: .bold))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
         SettingCard {
-            SettingRow(title: "Play a Sound", subtitle: "Once, each time a session starts waiting on you.") {
-                SettingSwitch(isOn: $playsSound)
+            SettingRow(title: "Version") {
+                SettingValue(text: appVersion)
+                    .textSelection(.enabled)
             }
-            SettingRow(title: "Sound") {
-                Menu {
-                    Picker("Sound", selection: $sound) {
-                        ForEach(Chime.names, id: \.self) { name in
-                            Text(name).tag(name)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                } label: {
-                    HStack(spacing: 12) {
-                        Text(sound)
-                            .font(rowFont)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.trailing, 6)
+            .accessibilityElement(children: .combine)
+            SettingRow(title: "What's new") {
+                Button("Show \u{2197}") {
+                    openURL(URL(string: "https://github.com/felitrejos/magi/blob/main/CHANGELOG.md")!)
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .onChange(of: sound) {
-                    Chime.play()
-                }
+                .accessibilityLabel("Show what's new")
             }
-            .disabled(!playsSound)
-            SettingRow(title: "Volume") {
-                HStack(spacing: 10) {
-                    Slider(value: $volume, in: 0...1) { editing in
-                        if !editing {
-                            Chime.play()
-                        }
-                    }
-                    .frame(width: 150)
-                    Text(volume, format: .percent.precision(.fractionLength(0)))
-                        .font(rowFont)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 40, alignment: .trailing)
-                }
+        }
+        SettingCard {
+            SettingRow(title: "Updates") {
+                Button("Check now", action: updates.check)
+                    .disabled(!updates.canCheck)
+                    .accessibilityLabel("Check for updates now")
             }
-            .disabled(!playsSound)
+            SettingRow(title: "Check automatically") {
+                SettingSwitch(title: "Check for updates automatically", isOn: Binding(get: { updates.checksAutomatically }, set: { updates.checksAutomatically = $0 }))
+            }
         }
     }
 }

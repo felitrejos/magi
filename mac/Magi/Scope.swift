@@ -15,16 +15,6 @@ enum Module: String, CaseIterable, Identifiable {
         }
     }
 
-    var subtitle: String {
-        switch self {
-        case .cpu: "Percent busy over the last hour, with load"
-        case .memory: "Used of total, colored by memory pressure"
-        case .temperature: "\u{00B0}C on Linux, thermal pressure on a Mac"
-        case .disk: "Space used on the home volume"
-        case .network: "Download and upload speed"
-        }
-    }
-
     var heading: String {
         switch self {
         case .cpu: "Processes"
@@ -71,6 +61,11 @@ struct Modules: RawRepresentable, Equatable {
 
     var rawValue: String {
         enabled.map(\.rawValue).joined(separator: ",")
+    }
+
+    mutating func move(_ module: Module, to: Int) {
+        guard let from = enabled.firstIndex(of: module) else { return }
+        enabled.move(fromOffsets: [from], toOffset: to > from ? to + 1 : to)
     }
 }
 
@@ -142,6 +137,10 @@ struct Measure {
         health.alert(alerts)
     }
 
+    var phrases: [String] {
+        [[value, unit].compactMap(\.self).joined(separator: unit == "%" ? "" : " ")] + detail.split(separator: " \u{00B7} ").map(String.init)
+    }
+
     var spoken: String {
         [[value, unit].compactMap(\.self).joined(separator: " "), detail, alert].compactMap(\.self).joined(separator: ", ")
     }
@@ -184,7 +183,7 @@ extension Machine {
             }
             guard let thermal = series({ $0.thermal.map(Double.init) }).last.map({ min(Int($0.value), 3) }) else { return nil }
             let word = ["Normal", "Moderate", "Heavy", "Critical"][thermal]
-            return Measure(module: module, name: "Thermal", value: word, detail: ["No throttling", "Throttling may start", "Throttling", "Throttling hard"][thermal], headline: "Thermal \(word.lowercased())", health: Health(Double(thermal), warning: 1, critical: 2), alerts: ["Warm", "Hot"], visual: .steps(thermal))
+            return Measure(module: module, name: "Thermal", value: word, detail: ["No throttling", "Throttling may start", "Throttling", "Throttling hard"][thermal], headline: "Temp \(word.lowercased())", health: Health(Double(thermal), warning: 1, critical: 2), alerts: ["Warm", "Hot"], visual: .steps(thermal))
         case .disk:
             let (value, unit) = amount(disk)
             return Measure(module: module, value: value, unit: unit, detail: "\(amount(megabytes: disk.totalMB - disk.usedMB, rounded: true)) free", headline: "\(Int((disk.fraction * 100).rounded()))% disk", health: disk.health, alerts: ["Disk nearly full", "Disk full"], visual: .bar(disk.fraction))
@@ -303,6 +302,7 @@ struct CardLabel: View {
         HStack(spacing: 4) {
             Image(systemName: measure.module.symbol)
                 .font(.system(size: 10, weight: .semibold))
+                .frame(width: 14)
             Text(measure.title)
                 .font(.footnote.weight(.semibold))
         }
@@ -340,7 +340,7 @@ struct Plate<Content: View>: View {
         return content
             .background {
                 shape
-                    .fill(hovered && open != nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quaternary))
+                    .fill(hovered && open != nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.quinary))
                     .overlay {
                         if open != nil, contrast == .increased || showBorders {
                             shape.stroke(.separator)
@@ -430,7 +430,6 @@ struct Usage: View {
     private static let spark: CGFloat = 44
     private static let figures: CGFloat = 56
     private static let gap: CGFloat = 8
-    static let width = spark + gap + figures
 
     let cpu: Int
     let memoryMB: Int

@@ -218,7 +218,7 @@ func (w *watcher) sessions() {
 	entries := []liveEntry{}
 	at := map[string]int{}
 	for i, s := range sessions {
-		e := liveEntry{Harness: s.Harness, Product: products[i], ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: waiting[s.PID], RemoteControl: s.Link, HostSession: s.HostSession, Refusal: s.Refusal, location: cmp.Or(places[strconv.Itoa(s.PID)], places[s.ID]), pid: s.PID}
+		e := liveEntry{Harness: s.Harness, Product: products[i], ID: s.ID, Title: s.Title(), Folder: s.Cwd, State: s.Status, WaitingOn: cmp.Or(s.WaitingFor, waiting[s.PID]), RemoteControl: s.Link, HostSession: s.HostSession, Refusal: s.Refusal, location: cmp.Or(places[strconv.Itoa(s.PID)], places[s.ID]), pid: s.PID}
 		if s.StatusAt > 0 {
 			e.Since = time.UnixMilli(s.StatusAt)
 		}

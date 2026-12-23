@@ -7,15 +7,26 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
     CODE_SIGN_IDENTITY: "-"
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.11.1
 targets:
   magi:
     type: application
     platform: macOS
-    sources: [Magi]
+    sources:
+      - path: Magi
+      - path: Sparkle-LICENSE.txt
+        buildPhase: resources
+    dependencies:
+      - package: Sparkle
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.felitrejos.magi
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Info.plist
+        MARKETING_VERSION: "0.0.0"
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_ENTITLEMENTS: magi.entitlements
         INFOPLIST_KEY_LSUIElement: YES
@@ -29,7 +40,7 @@ targets:
       - path: MagiTests
         excludes: [Fixtures]
       - path: Magi
-        excludes: [App.swift, AppIcon.icon]
+        excludes: [App.swift, Updater.swift, AppIcon.icon]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.felitrejos.magi.tests

@@ -5,23 +5,17 @@ import UserNotifications
 @main
 struct Magi: App {
     @NSApplicationDelegateAdaptor private var app: AppDelegate
-    @AppStorage("welcomed") private var welcomed = false
 
     var body: some Scene {
-        WindowGroup("Welcome to magi", id: Welcome.id, for: String.self) { _ in
-            Welcome(store: app.store)
-        }
-        .windowResizability(.contentSize)
-        .restorationBehavior(.disabled)
-        .defaultLaunchBehavior(welcomed ? .suppressed : .presented)
-        Settings {
-            SettingsView(store: app.store, permission: app.permission)
-                .onDisappear { NSApp.setActivationPolicy(.accessory) }
-        }
+        Settings {}
         .commands {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings\u{2026}") { app.openSettings() }
                     .keyboardShortcut(",")
+            }
+            CommandGroup(replacing: .saveItem) {
+                Button("Close") { NSApp.keyWindow?.performClose(nil) }
+                    .keyboardShortcut("w")
             }
         }
     }
@@ -31,7 +25,6 @@ struct Magi: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = Store(home: .homeDirectory.appending(path: ".magi"))
     let permission = Permission()
-    private let moveKey = MoveKey()
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let icon = NSImageView()
     private let panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -41,6 +34,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var monitor: Any?
     private var shown: Glance?
     private var dotted: Bool?
+    private var settings: GlassWindow?
+    private var welcome: GlassWindow?
+    private var update: GlassWindow?
+    private lazy var updater = Updater(show: { [weak self] in self?.openUpdate(focused: $0) }, close: { [weak self] in self?.update?.close() })
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         Defaults.register()
@@ -69,10 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = false
-        panel.level = .popUpMenu
+        panel.level = NSWindow.Level(NSWindow.Level.mainMenu.rawValue - 1)
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.moves = { [moveKey] in moveKey.show() }
         UNUserNotificationCenter.current().delegate = self
         Task { await permission.refresh() }
         Task { [store] in
@@ -85,8 +81,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 shown.map(show)
             }
         }
+        #if !DEBUG
+        updater.start()
+        #endif
         if !UserDefaults.standard.bool(forKey: "welcomed") {
-            NSApp.activate()
+            openWelcome()
         }
     }
 
@@ -159,21 +158,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openSettings() {
         close()
+        let window = settings ?? GlassWindow(size: SettingsView.size, content: SettingsView(store: store, permission: permission, updates: updater) { [weak self] in self?.openWelcome() })
+        window.setFrameAutosaveName("settings")
+        settings = window
+        present(window)
+    }
+
+    private func openWelcome() {
+        let window = welcome ?? GlassWindow(size: Welcome.size, content: Welcome(store: store) { [weak self] in self?.welcome?.close() })
+        welcome = window
+        present(window)
+    }
+
+    private func openUpdate(focused: Bool) {
+        let size = updater.status.step.size
+        let window = update ?? GlassWindow(size: size, controls: [], content: UpdateView(status: updater.status).environment(\.appearsActive, true))
+        window.resize(to: size)
+        update = window
+        if focused {
+            present(window)
+        } else if !window.isVisible {
+            window.delegate = self
+            window.orderFrontRegardless()
+        }
+    }
+
+    private func present(_ window: GlassWindow) {
+        window.delegate = self
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate()
-        EnvironmentValues().openSettings()
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
     }
 
     private func open() {
         guard host == nil, let window = item.button?.window, let screen = window.screen else { return }
         Apps.forgetStale()
         let height = min(560, screen.visibleFrame.height * 0.7)
-        let host = NSHostingView(rootView: PanelView(store: store, height: height, moveKey: moveKey) { [weak self] in self?.close() }.padding([.horizontal, .bottom], PanelView.margin).padding(.top, PanelView.outline))
+        let host = NSHostingView(rootView: PanelView(store: store, height: height, input: panel.input) { [weak self] in self?.close() }.padding(PanelView.margin))
         host.sizingOptions = []
         panel.contentView = host
         self.host = host
         let x = min(window.frame.minX, screen.visibleFrame.maxX - PanelView.width) - PanelView.margin
-        panel.setFrame(NSRect(x: x, y: window.frame.minY - height - PanelView.margin, width: PanelView.width + 2 * PanelView.margin, height: height + PanelView.margin + PanelView.outline), display: true)
+        panel.setFrame(NSRect(x: x, y: window.frame.minY - PanelView.gap - height - PanelView.margin, width: PanelView.width + 2 * PanelView.margin, height: height + 2 * PanelView.margin), display: true)
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         NSAnimationContext.animate(.easeOut(duration: 0.18)) {
@@ -233,6 +259,23 @@ extension AppDelegate: @MainActor NSStatusItemExpandedInterfaceDelegate {
     }
 }
 
+extension AppDelegate: NSWindowDelegate {
+    func windowWillClose(_ notification: Notification) {
+        switch notification.object as? NSWindow {
+        case welcome:
+            welcome = nil
+            UserDefaults.standard.set(true, forKey: "welcomed")
+        case update:
+            update = nil
+        default:
+            settings = nil
+        }
+        if settings == nil, welcome == nil, update == nil {
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+}
+
 extension AppDelegate: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .list]
@@ -243,15 +286,22 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
     }
 }
 
-final class Panel: NSPanel {
-    var moves: () -> Bool = { false }
+final class Panel: FreePanel {
+    let input = PanelInput()
 
     override var canBecomeKey: Bool { true }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "m", moves() {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "m", input.move?() == true {
             return true
         }
         return super.performKeyEquivalent(with: event)
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        guard event.type == .scrollWheel, let scroll = input.scroll else { return super.sendEvent(event) }
+        for event in scroll(event) {
+            super.sendEvent(event)
+        }
     }
 }

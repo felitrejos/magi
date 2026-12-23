@@ -3,8 +3,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"fmt"
 	"io"
 	"log"
 	"os"
@@ -63,36 +61,11 @@ func withApp(t *testing.T) string {
 	return dir
 }
 
-func TestTheAppDownloadIsCheckedAgainstItsChecksum(t *testing.T) {
-	for _, tc := range []struct {
-		name, sums string
-		ok         bool
-	}{
-		{"matching", "%x  magi.app.zip\n%x  magi_darwin_arm64.tar.gz\n", true},
-		{"mismatched", "%[2]x  magi.app.zip\n", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			release, work := t.TempDir(), t.TempDir()
-			archive := []byte("the app")
-			must(t, os.WriteFile(filepath.Join(release, appArchive), archive, 0o644))
-			sums := fmt.Sprintf(tc.sums, sha256.Sum256(archive), sha256.Sum256([]byte("another")))
-			must(t, os.WriteFile(filepath.Join(release, "checksums.txt"), []byte(sums), 0o644))
-			got, err := fetchApp("file://"+release, work)
-			if tc.ok && (err != nil || got != filepath.Join(work, appArchive)) {
-				t.Fatalf("fetchApp = %q, %v", got, err)
-			}
-			if !tc.ok && (err == nil || !strings.Contains(err.Error(), "doesn't match its checksum")) {
-				t.Fatalf("fetchApp accepted a bad checksum: %q, %v", got, err)
-			}
-		})
-	}
-}
-
 func TestOnlyMagisSignedAppAtMagisVersionUnpacks(t *testing.T) {
 	withVersion(t, "1.0.0")
 	for _, tc := range []struct {
 		name, refusal string
-		zip           func(t *testing.T, dir string)
+		fill          func(t *testing.T, dir string)
 	}{
 		{"ad-hoc signed", "isn't signed by magi's certificate", func(t *testing.T, dir string) {
 			fakeApp(t, dir, appBundleID, "1.0.0")
@@ -107,10 +80,10 @@ func TestOnlyMagisSignedAppAtMagisVersionUnpacks(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			build := filepath.Join(dir, "build")
-			tc.zip(t, build)
-			archive := filepath.Join(dir, appArchive)
-			run(t, "/usr/bin/ditto", "-c", "-k", build, archive)
-			if _, err := unpackApp(archive, filepath.Join(dir, "staged")); err == nil || !strings.Contains(err.Error(), tc.refusal) {
+			tc.fill(t, build)
+			image := filepath.Join(dir, "magi.dmg")
+			run(t, "/usr/bin/hdiutil", "create", "-quiet", "-srcfolder", build, "-format", "UDZO", image)
+			if _, err := unpackApp(image, dir); err == nil || !strings.Contains(err.Error(), tc.refusal) {
 				t.Fatalf("unpackApp = %v, want %q", err, tc.refusal)
 			}
 		})
@@ -142,19 +115,24 @@ func TestSetupRefusesAnAppItCantReplace(t *testing.T) {
 func TestTheWatcherUpdatesOnlyAStaleApp(t *testing.T) {
 	for _, tc := range []struct {
 		name, magi, app string
+		updatesItself   bool
 		tried           bool
 	}{
-		{"current", "1.0.0", "1.0.0", false},
-		{"absent", "1.0.0", "", false},
-		{"dev", "dev", "0.9.0", false},
-		{"older", "1.0.0", "0.9.0", true},
-		{"newer", "0.9.0", "1.0.0", false},
+		{"current", "1.0.0", "1.0.0", false, false},
+		{"absent", "1.0.0", "", false, false},
+		{"dev", "dev", "0.9.0", false, false},
+		{"older", "1.0.0", "0.9.0", false, true},
+		{"older, but updates itself", "1.0.0", "0.9.0", true, false},
+		{"newer", "0.9.0", "1.0.0", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			withVersion(t, tc.magi)
 			dir := withApp(t)
 			if tc.app != "" {
 				fakeApp(t, dir, appBundleID, tc.app)
+			}
+			if tc.updatesItself {
+				run(t, "/usr/bin/plutil", "-insert", "SUFeedURL", "-string", "https://example.com", filepath.Join(appPath, "Contents", "Info.plist"))
 			}
 			var logged strings.Builder
 			if current := updateApp(log.New(&logged, "", 0)); current == tc.tried || strings.Contains(logged.String(), "failed") != tc.tried {

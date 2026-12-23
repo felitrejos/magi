@@ -93,7 +93,7 @@ move it.
 
 Try again, and report it if it repeats. `magi has no build for` means
 your system isn't macOS or Linux on arm64 or amd64. A `curl` error means
-GitHub's releases were unreachable or that version has no release.
+GitHub's releases were unreachable or that version isn't released.
 
 **`was interrupted, and both copies have new turns since`**
 
@@ -207,18 +207,24 @@ magi works without the app.
 
 Move the other app away and set up magi again.
 
-**`magi.app.zip doesn't match its checksum`** or **`isn't signed by magi's certificate`**
+**`opening magi_<version>.dmg failed`** or **`isn't signed by magi's certificate`**
 
 Ask again, and report it if it repeats.
 
 **macOS says the app can't be opened or that Apple can't check it**
 
-That copy came from a browser download. Delete it and ask your agent to
-set up magi.
+That copy came from a browser download, and magi isn't notarized. Click
+Open Anyway in System Settings, Privacy & Security, or delete it and ask
+your agent to set up magi.
+
+**The app says `magi couldn't update`**
+
+Try again from Settings, About. If it repeats, update magi's plugin, then
+ask your agent to set up magi on this Mac.
 
 **No notification when a session starts waiting**
 
-Turn on Notify When a Session Waits in the app's Settings,
+Turn on "Notify when a session waits" in the app's Settings,
 Notifications. If notifications are off in System Settings, click Open
 Notification Settings and allow them. Quitting the app while macOS asks
 for permission counts as a no. A Focus can hold them back.
@@ -230,7 +236,7 @@ click again. Sessions in Rex need `rex` on your `PATH` and the Rex app.
 A row with no app icon has nowhere to open. Console shows why a click
 beeped under the subsystem `io.github.felitrejos.magi`.
 
-**Open at Login is on but the app didn't start**
+**"Open at login" is on but the app didn't start**
 
 In Settings, General, click Open Login Items and allow magi if asked.
 Otherwise turn the switch off and on again.
@@ -238,7 +244,8 @@ Otherwise turn the switch off and on again.
 **A machine is missing, or says Unreachable in Settings**
 
 Check the machine is on and that `rex hosts check` reaches it. A host
-that says to ask your coding agent isn't set up with magi yet.
+that says Not set up doesn't have magi yet: ask your coding agent, as
+the line under its name says.
 
 **A machine says `not answering`**
 

@@ -113,6 +113,47 @@ codex_read() {
     codex_hits=$(grep -E "$codex_context|$codex_turn" "$1")
   fi
 }
+codex_frame() {
+  printf "\\201\\$(printf %o $((128 + ${#1})))\\0\\0\\0\\0%s" "$1"
+}
+codex_server_says() {
+  codex_pipe=$(mktemp -d) || return
+  mkfifo "$codex_pipe/in"
+  # shellcheck disable=SC2094
+  bounded codex app-server proxy < "$codex_pipe/in" 2>/dev/null | {
+    exec 3> "$codex_pipe/in"
+    rm -rf "$codex_pipe"
+    printf 'GET / HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n' >&3
+    codex_said=
+    while codex_heard=$(dd bs=65536 count=1 2>/dev/null | LC_ALL=C tr -cd ' -~') && [ -n "$codex_heard" ]; do
+      if [ -z "$codex_said" ]; then
+        codex_frame '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"codex_app_server_daemon","version":"magi"}}}' >&3
+        codex_frame '{"method":"initialized"}' >&3
+        codex_frame "{\"id\":2,\"method\":\"thread/read\",\"params\":{\"threadId\":\"$1\"}}" >&3
+      fi
+      codex_said=$codex_said$codex_heard
+      case $codex_said in *'"id":2,'*'"status":{"type":'*'}'* | *'"id":2}'*) break ;; esac
+    done
+    case $codex_said in *'"id":2'*) printf '%s\n' "${codex_said#*'"id":2'}" | grep -oE '"status":[{]"type":[^}]*' | head -n 1 ;; *) false ;; esac
+  }
+}
+codex_waits_for() {
+  case ${codex_silent-} in *"$codex_holder"*) return 1 ;; esac
+  case $codex_holder$codex_about in
+    daemon*) codex_says=$(codex_server_says "$1") || return ;;
+    tui\"*'"thread_source":"user"'* | tui\"*'"thread_source":""'*)
+      codex_block_of "$codex_holder_pid"
+      codex_says=
+      if [ -n "$codex_block" ]; then codex_says=$(rex --autostart=false --timeout=3s block call -b "$codex_block" program_status 2>/dev/null) || return; fi
+      ;;
+    *) codex_says= ;;
+  esac
+  case $codex_says in
+    *'"waitingOnApproval"'*) echo '"permission"' ;;
+    *'"waitingOnUserInput"'*) echo '"question"' ;;
+    *'"state":"blocked"'*) printf '%s\n' "$codex_says" | grep -oE '"state":"blocked"[^{}]*' | codex_string kind ;;
+  esac
+}
 codex_thread() {
   if [ "${3:-0}" -lt "$codex_from" ]; then codex_from=0; fi
   if [ "$codex_from" -eq 0 ]; then
@@ -145,9 +186,18 @@ codex_thread() {
     interrupted) codex_state='"status":"idle","interrupted":true' ;;
     *) codex_state="\"status\":\"$codex_status\"" ;;
   esac
-  codex_json="{\"id\":\"$1\",\"cwd\":$codex_cwd,$codex_state,\"at\":$codex_at,\"turnAt\":$codex_turn_at,\"name\":$codex_name,\"holder\":\"${codex_holder-}\",\"pid\":${codex_holder_pid:-0},$codex_about}"
+  codex_since=$codex_at
+  if [ "$codex_status" = busy ]; then
+    codex_waits=$(codex_waits_for "$1") || codex_silent="${codex_silent-} $codex_holder"
+    if [ -n "$codex_waits" ]; then
+      codex_state="\"status\":\"waiting\",\"waitingFor\":$codex_waits"
+      codex_since=$(tail -n 1 "$2" | codex_string timestamp)
+    fi
+  fi
+  codex_json="{\"id\":\"$1\",\"cwd\":$codex_cwd,$codex_state,\"at\":${codex_since:-$codex_at},\"turnAt\":$codex_turn_at,\"name\":$codex_name,\"holder\":\"${codex_holder-}\",\"pid\":${codex_holder_pid:-0},$codex_about}"
 }
 codex_find() {
+  codex_silent=
   codex_locks=$(codex_held)
   codex_known=$(printf '%s\n' "$codex_locks" | cut -d ' ' -f 1 | uniq | while read -r codex_id; do
     if [ -z "$codex_id" ]; then continue; fi
@@ -211,7 +261,9 @@ EOT
 }
 codex_watch() {
   if [ $(($1 % 15)) -eq 0 ]; then codex_find; fi
-  if codex_changed; then codex_scan; fi
+  codex_working=
+  case ${codex-} in *'"status":"busy"'* | *'"status":"waiting"'*) codex_working=1 ;; esac
+  if codex_changed || [ -n "$codex_working" ]; then codex_scan; fi
   live="$live${codex-}" roots="$roots${codex_own-}"
 }
 codex_places() {

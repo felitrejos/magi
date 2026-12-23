@@ -42,7 +42,6 @@ struct RexHost: Decodable, Equatable {
     let label: String
     let reachable: Bool
     let setUp: Bool
-    let rex: String?
 }
 
 struct Space: Decodable {

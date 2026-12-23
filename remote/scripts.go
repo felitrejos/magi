@@ -46,13 +46,13 @@ var (
 	unpackScript string
 
 	taskScript     = sh.ProcScript + loadScript + taskBody
-	platformScript = loadScript + platformBody
+	platformScript = sh.ProcScript + loadScript + platformBody
 	watchScript    = assembleWatch()
 )
 
 func assembleWatch() string {
 	var b strings.Builder
-	b.WriteString(sh.ProcScript)
+	b.WriteString("PATH=" + sh.ProgramPath + "\n" + sh.ProcScript)
 	for _, h := range harnesses {
 		b.WriteString(h.WatchScript())
 	}

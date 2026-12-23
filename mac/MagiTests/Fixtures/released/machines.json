@@ -1,0 +1,1 @@
+{"machines":[{"label":"homelab","reachable":true,"setUp":true},{"label":"box","reachable":false,"setUp":true},{"label":"studio","reachable":true,"setUp":false}]}

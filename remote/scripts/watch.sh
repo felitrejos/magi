@@ -7,7 +7,6 @@ while [ $# -gt 1 ]; do
   eval "$1_program=\$2"
   shift 2
 done
-PATH=$HOME/.local/bin:$PATH
 wanted=$HOME/.magi/wanted
 if [ -n "$name" ]; then
   mkdir -p "$HOME/.magi/watchers" "$wanted"

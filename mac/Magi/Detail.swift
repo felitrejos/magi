@@ -110,8 +110,9 @@ struct DetailCaption: View {
     let measure: Measure
 
     var body: some View {
-        let value = Text([measure.value, measure.unit].compactMap(\.self).joined(separator: measure.unit == "%" ? "" : " "))
-        let phrases = [measure.health == .fine ? value : value.fontWeight(.medium).foregroundStyle(measure.health.color)] + measure.detail.components(separatedBy: " \u{00B7} ").map { Text($0) }
+        let phrases = measure.phrases.enumerated().map { index, phrase in
+            index > 0 || measure.health == .fine ? Text(phrase) : Text(phrase).fontWeight(.medium).foregroundStyle(measure.health.color)
+        }
         Flow(spacing: 4) {
             ForEach(phrases.indices, id: \.self) { index in
                 index == phrases.count - 1 ? phrases[index] : Text("\(phrases[index]) \u{00B7}")
@@ -200,27 +201,38 @@ struct DetailPage: View {
     let detail: Detail
     let entries: [Entry]
     let place: Place
-    let inset: CGFloat
     @Binding var highlight: String?
     @Binding var order: [String]?
     let open: (Route) -> Void
-    let back: () -> Void
+    @Environment(\.swiped) private var swiped
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                Heading(inset: inset) {
-                    Breadcrumb(name: name, module: detail.measure.module.title, back: back)
+                Heading(indent: DeviceIcon.side + 24) {
+                    Text(detail.measure.module.title)
+                        .accessibilityLabel("\(name), \(detail.measure.module.title)")
                 } caption: {
                     DetailCaption(measure: detail.measure)
                 }
+                .modifier(Pinned(depth: .detail))
+                .overlay(alignment: .leading) {
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .opacity(max(0, 1 - swiped * 5))
+                        .offset(x: DeviceIcon.side + 9 - 0.5 * swiped * PanelView.width)
+                        .accessibilityHidden(true)
+                }
+                .padding(.top, PanelView.inset)
+                .padding(.bottom, 12)
                 if !detail.parts.isEmpty {
                     MemoryBar(parts: detail.parts)
-                        .padding(.vertical, 8)
+                        .padding(.top, 4)
+                        .padding(.bottom, 14)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 4)
+            .padding(.horizontal, PanelView.inset)
             section(detail.measure.module.heading, scale: detail.scale)
                 .padding(.horizontal, 8)
             Rows(ids: entries.map(\.id), place: place, highlight: $highlight, order: $order) {
@@ -234,51 +246,38 @@ struct DetailPage: View {
     }
 }
 
-struct Breadcrumb: View {
+struct DeviceIcon: View {
+    static let side: CGFloat = 34
+
     let name: String
-    let module: String
+    let device: Device
+    let goesBack: Bool
     let back: () -> Void
     @State private var hovered = false
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityShowBorders) private var showBorders
 
     var body: some View {
-        let shape = ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true)
-        HStack(spacing: 8) {
-            Button(action: back) {
-                Text(name)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background {
-                        if hovered {
-                            shape.fill(.quaternary)
-                        }
-                        if contrast == .increased || showBorders {
-                            shape.stroke(.separator)
-                        }
-                    }
-                    .contentShape(.rect)
-            }
-            .buttonStyle(Press())
-            .padding(.horizontal, -6)
-            .padding(.vertical, -2)
-            .animation(.easeOut(duration: 0.15), value: hovered)
-            .onHover { hovered = $0 }
-            .help("Back to \(name)")
-            .accessibilityLabel("Back to \(name)")
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.forward")
-                    .imageScale(.small)
-                    .foregroundStyle(.tertiary)
-                Text(module)
-            }
-            .layoutPriority(1)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(name), \(module)")
-            .accessibilityAddTraits(.isHeader)
+        let shape = RoundedRectangle(cornerRadius: 9)
+        Button(action: back) {
+            Image(systemName: device.symbol)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: DeviceIcon.side, height: DeviceIcon.side)
+                .background((device.color ?? .gray).gradient, in: shape)
+                .overlay {
+                    shape.strokeBorder(contrast == .increased || showBorders ? AnyShapeStyle(.separator) : AnyShapeStyle(.white.opacity(0.25)), lineWidth: 0.5)
+                }
+                .brightness(hovered && goesBack ? 0.08 : 0)
+                .contentShape(shape)
         }
-        .lineLimit(1)
+        .buttonStyle(Press())
+        .animation(.easeOut(duration: 0.15), value: hovered)
+        .onHover { hovered = $0 }
+        .allowsHitTesting(goesBack)
+        .help("Back to \(name)")
+        .accessibilityLabel("Back to \(name)")
+        .accessibilityHidden(!goesBack)
     }
 }
 
@@ -305,7 +304,7 @@ struct DetailRow: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(entry.health.color)
-                            .frame(width: 16, height: 16)
+                            .frame(width: HostIcon.side, height: HostIcon.side)
                             .accessibilityHidden(true)
                     }
                     Level(fraction: entry.fraction, tint: entry.health == .fine ? Color(nsColor: .secondaryLabelColor) : entry.health.color, minimum: 0)

@@ -26,7 +26,6 @@ delegate work.
 
 - **More actions in the menu bar.** Opening and moving are enough.
 - **Typing into other sessions.** Remote Control already does that.
-- **Private APIs.** The app uses public APIs only.
 - **Moving Claude desktop app, `claude rc`, ChatGPT app or Antigravity
   app sessions.** Start them in a Rex pane instead, with
   `claude --remote-control`, `codex` or `agy`, and they move.

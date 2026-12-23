@@ -57,16 +57,17 @@ struct StoreTests {
         try FileManager.default.createDirectory(at: home.appending(path: "live"), withIntermediateDirectories: true)
         try publish(fixture("live/box.json"), as: "box", in: home)
         try Data(#"{"machines":[{"label":"studio","reachable":false,"setUp":true}]}"#.utf8).write(to: home.appending(path: "machines.json"), options: .atomic)
-        await until { store.machines["box"] != nil && store.hosts == [RexHost(label: "studio", reachable: false, setUp: true, rex: nil)] }
+        await until { store.machines["box"] != nil && store.hosts == [RexHost(label: "studio", reachable: false, setUp: true)] }
     }
 
     @Test func stopsAnsweringAtTheDeadline() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
         let store = Store(home: home)
-        let heard = Date.now.addingTimeInterval(-39.5)
-        let live = String(decoding: try fixture("live/laptop.json"), as: UTF8.self).replacing("2026-11-20T17:45:33.936688+01:00", with: heard.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+        let written = Date.now.addingTimeInterval(-39.5)
+        let live = String(decoding: try fixture("live/laptop.json"), as: UTF8.self).replacing("2026-11-20T17:45:33.936688+01:00", with: written.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
         try publish(Data(live.utf8), as: "laptop", in: home)
         await until { store.answering.contains("laptop") }
+        let heard = try #require(store.machines["laptop"]?.heard)
         await until { !store.answering.contains("laptop") }
         #expect(Date.now.timeIntervalSince(heard) >= Machine.quietAfter)
     }
@@ -77,9 +78,9 @@ struct StoreTests {
         #expect(store.hosts.isEmpty)
         let file = home.appending(path: "machines.json")
         try fixture("machines.json").write(to: file, options: .atomic)
-        await until { store.hosts == [RexHost(label: "homelab", reachable: true, setUp: true, rex: "0.1.0-preview.27"), RexHost(label: "box", reachable: false, setUp: true, rex: nil), RexHost(label: "studio", reachable: true, setUp: false, rex: "0.1.0-preview.27")] }
+        await until { store.hosts == [RexHost(label: "homelab", reachable: true, setUp: true), RexHost(label: "box", reachable: false, setUp: true), RexHost(label: "studio", reachable: true, setUp: false)] }
         try Data(#"{"machines":[{"label":"studio","reachable":false,"setUp":true}]}"#.utf8).write(to: file, options: .atomic)
-        await until { store.hosts == [RexHost(label: "studio", reachable: false, setUp: true, rex: nil)] }
+        await until { store.hosts == [RexHost(label: "studio", reachable: false, setUp: true)] }
         try FileManager.default.removeItem(at: file)
         await until { store.hosts.isEmpty }
     }

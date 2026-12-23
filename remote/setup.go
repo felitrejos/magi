@@ -226,7 +226,7 @@ func setUpRex(b *strings.Builder, m sh.Machine, where string) bool {
 		set = append(set, h.Product())
 	}
 	if len(set) > 0 {
-		fmt.Fprintf(b, "Set up Rex's skill and hook for %s on %s, so their sessions resume after Rex restarts.\n", strings.Join(set, " and "), where)
+		fmt.Fprintf(b, "Set up Rex's skill and hook for %s on %s.\n", list(set, "and"), where)
 	}
 	for _, h := range agentsOn(m) {
 		if h.Traits().AsksToTrustHooks && slices.Contains(set, h.Product()) {
@@ -518,8 +518,8 @@ func (c *checks) resume(m sh.Machine, where string) {
 		return
 	}
 	for _, h := range agentsOn(m) {
-		known := slices.Contains(agents, h)
-		if !known && h.Traits().ResumeRule == "" {
+		custom := h.Traits().ResumeRule
+		if custom == "" && !slices.Contains(agents, h) {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
@@ -529,10 +529,10 @@ func (c *checks) resume(m sh.Machine, where string) {
 		case err != nil:
 			c.warn("couldn't read Rex's resume rules on "+where, err.Error())
 			return
-		case !rule && known:
-			c.warn("Rex on "+where+" has no resume rule for "+h.Product()+" in force", "so a "+h.Product()+" session there doesn't come back after Rex restarts; rex config check there lists the rules not in force last, each with the line of init.lua that left it out")
+		case !rule && custom == "":
+			c.warn("Rex on "+where+" has no resume rule for "+h.Product()+" in force", "so "+h.Product()+" sessions there don't come back after Rex restarts; rex config check there lists the rules not in force last, each with the line of init.lua that left it out")
 		case !rule:
-			c.warn("Rex on "+where+" has no resume rule for "+h.Product()+" in force", "so a "+h.Product()+" session there doesn't come back after Rex restarts. To add one, put these lines in Rex's init.lua on "+where+", whose path rex config check prints, then run rex config reload there:\n        "+strings.ReplaceAll(h.Traits().ResumeRule, "\n", "\n        "))
+			c.warn("Rex on "+where+" has no resume rule for "+h.Product()+" in force", "so "+h.Product()+" sessions there don't come back after Rex restarts. To add one, put these lines in Rex's init.lua on "+where+", whose path rex config check prints, then run rex config reload there:\n        "+strings.ReplaceAll(custom, "\n", "\n        "))
 		default:
 			c.pass("Rex's resume rule for " + h.Product() + " is in force on " + where)
 		}

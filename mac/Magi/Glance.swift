@@ -8,7 +8,7 @@ struct Glance: Equatable {
     let moves: [String: String]
 
     var symbol: String {
-        waiting.isEmpty ? answering.isEmpty ? "orbit.slash" : "orbit" : "orbit.badge"
+        waiting.isEmpty ? answering.isEmpty ? "boomerang.slash" : "boomerang" : "boomerang.badge"
     }
 
     var label: String {
@@ -59,11 +59,19 @@ struct Waiting: Equatable {
         "\(title) on \(machine) is waiting on you"
     }
 
+    var subtitle: String {
+        [machine, folder, agent].compactMap(\.self).joined(separator: " \u{00B7} ")
+    }
+
+    var body: String {
+        on ?? "Waiting on you."
+    }
+
     @MainActor func content() throws -> UNNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = title
-        content.subtitle = [machine, folder, agent].compactMap(\.self).joined(separator: " \u{00B7} ")
-        content.body = on ?? "Waiting on you."
+        content.subtitle = subtitle
+        content.body = body
         if let host {
             content.attachments = [try UNNotificationAttachment(identifier: host.name, url: host.iconFile())]
         }

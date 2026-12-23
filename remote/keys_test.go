@@ -35,3 +35,44 @@ func TestTheLiveMovesAndMachinesFilesUseTheKeysTheAppReads(t *testing.T) {
 	readsAsWritten[appMoves](t, "../mac/MagiTests/Fixtures/moves.json")
 	readsAsWritten[appMachines](t, "../mac/MagiTests/Fixtures/machines.json")
 }
+
+func TestAReleasedAppStillFindsTheKeysItReads(t *testing.T) {
+	const fixtures = "../mac/MagiTests/Fixtures"
+	released, err := filepath.Glob(fixtures + "/released/live/*.json")
+	must(t, err)
+	for _, path := range append(released, fixtures+"/released/moves.json", fixtures+"/released/machines.json") {
+		file, err := filepath.Rel(fixtures+"/released", path)
+		must(t, err)
+		var was, is any
+		for path, v := range map[string]*any{path: &was, filepath.Join(fixtures, file): &is} {
+			data, err := os.ReadFile(path)
+			must(t, err)
+			must(t, json.Unmarshal(data, v))
+		}
+		keepsKeys(t, file, was, is)
+	}
+}
+
+func keepsKeys(t *testing.T, at string, was, is any) {
+	t.Helper()
+	switch was := was.(type) {
+	case map[string]any:
+		is, _ := is.(map[string]any)
+		for key, v := range was {
+			keepsKeys(t, at+"."+key, v, is[key])
+		}
+	case []any:
+		is, _ := is.([]any)
+		for i, v := range was {
+			if i >= len(is) {
+				t.Errorf("%s lost an entry a released app reads", at)
+				return
+			}
+			keepsKeys(t, at, v, is[i])
+		}
+	default:
+		if reflect.TypeOf(was) != reflect.TypeOf(is) {
+			t.Errorf("%s was %v and is now %v, so a released app can't read it", at, was, is)
+		}
+	}
+}

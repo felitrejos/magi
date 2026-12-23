@@ -88,7 +88,8 @@ Linux only. [Support](support.md#known-limits) covers the other limits.
 ## 6. Use the menu bar app
 
 Setup put magi's app in `/Applications` and opened it. It needs macOS 26
-or later. Its icon gets a badge when a session is waiting on you.
+or later. Its icon is a boomerang. A dot on it means a session is waiting
+on you, and a line through it means no machine is answering.
 
 - **Open a session.** Click the icon to list the sessions on all your
   machines, the waiting ones first. Click a session to open it where it
@@ -98,7 +99,8 @@ or later. Its icon gets a badge when a session is waiting on you.
 - **Check a machine.** Click a machine's tile at the bottom for its CPU,
   memory, temperature and disk. Click a card for its list, such as the
   busiest processes. A process that belongs to a session shows the
-  session's title, and a click opens it. Press Escape to step back.
+  session's title, and a click opens it. Swipe right with two fingers,
+  click the machine's icon or press Escape to go back.
 - **Move a session.** Drag its row onto another machine's tile. Or
   right-click the row and choose Move to, or press ⌘M. A card lists what
   goes: the branch, its commits and changed files, new files and secret
@@ -109,10 +111,13 @@ or later. Its icon gets a badge when a session is waiting on you.
 - **Notifications.** Allow them when macOS asks. You get one each time
   a session starts waiting.
 - **Settings.** Right-click the icon and choose Settings. General has
-  Open at Login. Machines lists your Rex hosts, whether each is
-  reachable, and how to set magi up on one that isn't.
+  "Open at login" and the menu bar icon's color. Machines lists this Mac
+  and your Rex hosts, whether each is reachable, and how to set magi up
+  on one that isn't. Notifications has the sound, and Monitor has the
+  stats every machine shows: drag them into the order you want.
 
-The app updates by itself when the plugin does.
+The app checks for a new version once a day and asks before it updates.
+To check now, or turn that off, open Settings, About.
 
 ## 7. Set limits and leave files behind
 

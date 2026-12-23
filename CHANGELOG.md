@@ -4,6 +4,60 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
+## 3.2.0, 2026-12-23
+
+The menu bar app gets a new look and updates itself, Codex sessions show
+when they wait on you, and setup is right about Antigravity with the
+newest Rex.
+
+Changes:
+
+- magi has a new icon, a wooden boomerang, with its own light, dark,
+  clear and tinted versions. The menu bar icon is a boomerang too: a dot
+  under it means a session is waiting on you, and a line through it means
+  no machine is answering.
+- The panel is floating glass: the sessions on one piece, and each
+  machine's tile on its own piece below.
+- A machine's icon heads its page, with its name and stats beside it,
+  and each session's status is centred on its row.
+- Spacing is even across the panel: a session's time sits right beside
+  its app's icon, and names, captions and symbols line up.
+- Swipe right with two fingers on a CPU, memory, temperature, disk or
+  network page to go back to the machine. The page follows your fingers
+  and the trackpad taps halfway.
+- A session you drag shrinks to a small glass pill that follows the
+  pointer anywhere. The trackpad taps when it reaches a machine that can
+  take it. Dragging takes about half the CPU it did.
+- Settings is a new window with a sidebar and glass controls, and opens
+  in front of other apps. Machines has its own tab, the menu bar icon is
+  picked from two pictures, and About says which version you have and
+  links to what's new.
+- Dragging a stat in Settings, Monitor lifts its row on glass, and the
+  other rows make room as you go. The trackpad taps at each place.
+- Settings no longer shows each machine's Rex version, or has Restore
+  Defaults for the monitor.
+- The Welcome window has the same look, and says what magi is before it
+  asks to open at login.
+- Settings, Notifications shows what a notification looks like. Dismiss
+  it and it turns to dust, then comes back.
+- Setup no longer says Rex's skill and hook make Codex and Antigravity
+  sessions come back after Rex restarts. It shows the resume rule for
+  Antigravity whenever Rex lacks it, even a Rex that knows Antigravity.
+- Before magi is set up, the panel shows what to ask your coding agent,
+  with a button to copy it.
+- A Codex session that asks for permission or an answer shows as waiting
+  on you, with a notification, instead of working.
+- The memory page no longer ends its stats with a stray dot.
+- A machine's graphs no longer run past their card's left edge when it
+  stops answering.
+- The menu bar app updates itself. Once a day it looks for a new version,
+  shows what's new and updates when you click Update. Settings, About has
+  "Check now" and turns the daily check off. The plugin moves 3.1 and
+  older apps to this version, then leaves updates to the app.
+- New versions no longer get a release page each. One page always has the
+  newest `magi.dmg`, and the files magi downloads by itself moved to a
+  separate "Downloads" release.
+
 ## 3.1.0, 2026-12-12
 
 magi copes better with machines that are down and with Rex, and setup

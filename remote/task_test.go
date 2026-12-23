@@ -523,7 +523,7 @@ func TestTheToolServerTellsEachAgentOnlyWhatItCanDo(t *testing.T) {
 }
 
 func TestASessionTaskBringsItsChangesBackOnceTheUserQuits(t *testing.T) {
-	session := "printf '%s\\n' \"$@\" > \"$HOME/args\"\nwhile [ ! -f \"$HOME/quit\" ]; do sleep 0.1; done\nprintf done > session.txt\n"
+	session := "printf '%s\\n' \"$@\" > \"$HOME/args.new\"\nmv \"$HOME/args.new\" \"$HOME/args\"\nwhile [ ! -f \"$HOME/quit\" ]; do sleep 0.1; done\nprintf done > session.txt\n"
 	for _, c := range []struct {
 		agent   harness.Agent
 		program string

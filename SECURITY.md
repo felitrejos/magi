@@ -5,7 +5,7 @@ for your coding agent runs it. It reaches your other machines through
 your own `ssh` and through `rex`, the command of Rex, which must be
 installed on every machine. Its only other connections are HTTPS
 downloads from GitHub: the release binary, the tested versions list and,
-on a Mac, the menu bar app. It opens no network listener. Ports it
+on a Mac, the menu bar app and its updates. It opens no network listener. Ports it
 forwards for a moved session are opened by Rex's `forward` and listen on
 `127.0.0.1`.
 
@@ -30,11 +30,12 @@ The plugin holds no binary. Its launcher, `plugin/bin/magi`, is a shell
 script every hook and tool goes through.
 
 - It runs `~/.magi/bin/magi-<version>` for the plugin's version. If that
-  is missing, it downloads `magi_<os>_<arch>.tar.gz` and `checksums.txt`
-  from the GitHub release `v<version>` of `felitrejos/magi` over HTTPS,
-  and installs nothing unless the SHA-256 matches.
+  is missing, it downloads `magi_<version>_<os>_<arch>.tar.gz` and
+  `magi_<version>_checksums.txt` from the `downloads` release of
+  `felitrejos/magi` on GitHub over HTTPS, and installs nothing unless the
+  SHA-256 matches.
 - The checksum comes from the same release, so it catches a damaged
-  download, not a bad release. Releases aren't signed. You trust GitHub's
+  download, not a bad release. The binary isn't signed. You trust GitHub's
   TLS and whoever can write releases to that repository.
 - `MAGI_VERSION` and `MAGI_RELEASE_URL` change which version runs and
   where it and the menu bar app download from, `file://` included. Setup
@@ -309,8 +310,8 @@ What the loop reads on each machine, every 2 to 30 seconds:
 
 Transcript and rollout text never leaves the machine it was read on.
 
-Every minute the watcher runs `rex hosts check --json`, asks each host
-its version, and writes the results to `~/.magi/machines.json`.
+Every minute the watcher runs `rex hosts check --json` and writes the
+results to `~/.magi/machines.json`.
 
 `~/.magi/live/<machine>.json` is readable only by you. It holds the
 machine's reachability, SSH destination, agents, the stats above, and
@@ -332,11 +333,11 @@ and for app moves no file list, secret file names, replies or prompts.
 
 ## The menu bar app
 
-`setup_machine` on a Mac installs the app, and the watcher keeps it at
-magi's version.
+`setup_machine` on a Mac installs the app, which then updates itself.
 
-- It downloads `magi.app.zip` and `checksums.txt` from the same release
-  as the binary and installs nothing unless the SHA-256 matches.
+- Setup downloads `magi_<version>.dmg` from the `downloads` release and
+  copies the app out of it. The app's signature, not a checksum, says
+  whether it's magi's.
 - It is signed with magi's own certificate, the same every release, so
   macOS keeps its permissions. The private key is in this repository's
   `release` environment on GitHub, usable only by `v*` tags, and in the
@@ -347,14 +348,29 @@ magi's version.
   version is magi's, and `codesign` verifies it against
   `remote/app.requirement`, which pins the bundle id and certificate
   SHA-1. The `magi` binary itself is checksummed but not signed.
+- Once a day, unless you turn off "Check automatically" in Settings,
+  About, the app reads `appcast.xml` from the `downloads` release with
+  the [Sparkle](https://sparkle-project.org) framework. It sends no
+  system profile, and downloads an update only when you click Update.
+- It installs an update only if it's signed with magi's Ed25519 update
+  key, whose public half is in the app, checked before the disk image is
+  opened, and the new app's code signature is intact. Sparkle doesn't
+  compare certificates, so whoever holds the private half can sign an
+  update. It's a secret of the same `release` environment.
+- The app is signed with the hardened runtime and
+  `com.apple.security.cs.disable-library-validation`. Without that, macOS
+  won't load Sparkle in an app signed with a certificate that isn't from
+  Apple.
+- The watcher updates only an app from before it could update itself
+  (3.1 and older), in the same way as setup.
 - It replaces `/Applications/magi.app` only if that is magi's app by
   bundle id, in one rename, then quits running copies and unregisters
   others from LaunchServices. This needs an administrator account, and
   magi refuses before changing anything if this account isn't one.
 
 The app reads `~/.magi/live`, `~/.magi/moves.json` and
-`~/.magi/machines.json`. It runs `osascript` and `rex`, never `ssh` or
-`magi`.
+`~/.magi/machines.json`. It runs `osascript`, `rex` and, to install
+an update, Sparkle's own helpers, never `ssh` or `magi`.
 
 - It finds `rex` with `command -v rex` in your login shell, and opens a
   Rex session with `rex do` (with `-S <label>` for another machine), then
@@ -365,8 +381,10 @@ The app reads `~/.magi/live`, `~/.magi/moves.json` and
 - Notifications show the session's title, machine, folder and question,
   and may appear on the lock screen.
 - Besides its settings and creating `~/.magi/live` and `~/.magi/requests`,
-  it writes only request files and one notification icon each,
-  `magi-<uuid>.png` in its temporary folder, holding the icon only.
+  it writes only request files, one notification icon each,
+  `magi-<uuid>.png` in its temporary folder, holding the icon only, and
+  updates: the download under `~/Library/Caches/io.github.felitrejos.magi`
+  and the app it replaces.
 
 ## Moving from the menu bar app
 
@@ -535,7 +553,7 @@ State is in `~/.magi`.
 | `armed/`, `wanted/` | Sessions armed to move, and hand-back requests |
 | `watchers/`, `watch.lock`, `app.lock` | Laptops watching this machine, watcher lock, app install lock |
 | `live/` | One status file per machine |
-| `machines.json` | Rex hosts, reachability, versions, magi setup |
+| `machines.json` | Rex hosts, reachability, magi setup |
 | `rex-hosts.json` | Last `rex hosts` list, used when it fails |
 | `moved/`, `handoffs.jsonl` | Where sessions went, and a handoff log |
 | `moves/` | Journals of unfinished moves |

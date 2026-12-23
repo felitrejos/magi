@@ -161,12 +161,6 @@ func (x Rex) Stop(tab Tab) error {
 	return gone(x.do(nil, false, "stop", tab.args()))
 }
 
-func (x Rex) Versions(hosts []string) (map[string]string, error) {
-	var versions map[string]string
-	err := x.do(&versions, false, "versions", map[string]any{"hosts": hosts})
-	return versions, err
-}
-
 func (x Rex) CloseBlock(block string) error {
 	_, err := x.run("--autostart=false", "block", "close", block)
 	return gone(err)

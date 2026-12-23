@@ -53,7 +53,7 @@ type rexCall struct {
 
 type rexArgs struct {
 	Op, Group, Label, Cwd, Session, Window, Block, Anchor string
-	Command, Hosts                                        []string
+	Command                                               []string
 	Commands                                              [][]string
 	Focus, Created                                        bool
 }
@@ -167,6 +167,10 @@ func rexCommand(dir string, c rexCall) error {
 			}
 			_, err = fmt.Printf(`{"foreground":{"pid":%s,"name":"codex"}}`+"\n", pid)
 			return err
+		}
+		if len(c.words) == 3 && c.words[2] == "program_status" {
+			fmt.Println(readOr(filepath.Join(dir, "status", c.block), `{"records":[]}`))
+			return nil
 		}
 		if len(c.words) < 3 || c.words[2] != "ports" {
 			return fmt.Errorf("unknown block method %q", c.words[2:])
@@ -284,9 +288,13 @@ func rexCommand(dir string, c rexCall) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"resume_rules": rules, "resume_rules_omitted": []any{}})
 	case "skill status":
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"harnesses": []map[string]any{{"id": "claude"}, {"id": "codex"}, {"id": "opencode"}}})
+		harnesses := []map[string]any{{"id": "claude"}, {"id": "codex"}, {"id": "opencode"}}
+		if !exists(os.Getenv("HOME"), "rex-before-agy") {
+			harnesses = append(harnesses, map[string]any{"id": "agy"})
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"harnesses": harnesses})
 	case "skill setup":
-		if c.agent != "claude" && c.agent != "codex" {
+		if !slices.Contains([]string{"claude", "codex", "agy"}, c.agent) {
 			return fmt.Errorf("unknown agent %q", c.agent)
 		}
 		f, err := os.OpenFile(filepath.Join(os.Getenv("HOME"), "rex-skill"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
@@ -343,14 +351,6 @@ func rexOp(dir string, a rexArgs) (any, error) {
 		}
 		eventually(3*time.Second, func() bool { return stopping == nil || exists(dir, filepath.Join("blocks", stopping.ID, "exited")) })
 		return nil, withFakeRex(func(r *fakeRex) error { return r.discard(a) })
-	case "versions":
-		versions := map[string]string{}
-		for _, label := range fakeHosts(dir) {
-			if slices.Contains(a.Hosts, label) && !exists(dir, filepath.Join("unreachable", label)) {
-				versions[label] = "0.1.0-preview.25"
-			}
-		}
-		return versions, nil
 	default:
 		return nil, fmt.Errorf("unknown op %q", a.Op)
 	}

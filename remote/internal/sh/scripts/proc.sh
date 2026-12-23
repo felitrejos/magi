@@ -113,6 +113,16 @@ lock_holders() {
   done | sort -u
 }
 
+bounded() {
+  if command -v timeout >/dev/null 2>&1; then timeout 3 "$@"; else perl -e '
+    $pid = fork;
+    if (!$pid) { setpgrp; exec @ARGV; exit 127 }
+    $SIG{ALRM} = sub { kill -15, $pid };
+    alarm 3;
+    waitpid $pid, 0;
+    exit($? ? 1 : 0)' "$@"; fi
+}
+
 wait_while() {
   wait_until=$(($(date +%s) + $1))
   shift

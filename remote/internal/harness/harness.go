@@ -52,9 +52,9 @@ type Session struct {
 	Name string
 	Cwd  string
 	// Status is "busy" while the agent works on a turn, "waiting" while it
-	// waits on the user, and "idle" while it waits for the next prompt. An
-	// agent that doesn't say when it waits on the user, such as Codex,
-	// reads as busy until the turn ends.
+	// waits on the user, and "idle" while it waits for the next prompt. A
+	// Codex thread outside both Codex's shared server and a Rex pane reads
+	// as busy until its turn ends, since nothing says when it waits.
 	Status string
 	// Interrupted says the session's last turn was aborted, such as by the
 	// user interrupting it, for an agent that records it, such as Codex.
@@ -398,7 +398,7 @@ type Traits struct {
 	// ResumeRule is the init.lua code that lets Rex start the agent's
 	// sessions again after Rex restarts, for an agent Rex has no rule for
 	// built in. Setup shows it when Rex on a machine has no rule for the
-	// agent in force. It is "" for an agent Rex knows.
+	// agent in force. It is "" for an agent whose rule Rex has built in.
 	ResumeRule string
 	// StartNote says where else a session [Client.Start] opens shows up
 	// besides its Rex tab, such as "with Remote Control so it's also in
