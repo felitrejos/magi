@@ -115,7 +115,8 @@ or later. Its icon gets a badge when a session is waiting on you.
   on one that isn't. Notifications has the sound, and Monitor has the
   stats every machine shows: drag them into the order you want.
 
-The app updates by itself when the plugin does.
+The app checks for a new version once a day and asks before it updates.
+To check now, or turn that off, open Settings, About.
 
 ## 7. Set limits and leave files behind
 

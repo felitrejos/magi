@@ -36,6 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var dotted: Bool?
     private var settings: GlassWindow?
     private var welcome: GlassWindow?
+    private var update: GlassWindow?
+    private lazy var updater = Updater(show: { [weak self] in self?.openUpdate(focused: $0) }, close: { [weak self] in self?.update?.close() })
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         Defaults.register()
@@ -79,6 +81,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 shown.map(show)
             }
         }
+        #if !DEBUG
+        updater.start()
+        #endif
         if !UserDefaults.standard.bool(forKey: "welcomed") {
             openWelcome()
         }
@@ -153,7 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openSettings() {
         close()
-        let window = settings ?? GlassWindow(size: SettingsView.size, content: SettingsView(store: store, permission: permission) { [weak self] in self?.openWelcome() })
+        let window = settings ?? GlassWindow(size: SettingsView.size, content: SettingsView(store: store, permission: permission, updates: updater) { [weak self] in self?.openWelcome() })
         window.setFrameAutosaveName("settings")
         settings = window
         present(window)
@@ -163,6 +168,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let window = welcome ?? GlassWindow(size: Welcome.size, content: Welcome(store: store) { [weak self] in self?.welcome?.close() })
         welcome = window
         present(window)
+    }
+
+    private func openUpdate(focused: Bool) {
+        let size = updater.status.step.size
+        let window = update ?? GlassWindow(size: size, controls: [], content: UpdateView(status: updater.status))
+        window.resize(to: size)
+        update = window
+        if focused {
+            present(window)
+        } else if !window.isVisible {
+            window.delegate = self
+            window.orderFrontRegardless()
+        }
     }
 
     private func present(_ window: GlassWindow) {
@@ -243,13 +261,16 @@ extension AppDelegate: @MainActor NSStatusItemExpandedInterfaceDelegate {
 
 extension AppDelegate: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
-        if notification.object as? NSWindow === welcome {
+        switch notification.object as? NSWindow {
+        case welcome:
             welcome = nil
             UserDefaults.standard.set(true, forKey: "welcomed")
-        } else {
+        case update:
+            update = nil
+        default:
             settings = nil
         }
-        if settings == nil, welcome == nil {
+        if settings == nil, welcome == nil, update == nil {
             NSApp.setActivationPolicy(.accessory)
         }
     }

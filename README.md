@@ -64,6 +64,8 @@ On a Mac with macOS 26 or later, magi adds a menu bar app.
 - **Move.** Drag a session's row onto a machine's tile, or right-click
   it and choose Move to. A card lists what goes, and you click Move. A
   busy session moves when its turn ends.
+- **Updates.** The app checks for a new version once a day and shows
+  what's new. You choose when to update.
 
 To move a session, the app runs neither ssh nor magi: magi's watcher on
 this Mac does the move. To open a session in Rex it runs `rex`. The app

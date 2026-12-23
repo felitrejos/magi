@@ -23,6 +23,7 @@ enum SettingsColor {
 
 let rowFont = Font.system(size: 13)
 let subtitleFont = Font.system(size: 11)
+let bannerPageWidth: CGFloat = 440
 
 struct SymbolTile: View {
     nonisolated static let stone = [Color(red: 0.64, green: 0.62, blue: 0.60), Color(red: 0.47, green: 0.45, blue: 0.43)]
@@ -179,6 +180,40 @@ struct Backdrop: View {
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+}
+
+struct BannerPage<Banner: View, Content: View>: View {
+    let title: String
+    let detail: String
+    @ViewBuilder let banner: Banner
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack { banner }
+                .frame(maxWidth: .infinity)
+                .frame(height: 200)
+                .background { Backdrop() }
+                .clipped()
+                .environment(\.colorScheme, .dark)
+            VStack(spacing: 16) {
+                VStack(spacing: 4) {
+                    Text(title)
+                        .font(.system(size: 22, weight: .bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(detail)
+                        .font(rowFont)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                content
+            }
+            .buttonBorderShape(.capsule)
+            .padding(20)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 

@@ -13,6 +13,10 @@ struct SettingsTests {
         #expect(RexHost(label: "studio", reachable: false, setUp: false).state == "Unreachable")
     }
 
+    @Test func listsAReleasesNotesOneByOne() {
+        #expect(ReleaseNotes.items(in: "magi looks new.\n\nChanges:\n\n- The panel is glass, and\n  floats.\n- Swipe back.\n") == ["The panel is glass, and floats.", "Swipe back."])
+    }
+
     @Test func movesAModuleToTheOneItIsDroppedOn() {
         var modules = Modules([.cpu, .memory, .disk])
         modules.move(.cpu, to: .disk)

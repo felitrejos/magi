@@ -37,6 +37,10 @@ Changes:
   sessions come back after Rex restarts. It shows the resume rule for
   Antigravity whenever Rex lacks it, even a Rex that knows Antigravity.
 - The memory page no longer ends its stats with a stray dot.
+- The menu bar app updates itself. Once a day it looks for a new version,
+  shows what's new and updates when you click Update. Settings, About has
+  "Check now" and turns the daily check off. The plugin moves 3.1 and
+  older apps to this version, then leaves updates to the app.
 
 ## 3.1.0, 2026-12-12
 

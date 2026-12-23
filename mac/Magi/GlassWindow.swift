@@ -4,9 +4,9 @@ import SwiftUI
 final class GlassWindow: NSWindow {
     @objc func _cornerRadius() -> CGFloat { 24 }
 
-    init(size: CGSize, content: some View) {
+    init(size: CGSize, controls: StyleMask = [.closable, .miniaturizable], content: some View) {
         let area = NSRect(origin: .zero, size: size)
-        super.init(contentRect: area, styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: true)
+        super.init(contentRect: area, styleMask: controls.union([.titled, .fullSizeContentView]), backing: .buffered, defer: true)
         isReleasedWhenClosed = false
         titlebarAppearsTransparent = true
         titleVisibility = .hidden
@@ -26,7 +26,14 @@ final class GlassWindow: NSWindow {
         let layers = NSView(frame: area)
         layers.addSubview(backdrop)
         layers.addSubview(host)
+        for layer in layers.subviews {
+            layer.autoresizingMask = [.width, .height]
+        }
         contentView = layers
         center()
+    }
+
+    func resize(to size: CGSize) {
+        setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height, width: size.width, height: size.height), display: true)
     }
 }

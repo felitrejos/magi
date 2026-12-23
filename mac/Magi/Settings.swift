@@ -33,6 +33,7 @@ struct SettingsView: View {
 
     let store: Store
     let permission: Permission
+    let updates: any Updates
     let showSteps: () -> Void
     @AppStorage("pane") private var pane = Pane.general
     @Environment(\.appearsActive) private var isActive
@@ -119,7 +120,7 @@ struct SettingsView: View {
                 case .machines: Machines(store: store)
                 case .notifications: Notifications(permission: permission)
                 case .monitor: MonitorPane(store: store)
-                case .about: About()
+                case .about: About(updates: updates)
                 }
             }
             .buttonStyle(.glass)
@@ -506,6 +507,7 @@ struct AppIcon: View {
 }
 
 struct About: View {
+    let updates: any Updates
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -519,7 +521,7 @@ struct About: View {
         .padding(.bottom, 8)
         SettingCard {
             SettingRow(title: "Version") {
-                SettingValue(text: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as! String)
+                SettingValue(text: appVersion)
                     .textSelection(.enabled)
             }
             .accessibilityElement(children: .combine)
@@ -528,6 +530,16 @@ struct About: View {
                     openURL(URL(string: "https://github.com/felitrejos/magi/releases")!)
                 }
                 .accessibilityLabel("Show what's new")
+            }
+        }
+        SettingCard {
+            SettingRow(title: "Updates") {
+                Button("Check now", action: updates.check)
+                    .disabled(!updates.canCheck)
+                    .accessibilityLabel("Check for updates now")
+            }
+            SettingRow(title: "Check automatically") {
+                SettingSwitch(title: "Check for updates automatically", isOn: Binding(get: { updates.checksAutomatically }, set: { updates.checksAutomatically = $0 }))
             }
         }
     }
