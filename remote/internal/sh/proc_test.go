@@ -117,3 +117,21 @@ func TestLockHoldersNamesTheHolderWhileOtherProcessesTakeAndReleaseLocks(t *test
 		}
 	}
 }
+
+func TestBoundedStopsWhatAProgramStartedWithoutTimeout(t *testing.T) {
+	bin := t.TempDir()
+	for _, tool := range []string{"perl", "sh", "sleep"} {
+		path, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skip(err)
+		}
+		if err := os.Symlink(path, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := time.Now()
+	_, err := exec.Command("sh", "-c", ProcScript+"\nPATH=$1\nbounded sh -c 'sleep 30 & wait'", "sh", bin).Output()
+	if took := time.Since(start); err == nil || took < 2*time.Second || took > 15*time.Second {
+		t.Errorf("bounded gave %v after %v, want a failure after about 3s", err, took)
+	}
+}

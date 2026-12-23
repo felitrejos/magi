@@ -22,7 +22,7 @@ import (
 var (
 	//go:embed scripts/threads.sh
 	threadFunctions string
-	script          = sh.ProcScript + threadFunctions + `case $1 in
+	script          = "PATH=" + sh.ProgramPath + "\n" + sh.ProcScript + threadFunctions + `case $1 in
 live) codex_live ;;
 find) codex_one "$2" ;;
 esac`
@@ -48,6 +48,12 @@ var programPattern = regexp.MustCompile(`^codex(-(x86_64|aarch64)-.*)?$`)
 
 // WatchScript defines the watcher's functions for Codex. codex_watch finds
 // running threads every 15 ticks and reads only what changed in between.
+// While a thread is in a turn, it also asks on every tick whether the
+// thread waits on the user: Codex's shared server for a thread that runs
+// there, or Rex for a Codex that runs its own in a pane. It asks the
+// server under the name of Codex's own daemon commands: the server records
+// the first client with any other name as the origin of the threads it
+// starts, and magi moves only those of Codex's terminal UI.
 // It keeps $codex_known, a line for each running thread with its id, what
 // holds it (daemon, app, other, tui, or tui-outside-rex for a TUI outside a
 // Rex pane), that holder's pid or 0, and its rollout. codex_watch adds the pids of the Codex
@@ -80,6 +86,7 @@ type thread struct {
 	ID           string `json:"id"`
 	Cwd          string `json:"cwd"`
 	Status       string `json:"status"`
+	WaitingFor   string `json:"waitingFor"`
 	Interrupted  bool   `json:"interrupted"`
 	At           string `json:"at"`
 	TurnAt       string `json:"turnAt"`
@@ -95,7 +102,7 @@ type thread struct {
 }
 
 func (t thread) session() harness.Session {
-	s := harness.Session{Harness: name, ID: t.ID, Name: t.Name, Cwd: t.Cwd, Status: t.Status, Interrupted: t.Interrupted, Refusal: t.refusal()}
+	s := harness.Session{Harness: name, ID: t.ID, Name: t.Name, Cwd: t.Cwd, Status: t.Status, WaitingFor: t.WaitingFor, Interrupted: t.Interrupted, Refusal: t.refusal()}
 	if t.fromUser() {
 		s.PID = t.PID
 	}

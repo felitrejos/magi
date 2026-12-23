@@ -225,7 +225,7 @@ func newMCPServer(agent harness.Agent, parent int) *mcp.Server {
 	addTool(server, &mcp.Tool{
 		Name:        "sessions",
 		Annotations: readOnly,
-		Description: "List the " + agentList(harness.Agent.Product, "and") + " sessions running on this machine and on every machine magi is set up on, read over SSH. The first line says which sessions are waiting on the user, so this one call answers \"does anything need me?\". Then each session's id, title, state (busy, waiting and on what, or idle), folder, its Remote Control link when it has one, the agent when it isn't Claude Code, and why it can't move when it can't. A Codex session shows as busy while it waits on the user. Read-only.",
+		Description: "List the " + agentList(harness.Agent.Product, "and") + " sessions running on this machine and on every machine magi is set up on, read over SSH. The first line says which sessions are waiting on the user, so this one call answers \"does anything need me?\". Then each session's id, title, state (busy, waiting and on what, or idle), folder, its Remote Control link when it has one, the agent when it isn't Claude Code, and why it can't move when it can't. A Codex session in the ChatGPT app, an editor or codex exec, or started with codex --no-daemon outside a Rex pane, shows as busy while it waits on the user. Read-only.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (string, error) {
 		all, err := everySession(ctx)
 		if err != nil {

@@ -39,6 +39,8 @@ claude_report() {
   done
 }
 claude_extra() {
-  case $live in *'"status":"waiting"'*) live="${live}waiting $("${claude_program-}" agents --json | tr -d '\n')
-" ;; esac
+  if printf '%s' "$live" | grep -q '^claude .*"status":"waiting"'; then
+    live="${live}waiting $("${claude_program-}" agents --json | tr -d '\n')
+"
+  fi
 }

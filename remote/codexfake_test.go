@@ -47,6 +47,8 @@ func (c fakeCodex) run(args []string, own bool) error {
 		return c.daemonVersion()
 	case slices.Contains(args, "app-server") && slices.Contains(args, "--managed-daemon"):
 		return c.daemon(args[slices.Index(args, "--managed-daemon")+1:])
+	case slices.Equal(args, []string{"app-server", "proxy"}):
+		return c.proxy()
 	case slices.Contains(args, "app-server"):
 		return c.serve()
 	case args[0] == "--no-daemon":
@@ -361,6 +363,36 @@ type fakeRequest struct {
 	ID     int             `json:"id"`
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
+}
+
+func (c fakeCodex) proxy() error {
+	in := bufio.NewReader(os.Stdin)
+	for line := ""; line != "\r\n"; {
+		var err error
+		if line, err = in.ReadString('\n'); err != nil {
+			return err
+		}
+	}
+	fmt.Print("HTTP/1.1 101 Switching Protocols\r\n\r\n")
+	asked := ""
+	for !strings.HasSuffix(asked, `"}}`) || !strings.Contains(asked, "thread/read") {
+		b, err := in.ReadByte()
+		if err != nil {
+			return err
+		}
+		asked += string(rune(b))
+	}
+	if frozen, err := os.OpenFile(filepath.Join(c.dir, "fake-frozen"), os.O_APPEND|os.O_WRONLY, 0); err == nil {
+		fmt.Fprintln(frozen, "asked")
+		time.Sleep(time.Minute)
+	}
+	if !strings.Contains(asked, `"clientInfo":{"name":"codex_app_server_daemon"`) {
+		return errors.New("the client's name would become the origin of the server's threads")
+	}
+	fmt.Print(`{"method":"thread/status/changed","params":{"threadId":"another","status":{"type":"active","activeFlags":["waitingOnApproval"]}}}`)
+	flags, _ := os.ReadFile(filepath.Join(c.dir, "fake-flags"))
+	fmt.Printf(`{"id":1,"result":{}}{"id":2,"result":{"thread":{"preview":"\"status\":{}","status":{"type":"active","activeFlags":[%s]}}}}`, flags)
+	return nil
 }
 
 func (c fakeCodex) serve() error {

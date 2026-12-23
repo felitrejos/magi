@@ -36,6 +36,8 @@ Changes:
 - Setup no longer says Rex's skill and hook make Codex and Antigravity
   sessions come back after Rex restarts. It shows the resume rule for
   Antigravity whenever Rex lacks it, even a Rex that knows Antigravity.
+- A Codex session that asks for permission or an answer shows as waiting
+  on you, with a notification, instead of working.
 - The memory page no longer ends its stats with a stray dot.
 - The menu bar app updates itself. Once a day it looks for a new version,
   shows what's new and updates when you click Update. Settings, About has

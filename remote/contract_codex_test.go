@@ -3,15 +3,22 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/felitrejos/magi/remote/internal/harness"
 	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 )
@@ -137,4 +144,70 @@ func TestContractCodexStartsMagiInTheThreadsFolderWithItsVariables(t *testing.T)
 
 func quoteTOML(s string) string {
 	return `"` + strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`) + `"`
+}
+
+// The model is a local stand-in that always asks to run a command outside the sandbox.
+func TestContractCodexSaysWhenAThreadWaitsOnTheUser(t *testing.T) {
+	x := rexServer(t)
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, event := range []string{
+			`{"type":"response.created","response":{"id":"r1"}}`,
+			`{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c1","name":"exec_command","arguments":"{\"cmd\":\"true\",\"sandbox_permissions\":\"require_escalated\",\"justification\":\"Go on?\"}"}}`,
+			`{"type":"response.completed","response":{"id":"r1","usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`,
+		} {
+			fmt.Fprintf(w, "data: %s\n\n", event)
+		}
+	}))
+	defer model.Close()
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	home := filepath.Join(x.Machine.Home(), ".codex")
+	t.Setenv("CODEX_HOME", home)
+	must(t, os.MkdirAll(home, 0o755))
+	must(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte(`model = "none"
+model_provider = "local"
+approval_policy = "on-request"
+sandbox_mode = "read-only"
+analytics.enabled = false
+[model_providers.local]
+name = "local"
+base_url = "`+model.URL+`/v1"
+wire_api = "responses"
+[projects.`+quoteTOML(work)+`]
+trust_level = "trusted"
+`), 0o644))
+	defer func() {
+		for _, name := range []string{"daemon-updater.pid", "daemon.pid"} {
+			var process struct{ PID int }
+			if data, err := os.ReadFile(filepath.Join(home, "app-server-daemon", name)); err == nil && json.Unmarshal(data, &process) == nil && process.PID > 1 {
+				syscall.Kill(process.PID, syscall.SIGKILL)
+			}
+		}
+	}()
+
+	for _, command := range [][]string{{"codex", "--", "hi"}, {"codex", "--no-daemon", "--", "hi"}} {
+		tab, err := x.Start("codex", "hi", work, append([]string{"env", "CODEX_HOME=" + home}, command...), true)
+		must(t, err)
+		status := func(want string) {
+			t.Helper()
+			var got []harness.Session
+			for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+				got, _ = codex.H.Live(x.Machine)
+				if len(got) > 0 {
+					newest := slices.MaxFunc(got, func(a, b harness.Session) int { return cmp.Compare(a.TurnAt, b.TurnAt) })
+					if newest.Status+waitingOn(newest) == want {
+						return
+					}
+				}
+			}
+			screen, _ := exec.Command("rex", "capture", "-b", tab.Block, "--trim").Output()
+			says, _ := exec.Command("rex", "block", "call", "-b", tab.Block, "program_status").Output()
+			t.Fatalf("%q lists %+v, want it %s; Rex says %s\n%s", command, got, want, says, screen)
+		}
+		status("waiting (permission)")
+		must(t, exec.Command("rex", "send-key", "-b", tab.Block, "escape").Run())
+		status("idle")
+		must(t, x.Discard(tab))
+	}
 }

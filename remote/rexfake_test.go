@@ -168,6 +168,10 @@ func rexCommand(dir string, c rexCall) error {
 			_, err = fmt.Printf(`{"foreground":{"pid":%s,"name":"codex"}}`+"\n", pid)
 			return err
 		}
+		if len(c.words) == 3 && c.words[2] == "program_status" {
+			fmt.Println(readOr(filepath.Join(dir, "status", c.block), `{"records":[]}`))
+			return nil
+		}
 		if len(c.words) < 3 || c.words[2] != "ports" {
 			return fmt.Errorf("unknown block method %q", c.words[2:])
 		}

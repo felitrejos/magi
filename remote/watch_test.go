@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/felitrejos/magi/remote/internal/harness/claude"
+	"github.com/felitrejos/magi/remote/internal/harness/codex"
 	"github.com/felitrejos/magi/remote/internal/sh"
 	"github.com/felitrejos/magi/remote/internal/store"
 )
@@ -352,6 +354,7 @@ func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 	f.claudeSession(f.home, pid, claudeID, "/srv/api", `"status":"waiting","waitingFor":"permission","kind":"interactive","entrypoint":"cli"`)
 	codexID := "01a24d85-2721-7c92-886e-359cffbaaa49"
 	f.codexThread(f.home, codexID, "/srv/shop", true)
+	f.write(filepath.Join(f.home, ".codex"), "fake-flags", `"waitingOnUserInput"`)
 	w := newWatcher("box", "", nil, log.New(io.Discard, "", 0), "")
 	sessionsOnce(t, f.machine(), w)
 	w.hear(fmt.Sprintf("stats 10 1 100 200 300 400 0 0 1794928938 %d:1:50 proc=7:3:2:0:make", pid), time.Now().Add(30*time.Second))
@@ -363,7 +366,7 @@ func TestTheWatcherListsClaudeAndCodexSessionsTogether(t *testing.T) {
 	if s := got[claudeID]; s.Harness != "claude" || s.Product != "Claude Code" || s.Folder != "/srv/api" || s.State != "waiting" || s.WaitingOn != "permission" || s.Refusal != "" || !s.Measured {
 		t.Errorf("the Claude session reads as %+v", s)
 	}
-	if s := got[codexID]; s.Harness != "codex" || s.Product != "Codex" || s.Folder != "/srv/shop" || s.State != "busy" || s.Refusal != "" || s.Measured {
+	if s := got[codexID]; s.Harness != "codex" || s.Product != "Codex" || s.Folder != "/srv/shop" || s.State != "waiting" || s.WaitingOn != "question" || s.Refusal != "" || s.Measured {
 		t.Errorf("the Codex session reads as %+v", s)
 	}
 	if len(got) != 2 {
@@ -618,16 +621,33 @@ esac
 	}
 }
 
-func TestACodexThreadSaysTheRexBlockOfTheTabMagiOpenedForItOrOfTheProcessItRunsIn(t *testing.T) {
+func TestAFrozenCodexServerIsAskedOnceAListing(t *testing.T) {
+	f := newFixture(t)
+	f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa49", "/srv/shop", true)
+	f.codexThread(f.home, "01a24d85-2721-7c92-886e-359cffbaaa50", "/srv/shop", true)
+	f.write(filepath.Join(f.home, ".codex"), "fake-frozen", "")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	sessions, err := codex.H.Live(f.machine().With(ctx))
+	if err != nil || len(sessions) != 2 || sessions[0].Status != "busy" || sessions[1].Status != "busy" {
+		t.Errorf("Live while Codex's server is frozen = %+v, %v, want both threads busy", sessions, err)
+	}
+	if asked := f.read(filepath.Join(f.home, ".codex"), "fake-frozen"); asked != "asked\n" {
+		t.Errorf("the frozen server heard %q, want one question", asked)
+	}
+}
+
+func TestACodexThreadSaysTheRexBlockItRunsInAndWhetherItWaits(t *testing.T) {
 	f := newFixture(t)
 	moved, own, subagent, daemon, outside := "01a24d85-2721-7c92-886e-359cffbaaa52", "01a24d85-2721-7c92-886e-359cffbaaa6f", "01a24d85-2721-7c92-886e-359cffbaaa71", "01a24d85-2721-7c92-886e-359cffbaaa72", "01a24d85-2721-7c92-886e-359cffbaaa73"
 	f.codexThread(f.home, moved, "/srv/shop", true)
 	must(t, recordTab(f.machine(), moved, sh.Tab{Session: "session:01", Window: "window:01", Block: "block:01c3"}))
-	f.codexTurnEnded(f.codexThread(f.home, own, "/srv/shop", false))
+	f.codexThread(f.home, own, "/srv/shop", false)
 	rollout := f.codexThread(f.home, subagent, "/srv/shop", false)
 	f.write(filepath.Dir(rollout), filepath.Base(rollout), strings.Replace(f.read(filepath.Dir(rollout), filepath.Base(rollout)), `"thread_source":"user"`, `"thread_source":"subagent"`, 1))
 	f.write(filepath.Join(f.home, ".codex"), "also-holds", subagent)
 	f.codexInItsOwnProcess(f.home, own, "block:01d5", false)
+	f.write(filepath.Join(f.rexState(), "status"), "block:01d5", `{"records":[{"id":"build","state":"working","kind":"tool","owner":{"pid":1}},{"state":"blocked","kind":"permission","app":"codex","owner":{"pid":1}}]}`)
 	os.Remove(filepath.Join(f.home, ".codex", "also-holds"))
 	f.codexTurnEnded(f.codexThread(f.home, outside, "/srv/shop", false))
 	f.codexInItsOwnProcess(f.home, outside, "", false)
@@ -635,20 +655,21 @@ func TestACodexThreadSaysTheRexBlockOfTheTabMagiOpenedForItOrOfTheProcessItRunsI
 	watchUntil(t, f.machine(), newWatcher("box", "", nil, log.New(io.Discard, "", 0), ""), "stats ")
 	got := map[string]string{}
 	for _, s := range readLive(t, "box").Sessions {
-		got[s.ID] = fmt.Sprintf("%v|%s|%v|%v", s.Rex, s.Refusal, s.Measured, s.MemoryMB > 0)
+		got[s.ID] = fmt.Sprintf("%v|%s|%s|%v|%v", s.Rex, s.State+s.WaitingOn, s.Refusal, s.Measured, s.MemoryMB > 0)
 	}
 	want := map[string]string{
-		moved:    "&{block:01c3}||false|false",
-		own:      "&{block:01d5}||true|true",
-		subagent: "<nil>|Codex started it itself|false|false",
-		outside:  "<nil>|it runs in a Codex process of its own outside a Rex pane, so magi can't quit it; quit it there first|true|true",
-		daemon:   "<nil>||false|false",
+		moved:    "&{block:01c3}|busy||false|false",
+		own:      "&{block:01d5}|waitingpermission||true|true",
+		subagent: "<nil>|busy|Codex started it itself|false|false",
+		outside:  "<nil>|idle|it runs in a Codex process of its own outside a Rex pane, so magi can't quit it; quit it there first|true|true",
+		daemon:   "<nil>|idle||false|false",
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("threads' Rex block, refusal, measured and memory read %v, want %v", got, want)
+		t.Errorf("threads' Rex block, state, refusal, measured and memory read %v, want %v", got, want)
 	}
-	if calls := f.read(f.rexState(), "calls"); calls != "<missing>" {
-		t.Errorf("the watcher asked rex %q", calls)
+	asked := strings.Split(strings.TrimSpace(f.read(f.rexState(), "calls")), "\n")
+	if asked = slices.Compact(asked); !slices.Equal(asked, []string{"--autostart=false --timeout=3s block call -b block:01d5 program_status"}) {
+		t.Errorf("the watcher asked rex %q, want only about the pane of the thread in a turn", asked)
 	}
 }
 

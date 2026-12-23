@@ -41,9 +41,9 @@ other session opens through its Remote Control link.
   the newest tested versions. When one fails, it opens an issue. It uses
   one Claude account, and failing versions are listed by hand.
 - **Codex and Antigravity** have no login in the nightly, so their
-  tests call no model. They don't cover a delegate, a thread in Codex's
-  terminal UI, or a move of an Antigravity conversation. The delegate
-  tests run by hand with a logged-in agent:
+  tests call no model of theirs. They don't cover a delegate, or a move
+  of a thread in Codex's terminal UI or of an Antigravity conversation.
+  The delegate tests run by hand with a logged-in agent:
   `go test -tags contract -run TestCodexDelegate` or
   `-run TestAntigravityDelegate` in `remote/`.
 - **The manual move** is moving a real terminal session from a Mac to
@@ -143,7 +143,9 @@ minutes on 20 November 2026, before the monitor's lists and readings.
   moving one lacks. If you don't need those turns, `codex delete
   <thread id>` on that machine removes that copy.
 - A Codex session can take a little over 30 seconds to show up or go
-  away, and one waiting on you shows as busy until its turn ends.
+  away. One in the ChatGPT app, an editor or `codex exec`, or started
+  with `codex --no-daemon` outside a Rex pane, shows as busy while it
+  waits on you, until its turn ends.
 - A machine needs at least one of Claude Code, Codex and Antigravity.
   Run `setup_machine` again on a machine set up before Codex was
   installed, or before this release, so delegates can run Codex there
