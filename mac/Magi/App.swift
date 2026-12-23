@@ -5,23 +5,17 @@ import UserNotifications
 @main
 struct Magi: App {
     @NSApplicationDelegateAdaptor private var app: AppDelegate
-    @AppStorage("welcomed") private var welcomed = false
 
     var body: some Scene {
-        WindowGroup("Welcome to magi", id: Welcome.id, for: String.self) { _ in
-            Welcome(store: app.store)
-        }
-        .windowResizability(.contentSize)
-        .restorationBehavior(.disabled)
-        .defaultLaunchBehavior(welcomed ? .suppressed : .presented)
-        Settings {
-            SettingsView(store: app.store, permission: app.permission)
-                .onDisappear { NSApp.setActivationPolicy(.accessory) }
-        }
+        Settings {}
         .commands {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings\u{2026}") { app.openSettings() }
                     .keyboardShortcut(",")
+            }
+            CommandGroup(replacing: .saveItem) {
+                Button("Close") { NSApp.keyWindow?.performClose(nil) }
+                    .keyboardShortcut("w")
             }
         }
     }
@@ -40,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var monitor: Any?
     private var shown: Glance?
     private var dotted: Bool?
+    private var settings: GlassWindow?
+    private var welcome: GlassWindow?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         Defaults.register()
@@ -84,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         if !UserDefaults.standard.bool(forKey: "welcomed") {
-            NSApp.activate()
+            openWelcome()
         }
     }
 
@@ -157,9 +153,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openSettings() {
         close()
+        let window = settings ?? GlassWindow(size: SettingsView.size, content: SettingsView(store: store, permission: permission) { [weak self] in self?.openWelcome() })
+        window.setFrameAutosaveName("settings")
+        settings = window
+        present(window)
+    }
+
+    private func openWelcome() {
+        let window = welcome ?? GlassWindow(size: Welcome.size, content: Welcome(store: store) { [weak self] in self?.welcome?.close() })
+        welcome = window
+        present(window)
+    }
+
+    private func present(_ window: GlassWindow) {
+        window.delegate = self
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        EnvironmentValues().openSettings()
+        window.makeKeyAndOrderFront(nil)
     }
 
     private func open() {
@@ -228,6 +238,20 @@ extension AppDelegate: @MainActor NSStatusItemExpandedInterfaceDelegate {
 
     func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
         hide(animated: animated)
+    }
+}
+
+extension AppDelegate: NSWindowDelegate {
+    func windowWillClose(_ notification: Notification) {
+        if notification.object as? NSWindow === welcome {
+            welcome = nil
+            UserDefaults.standard.set(true, forKey: "welcomed")
+        } else {
+            settings = nil
+        }
+        if settings == nil, welcome == nil {
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
 }
 

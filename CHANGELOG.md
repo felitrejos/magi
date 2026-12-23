@@ -24,6 +24,13 @@ Changes:
   pointer anywhere. The trackpad taps when it reaches a machine that can
   take it. Dragging takes about half the CPU it did.
 - Settings opens in front of other apps, ready to use.
+- Settings is a new window with a sidebar and glass controls. Machines
+  has its own tab, the menu bar icon is picked from two pictures, and
+  About says which version you have and links to what's new.
+- Settings no longer shows each machine's Rex version, or has Restore
+  Defaults for the monitor.
+- The Welcome window has the same look, and says what magi is before it
+  asks to open at login.
 - Setup no longer says Rex's skill and hook make Codex and Antigravity
   sessions come back after Rex restarts. It shows the resume rule for
   Antigravity whenever Rex lacks it, even a Rex that knows Antigravity.

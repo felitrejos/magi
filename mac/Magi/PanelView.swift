@@ -81,13 +81,7 @@ struct PanelView: View {
     }
 
     private var status: String {
-        if let scope { return scope }
-        if store.machines.isEmpty { return "magi isn't set up here" }
-        let waiting = store.rows.count(where: \.waiting)
-        if waiting > 0 { return "\(waiting) waiting on you" }
-        if store.answering.isEmpty { return "No machine is answering" }
-        let busy = store.rows.count { $0.session.state == .busy }
-        return busy > 0 ? "\(busy) working" : "All quiet"
+        scope ?? store.status
     }
 
     var body: some View {
@@ -329,6 +323,17 @@ struct Press: ButtonStyle {
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .opacity(configuration.isPressed && reduceMotion ? 0.7 : 1)
             .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.2, bounce: 0.3), value: configuration.isPressed)
+    }
+}
+
+extension Store {
+    var status: String {
+        if machines.isEmpty { return "magi isn't set up here" }
+        let waiting = rows.count(where: \.waiting)
+        if waiting > 0 { return "\(waiting) waiting on you" }
+        if answering.isEmpty { return "No machine is answering" }
+        let busy = rows.count { $0.session.state == .busy }
+        return busy > 0 ? "\(busy) working" : "All quiet"
     }
 }
 

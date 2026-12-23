@@ -218,7 +218,7 @@ set up magi.
 
 **No notification when a session starts waiting**
 
-Turn on Notify When a Session Waits in the app's Settings,
+Turn on "Notify when a session waits" in the app's Settings,
 Notifications. If notifications are off in System Settings, click Open
 Notification Settings and allow them. Quitting the app while macOS asks
 for permission counts as a no. A Focus can hold them back.
@@ -230,7 +230,7 @@ click again. Sessions in Rex need `rex` on your `PATH` and the Rex app.
 A row with no app icon has nowhere to open. Console shows why a click
 beeped under the subsystem `io.github.felitrejos.magi`.
 
-**Open at Login is on but the app didn't start**
+**"Open at login" is on but the app didn't start**
 
 In Settings, General, click Open Login Items and allow magi if asked.
 Otherwise turn the switch off and on again.
@@ -238,7 +238,8 @@ Otherwise turn the switch off and on again.
 **A machine is missing, or says Unreachable in Settings**
 
 Check the machine is on and that `rex hosts check` reaches it. A host
-that says to ask your coding agent isn't set up with magi yet.
+that says Not set up doesn't have magi yet: ask your coding agent, as
+the line under its name says.
 
 **A machine says `not answering`**
 

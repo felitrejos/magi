@@ -15,16 +15,6 @@ enum Module: String, CaseIterable, Identifiable {
         }
     }
 
-    var subtitle: String {
-        switch self {
-        case .cpu: "Percent busy over the last hour, with load"
-        case .memory: "Used of total, colored by memory pressure"
-        case .temperature: "\u{00B0}C on Linux, thermal pressure on a Mac"
-        case .disk: "Space used on the home volume"
-        case .network: "Download and upload speed"
-        }
-    }
-
     var heading: String {
         switch self {
         case .cpu: "Processes"
@@ -71,6 +61,11 @@ struct Modules: RawRepresentable, Equatable {
 
     var rawValue: String {
         enabled.map(\.rawValue).joined(separator: ",")
+    }
+
+    mutating func move(_ module: Module, to other: Module) {
+        guard let from = enabled.firstIndex(of: module), let to = enabled.firstIndex(of: other) else { return }
+        enabled.move(fromOffsets: [from], toOffset: to > from ? to + 1 : to)
     }
 }
 

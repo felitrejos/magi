@@ -16,6 +16,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.felitrejos.magi
         GENERATE_INFOPLIST_FILE: YES
+        MARKETING_VERSION: "0.0.0"
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_ENTITLEMENTS: magi.entitlements
         INFOPLIST_KEY_LSUIElement: YES

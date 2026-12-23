@@ -110,8 +110,10 @@ or later. Its icon gets a badge when a session is waiting on you.
 - **Notifications.** Allow them when macOS asks. You get one each time
   a session starts waiting.
 - **Settings.** Right-click the icon and choose Settings. General has
-  Open at Login. Machines lists your Rex hosts, whether each is
-  reachable, and how to set magi up on one that isn't.
+  "Open at login" and the menu bar icon's color. Machines lists this Mac
+  and your Rex hosts, whether each is reachable, and how to set magi up
+  on one that isn't. Notifications has the sound, and Monitor has the
+  stats every machine shows: drag them into the order you want.
 
 The app updates by itself when the plugin does.
 
