@@ -53,7 +53,10 @@ jobs:
           on_stdin "unlock-keychain -p \"$password\" \"$keychain\""
           on_stdin "import \"$RUNNER_TEMP/signing.p12\" -k \"$keychain\" -f pkcs12 -P \"$password\" -T /usr/bin/codesign"
           on_stdin "set-key-partition-list -S apple-tool:,apple: -s -k \"$password\" \"$keychain\"" >/dev/null
+      - run: brew install uv
       - name: Build, sign and package the menu bar app
+        env:
+          MAGI_UPDATE_KEY: ${{ secrets.MAGI_UPDATE_KEY }}
         run: mac/release.sh "$(jq -r .version plugin/.claude-plugin/plugin.json)" "$RUNNER_TEMP/signing.keychain-db" "$GITHUB_WORKSPACE/dist"
       - name: Remove the signing identity
         if: always()
@@ -63,7 +66,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app
-          path: dist/magi.app.zip
+          path: dist
           if-no-files-found: error
 
   release:
@@ -90,16 +93,21 @@ jobs:
           CGO_ENABLED: "0"
           TAG: ${{ github.ref_name }}
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/dist"
+          version=${TAG#v}
+          mkdir "$GITHUB_WORKSPACE/downloads"
           for target in darwin_arm64 darwin_amd64 linux_amd64 linux_arm64; do
             out="$GITHUB_WORKSPACE/build/$target"
             mkdir -p "$out"
-            GOOS=${target%_*} GOARCH=${target#*_} go build -trimpath -ldflags "-s -w -X main.version=${TAG#v}" -o "$out/magi" .
-            tar -czf "$GITHUB_WORKSPACE/dist/magi_$target.tar.gz" -C "$out" magi -C "$GITHUB_WORKSPACE" LICENSE README.md
+            GOOS=${target%_*} GOARCH=${target#*_} go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$out/magi" .
+            tar -czf "$GITHUB_WORKSPACE/downloads/magi_${version}_$target.tar.gz" -C "$out" magi -C "$GITHUB_WORKSPACE" LICENSE README.md
           done
-          (cd "$GITHUB_WORKSPACE/dist" && shasum -a 256 magi_*.tar.gz magi.app.zip > checksums.txt)
+          (cd "$GITHUB_WORKSPACE/downloads" && shasum -a 256 *.tar.gz > "magi_${version}_checksums.txt")
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --verify-tag --generate-notes --title "magi $TAG" dist/*
+        run: |
+          gh release view downloads >/dev/null 2>&1 || gh release create downloads --prerelease --latest=false --title Downloads --notes "Files magi's plugins and the menu bar app download by themselves. To install magi, get magi.dmg from the latest version."
+          gh release upload downloads downloads/* --clobber
+          gh release create "$TAG" --verify-tag --latest --notes-file dist/magi.md --title "magi $TAG" dist/magi.dmg || gh release upload "$TAG" dist/magi.dmg --clobber
+          if [ "$(gh release view --json tagName --jq .tagName)" = "$TAG" ]; then gh release upload downloads dist/appcast.xml --clobber; fi

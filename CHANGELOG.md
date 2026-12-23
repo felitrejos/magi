@@ -41,6 +41,8 @@ Changes:
   shows what's new and updates when you click Update. Settings, About has
   "Check now" and turns the daily check off. The plugin moves 3.1 and
   older apps to this version, then leaves updates to the app.
+- A release's page has one download, `magi.dmg`. The files the plugins
+  download by themselves moved to a separate "Downloads" release.
 
 ## 3.1.0, 2026-12-12
 

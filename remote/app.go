@@ -4,9 +4,7 @@ package main
 
 import (
 	"cmp"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,7 +31,7 @@ var appPath = "/Applications/magi.app"
 
 const (
 	appBundleID = "io.github.felitrejos.magi"
-	appArchive  = "magi.app.zip"
+	appImage    = "magi.dmg"
 	lsregister  = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 )
 
@@ -107,7 +105,7 @@ func updateApp(logger *log.Logger) bool {
 		}
 		defer unlock()
 		installed, err := installedApp()
-		if err != nil || installed == "" || installed == version || newer(installed) {
+		if err != nil || installed == "" || installed == version || newer(installed) || updatesItself() {
 			return err
 		}
 		fmt.Fprintf(&b, "Updating the menu bar app from %s to %s.\n", installed, version)
@@ -162,6 +160,11 @@ func appInfo(app, key string) (string, error) {
 	return runQuiet("/usr/bin/plutil", "-extract", key, "raw", "-o", "-", filepath.Join(app, "Contents", "Info.plist"))
 }
 
+func updatesItself() bool {
+	_, err := appInfo(appPath, "SUFeedURL")
+	return err == nil
+}
+
 func appWritable() error {
 	dir := filepath.Dir(appPath)
 	if unix.Access(dir, unix.W_OK) != nil {
@@ -186,11 +189,11 @@ func installApp(out io.Writer, open bool) error {
 		return err
 	}
 	defer os.RemoveAll(work)
-	archive, err := fetchApp(cmp.Or(os.Getenv("MAGI_RELEASE_URL"), "https://github.com/felitrejos/magi/releases/download/v"+version), work)
-	if err != nil {
-		return err
+	image, url := filepath.Join(work, appImage), cmp.Or(os.Getenv("MAGI_RELEASE_URL"), "https://github.com/felitrejos/magi/releases/download/v"+version)+"/"+appImage
+	if _, err := runQuiet("/usr/bin/curl", "-fsSL", "--connect-timeout", "10", "--max-time", "300", "--proto", "=https,file", "--proto-redir", "=https", "-o", image, url); err != nil {
+		return fmt.Errorf("downloading %s failed: %w", url, err)
 	}
-	staged, err := unpackApp(archive, filepath.Join(work, "staged"))
+	staged, err := unpackApp(image, work)
 	if err != nil {
 		return err
 	}
@@ -249,37 +252,23 @@ func runQuiet(name string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-func fetchApp(url, dir string) (string, error) {
-	for _, file := range []string{appArchive, "checksums.txt"} {
-		if _, err := runQuiet("/usr/bin/curl", "-fsSL", "--connect-timeout", "10", "--max-time", "300", "--proto", "=https,file", "--proto-redir", "=https", "-o", filepath.Join(dir, file), url+"/"+file); err != nil {
-			return "", fmt.Errorf("downloading %s from %s failed: %w", file, url, err)
-		}
+func unpackApp(image, work string) (string, error) {
+	mount, app := filepath.Join(work, "mount"), filepath.Join(work, "magi.app")
+	if _, err := runQuiet("/usr/bin/hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, image); err != nil {
+		return "", fmt.Errorf("opening %s failed: %w", appImage, err)
 	}
-	sums, err := os.ReadFile(filepath.Join(dir, "checksums.txt"))
+	mounted := filepath.Join(mount, "magi.app")
+	info, err := os.Lstat(mounted)
+	if err != nil || !info.IsDir() {
+		err = fmt.Errorf("%s holds no magi.app folder, so it wasn't installed", appImage)
+	} else if _, err = runQuiet("/usr/bin/ditto", mounted, app); err != nil {
+		err = fmt.Errorf("copying magi.app out of %s failed: %w", appImage, err)
+	}
+	if _, detachErr := runQuiet("/usr/bin/hdiutil", "detach", "-force", mount); detachErr != nil {
+		err = errors.Join(err, fmt.Errorf("closing %s failed: %w", appImage, detachErr))
+	}
 	if err != nil {
 		return "", err
-	}
-	archive := filepath.Join(dir, appArchive)
-	data, err := os.ReadFile(archive)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(data)
-	for line := range strings.Lines(string(sums)) {
-		if f := strings.Fields(line); len(f) == 2 && f[1] == appArchive && f[0] == hex.EncodeToString(sum[:]) {
-			return archive, nil
-		}
-	}
-	return "", fmt.Errorf("%s doesn't match its checksum, so it wasn't installed", appArchive)
-}
-
-func unpackApp(archive, dir string) (string, error) {
-	if _, err := runQuiet("/usr/bin/ditto", "-x", "-k", archive, dir); err != nil {
-		return "", fmt.Errorf("unpacking %s failed: %w", appArchive, err)
-	}
-	app := filepath.Join(dir, "magi.app")
-	if info, err := os.Lstat(app); err != nil || !info.IsDir() {
-		return "", fmt.Errorf("%s holds no magi.app folder, so it wasn't installed", appArchive)
 	}
 	if got, err := appInfo(app, "CFBundleShortVersionString"); err != nil || got != version {
 		return "", fmt.Errorf("the downloaded magi.app is version %q, not %s, so it wasn't installed", got, version)

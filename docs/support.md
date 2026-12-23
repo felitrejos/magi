@@ -87,9 +87,10 @@ minutes on 20 November 2026, before the monitor's lists and readings.
 ## Known limits
 
 - The `magi` program isn't signed. The launcher's checksum comes from
-  the same release as the binary. The menu bar app is signed with magi's
+  the same place as the binary. The menu bar app is signed with magi's
   own certificate and isn't notarized. macOS blocks a copy downloaded
-  with a browser, and some managed Macs block it however it arrives.
+  with a browser until you click Open Anyway in System Settings, Privacy
+  & Security, and some managed Macs block it however it arrives.
 - Installing the app needs an administrator account. The install hasn't
   run on a new Mac account or a standard one. On a Mac, magi doesn't
   install Rex. You do.

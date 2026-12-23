@@ -207,14 +207,20 @@ magi works without the app.
 
 Move the other app away and set up magi again.
 
-**`magi.app.zip doesn't match its checksum`** or **`isn't signed by magi's certificate`**
+**`opening magi.dmg failed`** or **`isn't signed by magi's certificate`**
 
 Ask again, and report it if it repeats.
 
 **macOS says the app can't be opened or that Apple can't check it**
 
-That copy came from a browser download. Delete it and ask your agent to
-set up magi.
+That copy came from a browser download, and magi isn't notarized. Click
+Open Anyway in System Settings, Privacy & Security, or delete it and ask
+your agent to set up magi.
+
+**The app says `magi couldn't update`**
+
+Try again from Settings, About. If it repeats, update magi's plugin, then
+ask your agent to set up magi on this Mac.
 
 **No notification when a session starts waiting**
 
