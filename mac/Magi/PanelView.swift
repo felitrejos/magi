@@ -105,6 +105,8 @@ struct PanelView: View {
                     }
                     .coordinateSpace(.named(Carry.space))
                     .background {
+                        Haze()
+                        Color.black.opacity(0.01)
                         CarryWindow(carry: carry, label: carry.row.map { RowLabel(row: $0, device: rowDevices[$0.machine], showsAgent: showsAgents, usage: scope != nil, now: context.date) })
                     }
                 }

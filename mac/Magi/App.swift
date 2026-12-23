@@ -196,14 +196,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let height = min(560, screen.visibleFrame.height * 0.7)
         let host = NSHostingView(rootView: PanelView(store: store, height: height, input: panel.input) { [weak self] in self?.close() }.padding(PanelView.margin))
         host.sizingOptions = []
-        panel.contentView = host
-        self.host = host
         let x = min(window.frame.minX, screen.visibleFrame.maxX - PanelView.width) - PanelView.margin
         panel.setFrame(NSRect(x: x, y: window.frame.minY - PanelView.gap - height - PanelView.margin, width: PanelView.width + 2 * PanelView.margin, height: height + 2 * PanelView.margin), display: true)
         panel.alphaValue = 0
+        panel.contentView = host
+        self.host = host
+        panel.layoutIfNeeded()
         panel.makeKeyAndOrderFront(nil)
         NSAnimationContext.animate(.easeOut(duration: 0.18)) {
-            panel.animator().alphaValue = 1
+            panel.fade(to: 1)
         }
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             guard let self, !itemTakesClick else { return }
@@ -233,8 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         host = nil
         guard animated else { return remove() }
         NSAnimationContext.animate(.easeIn(duration: 0.12)) {
-            panel.animator().alphaValue = 0
-            panel.childWindows?.forEach { $0.animator().alphaValue = 0 }
+            panel.fade(to: 0)
         } completion: { [weak self] in
             if self?.host == nil {
                 self?.remove()
@@ -290,6 +290,12 @@ final class Panel: FreePanel {
     let input = PanelInput()
 
     override var canBecomeKey: Bool { true }
+
+    func fade(to alpha: CGFloat) {
+        for window in [self] + (childWindows ?? []) {
+            window.animator().alphaValue = alpha
+        }
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "m", input.move?() == true {
