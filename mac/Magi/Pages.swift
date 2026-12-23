@@ -60,15 +60,17 @@ extension AnyTransition {
     @MainActor static let swap = asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.08)), removal: .opacity.animation(.easeOut(duration: 0.1)))
 }
 
-struct Front: Layout {
-    struct Scope: LayoutValueKey {
-        static let defaultValue: String? = nil
-    }
+enum Page: LayoutValueKey {
+    case list, machine
 
-    let scope: String?
+    static let defaultValue = Page.list
+}
+
+struct Front: Layout {
+    let page: Page
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
-        subviews.last { $0[Scope.self] == scope }?.sizeThatFits(proposal) ?? .zero
+        subviews.last { $0[Page.self] == page }?.sizeThatFits(proposal) ?? .zero
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {

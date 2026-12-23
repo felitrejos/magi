@@ -30,6 +30,10 @@ struct PanelView: View {
         place.machine
     }
 
+    private var page: Page {
+        scope == nil ? .list : .machine
+    }
+
     private var rows: [Row] {
         store.rows.filter { scope == nil || $0.machine == scope }.ordered(keeping: order[place])
     }
@@ -146,16 +150,16 @@ struct PanelView: View {
 
     private func pages(_ detail: Detail?, _ entries: [Entry], now: Date, proxy: ScrollViewProxy) -> some View {
         Pages(swiped: detail == nil ? 1 : swipe.progress ?? 0, reduced: reduceMotion) {
-            Front(scope: scope) {
+            Front(page: page) {
                 overview(now: now, proxy: proxy, covered: detail != nil)
-                    .id(scope)
-                    .layoutValue(key: Front.Scope.self, value: scope)
+                    .id(page)
+                    .layoutValue(key: Page.self, value: page)
                     .transition(.swap)
             }
         } detail: {
             let place = detail == nil ? lastDetail : place
-            if let name = place.machine, let page = detail ?? self.detail(at: place) {
-                DetailPage(name: name, detail: page, entries: detail == nil ? page.entries : entries, place: place, highlight: detail == nil ? .constant(nil) : $highlight, order: detail == nil ? .constant(nil) : $order[place], open: open)
+            if let name = place.machine, let content = detail ?? self.detail(at: place) {
+                DetailPage(name: name, detail: content, entries: detail == nil ? content.entries : entries, place: place, highlight: detail == nil ? .constant(nil) : $highlight, order: detail == nil ? .constant(nil) : $order[place], open: open)
                     .allowsHitTesting(detail != nil)
                     .accessibilityHidden(detail == nil)
             }
@@ -164,7 +168,6 @@ struct PanelView: View {
             if let scope, let machine = store.machines[scope] {
                 DeviceIcon(name: scope, device: store.machines.device(of: scope, machine), goesBack: detail != nil, back: back)
                     .padding([.leading, .top], PanelView.inset)
-                    .id(scope)
                     .transition(.swap)
             }
         }
