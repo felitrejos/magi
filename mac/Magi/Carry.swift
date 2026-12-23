@@ -55,6 +55,7 @@ final class Carry {
     @ObservationIgnored var travel: (CGPoint, Spring?) -> Void = { _, _ in }
     @ObservationIgnored private(set) var grip = Grip.zero
     @ObservationIgnored private(set) var home = CGPoint.zero
+    @ObservationIgnored private var page: Page?
     @ObservationIgnored private let tap: () -> Void
     @ObservationIgnored private var reduced = false
     @ObservationIgnored private var holding = false
@@ -78,9 +79,10 @@ final class Carry {
         (stage == .lifted || stage == .landed) && self.row?.id == row.id
     }
 
-    func lift(_ row: Row, grip: Grip, home: CGPoint, reduced: Bool) {
+    func lift(_ row: Row, on page: Page, grip: Grip, home: CGPoint, reduced: Bool) {
         guard self.row == nil, !dropped else { return }
         self.row = row
+        self.page = page
         self.grip = grip
         self.home = home
         self.reduced = reduced
@@ -134,7 +136,8 @@ final class Carry {
         back()
     }
 
-    func cancel() {
+    func cancel(on page: Page) {
+        guard page == self.page else { return }
         dropped = false
         guard row != nil, letGo() else { return }
         finish()

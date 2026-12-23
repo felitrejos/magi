@@ -5,6 +5,7 @@ struct SessionList: View {
     let store: Store
     let rows: [Row]
     let place: Place
+    let page: Page
     let machine: Machine?
     let devices: [String: Device]
     let showsAgent: Bool
@@ -81,11 +82,11 @@ struct SessionList: View {
                         break
                     }
                 }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.byID[row.id] = $0 }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Carry.space)) } action: { frames.rows[row.id] = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.global[page, default: [:]][row.id] = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Carry.space)) } action: { frames.rows[page, default: [:]][row.id] = $0 }
                 .onDisappear {
                     if carry.row?.id == row.id {
-                        carry.cancel()
+                        carry.cancel(on: page)
                     }
                 }
                 .reveals(row.id)
@@ -101,18 +102,18 @@ struct SessionList: View {
         }
         .onChange(of: held) {
             if !held {
-                carry.cancel()
+                carry.cancel(on: page)
             }
         }
-        .onDisappear(perform: carry.cancel)
+        .onDisappear { carry.cancel(on: page) }
     }
 
     private func lifting(_ row: Row) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named(Carry.space))
             .updating($held) { _, held, _ in held = true }
             .onChanged { value in
-                if carry.row == nil, let frame = frames.rows[row.id] {
-                    carry.lift(row, grip: Grip(grab: CGPoint(x: value.startLocation.x - frame.minX, y: value.startLocation.y - frame.minY), size: frame.size, pill: CarriedRow.pill(for: row)), home: frame.origin, reduced: reduceMotion)
+                if carry.row == nil, let frame = frames.rows[page]?[row.id] {
+                    carry.lift(row, on: page, grip: Grip(grab: CGPoint(x: value.startLocation.x - frame.minX, y: value.startLocation.y - frame.minY), size: frame.size, pill: CarriedRow.pill(for: row)), home: frame.origin, reduced: reduceMotion)
                 }
                 guard carry.row?.id == row.id else { return }
                 carry.follow(to: value.location, spots: spots(for: row))
@@ -129,8 +130,8 @@ struct SessionList: View {
 }
 
 final class Frames {
-    var byID: [String: CGRect] = [:]
-    var rows: [String: CGRect] = [:]
+    var global: [Page: [String: CGRect]] = [:]
+    var rows: [Page: [String: CGRect]] = [:]
     var tiles: [String: CGRect] = [:]
 }
 

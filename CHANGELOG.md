@@ -10,6 +10,8 @@ promises.
   panel, so you can tell that it scrolls.
 - What's behind the menu bar panel is softly blurred, and a click between the
   panel and the machines no longer reaches the app behind it.
+- Opening a machine from the sessions list no longer flashes. The two pages
+  blur into each other.
 - The first session you drag lifts from its row instead of sliding in from the
   corner.
 

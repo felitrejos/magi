@@ -79,7 +79,7 @@ struct PanelView: View {
     }
 
     private func showMoves() -> Bool {
-        guard let row = rows.first(where: { $0.id == highlight }), store.movable(row), let frame = frames.byID[row.id] else { return false }
+        guard let row = rows.first(where: { $0.id == highlight }), store.movable(row), let frame = frames.global[page]?[row.id] else { return false }
         MoveMenu.show(store.targets(row), below: frame) { store.move(row, to: $0) }
         return true
     }
@@ -156,7 +156,7 @@ struct PanelView: View {
                 overview(now: now, proxy: proxy, covered: detail != nil)
                     .id(page)
                     .layoutValue(key: Page.self, value: page)
-                    .transition(.swap)
+                    .transition(.turn(reduced: reduceMotion))
             }
         } detail: {
             let place = detail == nil ? lastDetail : place
@@ -170,7 +170,7 @@ struct PanelView: View {
             if let scope, let machine = store.machines[scope] {
                 DeviceIcon(name: scope, device: store.machines.device(of: scope, machine), goesBack: detail != nil, back: back)
                     .padding([.leading, .top], PanelView.inset)
-                    .transition(.swap)
+                    .transition(.turn(reduced: reduceMotion))
             }
         }
     }
@@ -182,7 +182,7 @@ struct PanelView: View {
             } else {
                 header(now: now)
                 if !rows.isEmpty || scope != nil {
-                    SessionList(store: store, rows: rows, place: place, machine: scope.flatMap { store.machines[$0] }, devices: rowDevices, showsAgent: showsAgents, now: now, frames: frames, carry: carry, proxy: proxy, highlight: covered ? .constant(nil) : $highlight, order: covered ? .constant(nil) : $order[place], open: open) { place.module = $0 }
+                    SessionList(store: store, rows: rows, place: place, page: page, machine: scope.flatMap { store.machines[$0] }, devices: rowDevices, showsAgent: showsAgents, now: now, frames: frames, carry: carry, proxy: proxy, highlight: covered ? .constant(nil) : $highlight, order: covered ? .constant(nil) : $order[place], open: open) { place.module = $0 }
                 }
             }
         }

@@ -95,12 +95,14 @@ struct CarryTests {
         carry.release { _, _ in moved += 1 }
         #expect(moved == 0)
         #expect(carry.row == nil)
-        carry.lift(row, grip: grip, home: .zero, reduced: false)
+        carry.lift(row, on: .list, grip: grip, home: .zero, reduced: false)
         #expect(carry.row == nil)
-        carry.cancel()
-        carry.lift(row, grip: grip, home: .zero, reduced: false)
+        carry.cancel(on: .list)
+        carry.lift(row, on: .list, grip: grip, home: .zero, reduced: false)
+        carry.cancel(on: .machine)
         #expect(carry.row?.id == "blog")
-        carry.cancel()
+        carry.cancel(on: .list)
+        #expect(carry.row == nil)
     }
 
     private func pill(at origin: CGPoint) -> CGRect {
@@ -109,7 +111,7 @@ struct CarryTests {
 
     private func carried(to pointer: CGPoint, reduced: Bool = false, tap: @escaping () -> Void = {}) -> Carry {
         let carry = Carry(tap: tap)
-        carry.lift(row, grip: grip, home: CGPoint(x: 8, y: 60), reduced: reduced)
+        carry.lift(row, on: .list, grip: grip, home: CGPoint(x: 8, y: 60), reduced: reduced)
         carry.raise()
         carry.follow(to: pointer, spots: [homelab, box])
         return carry
