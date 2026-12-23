@@ -32,7 +32,6 @@ struct SessionList: View {
                     .padding(.horizontal, 8)
                     .padding(.top, 4)
                     .padding(.bottom, rows.isEmpty ? 8 : 14)
-                    .transition(.opacity)
                 if !rows.isEmpty {
                     section("Sessions")
                         .transition(.opacity)
@@ -77,8 +76,6 @@ struct SessionList: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.byID[row.id] = $0 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Carry.space)) } action: { frames.rows[row.id] = $0 }
                 .onDisappear {
-                    frames.byID[row.id] = nil
-                    frames.rows[row.id] = nil
                     if carry.row?.id == row.id {
                         carry.cancel()
                     }

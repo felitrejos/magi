@@ -114,6 +114,7 @@ struct PanelView: View {
             .animation(reduceMotion ? nil : Swipe.settle, value: place)
             .onChange(of: place) {
                 highlight = nil
+                order = nil
                 if place.module != nil {
                     lastDetail = place
                 }
@@ -143,7 +144,12 @@ struct PanelView: View {
 
     private func pages(_ detail: Detail?, _ entries: [Entry], now: Date, proxy: ScrollViewProxy) -> some View {
         Pages(swiped: detail == nil ? 1 : swipe.progress ?? 0, reduced: reduceMotion) {
-            overview(now: now, proxy: proxy, covered: detail != nil)
+            Front(scope: scope) {
+                overview(now: now, proxy: proxy, covered: detail != nil)
+                    .id(scope)
+                    .layoutValue(key: Front.Scope.self, value: scope)
+                    .transition(Front.swap)
+            }
         } detail: {
             let place = detail == nil ? lastDetail : place
             if let name = place.machine, let page = detail ?? self.detail(at: place) {
@@ -156,7 +162,8 @@ struct PanelView: View {
             if let scope, let machine = store.machines[scope] {
                 DeviceIcon(name: scope, device: store.machines.device(of: scope, machine), goesBack: detail != nil, back: back)
                     .padding([.leading, .top], PanelView.inset)
-                    .transition(.opacity)
+                    .id(scope)
+                    .transition(Front.swap)
             }
         }
     }

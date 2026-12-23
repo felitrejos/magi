@@ -4,6 +4,11 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
+## Unreleased
+
+- Clicking a machine swaps the page in one piece. Session rows no longer
+  slide across the stats.
+
 ## 3.2.0, 2026-12-23
 
 The menu bar app gets a new look and updates itself, Codex sessions show
