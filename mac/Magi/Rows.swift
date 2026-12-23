@@ -54,7 +54,7 @@ struct SessionList: View {
                 .clipped()
                 .background {
                     if transfer != nil {
-                        let shape = ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true)
+                        let shape = ConcentricRectangle(corners: .concentric(minimum: 8))
                         shape
                             .fill(focused ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.quinary))
                             .overlay {
@@ -337,7 +337,7 @@ extension View {
             .frame(minHeight: height)
             .background {
                 if highlighted {
-                    ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true)
+                    ConcentricRectangle(corners: .concentric(minimum: 8))
                         .fill(.quaternary)
                 }
             }
