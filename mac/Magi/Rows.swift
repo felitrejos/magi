@@ -75,7 +75,7 @@ struct SessionList: View {
                     switch stage {
                     case .checking, .confirm:
                         withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) {
-                            proxy.scrollTo(row.id)
+                            proxy.scrollTo(Reveal(id: row.id))
                         }
                     default:
                         break
@@ -88,7 +88,7 @@ struct SessionList: View {
                         carry.cancel()
                     }
                 }
-                .id(row.id)
+                .reveals(row.id)
                 .transition(.blurReplace)
                 .highlights(row.id, in: $highlight)
             }
@@ -134,7 +134,15 @@ final class Frames {
     var tiles: [String: CGRect] = [:]
 }
 
+struct Reveal: Hashable {
+    static let fade: CGFloat = 36
+
+    let id: String
+}
+
 struct Rows<Content: View>: View {
+    private static var margin: CGFloat { 8 }
+
     let ids: [String]
     let place: Place
     var frozen = false
@@ -143,7 +151,9 @@ struct Rows<Content: View>: View {
     @ViewBuilder let content: Content
     @State private var hovering = false
     @State private var position = ScrollPosition()
+    @State private var hasMore = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         ScrollView {
@@ -151,7 +161,7 @@ struct Rows<Content: View>: View {
                 content
             }
             .padding(.horizontal, 8)
-            .padding(.bottom, 8)
+            .padding(.bottom, Self.margin)
             .transaction(value: ids) { [reduceMotion] in $0.animation = $0.animation ?? (reduceMotion ? nil : .snappy(duration: 0.35)) }
             .transaction(value: highlight) { $0.animation = $0.animation ?? .easeOut(duration: 0.15) }
         }
@@ -159,7 +169,15 @@ struct Rows<Content: View>: View {
         .onChange(of: place.machine) { position.scrollTo(edge: .top) }
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize)
-        .scrollEdgeEffectStyle(.hard, for: .bottom)
+        .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY < $0.contentSize.height - Self.margin - 1 } action: { hasMore = $1 }
+        .mask {
+            VStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .black.opacity(hasMore && contrast != .increased ? 0 : 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: Reveal.fade)
+            }
+            .animation(.easeOut(duration: 0.15), value: hasMore)
+        }
         .onHover { hovering = $0 }
         .task(id: hovering || highlight != nil || frozen ? place : nil) {
             guard !hovering, highlight == nil, !frozen else { return order = ids }
@@ -324,6 +342,14 @@ extension Row {
 }
 
 extension View {
+    func reveals(_ id: String) -> some View {
+        background {
+            Color.clear
+                .id(Reveal(id: id))
+                .padding(.bottom, -Reveal.fade)
+        }
+    }
+
     func highlights(_ id: String, in highlight: Binding<String?>, when selectable: Bool = true) -> some View {
         onHover { inside in
             if inside, selectable {

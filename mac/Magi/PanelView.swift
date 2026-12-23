@@ -249,7 +249,7 @@ struct PanelView: View {
         let next = if direction == .down { (current ?? -1) + 1 } else { (current ?? ids.count) - 1 }
         if ids.indices.contains(next) {
             highlight = ids[next]
-            proxy.scrollTo(ids[next])
+            proxy.scrollTo(Reveal(id: ids[next]))
         }
     }
 }

@@ -4,6 +4,11 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
+## Unreleased
+
+- A list with more below fades out at the bottom edge of the menu bar
+  panel, so you can tell that it scrolls.
+
 ## 3.2.2, 2026-12-23
 
 Two small fixes to the menu bar app's look.
