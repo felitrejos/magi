@@ -31,6 +31,8 @@ Changes:
   Defaults for the monitor.
 - The Welcome window has the same look, and says what magi is before it
   asks to open at login.
+- Settings, Notifications shows what a notification looks like. Dismiss
+  it and it turns to dust, then comes back.
 - Setup no longer says Rex's skill and hook make Codex and Antigravity
   sessions come back after Rex restarts. It shows the resume rule for
   Antigravity whenever Rex lacks it, even a Rex that knows Antigravity.

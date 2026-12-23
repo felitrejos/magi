@@ -327,6 +327,8 @@ struct Notifications: View {
     @AppStorage("volume") private var volume = Chime.volume
 
     var body: some View {
+        Notice(waiting: Waiting(title: "fix-login", machine: "homelab", folder: "magi", agent: nil, on: "Run the migration on staging?", host: .app(BundleID.rex)))
+            .onBackdrop(cornerRadius: 20)
         SettingCard {
             SettingRow(title: "Notify when a session waits", help: permission.status == .denied ? "Notifications for magi are off in System Settings." : nil) {
                 if permission.status == .denied {
