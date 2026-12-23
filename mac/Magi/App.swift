@@ -172,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func openUpdate(focused: Bool) {
         let size = updater.status.step.size
-        let window = update ?? GlassWindow(size: size, controls: [], content: UpdateView(status: updater.status))
+        let window = update ?? GlassWindow(size: size, controls: [], content: UpdateView(status: updater.status).environment(\.appearsActive, true))
         window.resize(to: size)
         update = window
         if focused {
