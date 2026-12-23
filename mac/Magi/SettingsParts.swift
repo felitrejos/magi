@@ -165,10 +165,18 @@ struct Dropdown: View {
 }
 
 struct Backdrop: View {
+    private static let wallpaper = CGImageSourceCreateWithURL(URL(filePath: "/System/Library/ExtensionKit/Extensions/NeptuneOneWallpaper.appex/Contents/Resources/TahoeDark.heic") as CFURL, nil)
+        .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, [kCGImageSourceCreateThumbnailFromImageIfAbsent: true, kCGImageSourceThumbnailMaxPixelSize: 1512] as CFDictionary) }
+
     var body: some View {
-        Image(.backdrop)
-            .resizable()
-            .scaledToFill()
+        Color(red: 0.05, green: 0.07, blue: 0.3)
+            .overlay {
+                if let wallpaper = Self.wallpaper {
+                    Image(decorative: wallpaper, scale: 2)
+                        .resizable()
+                        .scaledToFill()
+                }
+            }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
