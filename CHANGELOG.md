@@ -31,6 +31,8 @@ Changes:
 - Settings is a new window with a sidebar and glass controls. Machines
   has its own tab, the menu bar icon is picked from two pictures, and
   About says which version you have and links to what's new.
+- Dragging a stat in Settings, Monitor lifts its row on glass, and the
+  other rows make room as you go. The trackpad taps at each place.
 - Settings no longer shows each machine's Rex version, or has Restore
   Defaults for the monitor.
 - The Welcome window has the same look, and says what magi is before it

@@ -17,14 +17,25 @@ struct SettingsTests {
         #expect(ReleaseNotes.items(in: "magi looks new.\n\nChanges:\n\n- The panel is glass, and\n  floats.\n- Swipe back.\n") == ["The panel is glass, and floats.", "Swipe back."])
     }
 
-    @Test func movesAModuleToTheOneItIsDroppedOn() {
+    @Test func makesRoomForADraggedModuleAndMovesItThere() {
         var modules = Modules([.cpu, .memory, .disk])
-        modules.move(.cpu, to: .disk)
+        var reorder = Reorder(module: .cpu, order: modules.enabled)
+        reorder.drag(by: Reorder.step * 0.4)
+        #expect(reorder.to == 0 && reorder.offset(of: .memory) == 0)
+        reorder.drag(by: Reorder.step * 0.6)
+        #expect(reorder.to == 1 && reorder.offset(of: .memory) == -Reorder.step && reorder.offset(of: .disk) == 0)
+        reorder.drag(by: 1000)
+        #expect(reorder.to == 2 && reorder.offset(of: .cpu) == Reorder.step * 2)
+        modules.move(.cpu, to: reorder.to)
         #expect(modules.enabled == [.memory, .disk, .cpu])
-        modules.move(.cpu, to: .memory)
-        #expect(modules.enabled == [.cpu, .memory, .disk])
-        modules.move(.network, to: .cpu)
-        #expect(modules.enabled == [.cpu, .memory, .disk])
+
+        reorder = Reorder(module: .cpu, order: modules.enabled)
+        reorder.drag(by: -Reorder.step * 0.9)
+        #expect(reorder.offset(of: .memory) == 0 && reorder.offset(of: .disk) == Reorder.step)
+        reorder.settle()
+        #expect(reorder.offset(of: .cpu) == -Reorder.step)
+        modules.move(.cpu, to: reorder.to)
+        #expect(modules.enabled == [.memory, .cpu, .disk])
     }
 
     @Test func flipsTheSwitchByClickSpaceAndVoiceOverButNotByAShortDrag() throws {

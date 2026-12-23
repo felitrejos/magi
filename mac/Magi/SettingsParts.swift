@@ -13,6 +13,7 @@ enum SettingsColor {
     static let card = Color(nsColor: NSColor(light: NSColor(white: 1, alpha: 0.6), dark: NSColor(white: 1, alpha: 0.05)))
     static let border = shade(light: 0.08, dark: 0.08)
     static let separator = shade(light: 0.08, dark: 0.1)
+    static let separatorHeight: CGFloat = 1
     static let divider = shade(light: 0.1, dark: 0.1)
     static let selection = shade(light: 0.06, dark: 0.075)
 
@@ -58,7 +59,7 @@ struct SettingCard<Content: View>: View {
                 ForEach(subviews) { subview in
                     if subview.id != subviews.first?.id {
                         SettingsColor.separator
-                            .frame(height: 1)
+                            .frame(height: SettingsColor.separatorHeight)
                     }
                     subview
                 }

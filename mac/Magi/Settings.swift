@@ -383,8 +383,9 @@ struct MonitorPane: View {
     let store: Store
     @AppStorage(Defaults.modules) private var modules = Modules.defaults
     @State private var picked: String?
-    @State private var target: Module?
-    @State private var width: CGFloat = 0
+    @State private var reorder: Reorder?
+    @GestureState private var held = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var names: [String] {
         store.machines.keys.sorted()
@@ -395,64 +396,61 @@ struct MonitorPane: View {
     }
 
     private var rows: [Module] {
-        modules.enabled + Module.allCases.filter { !modules.enabled.contains($0) }
+        (reorder?.order ?? modules.enabled) + Module.allCases.filter { !modules.enabled.contains($0) }
     }
 
     var body: some View {
-        if let name, let machine = store.machines[name] {
-            Monitor(name: name, machine: machine, now: .now, open: nil)
-                .containerShape(.rect)
-                .padding(12)
-                .glassEffect(.regular, in: .rect(cornerRadius: 18))
-                .padding(12)
-                .onBackdrop(cornerRadius: 20)
-            SettingCard {
-                SettingRow(title: "Preview") {
-                    Dropdown(title: "Preview", symbol: machine.deviceSymbol, options: names, choice: Binding(get: { name }, set: { picked = $0 }))
+        Group {
+            if let name, let machine = store.machines[name] {
+                Monitor(name: name, machine: machine, now: .now, open: nil)
+                    .containerShape(.rect)
+                    .padding(12)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 18))
+                    .padding(12)
+                    .onBackdrop(cornerRadius: 20)
+                SettingCard {
+                    SettingRow(title: "Preview") {
+                        Dropdown(title: "Preview", symbol: machine.deviceSymbol, options: names, choice: Binding(get: { name }, set: { picked = $0 }))
+                    }
                 }
+            }
+            SettingSection(title: "Shown for Every Machine") {
+                SettingCard {
+                    ForEach(rows) { module in
+                        row(module)
+                    }
+                }
+                .coordinateSpace(.named(Reorder.space))
             }
         }
-        SettingSection(title: "Shown for Every Machine") {
-            SettingCard {
-                ForEach(rows) { module in
-                    row(module)
-                }
-            }
-            .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
-            .animation(.snappy(duration: 0.3), value: modules)
+        .animation(slide, value: modules)
+        .onChange(of: held) {
+            guard !held, reorder?.isLifted == true else { return }
+            reorder?.drag(by: 0)
+            settle()
         }
     }
 
     @ViewBuilder private func row(_ module: Module) -> some View {
-        let on = modules.enabled.contains(module)
-        let row = ModuleRow(module: module, on: Binding(get: { modules.enabled.contains(module) }, set: { enable(module, $0) }), draggable: on)
-            .background(target == module ? SettingsColor.selection : .clear)
-        if on {
+        let index = modules.enabled.firstIndex(of: module)
+        let moves = reorder?.module == module
+        let row = ModuleRow(module: module, on: Binding(get: { modules.enabled.contains(module) }, set: { enable(module, $0) }), draggable: index != nil, lifted: moves && reorder?.isLifted == true)
+        if let index {
             row
-                .draggable(module.rawValue) {
-                    ModuleRow(module: module, on: .constant(true), draggable: true)
-                        .frame(width: width)
-                        .background(.regularMaterial, in: .rect(cornerRadius: 12))
-                }
-                .dropDestination(for: String.self) { items, _ in
-                    target = nil
-                    guard let moved = items.first.flatMap(Module.init(rawValue:)) else { return }
-                    modules.move(moved, to: module)
-                }
-                .onDropSessionUpdated { session in
-                    switch session.phase {
-                    case .entering, .active: target = module
-                    default: target = target == module ? nil : target
+                .offset(y: reorder?.offset(of: module) ?? 0)
+                .transaction(value: reorder?.to) { [slide] in
+                    if !moves, !$0.disablesAnimations {
+                        $0.animation = slide
                     }
                 }
+                .zIndex(moves ? 1 : 0)
+                .gesture(dragging(module))
                 .accessibilityActions {
-                    if let index = modules.enabled.firstIndex(of: module) {
-                        if index > 0 {
-                            Button("Move up") { modules.move(module, to: modules.enabled[index - 1]) }
-                        }
-                        if index < modules.enabled.count - 1 {
-                            Button("Move down") { modules.move(module, to: modules.enabled[index + 1]) }
-                        }
+                    if index > 0 {
+                        Button("Move up") { move(module, to: index - 1) }
+                    }
+                    if index < modules.enabled.count - 1 {
+                        Button("Move down") { move(module, to: index + 1) }
                     }
                 }
         } else {
@@ -460,7 +458,54 @@ struct MonitorPane: View {
         }
     }
 
+    private var slide: Animation? {
+        reduceMotion ? nil : .snappy(duration: 0.3)
+    }
+
+    private func dragging(_ module: Module) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .named(Reorder.space))
+            .updating($held) { _, held, _ in held = true }
+            .onChanged { value in
+                if reorder == nil {
+                    withAnimation(reduceMotion ? nil : Carry.pickup) {
+                        reorder = Reorder(module: module, order: modules.enabled)
+                    }
+                }
+                guard var moved = reorder, moved.module == module, moved.isLifted else { return }
+                moved.drag(by: value.translation.height)
+                if moved.to != reorder?.to {
+                    Trackpad.tap()
+                }
+                reorder = moved
+            }
+            .onEnded { _ in
+                guard reorder?.module == module, reorder?.isLifted == true else { return }
+                settle()
+            }
+    }
+
+    private func settle() {
+        guard var settled = reorder else { return }
+        settled.settle()
+        withAnimation(slide) {
+            reorder = settled
+            modules.move(settled.module, to: settled.to)
+        } completion: {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                reorder = nil
+            }
+        }
+    }
+
+    private func move(_ module: Module, to index: Int) {
+        reorder = nil
+        modules.move(module, to: index)
+    }
+
     private func enable(_ module: Module, _ on: Bool) {
+        reorder = nil
         if on {
             modules.enabled.append(module)
         } else {
@@ -469,10 +514,48 @@ struct MonitorPane: View {
     }
 }
 
+struct Reorder {
+    static let space = "reorder"
+    static let step = ModuleRow.height + SettingsColor.separatorHeight
+
+    let module: Module
+    let order: [Module]
+    private(set) var travel: CGFloat = 0
+    private(set) var isLifted = true
+
+    private var from: Int {
+        order.firstIndex(of: module)!
+    }
+
+    var to: Int {
+        from + Int((travel / Self.step).rounded())
+    }
+
+    func offset(of other: Module) -> CGFloat {
+        guard other != module else { return travel }
+        let index = order.firstIndex(of: other)!
+        if from < index, index <= to { return -Self.step }
+        if to <= index, index < from { return Self.step }
+        return 0
+    }
+
+    mutating func drag(by distance: CGFloat) {
+        travel = min(max(distance, -CGFloat(from) * Self.step), CGFloat(order.count - 1 - from) * Self.step)
+    }
+
+    mutating func settle() {
+        travel = CGFloat(to - from) * Self.step
+        isLifted = false
+    }
+}
+
 struct ModuleRow: View {
+    nonisolated static let height: CGFloat = 41
+
     let module: Module
     @Binding var on: Bool
     let draggable: Bool
+    let lifted: Bool
 
     var body: some View {
         HStack(spacing: 10) {
@@ -480,6 +563,7 @@ struct ModuleRow: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.tertiary)
                 .opacity(draggable ? 1 : 0)
+                .pointerStyle(lifted ? .grabActive : draggable ? .grabIdle : nil)
                 .accessibilityHidden(true)
             SymbolTile(symbol: module.symbol, colors: module.colors)
             Text(module.title)
@@ -488,8 +572,17 @@ struct ModuleRow: View {
             SettingSwitch(title: module.title, isOn: $on)
         }
         .padding(.horizontal, 12)
-        .frame(height: 41)
+        .frame(height: Self.height)
+        .background {
+            if lifted {
+                Color.clear
+                    .glassEffect(.regular, in: .rect(cornerRadius: 12))
+                    .padding(.horizontal, -4)
+                    .transition(.opacity)
+            }
+        }
         .contentShape(.rect)
+        .pointerStyle(lifted ? .grabActive : nil)
         .accessibilityElement(children: .contain)
     }
 }

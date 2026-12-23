@@ -63,8 +63,8 @@ struct Modules: RawRepresentable, Equatable {
         enabled.map(\.rawValue).joined(separator: ",")
     }
 
-    mutating func move(_ module: Module, to other: Module) {
-        guard let from = enabled.firstIndex(of: module), let to = enabled.firstIndex(of: other) else { return }
+    mutating func move(_ module: Module, to: Int) {
+        guard let from = enabled.firstIndex(of: module) else { return }
         enabled.move(fromOffsets: [from], toOffset: to > from ? to + 1 : to)
     }
 }
