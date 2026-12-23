@@ -63,10 +63,11 @@ struct StoreTests {
     @Test func stopsAnsweringAtTheDeadline() async throws {
         defer { try? FileManager.default.removeItem(at: home) }
         let store = Store(home: home)
-        let heard = Date.now.addingTimeInterval(-39.5)
-        let live = String(decoding: try fixture("live/laptop.json"), as: UTF8.self).replacing("2026-11-20T17:45:33.936688+01:00", with: heard.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+        let written = Date.now.addingTimeInterval(-39.5)
+        let live = String(decoding: try fixture("live/laptop.json"), as: UTF8.self).replacing("2026-11-20T17:45:33.936688+01:00", with: written.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
         try publish(Data(live.utf8), as: "laptop", in: home)
         await until { store.answering.contains("laptop") }
+        let heard = try #require(store.machines["laptop"]?.heard)
         await until { !store.answering.contains("laptop") }
         #expect(Date.now.timeIntervalSince(heard) >= Machine.quietAfter)
     }
