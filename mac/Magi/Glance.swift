@@ -8,7 +8,7 @@ struct Glance: Equatable {
     let moves: [String: String]
 
     var symbol: String {
-        waiting.isEmpty ? answering.isEmpty ? "orbit.slash" : "orbit" : "orbit.badge"
+        waiting.isEmpty ? answering.isEmpty ? "boomerang.slash" : "boomerang" : "boomerang.badge"
     }
 
     var label: String {

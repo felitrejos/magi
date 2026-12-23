@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 
 struct GlanceTests {
@@ -40,7 +40,14 @@ struct GlanceTests {
         #expect(Waiting(row: remote, among: false).agent == nil && Waiting(row: inChatGPT, among: true).agent == nil)
     }
 
-    private func glance(_ waiting: [String: Waiting]) -> Glance {
-        Glance(waiting: waiting, answering: ["laptop"], hasMachines: true, moves: [:])
+    @Test func menuBarIconFollowsTheStateAndTheBoomerangStaysPutWhenTheDotAppears() throws {
+        let symbols = [glance([:]), glance([id: question]), glance([:], answering: [])].map(\.symbol)
+        #expect(symbols == ["boomerang", "boomerang.badge", "boomerang.slash"])
+        let images = try symbols.map { try #require(NSImage(symbolName: $0, bundle: #bundle, variableValue: 0)?.withSymbolConfiguration(.init(pointSize: 14.5, weight: .regular, scale: .large))) }
+        #expect(images[0].alignmentRect == images[1].alignmentRect)
+    }
+
+    private func glance(_ waiting: [String: Waiting], answering: Set<String> = ["laptop"]) -> Glance {
+        Glance(waiting: waiting, answering: answering, hasMachines: true, moves: [:])
     }
 }

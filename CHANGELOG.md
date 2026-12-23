@@ -11,6 +11,10 @@ Antigravity with the newest Rex.
 
 Changes:
 
+- magi has a new icon, a wooden boomerang, with its own light, dark,
+  clear and tinted versions. The menu bar icon is a boomerang too: a dot
+  under it means a session is waiting on you, and a line through it means
+  no machine is answering.
 - The panel is floating glass: the sessions on one piece, and each
   machine's tile on its own piece below.
 - A machine's icon heads its page, with its name and stats beside it,

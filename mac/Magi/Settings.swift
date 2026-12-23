@@ -244,7 +244,7 @@ struct MenuBarSample: View {
     var body: some View {
         HStack(spacing: 13) {
             Image(systemName: "wifi")
-            Image(.orbitBadge)
+            Image(.boomerangBadge)
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(.white, colored ? .orange : .white)
                 .font(.system(size: 18))
