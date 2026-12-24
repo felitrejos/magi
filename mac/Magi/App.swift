@@ -193,11 +193,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func open() {
         guard host == nil, let window = item.button?.window, let screen = window.screen else { return }
         Apps.forgetStale()
-        let height = min(560, screen.visibleFrame.height * 0.7)
-        let host = NSHostingView(rootView: PanelView(store: store, height: height, input: panel.input) { [weak self] in self?.close() }.padding(PanelView.margin))
+        let host = NSHostingView(rootView: PanelView(store: store, height: PanelView.height(on: screen), input: panel.input) { [weak self] in self?.close() }.padding(PanelView.margin))
         host.sizingOptions = []
-        let x = min(window.frame.minX, screen.visibleFrame.maxX - PanelView.width) - PanelView.margin
-        panel.setFrame(NSRect(x: x, y: window.frame.minY - PanelView.gap - height - PanelView.margin, width: PanelView.width + 2 * PanelView.margin, height: height + 2 * PanelView.margin), display: true)
+        panel.setFrame(PanelView.frame(under: window.frame, on: screen), display: true)
         panel.alphaValue = 0
         panel.contentView = host
         self.host = host

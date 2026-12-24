@@ -7,6 +7,15 @@ struct PanelView: View {
     static let width: CGFloat = 360
     static let margin: CGFloat = 48
 
+    static func height(on screen: NSScreen) -> CGFloat {
+        min(560, screen.visibleFrame.height * 0.7)
+    }
+
+    static func frame(under item: NSRect, on screen: NSScreen) -> NSRect {
+        let height = height(on: screen), x = min(item.minX, screen.visibleFrame.maxX - width) - margin
+        return NSRect(x: x, y: item.minY - gap - height - margin, width: width + 2 * margin, height: height + 2 * margin)
+    }
+
     let store: Store
     let height: CGFloat
     let input: PanelInput

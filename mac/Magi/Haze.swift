@@ -37,7 +37,7 @@ final class HazeView: NSView {
     private static let bleed: CGFloat = 60
     private static let step: CGFloat = 4
 
-    private let blur = (NSClassFromString("CABackdropLayer") as? CALayer.Type)?.init()
+    private let blur = BackdropBlur.layer()
     private let shade = CALayer()
 
     var size = CGSize.zero {
@@ -53,7 +53,6 @@ final class HazeView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        blur?.setValue(true, forKey: "windowServerAware")
         shade.shadowOpacity = 0.098
         shade.shadowRadius = 50
         shade.shadowOffset = .zero
@@ -73,19 +72,8 @@ final class HazeView: NSView {
         CATransaction.setDisableActions(true)
         shade.shadowPath = CGPath(rect: area.insetBy(dx: -45, dy: -45), transform: nil)
         blur?.frame = area.insetBy(dx: -Self.bleed, dy: -Self.bleed)
-        blur?.filters = Self.filter(mask: mask()).map { [$0] }
+        blur?.filters = BackdropBlur.filter("variableBlur", radius: 1.25, mask: mask()).map { [$0] }
         CATransaction.commit()
-    }
-
-    private static func filter(mask: CGImage?) -> NSObject? {
-        let make = NSSelectorFromString("filterWithType:")
-        guard let mask, let type = NSClassFromString("CAFilter") as? NSObject.Type, type.responds(to: make),
-              let filter = type.perform(make, with: "variableBlur")?.takeUnretainedValue() as? NSObject
-        else { return nil }
-        filter.setValue(1.25, forKey: "inputRadius")
-        filter.setValue(mask, forKey: "inputMaskImage")
-        filter.setValue(true, forKey: "inputNormalizeEdges")
-        return filter
     }
 
     private func mask() -> CGImage? {
@@ -106,5 +94,27 @@ final class HazeView: NSView {
         return stride(from: step / 2 - bleed, to: length + bleed, by: step).map {
             max(0, erf(($0 + before) / softness) - erf(($0 - length - after) / softness)) / 2
         }
+    }
+}
+
+@MainActor
+enum BackdropBlur {
+    static func layer() -> CALayer? {
+        let layer = (NSClassFromString("CABackdropLayer") as? CALayer.Type)?.init()
+        layer?.setValue(true, forKey: "windowServerAware")
+        return layer
+    }
+
+    static func filter(_ name: String, radius: Double, mask: CGImage? = nil) -> NSObject? {
+        let make = NSSelectorFromString("filterWithType:")
+        guard let type = NSClassFromString("CAFilter") as? NSObject.Type, type.responds(to: make),
+              let filter = type.perform(make, with: name)?.takeUnretainedValue() as? NSObject
+        else { return nil }
+        filter.setValue(radius, forKey: "inputRadius")
+        filter.setValue(true, forKey: "inputNormalizeEdges")
+        if let mask {
+            filter.setValue(mask, forKey: "inputMaskImage")
+        }
+        return filter
     }
 }
