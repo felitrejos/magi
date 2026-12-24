@@ -16,6 +16,7 @@ enum Chime {
 
 enum Defaults {
     static let modules = "monitorModules"
+    static let welcomed = "threwBoomerang"
 
     static func register() {
         UserDefaults.standard.register(defaults: ["notifies": true, "sound": Chime.name, "volume": Chime.volume, modules: Modules.defaults.rawValue])

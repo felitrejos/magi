@@ -8,8 +8,9 @@ promises.
 
 A new welcome for the menu bar app, and stats that stay in view.
 
-- The first time the app opens, you throw a boomerang and it builds three
-  machines on its way round, with music and sound. See it again from Settings.
+- The first time you open this version, you throw a boomerang and it builds
+  three machines on its way round, with music and sound. See it again from
+  Welcome in Settings.
 - Welcome lists the machines in your SSH config, ones on public domains
   last. Pick some and copy the request that has your coding agent set them up.
 - It then shows the menu bar panel with example sessions: one that needs you,

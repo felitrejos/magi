@@ -34,7 +34,7 @@ struct SettingsView: View {
     let store: Store
     let permission: Permission
     let updates: any Updates
-    let showSteps: () -> Void
+    let showWelcome: () -> Void
     @AppStorage("pane") private var pane = Pane.general
     @Environment(\.appearsActive) private var isActive
     @FocusState private var isSidebarFocused: Bool
@@ -116,7 +116,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 switch pane {
-                case .general: General(showSteps: showSteps)
+                case .general: General(showWelcome: showWelcome)
                 case .machines: Machines(store: store)
                 case .notifications: Notifications(permission: permission)
                 case .monitor: MonitorPane(store: store)
@@ -156,14 +156,14 @@ struct SettingsView: View {
 }
 
 struct General: View {
-    let showSteps: () -> Void
+    let showWelcome: () -> Void
 
     var body: some View {
         SettingCard {
             LoginItem()
-            SettingRow(title: "Setup steps") {
-                Button("Show\u{2026}", action: showSteps)
-                    .accessibilityLabel("Show setup steps")
+            SettingRow(title: "Welcome") {
+                Button("Show\u{2026}", action: showWelcome)
+                    .accessibilityLabel("Show Welcome")
             }
         }
         SettingSection(title: "Menu Bar Icon") {

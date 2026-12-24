@@ -89,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if !DEBUG
         updater.start()
         #endif
-        if !UserDefaults.standard.bool(forKey: "welcomed") {
+        if !UserDefaults.standard.bool(forKey: Defaults.welcomed) {
             openWelcome()
         }
     }
@@ -281,7 +281,7 @@ extension AppDelegate: NSWindowDelegate {
         case welcome:
             onboarding?.close()
             (welcome, onboarding) = (nil, nil)
-            UserDefaults.standard.set(true, forKey: "welcomed")
+            UserDefaults.standard.set(true, forKey: Defaults.welcomed)
         case update:
             update = nil
         default:

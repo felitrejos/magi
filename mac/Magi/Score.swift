@@ -16,7 +16,7 @@ final class Score {
     private var others: [AVAudioPlayer] = []
 
     init?() {
-        guard UserDefaults.standard.object(forKey: "playsSound") as? Bool ?? !UserDefaults.standard.bool(forKey: "welcomed") else { return nil }
+        guard UserDefaults.standard.object(forKey: "playsSound") as? Bool ?? !UserDefaults.standard.bool(forKey: Defaults.welcomed) else { return nil }
         volume = UserDefaults.standard.float(forKey: "volume")
     }
 
