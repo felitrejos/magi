@@ -4,6 +4,13 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
+## Unreleased
+
+- Welcome has checkmarks for picking machines instead of switches, and a long
+  list fades out at the bottom, so you can tell that it scrolls.
+- With four or more picked, it shows a shorter request. Copy still names them
+  all. A machine that's been set up drops out of it.
+
 ## 3.3.1, 2026-12-24
 
 - The menu bar panel keeps a gap from the right edge of the screen.

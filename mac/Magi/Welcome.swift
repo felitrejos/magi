@@ -24,7 +24,7 @@ struct Welcome: View {
         switch onboarding.page {
         case .connect where isConnected: "magi is set up on all of these."
         case .connect where names.isEmpty: "magi works with machines you reach over SSH.\nYour coding agent connects them."
-        case .connect: "magi found these on this Mac. Pick the ones you work on,\nand your coding agent connects them."
+        case .connect: "magi found these on this Mac.\nPick the ones you want to use it with."
         case .sessions: "They\u{2019}re in your menu bar, under magi.\nA raised hand means a session needs you."
         case .moving: "Drag it onto a machine, and it carries on there\nwith your uncommitted changes."
         case .machine: "Click a machine for its CPU, memory, disk and network,\nand what's using them."
@@ -45,9 +45,16 @@ struct Welcome: View {
         !names.isEmpty && names.allSatisfy(isSetUp)
     }
 
-    private var prompt: String {
-        let picked = names.filter(chosen.contains)
-        let request = picked.isEmpty ? store.here == nil ? "Set up magi on this Mac." : "Set up magi with my homelab." : "Set up magi with \(picked.formatted(.list(type: .and)))."
+    private var picked: [String] {
+        names.filter { chosen.contains($0) && !isSetUp($0) }
+    }
+
+    private var shortened: [String] {
+        picked.count > 3 ? picked.prefix(2) + ["\(picked.count - 2) more"] : picked
+    }
+
+    private func prompt(naming machines: [String]) -> String {
+        let request = machines.isEmpty ? store.here == nil ? "Set up magi on this Mac." : "Set up magi with my homelab." : "Set up magi with \(machines.formatted(.list(type: .and)))."
         return store.machines.isEmpty ? request + " Its plugin is at github.com/felitrejos/magi" : request
     }
 
@@ -116,22 +123,21 @@ struct Welcome: View {
                             SettingValue(text: "Set up")
                         }
                     }
-                    ForEach(names, id: \.self) { name in
-                        row(name, symbol: "server.rack", isSeat: name == names.first) { state(of: name) }
-                    }
+                    ForEach(names, id: \.self, content: machine)
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.never)
+            .fadesWhenMoreIsBelow()
             .frame(maxHeight: 209)
             .fixedSize(horizontal: false, vertical: true)
-            if store.here == nil || names.isEmpty || !chosen.isEmpty {
+            if store.here == nil || names.isEmpty || !picked.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Paste this into your coding agent")
+                    Text("Paste this into your coding agent. It asks before setting up a machine.")
                         .font(subtitleFont)
                         .foregroundStyle(.secondary)
                         .padding(.leading, 12)
-                    CopyPrompt(prompt: prompt)
+                    CopyPrompt(prompt: prompt(naming: picked), shown: prompt(naming: shortened))
                 }
             }
         }
@@ -141,17 +147,25 @@ struct Welcome: View {
         store.machines[name] != nil || store.hosts.contains { $0.label == name && $0.setUp }
     }
 
-    @ViewBuilder private func state(of name: String) -> some View {
+    @ViewBuilder private func machine(_ name: String) -> some View {
+        let isSeat = name == names.first, isChosen = chosen.contains(name)
         if isSetUp(name) {
-            SettingValue(text: "Set up")
+            row(name, symbol: "server.rack", isSeat: isSeat) { SettingValue(text: "Set up") }
         } else {
-            SettingSwitch(title: "Connect \(name)", isOn: Binding(get: { chosen.contains(name) }, set: { on in
-                if on {
-                    chosen.insert(name)
-                } else {
-                    chosen.remove(name)
+            Button {
+                chosen.formSymmetricDifference([name])
+            } label: {
+                row(name, symbol: "server.rack", isSeat: isSeat) {
+                    Image(systemName: isChosen ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 18))
+                        .foregroundStyle(isChosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                        .contentTransition(.symbolEffect(.replace))
                 }
-            }))
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(name)
+            .accessibilityAddTraits(isChosen ? .isSelected : [])
         }
     }
 

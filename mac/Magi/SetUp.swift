@@ -25,12 +25,13 @@ struct SetUp: View {
 
 struct CopyPrompt: View {
     let prompt: String
+    var shown: String?
 
     @State private var copied = false
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(prompt)
+            Text(shown ?? prompt)
                 .font(.callout)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "document.on.document") {
