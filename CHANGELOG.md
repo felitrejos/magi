@@ -6,7 +6,7 @@ promises.
 
 ## Unreleased
 
-A new welcome for the menu bar app.
+A new welcome for the menu bar app, and stats that stay in view.
 
 - The first time the app opens, you throw a boomerang and it builds three
   machines on its way round, with music and sound. See it again from Settings.
@@ -14,6 +14,8 @@ A new welcome for the menu bar app.
   last. Pick some and copy the request that has your coding agent set them up.
 - It then shows the menu bar panel with example sessions: one that needs you,
   one moving to another machine, and a machine's stats.
+- On a machine's page, only the sessions scroll. Its stats stay in view, unless
+  fewer than four sessions would fit below them.
 
 ## 3.2.3, 2026-12-23
 

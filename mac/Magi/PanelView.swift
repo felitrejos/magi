@@ -6,9 +6,12 @@ struct PanelView: View {
     static let inset: CGFloat = 16
     static let width: CGFloat = 360
     static let margin: CGFloat = 48
+    private static let columns = 3
+    private static let headerGap: CGFloat = 12
+    private static let headerHeight = inset + DeviceIcon.side + headerGap
 
     static func height(on screen: NSScreen) -> CGFloat {
-        min(560, screen.visibleFrame.height * 0.7)
+        min(620, screen.visibleFrame.height * 0.7)
     }
 
     static func frame(under item: NSRect, on screen: NSScreen) -> NSRect {
@@ -49,6 +52,10 @@ struct PanelView: View {
 
     private var rowDevices: [String: Device] {
         scope == nil && names.count > 1 ? store.machines.devices : [:]
+    }
+
+    private var stripHeight: CGFloat {
+        CGFloat((names.count + Self.columns - 1) / Self.columns) * (Tile.height + Self.gap)
     }
 
     private var showsAgents: Bool {
@@ -192,7 +199,7 @@ struct PanelView: View {
             } else {
                 header(now: now)
                 if !rows.isEmpty || scope != nil {
-                    SessionList(store: store, rows: rows, place: place, page: page, machine: scope.flatMap { store.machines[$0] }, devices: rowDevices, showsAgent: showsAgents, now: now, frames: frames, carry: carry, proxy: proxy, highlight: covered ? .constant(nil) : $highlight, order: covered ? .constant(nil) : $order[place], open: open) { place.module = $0 }
+                    SessionList(store: store, room: height - stripHeight - Self.headerHeight, rows: rows, place: place, page: page, machine: scope.flatMap { store.machines[$0] }, devices: rowDevices, showsAgent: showsAgents, now: now, frames: frames, carry: carry, proxy: proxy, highlight: covered ? .constant(nil) : $highlight, order: covered ? .constant(nil) : $order[place], open: open) { place.module = $0 }
                 }
             }
         }
@@ -211,7 +218,7 @@ struct PanelView: View {
             }
         }
         .padding(.top, scope == nil ? 5 : PanelView.inset)
-        .padding(.bottom, scope == nil ? 5 : 12)
+        .padding(.bottom, scope == nil ? 5 : Self.headerGap)
         .padding(.horizontal, PanelView.inset)
         .modifier(Pinned(depth: .machine))
     }
@@ -222,7 +229,7 @@ struct PanelView: View {
     }
 
     private func strip(now: Date) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PanelView.gap), count: min(names.count, 3)), spacing: PanelView.gap) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PanelView.gap), count: min(names.count, Self.columns)), spacing: PanelView.gap) {
             ForEach(names, id: \.self) { name in
                 if let machine = store.machines[name] {
                     tile(name, machine, now: now)
