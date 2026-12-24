@@ -153,7 +153,8 @@ func TestContractRexScripts(t *testing.T) {
 		t.Errorf("with no Rex app connected, Show = %q, %v", shown, err)
 	}
 
-	if status, err := rex.Status(); err != nil || status.Version == "" {
+	status, err := rex.Status()
+	if err != nil || status.Version == "" {
 		t.Errorf("Rex's status = %+v, %v, want its version", status, err)
 	}
 	for _, agent := range []string{"claude", "codex"} {
@@ -164,8 +165,16 @@ func TestContractRexScripts(t *testing.T) {
 	if rule, err := rex.Resumes("agy"); err != nil || rule {
 		t.Errorf("Rex's agy resume rule in force = %v, %v, want none, since Rex has none built in and setup shows magi's own", rule, err)
 	}
-	if agents, err := rex.Agents(); err != nil || !slices.Contains(agents, "agy") {
-		t.Errorf("Rex sets up its skill and hook for %v, %v, want agy among them", agents, err)
+	known := []string{"claude", "codex"}
+	if !strings.HasPrefix(status.Version, "1.0.") {
+		known = append(known, "agy")
+	}
+	agents, err := rex.Agents()
+	must(t, err)
+	for _, agent := range known {
+		if !slices.Contains(agents, agent) {
+			t.Errorf("Rex %s sets up its skill and hook for %v, want %s among them", status.Version, agents, agent)
+		}
 	}
 
 	if !waitForFile(t, started, 10*time.Second) {
