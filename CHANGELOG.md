@@ -4,7 +4,7 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
-## Unreleased
+## 3.3.1, 2026-12-24
 
 - The menu bar panel keeps a gap from the right edge of the screen.
 
