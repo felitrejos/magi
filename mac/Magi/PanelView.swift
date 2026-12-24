@@ -15,7 +15,7 @@ struct PanelView: View {
     }
 
     static func frame(under item: NSRect, on screen: NSScreen) -> NSRect {
-        let height = height(on: screen), x = min(item.minX, screen.visibleFrame.maxX - width) - margin
+        let height = height(on: screen), x = min(item.minX, screen.visibleFrame.maxX - width - gap) - margin
         return NSRect(x: x, y: item.minY - gap - height - margin, width: width + 2 * margin, height: height + 2 * margin)
     }
 
