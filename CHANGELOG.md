@@ -9,7 +9,7 @@ promises.
 A new welcome for the menu bar app.
 
 - The first time the app opens, you throw a boomerang and it builds three
-  machines on its way round. See it again from Settings.
+  machines on its way round, with music and sound. See it again from Settings.
 - Welcome lists the machines in your SSH config, ones on public domains
   last. Pick some and copy the request that has your coding agent set them up.
 - It then shows the menu bar panel with example sessions: one that needs you,

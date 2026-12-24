@@ -51,6 +51,7 @@ final class Onboarding: NSObject {
     @ObservationIgnored private var tour: (panel: FreePanel, sample: Sample)?
     @ObservationIgnored private var renderer: StageRenderer?
     @ObservationIgnored private var journey: Journey?
+    @ObservationIgnored private var score: Score?
     @ObservationIgnored private var beganAt = 0.0
     @ObservationIgnored private var pointer: CGPoint?
     @ObservationIgnored private var grabbed = CGSize.zero
@@ -115,6 +116,8 @@ final class Onboarding: NSObject {
         veil.orderFrontRegardless()
         stage.makeKeyAndOrderFront(nil)
         veil.fade(to: 1, over: 1.2)
+        score = Score()
+        score?.begin(with: Whoosh(duration: Journey.entrance) { flight.attitude(at: flight.duration - Journey.entrance + $0) }, after: Self.beginning)
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(settle), name: NSApplication.didResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -162,6 +165,12 @@ final class Onboarding: NSObject {
         caught = start + flight.duration
         step = .flying
         Trackpad.tap()
+        score?.play(Whoosh(duration: flight.duration, isCaught: true, motion: release.attitude(after:)))
+        let arrivals = zip(landings, perches).compactMap { landing, perch in landing.map { (delay: $0 - start, pan: camera.project(perch.center).point.x / camera.size.width * 2 - 1) } }
+        for (cue, arrival) in zip(Score.Cue.built, arrivals.sorted { $0.delay < $1.delay }) {
+            score?.play(cue, after: arrival.delay, pan: arrival.pan)
+        }
+        score?.play(.home, after: flight.duration)
     }
 
     func next() {
@@ -171,13 +180,19 @@ final class Onboarding: NSObject {
         }
         if step == .card, let card, let icon, let screen {
             journey?.leave(for: camera.place(at: icon.center(on: screen), depth: 47), at: now)
-            left = now
+            let start = now
+            left = start
             step = .leaving
             veil?.lift { [weak self] in self?.settle() }
+            if let journey {
+                score?.play(Whoosh(duration: Journey.departure) { journey.attitude(at: start + $0)! })
+            }
+            score?.play(.landed, after: Journey.departure)
             card.fade(to: 0, over: 0.28)
         } else if step == .settled, self.page == .connect, let card {
             card.fade(to: 0, over: 0.2) { [weak self] in self?.show(page) }
         } else if step == .settled {
+            score?.play(.turned)
             show(page)
         }
     }
@@ -232,8 +247,9 @@ final class Onboarding: NSObject {
     private func leaveVeil() {
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+        score?.end()
         let veil = veil
-        self.veil = nil
+        (self.veil, score) = (nil, nil)
         veil?.ignoresMouseEvents = true
         veil?.fade(to: 0, over: 0.5) { veil?.close() }
     }
@@ -296,7 +312,7 @@ final class Onboarding: NSObject {
             let target = camera.place(at: CGPoint(x: pointer.x + grabbed.width, y: pointer.y + grabbed.height), depth: Self.handDepth)
             journey?.drag(to: target, at: time)
         case .flying:
-            for (station, landing) in zip(Sample.stations, landings) where time > (landing ?? .infinity) + 0.75 && !awake.contains(station.name) {
+            for (station, landing) in zip(Sample.stations, landings) where time > (landing ?? .infinity) + Score.Cue.buildTime && !awake.contains(station.name) {
                 awake.insert(station.name)
             }
             guard let caught, time > caught else { return }
