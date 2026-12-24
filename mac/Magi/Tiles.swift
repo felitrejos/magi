@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Tile: View {
     static let radius: CGFloat = 18
+    static let height: CGFloat = 48
     private static let shape = RoundedRectangle(cornerRadius: radius)
     private static let symbol: CGFloat = 14
     private static let spacing: CGFloat = 4
@@ -90,7 +91,7 @@ struct Tile: View {
         .opacity(refusal == nil ? answers ? 1 : 0.6 : contrast == .increased ? 0.6 : 0.4)
         .lineLimit(1)
         .padding(.horizontal, 12)
-        .frame(height: 48)
+        .frame(height: Self.height)
         .background { outline }
         .glassEffect(.regular.tint(tint), in: Tile.shape)
         .scaleEffect(targeted && !reduceMotion ? 1.04 : 1)

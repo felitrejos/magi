@@ -56,6 +56,7 @@ final class Carry {
     @ObservationIgnored private(set) var grip = Grip.zero
     @ObservationIgnored private(set) var home = CGPoint.zero
     @ObservationIgnored private var page: Page?
+    @ObservationIgnored var isGuided = false
     @ObservationIgnored private let tap: () -> Void
     @ObservationIgnored private var reduced = false
     @ObservationIgnored private var holding = false
@@ -88,7 +89,9 @@ final class Carry {
         self.reduced = reduced
         shown = !reduced
         holding = true
-        NSCursor.closedHand.push()
+        if !isGuided {
+            NSCursor.closedHand.push()
+        }
     }
 
     func raise() {
@@ -106,7 +109,7 @@ final class Carry {
         landing = spot.flatMap { $0.accepts ? $0 : nil }
         if over != landing?.name {
             over = landing?.name
-            if over != nil {
+            if over != nil, !isGuided {
                 tap()
             }
         }
@@ -165,7 +168,9 @@ final class Carry {
     private func letGo() -> Bool {
         guard holding else { return false }
         holding = false
-        NSCursor.pop()
+        if !isGuided {
+            NSCursor.pop()
+        }
         return true
     }
 

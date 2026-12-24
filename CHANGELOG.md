@@ -4,6 +4,20 @@ What changed in each version of magi.
 [docs/support.md](docs/support.md#versions) says what a version number
 promises.
 
+## 3.3.0, 2026-12-24
+
+A new welcome for the menu bar app, and stats that stay in view.
+
+- The first time you open this version, you throw a boomerang and it builds
+  three machines on its way round, with music and sound. See it again from
+  Welcome in Settings.
+- Welcome lists the machines in your SSH config, ones on public domains
+  last. Pick some and copy the request that has your coding agent set them up.
+- It then shows the menu bar panel with example sessions: one that needs you,
+  one moving to another machine, and a machine's stats.
+- On a machine's page, only the sessions scroll. Its stats stay in view, unless
+  fewer than four sessions would fit below them.
+
 ## 3.2.3, 2026-12-23
 
 The menu bar panel stands out more from what's behind it, and opening a

@@ -145,12 +145,20 @@ final class MenuAction: NSObject {
     }
 }
 
+struct Guide {
+    let show: (String?) -> Void
+    let carry: Carry
+    let frames: Frames
+}
+
 @MainActor final class PanelInput {
     var move: (() -> Bool)?
     var scroll: ((NSEvent) -> [NSEvent])?
+    var guide: Guide?
 
     func release() {
         move = nil
         scroll = nil
+        guide = nil
     }
 }

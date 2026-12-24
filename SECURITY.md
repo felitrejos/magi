@@ -372,6 +372,11 @@ The app reads `~/.magi/live`, `~/.magi/moves.json` and
 `~/.magi/machines.json`. It runs `osascript`, `rex` and, to install
 an update, Sparkle's own helpers, never `ssh` or `magi`.
 
+- The Welcome window reads `~/.ssh/config`, and the files it includes, for
+  the names and addresses of your machines. It lists the names, except for
+  code hosts such as GitHub, and connects to none of them.
+- Welcome's example sessions are files in a `magi-sample-<uuid>` folder in
+  the temporary directory, deleted when the window closes or the app quits.
 - It finds `rex` with `command -v rex` in your login shell, and opens a
   Rex session with `rex do` (with `-S <label>` for another machine), then
   `osascript` to show it. Apple Events to Rex, Terminal or Ghostty need
@@ -382,9 +387,9 @@ an update, Sparkle's own helpers, never `ssh` or `magi`.
   and may appear on the lock screen.
 - Besides its settings and creating `~/.magi/live` and `~/.magi/requests`,
   it writes only request files, one notification icon each,
-  `magi-<uuid>.png` in its temporary folder, holding the icon only, and
-  updates: the download under `~/Library/Caches/io.github.felitrejos.magi`
-  and the app it replaces.
+  `magi-<uuid>.png` in its temporary folder, holding the icon only,
+  Welcome's example folder there, and updates: the download under
+  `~/Library/Caches/io.github.felitrejos.magi` and the app it replaces.
 
 ## Moving from the menu bar app
 

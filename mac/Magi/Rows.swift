@@ -2,7 +2,10 @@ import AppKit
 import SwiftUI
 
 struct SessionList: View {
+    private static let pinnedRoom = 5 * SessionRow.height
+
     let store: Store
+    let room: CGFloat
     let rows: [Row]
     let place: Place
     let page: Page
@@ -19,6 +22,7 @@ struct SessionList: View {
     let show: (Module) -> Void
     @GestureState private var held = false
     @State private var jumps: [String: Int] = [:]
+    @State private var statsHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityShowBorders) private var showBorders
@@ -27,71 +31,74 @@ struct SessionList: View {
         place.machine
     }
 
+    private var pinsStats: Bool {
+        room - statsHeight >= Self.pinnedRoom
+    }
+
     var body: some View {
-        Rows(ids: rows.map(\.id), place: place, frozen: carry.row != nil || store.moving, highlight: $highlight, order: $order) {
-            if let scope, let machine {
-                Monitor(name: scope, machine: machine, now: now, open: show)
+        VStack(spacing: 0) {
+            if pinsStats {
+                stats
                     .padding(.horizontal, 8)
-                    .padding(.top, 4)
-                    .padding(.bottom, rows.isEmpty ? 8 : 14)
-                if !rows.isEmpty {
-                    section("Sessions")
-                        .transition(.opacity)
-                }
             }
-            ForEach(rows) { row in
-                let transfer = store.transfer(row.id)
-                let focused = CardButton.focused(highlight, on: row.id)
-                VStack(spacing: 0) {
-                    SessionRow(row: row, device: devices[row.machine], showsAgent: showsAgent, highlighted: transfer == nil && focused, usage: scope != nil, now: now, movable: store.movable(row), targets: { store.targets(row) }, open: open) { store.move(row, to: $0) }
-                        .opacity(carry.lifts(row) ? 0.4 : 1)
-                        .animation(Carry.fade, value: carry.lifts(row))
-                        .gesture(lifting(row), isEnabled: store.movable(row))
-                    if let transfer {
-                        MoveCard(transfer: transfer, highlight: highlight) { store.press($0, on: row.id) }
-                            .transition(.swap)
-                    }
+            Rows(ids: rows.map(\.id), place: place, frozen: carry.row != nil || store.moving, highlight: $highlight, order: $order) {
+                if !pinsStats {
+                    stats
                 }
-                .clipped()
-                .background {
-                    if transfer != nil {
-                        let shape = ConcentricRectangle(corners: .concentric(minimum: 8))
-                        shape
-                            .fill(focused ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.quinary))
-                            .overlay {
-                                if contrast == .increased || showBorders {
-                                    shape.stroke(.separator)
-                                }
-                            }
-                    }
-                }
-                .keyframeAnimator(initialValue: 1.0, trigger: jumps[row.id, default: 0]) { content, opacity in
-                    content.opacity(opacity)
-                } keyframes: { _ in
-                    LinearKeyframe(0, duration: 0.06)
-                    LinearKeyframe(0, duration: 0.14)
-                    LinearKeyframe(1, duration: 0.18)
-                }
-                .onChange(of: transfer?.stage) { _, stage in
-                    switch stage {
-                    case .checking, .confirm:
-                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) {
-                            proxy.scrollTo(Reveal(id: row.id))
+                ForEach(rows) { row in
+                    let transfer = store.transfer(row.id)
+                    let focused = CardButton.focused(highlight, on: row.id)
+                    VStack(spacing: 0) {
+                        SessionRow(row: row, device: devices[row.machine], showsAgent: showsAgent, highlighted: transfer == nil && focused, usage: scope != nil, now: now, movable: store.movable(row), targets: { store.targets(row) }, open: open) { store.move(row, to: $0) }
+                            .opacity(carry.lifts(row) ? 0.4 : 1)
+                            .animation(Carry.fade, value: carry.lifts(row))
+                            .gesture(lifting(row), isEnabled: store.movable(row))
+                        if let transfer {
+                            MoveCard(transfer: transfer, highlight: highlight) { store.press($0, on: row.id) }
+                                .transition(.swap)
                         }
-                    default:
-                        break
                     }
-                }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.global[page, default: [:]][row.id] = $0 }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Carry.space)) } action: { frames.rows[page, default: [:]][row.id] = $0 }
-                .onDisappear {
-                    if carry.row?.id == row.id {
-                        carry.cancel(on: page)
+                    .clipped()
+                    .background {
+                        if transfer != nil {
+                            let shape = ConcentricRectangle(corners: .concentric(minimum: 8))
+                            shape
+                                .fill(focused ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.quinary))
+                                .overlay {
+                                    if contrast == .increased || showBorders {
+                                        shape.stroke(.separator)
+                                    }
+                                }
+                        }
                     }
+                    .keyframeAnimator(initialValue: 1.0, trigger: jumps[row.id, default: 0]) { content, opacity in
+                        content.opacity(opacity)
+                    } keyframes: { _ in
+                        LinearKeyframe(0, duration: 0.06)
+                        LinearKeyframe(0, duration: 0.14)
+                        LinearKeyframe(1, duration: 0.18)
+                    }
+                    .onChange(of: transfer?.stage) { _, stage in
+                        switch stage {
+                        case .checking, .confirm:
+                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) {
+                                proxy.scrollTo(Reveal(id: row.id))
+                            }
+                        default:
+                            break
+                        }
+                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.global[page, default: [:]][row.id] = $0 }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Carry.space)) } action: { frames.rows[page, default: [:]][row.id] = $0 }
+                    .onDisappear {
+                        if carry.row?.id == row.id {
+                            carry.cancel(on: page)
+                        }
+                    }
+                    .reveals(row.id)
+                    .transition(.blurReplace)
+                    .highlights(row.id, in: $highlight)
                 }
-                .reveals(row.id)
-                .transition(.blurReplace)
-                .highlights(row.id, in: $highlight)
             }
         }
         .onChange(of: rows.map(\.id)) { old, new in
@@ -106,6 +113,23 @@ struct SessionList: View {
             }
         }
         .onDisappear { carry.cancel(on: page) }
+    }
+
+    @ViewBuilder private var stats: some View {
+        if let scope, let machine {
+            VStack(spacing: 0) {
+                Monitor(name: scope, machine: machine, now: now, open: show)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { statsHeight = $0 }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+                    .padding(.bottom, rows.isEmpty ? 8 : 14)
+                if !rows.isEmpty {
+                    section("Sessions")
+                        .transition(.opacity)
+                }
+            }
+            .transition(.identity)
+        }
     }
 
     private func lifting(_ row: Row) -> some Gesture {
@@ -189,6 +213,8 @@ struct Rows<Content: View>: View {
 }
 
 struct SessionRow: View {
+    static let height: CGFloat = 44
+
     let row: Row
     let device: Device?
     let showsAgent: Bool
@@ -202,7 +228,7 @@ struct SessionRow: View {
 
     var body: some View {
         RowLabel(row: row, device: device, showsAgent: showsAgent, usage: usage, now: now)
-            .choice(row.route, highlighted: highlighted, height: 44, label: accessibility, open: open)
+            .choice(row.route, highlighted: highlighted, height: Self.height, label: accessibility, open: open)
             .accessibilityActions {
                 if movable {
                     ForEach(targets().filter { $0.refusal == nil }) { target in

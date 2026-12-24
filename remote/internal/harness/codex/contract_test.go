@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -30,6 +31,8 @@ func contractHome(t *testing.T) (*sh.Local, string) {
 	return local(t), dir
 }
 
+var prompted = regexp.MustCompile(`"type":"(user_message|UserMessage)"`)
+
 // The model server is a closed local port, so the turn never reaches OpenAI and holds the thread.
 func execThread(t *testing.T, dir, work string) (id, rollout string, turn *exec.Cmd) {
 	t.Helper()
@@ -49,13 +52,15 @@ func execThread(t *testing.T, dir, work string) (id, rollout string, turn *exec.
 			rollout = rollouts[0]
 			id = strings.TrimSuffix(filepath.Base(rollout), ".jsonl")
 			id = id[len(id)-36:]
-			if _, err := os.Stat(filepath.Join(dir, ".codex", "thread-writer-locks", id+".lock")); err == nil {
+			_, held := os.Stat(filepath.Join(dir, ".codex", "thread-writer-locks", id+".lock"))
+			written, _ := os.ReadFile(rollout)
+			if held == nil && prompted.Match(written) {
 				return id, rollout, turn
 			}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatal("codex exec never held a thread")
+	t.Fatal("codex exec never held a thread with its prompt written")
 	return
 }
 
