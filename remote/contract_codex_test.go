@@ -121,9 +121,10 @@ func TestContractCodexStartsMagiInTheThreadsFolderWithItsVariables(t *testing.T)
 		"-c", "model_provider=nowhere", "-c", "model=none", "hi")
 	cmd.Dir = work
 	cmd.Env = append(os.Environ(), "MAGI_DELEGATE=1", "REX_RUNTIME_DIR=/rex", "SSH_AUTH_SOCK=/agent.sock", "MAGI_NOT_LISTED=1")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	must(t, cmd.Start())
 	defer cmd.Wait()
-	defer cmd.Process.Kill()
+	defer syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	var recorded []byte
 	for ctx.Err() == nil {
 		if recorded, err = os.ReadFile(filepath.Join(home, "recorded")); err == nil {
@@ -170,6 +171,7 @@ model_provider = "local"
 approval_policy = "on-request"
 sandbox_mode = "read-only"
 analytics.enabled = false
+features.plugins = false
 [model_providers.local]
 name = "local"
 base_url = "`+model.URL+`/v1"
