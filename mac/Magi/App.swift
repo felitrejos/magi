@@ -36,11 +36,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var dotted: Bool?
     private var settings: GlassWindow?
     private var welcome: GlassWindow?
+    private var onboarding: Onboarding?
     private var update: GlassWindow?
     private lazy var updater = Updater(show: { [weak self] in self?.openUpdate(focused: $0) }, close: { [weak self] in self?.update?.close() })
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         Defaults.register()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        onboarding?.close()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -165,9 +170,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func openWelcome() {
-        let window = welcome ?? GlassWindow(size: Welcome.size, content: Welcome(store: store) { [weak self] in self?.welcome?.close() })
-        welcome = window
-        present(window)
+        if let welcome { return present(welcome) }
+        let onboarding = Onboarding()
+        let window = GlassWindow(size: Onboarding.Page.connect.size, controls: .closable, content: Welcome(store: store, onboarding: onboarding) { [weak self] in self?.openSettings() })
+        window.appearance = NSAppearance(named: .darkAqua)
+        (welcome, self.onboarding) = (window, onboarding)
+        onboarding.prepare(window, icon: MenuBarSpot(button: item.button!, image: icon))
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return present(window) }
+        window.delegate = self
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        if !onboarding.play() {
+            present(window)
+        }
     }
 
     private func openUpdate(focused: Bool) {
@@ -184,6 +199,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func present(_ window: GlassWindow) {
+        if window !== welcome {
+            onboarding?.settle()
+        }
         window.delegate = self
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -191,7 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func open() {
-        guard host == nil, let window = item.button?.window, let screen = window.screen else { return }
+        guard host == nil, onboarding?.usesMenuBar != true, let window = item.button?.window, let screen = window.screen else { return }
         Apps.forgetStale()
         let host = NSHostingView(rootView: PanelView(store: store, height: PanelView.height(on: screen), input: panel.input) { [weak self] in self?.close() }.padding(PanelView.margin))
         host.sizingOptions = []
@@ -249,7 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @available(macOS 27, *)
 extension AppDelegate: @MainActor NSStatusItemExpandedInterfaceDelegate {
     func statusItem(_ statusItem: NSStatusItem, didBegin session: NSStatusItemExpandedInterfaceSession) {
-        host == nil ? open() : session.cancel()
+        host == nil && onboarding?.usesMenuBar != true ? open() : session.cancel()
     }
 
     func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
@@ -261,7 +279,8 @@ extension AppDelegate: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         switch notification.object as? NSWindow {
         case welcome:
-            welcome = nil
+            onboarding?.close()
+            (welcome, onboarding) = (nil, nil)
             UserDefaults.standard.set(true, forKey: "welcomed")
         case update:
             update = nil

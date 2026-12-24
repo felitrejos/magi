@@ -143,6 +143,7 @@ struct PanelView: View {
             .onDisappear(perform: input.release)
             .onAppear {
                 input.move = showMoves
+                input.guide = Guide(show: { place.show($0, in: store.machines) }, carry: carry, frames: frames)
                 input.scroll = { swipe.follow($0, canGoBack: place.module != nil, goBack: back) }
                 focused = true
                 withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.3, bounce: 0.15)) {
