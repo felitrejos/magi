@@ -10,6 +10,8 @@ promises.
   list fades out at the bottom, so you can tell that it scrolls.
 - With four or more picked, it shows a shorter request. Copy still names them
   all. A machine that's been set up drops out of it.
+- The Software Update window stays on the screen when it grows to show what's
+  new.
 
 ## 3.3.1, 2026-12-24
 

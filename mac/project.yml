@@ -8,9 +8,9 @@ settings:
     SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
     CODE_SIGN_IDENTITY: "-"
 packages:
-  Sparkle:
-    url: https://github.com/sparkle-project/Sparkle
-    exactVersion: 2.11.1
+  Sprue:
+    url: https://github.com/felitrejos/sprue
+    exactVersion: 0.2.0
 targets:
   magi:
     type: application
@@ -20,7 +20,8 @@ targets:
       - path: Sparkle-LICENSE.txt
         buildPhase: resources
     dependencies:
-      - package: Sparkle
+      - package: Sprue
+        products: [Sprue, SprueUpdates]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.felitrejos.magi
@@ -40,7 +41,10 @@ targets:
       - path: MagiTests
         excludes: [Fixtures]
       - path: Magi
-        excludes: [App.swift, Updater.swift, AppIcon.icon]
+        excludes: [App.swift, AppIcon.icon]
+    dependencies:
+      - package: Sprue
+        product: Sprue
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.felitrejos.magi.tests

@@ -1,6 +1,7 @@
 import AppKit
 import IOKit.ps
 import simd
+import Sprue
 import SwiftUI
 
 @MainActor
@@ -19,7 +20,7 @@ final class Onboarding: NSObject {
             case .login: 268
             case .sessions, .moving, .machine: 208
             }
-            return CGSize(width: bannerPageWidth, height: height)
+            return CGSize(width: 440, height: height)
         }
 
         var scene: Sample.Scene? {
