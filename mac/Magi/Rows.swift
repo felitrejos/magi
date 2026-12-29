@@ -165,6 +165,31 @@ struct Reveal: Hashable {
     let id: String
 }
 
+private struct BottomFade: ViewModifier {
+    let margin: CGFloat
+    @State private var hasMore = false
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY < $0.contentSize.height - margin - 1 } action: { hasMore = $1 }
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .black.opacity(hasMore && contrast != .increased ? 0 : 1)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: Reveal.fade)
+                }
+                .animation(.easeOut(duration: 0.15), value: hasMore)
+            }
+    }
+}
+
+extension View {
+    func fadesWhenMoreIsBelow(margin: CGFloat = 0) -> some View {
+        modifier(BottomFade(margin: margin))
+    }
+}
+
 struct Rows<Content: View>: View {
     private static var margin: CGFloat { 8 }
 
@@ -176,9 +201,7 @@ struct Rows<Content: View>: View {
     @ViewBuilder let content: Content
     @State private var hovering = false
     @State private var position = ScrollPosition()
-    @State private var hasMore = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         ScrollView {
@@ -194,15 +217,7 @@ struct Rows<Content: View>: View {
         .onChange(of: place.machine) { position.scrollTo(edge: .top) }
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize)
-        .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY < $0.contentSize.height - Self.margin - 1 } action: { hasMore = $1 }
-        .mask {
-            VStack(spacing: 0) {
-                Color.black
-                LinearGradient(colors: [.black, .black.opacity(hasMore && contrast != .increased ? 0 : 1)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: Reveal.fade)
-            }
-            .animation(.easeOut(duration: 0.15), value: hasMore)
-        }
+        .fadesWhenMoreIsBelow(margin: Self.margin)
         .onHover { hovering = $0 }
         .task(id: hovering || highlight != nil || frozen ? place : nil) {
             guard !hovering, highlight == nil, !frozen else { return order = ids }

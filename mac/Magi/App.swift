@@ -1,4 +1,6 @@
 import AppKit
+import Sprue
+import SprueUpdates
 import SwiftUI
 import UserNotifications
 
@@ -38,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var welcome: GlassWindow?
     private var onboarding: Onboarding?
     private var update: GlassWindow?
-    private lazy var updater = Updater(show: { [weak self] in self?.openUpdate(focused: $0) }, close: { [weak self] in self?.update?.close() })
+    private lazy var updater = Updater(app: "magi", show: { [weak self] in self?.openUpdate(focused: $0) }, close: { [weak self] in self?.update?.close() })
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         Defaults.register()
@@ -187,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func openUpdate(focused: Bool) {
         let size = updater.status.step.size
-        let window = update ?? GlassWindow(size: size, controls: [], content: UpdateView(status: updater.status).environment(\.appearsActive, true))
+        let window = update ?? GlassWindow(size: size, controls: [], content: UpdateView(app: "magi", status: updater.status, notesURL: { URL(string: "https://github.com/felitrejos/magi/blob/v\($0)/CHANGELOG.md")! }) { Backdrop() }.environment(\.appearsActive, true))
         window.resize(to: size)
         update = window
         if focused {

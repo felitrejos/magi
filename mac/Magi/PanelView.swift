@@ -1,3 +1,4 @@
+import Sprue
 import SwiftUI
 
 struct PanelView: View {
@@ -6,6 +7,7 @@ struct PanelView: View {
     static let inset: CGFloat = 16
     static let width: CGFloat = 360
     static let margin: CGFloat = 48
+    private static let settle = Animation.smooth(duration: 0.4)
     private static let columns = 3
     private static let headerGap: CGFloat = 12
     private static let headerHeight = inset + DeviceIcon.side + headerGap
@@ -29,7 +31,7 @@ struct PanelView: View {
     @State private var order: [Place: [String]] = [:]
     @State private var shown = false
     @State private var carry = Carry()
-    @State private var swipe = Swipe()
+    @State private var swipe = Swipe(width: PanelView.width, settle: PanelView.settle)
     @State private var frames = Frames()
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -132,8 +134,8 @@ struct PanelView: View {
                 .opacity(shown ? 1 : 0)
             }
             .frame(maxHeight: .infinity, alignment: .top)
-            .animation(reduceMotion ? .easeOut(duration: 0.2) : Swipe.settle, value: place.module == nil)
-            .animation(reduceMotion ? nil : Swipe.settle, value: place)
+            .animation(reduceMotion ? .easeOut(duration: 0.2) : Self.settle, value: place.module == nil)
+            .animation(reduceMotion ? nil : Self.settle, value: place)
             .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: rows.map { store.transfer($0.id)?.stage })
             .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: rows.map { store.transfer($0.id)?.withdrawing })
             .onChange(of: place) {
@@ -240,7 +242,7 @@ struct PanelView: View {
 
     private func tile(_ name: String, _ machine: Machine, now: Date) -> some View {
         Button {
-            withAnimation(reduceMotion ? nil : Swipe.settle) {
+            withAnimation(reduceMotion ? nil : Self.settle) {
                 place.show(scope == name ? nil : name, in: store.machines)
             }
         } label: {

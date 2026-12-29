@@ -1,4 +1,4 @@
-import ServiceManagement
+import Sprue
 import SwiftUI
 
 enum Pane: String, CaseIterable, Identifiable {
@@ -172,34 +172,6 @@ struct General: View {
     }
 }
 
-struct LoginItem: View {
-    @State private var status = SMAppService.mainApp.status
-    @State private var failure: String?
-
-    var body: some View {
-        SettingRow(title: "Open at login", help: failure ?? (status == .requiresApproval ? "macOS needs your approval in Login Items." : nil)) {
-            if status == .requiresApproval {
-                Button("Open Login Items") {
-                    SMAppService.openSystemSettingsLoginItems()
-                }
-            } else {
-                SettingSwitch(title: "Open at login", isOn: Binding(get: { status == .enabled }, set: { on in
-                    do {
-                        try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
-                        failure = nil
-                    } catch {
-                        failure = error.localizedDescription
-                    }
-                    status = SMAppService.mainApp.status
-                }))
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            status = SMAppService.mainApp.status
-        }
-    }
-}
-
 struct MenuBarIcon: View {
     @AppStorage("dot") private var dot = false
 
@@ -369,6 +341,7 @@ struct Notifications: View {
                         .frame(width: 150)
                         .accessibilityLabel("Volume")
                         SettingValue(text: volume.formatted(.percent.precision(.fractionLength(0))))
+                            .fixedSize()
                             .frame(minWidth: 34, alignment: .trailing)
                             .accessibilityHidden(true)
                     }
@@ -516,7 +489,7 @@ struct MonitorPane: View {
 
 struct Reorder {
     static let space = "reorder"
-    static let step = ModuleRow.height + SettingsColor.separatorHeight
+    static let step = ModuleRow.height + SettingCard.separatorHeight
 
     let module: Module
     let order: [Module]
@@ -584,18 +557,6 @@ struct ModuleRow: View {
         .contentShape(.rect)
         .pointerStyle(lifted ? .grabActive : nil)
         .accessibilityElement(children: .contain)
-    }
-}
-
-struct AppIcon: View {
-    let side: CGFloat
-
-    var body: some View {
-        Image(nsImage: NSApp.applicationIconImage)
-            .resizable()
-            .frame(width: side * 39 / 32, height: side * 39 / 32)
-            .frame(width: side, height: side)
-            .accessibilityHidden(true)
     }
 }
 
